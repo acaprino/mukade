@@ -2,7 +2,7 @@
 adr_id: ADR-0006
 version: 1
 title: Antigravity CLI enters as a source; its writer waits for agy to open what mukade wrote
-status: Proposed
+status: Accepted
 author: Alfio Caprino
 scope:
   paths:
@@ -27,8 +27,8 @@ depends_on:
 created_from_task: antigravity-cli-support
 proposed_on: 2026-11-28
 proposed_at_sha: b9cf447782fd149c94f959953b0a192e1caeda25
-accepted_on: null
-accepted_at_sha: null
+accepted_on: 2026-11-28
+accepted_at_sha: 5d74fb660287d8e4fed76756f4873783bf00fd5f
 last_verified_sha: null
 retired_on: null
 retired_reason: null
@@ -40,7 +40,7 @@ changes:
 # ADR-0006: Antigravity CLI enters as a source; its writer waits for agy to open what mukade wrote
 
 <!-- adr-header:start -->
-Version 1 · Proposed 2026-11-28 by Alfio Caprino
+Version 1 · Proposed 2026-11-28 by Alfio Caprino · Accepted 2026-11-28
 <!-- adr-header:end -->
 
 ## Context and Problem Statement
