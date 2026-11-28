@@ -46,9 +46,16 @@ fn the_runner_covers_every_harness_once() {
         ids.len(),
         "a harness is listed twice: {ids:?}"
     );
-    let all: BTreeSet<&str> = HarnessId::ALL.iter().map(|id| id.as_str()).collect();
+    // A harness whose store cannot be isolated (Antigravity CLI: agy has no variable that moves
+    // it, and its catalog variable is mukade's own) stays out: the runner would write its real store.
+    let isolable: Vec<HarnessId> = HarnessId::ALL
+        .into_iter()
+        .filter(|id| !mukade::catalog::entry(*id).store.env_is_mukades_own)
+        .collect();
+    assert_eq!(isolable.len(), HarnessId::ALL.len() - 1, "{isolable:?}");
+    let all: BTreeSet<&str> = isolable.iter().map(|id| id.as_str()).collect();
     assert_eq!(unique, all);
-    for id in HarnessId::ALL {
+    for id in isolable {
         assert!(
             table["real_models"][id.as_str()].is_object(),
             "real_models has no entry for {id}"
