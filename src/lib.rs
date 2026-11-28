@@ -30,6 +30,7 @@ pub mod native_compaction;
 pub mod policy;
 pub mod portable;
 pub mod process;
+pub mod protobuf;
 pub mod reader;
 pub mod registry;
 pub mod roots;

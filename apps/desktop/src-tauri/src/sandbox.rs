@@ -277,11 +277,19 @@ mod tests {
     }
 
     #[test]
-    fn every_harness_but_hermes_has_a_package_and_a_system_command() {
+    fn every_harness_but_hermes_and_antigravity_has_a_package_and_a_system_command() {
+        // agy is no npm package and its store cannot be isolated; its command is winget's, and
+        // the script elsewhere is not verified.
         for harness in HarnessId::ALL {
             let adapter = harnesses::get(harness);
-            assert_eq!(adapter.sandbox_install().is_some(), harness != HarnessId::Hermes, "{harness:?}");
-            assert_eq!(adapter.system_install_command().is_some(), harness != HarnessId::Hermes, "{harness:?}");
+            let packaged = !matches!(harness, HarnessId::Hermes | HarnessId::Antigravity);
+            let command = match harness {
+                HarnessId::Hermes => false,
+                HarnessId::Antigravity => cfg!(windows),
+                _ => true,
+            };
+            assert_eq!(adapter.sandbox_install().is_some(), packaged, "{harness:?}");
+            assert_eq!(adapter.system_install_command().is_some(), command, "{harness:?}");
         }
         assert!(valid_name("try-1"));
         assert!(!valid_name("Try"));

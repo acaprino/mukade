@@ -3,6 +3,7 @@
 //! the adapter in `<harness>.rs` is the one place it is made.
 //! The readers, writers and detectors stay in their own folders; the adapter refers to them.
 
+mod antigravity;
 mod claude_code;
 mod codex;
 mod deepseek_harness;
@@ -417,11 +418,12 @@ pub fn get(id: HarnessId) -> &'static dyn Harness {
         HarnessId::Pi => &pi::Pi,
         HarnessId::Hermes => &hermes::Hermes,
         HarnessId::DeepSeekHarness => &deepseek_harness::DeepSeekHarness,
+        HarnessId::Antigravity => &antigravity::Antigravity,
     }
 }
 
 /// Every adapter, in [`HarnessId::ALL`] order.
-pub fn all() -> [&'static dyn Harness; 6] {
+pub fn all() -> [&'static dyn Harness; 7] {
     HarnessId::ALL.map(get)
 }
 

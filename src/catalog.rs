@@ -76,6 +76,10 @@ pub struct Locations {
 #[derive(Debug, Deserialize)]
 pub struct Store {
     pub env: String,
+    /// The variable is mukade's own: it moves where mukade reads the store, never the harness,
+    /// which has no variable of its own (Antigravity CLI).
+    #[serde(default)]
+    pub env_is_mukades_own: bool,
     pub default: String,
     /// The default on a platform whose convention differs from [`Store::default`].
     #[serde(default)]
@@ -523,6 +527,38 @@ mod tests {
         );
         assert_eq!(config_env(HarnessId::OpenCode), None);
         assert_eq!(linux(HarnessId::DeepSeekHarness), None);
+        assert_eq!(linux(HarnessId::Antigravity), None, "slice 07 states it");
+    }
+
+    /// agy has no variable that moves its store: the catalog's is mukade's own, and the default
+    /// is the CLI's folder under `~/.gemini` on every platform.
+    #[test]
+    fn antigravity_is_read_from_its_own_folder_under_gemini() {
+        for platform in ["windows", "macos", "linux"] {
+            assert_eq!(
+                store_default_on(HarnessId::Antigravity, platform, &vars()),
+                Some(PathBuf::from("/home/user/.gemini/antigravity-cli"))
+            );
+        }
+        assert_eq!(store_env(HarnessId::Antigravity), "MUKADE_AGY_HOME");
+        assert!(entry(HarnessId::Antigravity).store.env_is_mukades_own);
+        assert!(
+            HarnessId::ALL
+                .into_iter()
+                .filter(|h| entry(*h).store.env_is_mukades_own)
+                .eq([HarnessId::Antigravity])
+        );
+        assert_eq!(
+            binary_candidates_with(HarnessId::Antigravity, "windows", &vars()),
+            [
+                PathBuf::from("/local-app-data/agy/bin/agy.exe"),
+                PathBuf::from("/local-app-data/Microsoft/WinGet/Links/agy.exe"),
+            ]
+        );
+        assert_eq!(
+            binary_candidates_with(HarnessId::Antigravity, "linux", &vars()),
+            [PathBuf::from("/home/user/.local/bin/agy")]
+        );
     }
 
     #[test]
@@ -561,6 +597,11 @@ mod tests {
             tail(HarnessId::DeepSeekHarness),
             ["--profile", "headless", "--session-id", "abc"]
         );
+        assert_eq!(tail(HarnessId::Antigravity), ["--conversation", "abc"]);
+        assert_eq!(
+            resume(HarnessId::Antigravity, "agy", "abc", None)[1..],
+            ["-p", "--conversation", "abc"]
+        );
     }
 
     #[test]
@@ -578,6 +619,7 @@ mod tests {
             HarnessId::Pi,
             HarnessId::Hermes,
             HarnessId::DeepSeekHarness,
+            HarnessId::Antigravity,
         ] {
             assert_eq!(interactive_start(other, "x", "p"), None);
         }

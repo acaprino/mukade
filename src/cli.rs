@@ -11,8 +11,8 @@
 //!
 //! `dump` and `write` are a pair: what `dump` prints is what `write` takes. Store roots come from
 //! the harnesses' own variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DB`,
-//! `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `DSH_HOME`), so every run stays inside the scratch home
-//! the caller set.
+//! `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `DSH_HOME`, and mukade's own `MUKADE_AGY_HOME` for
+//! Antigravity CLI), so every run stays inside the scratch home the caller set.
 
 use crate::hop::{
     Compaction, HopError, ImportOpts, KeepFrom, Receipt, SessionRef, SourceFacts, SummarySource,
@@ -76,15 +76,19 @@ not held whole. Both read a session of the store by id; they cannot go with --fr
 `intents` lists the editable summary prompts (name, path, builtin/custom) as JSON, without reading a
 session or starting a harness.
 
-harnesses: claude_code | codex | opencode | pi | hermes | deepseek_harness
+harnesses: claude_code | codex | opencode | pi | hermes | deepseek_harness | antigravity
 
 A `hop` reads the source and writes the destination in one process: set **both** harnesses' store
 variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DB` with its `XDG_*`, `PI_CODING_AGENT_DIR`,
-`HERMES_HOME`, `DSH_HOME`). An unset variable means that harness's configured store; Claude Code,
-Codex, Pi, Hermes and DeepSeek Harness need an explicit root.
+`HERMES_HOME`, `DSH_HOME`, `MUKADE_AGY_HOME`). An unset variable means that harness's configured
+store; Claude Code, Codex, Pi, Hermes, DeepSeek Harness and Antigravity CLI need an explicit root.
+`MUKADE_AGY_HOME` is mukade's own: agy has no variable that moves its store
+(`~/.gemini/antigravity-cli`). Antigravity CLI is a source only: mukade reads its conversations and
+writes none.
 
 `detect` prints which harness stores a directory holds, with the evidence: session records, Pi's
-models.json, Hermes's state.db or OpenCode's opencode.db (that file can be passed directly; other
+models.json, Hermes's state.db, Antigravity's conversation databases or OpenCode's opencode.db
+(that file can be passed directly; other
 SQLite files, e.g. Codex's state_*.sqlite, are not OpenCode). An empty directory tree infers
 nothing. With `--root <dir>` (non-empty) the harness may be omitted from `list`, `dump` and a `hop`
 source: it is inferred from the directory's own layout when exactly one harness is recognized.
@@ -168,9 +172,10 @@ options:
   --pi-exe <path>          the pi binary to spawn
   --hermes-exe <path>      the hermes binary to spawn
   --dsh-exe <path>         the dsh binary to spawn
+  --agy-exe <path>         the agy binary (Antigravity CLI) to spawn
 
 Executable resolution: --<harness>-exe â†’ MUKADE_CLAUDE_EXE / MUKADE_CODEX_EXE /
-MUKADE_OPENCODE_EXE / MUKADE_PI_EXE / MUKADE_HERMES_EXE / MUKADE_DSH_EXE â†’ PATH â†’ the
+MUKADE_OPENCODE_EXE / MUKADE_PI_EXE / MUKADE_HERMES_EXE / MUKADE_DSH_EXE / MUKADE_AGY_EXE â†’ PATH â†’ the
 well-known install locations â†’ the plain command name. --root selects the
 source store of a hop; a portable destination needs its store variable set in the environment
 and its --<harness>-exe. A source OpenCode read spawns the binary its own resolution finds

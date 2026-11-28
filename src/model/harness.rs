@@ -16,16 +16,19 @@ pub enum HarnessId {
     /// DeepSeek Harness, launched as `dsh`.
     #[serde(rename = "deepseek_harness")]
     DeepSeekHarness,
+    /// Google's Antigravity CLI, launched as `agy`.
+    Antigravity,
 }
 
 impl HarnessId {
-    pub const ALL: [HarnessId; 6] = [
+    pub const ALL: [HarnessId; 7] = [
         Self::ClaudeCode,
         Self::Codex,
         Self::OpenCode,
         Self::Pi,
         Self::Hermes,
         Self::DeepSeekHarness,
+        Self::Antigravity,
     ];
 
     /// The name used on the command line, in the manifest and in paths.
@@ -37,6 +40,7 @@ impl HarnessId {
             Self::Pi => "pi",
             Self::Hermes => "hermes",
             Self::DeepSeekHarness => "deepseek_harness",
+            Self::Antigravity => "antigravity",
         }
     }
 }

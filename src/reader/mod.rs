@@ -1,5 +1,6 @@
 //! Readers: native session store → [`Session`] (docs/session-interchange-spec.md §8.1).
 
+pub mod antigravity;
 mod branches;
 pub mod claude_code;
 mod claude_history;

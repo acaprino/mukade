@@ -1,6 +1,6 @@
 // The mark of a harness: its own logo, a picture the app ships (src/logos), in the one place a person looks for it. The monochrome
 // logos (OpenCode, Pi) are drawn in one neutral colour that reads on the sheet in both schemes; a harness with no logo of its own
-// (Hermes, DeepSeek Harness, a member that is the window itself) has one of Sigrid's icons.
+// (Hermes, DeepSeek Harness, Antigravity CLI, a member that is the window itself) has one of Sigrid's icons.
 import { Icon, Logo } from '@acaprino/sigrid/primitives';
 import { harnessKey } from '../chatmodel.ts';
 import claudeCode from '../logos/claude_code.svg';

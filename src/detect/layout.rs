@@ -1,7 +1,7 @@
 //! The contract every harness's store layout adapter fulfils, and the list of adapters.
 
 use super::folder::Folder;
-use super::{claude_code, codex, deepseek_harness, hermes, opencode, pi};
+use super::{antigravity, claude_code, codex, deepseek_harness, hermes, opencode, pi};
 use crate::model::HarnessId;
 use std::path::{Path, PathBuf};
 
@@ -32,7 +32,7 @@ pub(crate) trait StoreLayout: Sync {
 }
 
 /// Every adapter, in the order detection reports harnesses.
-pub(crate) fn layouts() -> [&'static dyn StoreLayout; 6] {
+pub(crate) fn layouts() -> [&'static dyn StoreLayout; 7] {
     [
         &claude_code::ClaudeCodeLayout,
         &codex::CodexLayout,
@@ -40,5 +40,6 @@ pub(crate) fn layouts() -> [&'static dyn StoreLayout; 6] {
         &pi::PiLayout,
         &hermes::HermesLayout,
         &deepseek_harness::DeepSeekHarnessLayout,
+        &antigravity::AntigravityLayout,
     ]
 }

@@ -1,7 +1,9 @@
 # Antigravity CLI (`agy`) support
 
 Status: scope agreed with the owner on 2026-11-28 (everything, the writer included; tests on the pond
-fixtures now, a live check with the installed `agy` later). Test seams and slices await the owner's approval.
+fixtures now, a live check with the installed `agy` later). Test seams and the eight slices approved the
+same day. Slice 01 decided one change: mukade reads the store through its own `MUKADE_AGY_HOME` (agy has
+no variable), so the CLI and the tests point at a store as they do for the other harnesses.
 
 ## Problem Statement
 

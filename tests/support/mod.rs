@@ -39,6 +39,9 @@ pub fn source_path(harness: HarnessId) -> PathBuf {
             .join("pi/source/2026-10-27T16-00-39-689Z_01a17e17-9f07-743d-8072-8b3b13d65ab5.jsonl"),
         HarnessId::Hermes => base.join("hermes/source/export.jsonl"),
         HarnessId::DeepSeekHarness => base.join("deepseek_harness/source/session.v4.jsonl.zstd"),
+        HarnessId::Antigravity => base.join(
+            "antigravity/source/antigravity-cli/conversations/3f72cf51-666b-4a7c-a08f-1ade2eaafa0f.db",
+        ),
     }
 }
 
@@ -51,6 +54,7 @@ pub fn source_id(harness: HarnessId) -> &'static str {
         HarnessId::Pi => "01a17e17-9f07-743d-8072-8b3b13d65ab5",
         HarnessId::Hermes => "20261112_120000_a1b2c3",
         HarnessId::DeepSeekHarness => "session-0e5d1a2b-0000-4000-8000-000000000001",
+        HarnessId::Antigravity => "3f72cf51-666b-4a7c-a08f-1ade2eaafa0f",
     }
 }
 
@@ -121,6 +125,7 @@ pub fn roots(scratch: &Path) -> StoreRoots {
         // Their own folders: Pi and Codex already share `sessions/`.
         hermes_home: Some(home.join("hermes")),
         dsh_home: Some(home.join("dsh")),
+        agy_home: Some(home.join("agy")),
     }
 }
 
@@ -149,15 +154,44 @@ pub fn stage_fixture(harness: HarnessId, scratch: &Path) -> String {
         HarnessId::Hermes | HarnessId::DeepSeekHarness => {
             panic!("{harness} has no staged fixture yet")
         }
+        HarnessId::Antigravity => {
+            stage_antigravity(scratch);
+            return source_id(harness)[..8].to_string();
+        }
     };
     std::fs::create_dir_all(file.parent().expect("a store directory")).expect("create the store");
     std::fs::copy(&fixture, &file).expect("stage the fixture");
     match harness {
-        HarnessId::OpenCode | HarnessId::Hermes | HarnessId::DeepSeekHarness => unreachable!(),
+        HarnessId::OpenCode
+        | HarnessId::Hermes
+        | HarnessId::DeepSeekHarness
+        | HarnessId::Antigravity => unreachable!(),
         HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Pi => {
             source_id(harness)[..8].to_string()
         }
     }
+}
+
+/// Copy the Antigravity CLI store of the fixtures (`fixtures/antigravity/source/antigravity-cli`,
+/// pond's agy 1.2.0 capture) to the scratch home's `agy` folder, and answer that store.
+pub fn stage_antigravity(scratch: &Path) -> PathBuf {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(FIXTURES)
+        .join("antigravity/source/antigravity-cli");
+    let store = scratch.join("home").join("agy");
+    for folder in ["", "conversations"] {
+        std::fs::create_dir_all(store.join(folder)).expect("create the store");
+        for entry in std::fs::read_dir(fixture.join(folder))
+            .expect("read the fixture store")
+            .flatten()
+        {
+            if entry.file_type().expect("a fixture entry").is_file() {
+                std::fs::copy(entry.path(), store.join(folder).join(entry.file_name()))
+                    .expect("stage a fixture file");
+            }
+        }
+    }
+    store
 }
 
 /// The Claude Code parent with its `subagents/` folder (`fixtures/claude_code/subagents`), staged
@@ -370,6 +404,7 @@ pub fn cli_in(
         .env("OPENCODE_DB", home.join("opencode.db"))
         .env("HERMES_HOME", home.join("hermes"))
         .env("DSH_HOME", home.join("dsh"))
+        .env("MUKADE_AGY_HOME", home.join("agy"))
         // The developer's own overrides must not leak into the assertions.
         .env_remove("MUKADE_CLAUDE_EXE")
         .env_remove("MUKADE_CODEX_EXE")
@@ -377,6 +412,7 @@ pub fn cli_in(
         .env_remove("MUKADE_PI_EXE")
         .env_remove("MUKADE_HERMES_EXE")
         .env_remove("MUKADE_DSH_EXE")
+        .env_remove("MUKADE_AGY_EXE")
         // Nor the shell the developer runs, which a destination's default shell reads.
         .env_remove("SHELL")
         .env_remove("OPENCODE_CONFIG_CONTENT")
@@ -439,6 +475,7 @@ pub fn opts(harness: HarnessId, scratch: &Path) -> WriteOpts {
         // Their own folders: Pi and Codex already share `sessions/`.
         hermes_home: Some(home.join("hermes")),
         dsh_home: Some(home.join("dsh")),
+        agy_home: Some(home.join("agy")),
     };
     WriteOpts {
         roots,
@@ -475,6 +512,7 @@ fn version(harness: HarnessId) -> &'static str {
         HarnessId::Pi => "1.2.0",
         HarnessId::Hermes => "0.23.1",
         HarnessId::DeepSeekHarness => "0.2.2-rc.1",
+        HarnessId::Antigravity => "1.2.0",
     }
 }
 
@@ -485,6 +523,7 @@ pub fn protocol(harness: HarnessId) -> Protocol {
         HarnessId::ClaudeCode | HarnessId::OpenCode | HarnessId::Pi => Protocol::AnthropicMessages,
         HarnessId::Codex => Protocol::OpenaiResponses,
         HarnessId::Hermes | HarnessId::DeepSeekHarness => Protocol::OpenaiChat,
+        HarnessId::Antigravity => Protocol::Other("gemini".into()),
     }
 }
 
