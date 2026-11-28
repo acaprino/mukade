@@ -132,6 +132,17 @@ impl CanonicalTool {
 
     /// The canonical form of a Codex tool name. A Codex Desktop `exec` script the reader could not
     /// split into its calls (spec L10) stays one opaque call, and travels in text form.
+    /// Antigravity CLI's tools, as agy 1.2.0 names them. `run_command` runs the platform's shell
+    /// (bash in the fixtures).
+    pub fn from_agy(name: &str) -> CanonicalTool {
+        match name {
+            "run_command" => CanonicalTool::Bash,
+            "view_file" => CanonicalTool::Read,
+            "invoke_subagent" => CanonicalTool::Agent,
+            other => CanonicalTool::Other(other.to_string()),
+        }
+    }
+
     pub fn from_codex(name: &str) -> CanonicalTool {
         match name {
             "exec_command" | "local_shell" => CanonicalTool::Bash,

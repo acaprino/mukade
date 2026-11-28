@@ -6,7 +6,7 @@
 //! home: nothing reads or writes the user's own `~/.gemini`.
 
 use mukade::harnesses;
-use mukade::model::{HarnessId, Kind, MetaKind, Session, StepEnd};
+use mukade::model::{CanonicalTool, HarnessId, Kind, MetaKind, Session, StepEnd, ToolCall};
 use mukade::reader::{Lookup, Reader, antigravity};
 use mukade::roots::StoreRoots;
 use serde_json::Value;
@@ -107,27 +107,169 @@ fn a_conversation_reads_as_its_prompts_and_answers() {
     assert!(session.meta.parent.is_none() && session.meta.parent_kind.is_none());
     assert!(session.meta.source_sha256.is_some());
 
-    // The prompt, eight steps of tool work kept as internal, the closing answer.
+    // The prompt, four calls each answered by its result, the closing answer.
     assert_eq!(
         kinds(&session),
         [
-            "user", "meta", "meta", "meta", "meta", "meta", "meta", "meta", "meta", "step"
+            "user", "step", "results", "step", "results", "step", "results", "step", "results",
+            "step"
         ]
     );
     assert_eq!(support::user_texts(&session), [TOOLS_PROMPT]);
-    let Kind::Step { text, end, .. } = &session.entries[9].kind else {
+    let calls: Vec<(&str, &str, Option<&CanonicalTool>)> = session
+        .entries
+        .iter()
+        .flat_map(|entry| match &entry.kind {
+            Kind::Step { calls, .. } => calls.iter().collect::<Vec<&ToolCall>>(),
+            _ => Vec::new(),
+        })
+        .map(|call| {
+            (
+                call.id.as_str(),
+                call.source_name.as_str(),
+                call.canonical.as_ref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            ("call_1251420", "run_command", Some(&CanonicalTool::Bash)),
+            ("call_1495064", "view_file", Some(&CanonicalTool::Read)),
+            ("call_1658377", "run_command", Some(&CanonicalTool::Bash)),
+            ("call_1894841", "view_file", Some(&CanonicalTool::Read)),
+        ]
+    );
+    let Kind::Step {
+        model,
+        reasoning,
+        text,
+        calls,
+        end,
+    } = &session.entries[1].kind
+    else {
+        panic!("step 1 is a response");
+    };
+    assert_eq!(
+        model.as_ref().map(|m| m.id.as_str()),
+        Some("gemini-3.8-flash")
+    );
+    assert!(text.is_empty(), "{text:?}");
+    assert_eq!(*end, StepEnd::ToolUse);
+    assert!(
+        reasoning[0]
+            .text
+            .starts_with("**Executing Ordered Commands Sequentially**"),
+        "{reasoning:?}"
+    );
+    assert!(
+        reasoning[0].opaque.is_none(),
+        "Gemini's signature is dropped"
+    );
+    assert_eq!(
+        calls[0].input,
+        serde_json::json!({
+            "CommandLine": "ls",
+            "Cwd": "/tmp/agy-fixture/project",
+            "WaitMsBeforeAsync": 5000,
+            "toolAction": "Running ls",
+            "toolSummary": "List directory contents",
+        })
+    );
+    // Each result answers its call, by the call id in the step's metadata.
+    let results: Vec<(String, String, bool)> = session
+        .entries
+        .iter()
+        .flat_map(|entry| match &entry.kind {
+            Kind::Results { results } => results.clone(),
+            _ => Vec::new(),
+        })
+        .map(|r| (r.call_id, r.content.text(), r.is_error))
+        .collect();
+    assert_eq!(results.len(), 4);
+    assert_eq!(
+        results[0],
+        (
+            "call_1251420".to_string(),
+            "\nThe command exited with code 0.\nOutput:\ncalc.py  README.md\r\n\n".to_string(),
+            false
+        )
+    );
+    // The failed view is an error result with agy's error text.
+    assert_eq!(results[1].0, "call_1495064");
+    assert!(results[1].2, "an error");
+    assert!(
+        results[1]
+            .1
+            .ends_with("open /tmp/agy-fixture/project/missing.txt: no such file or directory"),
+        "{}",
+        results[1].1
+    );
+    // A command that exits 1 ran: its result is not an error.
+    assert_eq!(results[2].0, "call_1658377");
+    assert!(
+        results[2].1.contains("exited with code 1"),
+        "{}",
+        results[2].1
+    );
+    assert!(!results[2].2);
+    assert!(
+        results[3]
+            .1
+            .starts_with("File Path: `file:///tmp/agy-fixture/project/README.md`")
+    );
+
+    let Kind::Step {
+        model,
+        reasoning,
+        text,
+        end,
+        ..
+    } = &session.entries[9].kind
+    else {
         panic!("the last step is an answer");
     };
     assert!(text[0].starts_with("Ran `ls` listing"), "{text:?}");
     assert_eq!(*end, StepEnd::Completed);
-    for entry in &session.entries[1..9] {
-        assert_eq!(
-            entry.kind,
-            Kind::Meta {
-                kind: MetaKind::Internal
-            }
-        );
-    }
+    assert_eq!(
+        model.as_ref().map(|m| m.id.as_str()),
+        Some("gemini-3.8-flash")
+    );
+    assert!(
+        reasoning[0]
+            .text
+            .starts_with("**Finalizing problem analysis**")
+    );
+
+    // Token usage and the error's texts are in `raw`, as mukade decoded them.
+    assert_eq!(
+        session.entries[1].raw[0]["decoded"]["usage"],
+        serde_json::json!({
+            "input_tokens": 5491,
+            "output_tokens": 518,
+            "thinking_tokens": 461,
+            "response_tokens": 57,
+        })
+    );
+    assert_eq!(
+        session.entries[9].raw[0]["decoded"]["usage"]["output_tokens"],
+        664
+    );
+    let error = &session.entries[4].raw[0]["decoded"]["error"];
+    assert!(
+        error["short"]
+            .as_str()
+            .is_some_and(|e| e.contains("missing.txt")),
+        "{error}"
+    );
+    assert!(
+        error["full"]
+            .as_str()
+            .is_some_and(|e| e.contains("missing.txt")),
+        "{error}"
+    );
+    assert!(session.entries[0].raw[0].get("decoded").is_none());
+
     // Every step keeps its row: the ids are the step indexes, the payload is there as hex.
     for (n, entry) in session.entries.iter().enumerate() {
         assert_eq!(entry.id, format!("step-{n}"));
@@ -142,6 +284,52 @@ fn a_conversation_reads_as_its_prompts_and_answers() {
     }
     assert_eq!(session.entries[0].raw[0]["step_type"], 14);
     assert_eq!(session.entries[4].raw[0]["status"], 7, "the failed view");
+}
+
+/// The subagent reports to its parent through `send_message`; the parent's call that started it
+/// is `invoke_subagent`, an agent call.
+#[test]
+fn a_subagent_and_its_parent_read_as_calls_and_results() {
+    let (_, roots) = store("subagent-calls");
+    let child = read(&roots, CHILD).expect("the subagent reads");
+    assert_eq!(
+        kinds(&child),
+        ["user", "step", "results", "step", "results", "step"]
+    );
+    let Kind::Step { calls, text, .. } = &child.entries[3].kind else {
+        panic!("step 3 is a response");
+    };
+    assert!(text.is_empty());
+    assert_eq!(calls[0].source_name, "send_message");
+    assert_eq!(
+        calls[0].canonical,
+        Some(CanonicalTool::Other("send_message".into()))
+    );
+    assert_eq!(calls[0].input["Recipient"], PARENT);
+    let parent = read(&roots, PARENT).expect("the parent reads");
+    // The prompt, the call, its result, the answer, the subagent's message (internal), the answer.
+    assert_eq!(
+        kinds(&parent),
+        ["user", "step", "results", "step", "meta", "step"]
+    );
+    assert_eq!(
+        parent.entries[4].kind,
+        Kind::Meta {
+            kind: MetaKind::Internal
+        }
+    );
+    let Kind::Step { calls, .. } = &parent.entries[1].kind else {
+        panic!("step 1 is a response");
+    };
+    assert_eq!(calls[0].canonical, Some(CanonicalTool::Agent));
+    let Kind::Results { results } = &parent.entries[2].kind else {
+        panic!("step 2 is a result");
+    };
+    assert!(
+        results[0].content.text().contains(CHILD),
+        "{:?}",
+        results[0]
+    );
 }
 
 #[test]

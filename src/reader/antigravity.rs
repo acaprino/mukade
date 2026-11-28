@@ -13,13 +13,21 @@
 //! - a `<id>.pb` without a `<id>.db` is a legacy conversation, encrypted with a key that is
 //!   agy's own.
 //!
-//! This reader reads the user's prompts and the agent's text answers. A planner response that
-//! calls tools, a tool's result and the other step types are kept as [`MetaKind::Internal`]
-//! entries with their payload, until the reader translates them.
+//! A step is read as what it is: a `USER_INPUT` step as the user's prompt; a `PLANNER_RESPONSE`
+//! as one model response (its text, its reasoning text and its tool calls, with the model of the
+//! generation that produced it); a `GENERIC` tool step as the result of the call its metadata
+//! names, an error when it failed. Consecutive results are one entry, as the model received them.
+//! Gemini's reasoning signatures are dropped: no destination speaks Gemini. Token usage and an
+//! error's two texts have no place in the session model: they are in `raw`, under `decoded`. The
+//! other step types (a subagent's message, an ephemeral notice) are [`MetaKind::Internal`] entries
+//! with their payload.
 
 use super::json::title_line;
 use super::{Lookup, Reader, SessionInfo};
-use crate::model::{Entry, HarnessId, Kind, Meta, MetaKind, ModelRef, Session, StepEnd};
+use crate::model::{
+    CanonicalTool, Entry, HarnessId, Kind, Meta, MetaKind, ModelRef, Reasoning, ResultContent,
+    Session, StepEnd, ToolCall, ToolResult,
+};
 use crate::protobuf::Message;
 use crate::roots::StoreRoots;
 use anyhow::{Context, Result, bail};
@@ -53,6 +61,8 @@ const STEP_FORMAT: i64 = 0;
 /// `steps.step_type` values.
 const USER_INPUT: i64 = 14;
 const PLANNER_RESPONSE: i64 = 15;
+/// A tool's step: its call in the metadata, its arguments and result in field 140.
+const GENERIC: i64 = 132;
 
 /// `steps.status` of a step that failed.
 const STATUS_ERROR: i64 = 7;
@@ -74,7 +84,34 @@ mod field {
     pub const ITEM_TEXT: u32 = 1;
     pub const PLANNER_RESPONSE: u32 = 20;
     pub const RESPONSE_TEXT: u32 = 1;
+    pub const RESPONSE_THINKING: u32 = 3;
+    /// The id of the generation that produced the response, also named in its usage.
+    pub const RESPONSE_GENERATION: u32 = 6;
     pub const TOOL_CALLS: u32 = 7;
+    /// The response text again, as agy shows it (the same as field 1 in agy 1.2.0).
+    pub const RESPONSE_SHOWN: u32 = 8;
+    /// A tool call: in a response's field 7 and a tool step's metadata field 4.
+    pub const CALL_ID: u32 = 1;
+    pub const CALL_NAME: u32 = 2;
+    pub const CALL_ARGUMENTS: u32 = 3;
+    pub const METADATA_TOOL_CALL: u32 = 4;
+    /// The model usage of a response, in its step metadata and its generation metadata.
+    pub const METADATA_USAGE: u32 = 9;
+    pub const USAGE_INPUT: u32 = 2;
+    /// Every output token: the thinking (9) and the response (10) together.
+    pub const USAGE_OUTPUT: u32 = 3;
+    pub const USAGE_GENERATION: u32 = 7;
+    pub const USAGE_THINKING: u32 = 9;
+    pub const USAGE_RESPONSE: u32 = 10;
+    /// A failed step's error: two texts, the same in every fixture (which one is the short one
+    /// is not verified).
+    pub const ERROR: u32 = 31;
+    pub const ERROR_SHORT: u32 = 2;
+    pub const ERROR_FULL: u32 = 3;
+    /// A generic tool step: its arguments (1) and its result (2, its text in 1).
+    pub const GENERIC: u32 = 140;
+    pub const GENERIC_RESULT: u32 = 2;
+    pub const GENERIC_RESULT_TEXT: u32 = 1;
     /// Trajectory metadata: the workspaces (`workspace_folder_absolute_uri` in each), the creation
     /// time and the workspace URIs.
     pub const WORKSPACES: u32 = 1;
@@ -83,6 +120,7 @@ mod field {
     pub const WORKSPACE_URIS: u32 = 7;
     /// Generation metadata: the chat model, and the model that answered in it.
     pub const CHAT_MODEL: u32 = 1;
+    pub const CHAT_USAGE: u32 = 4;
     pub const RESPONSE_MODEL: u32 = 19;
 }
 
@@ -191,9 +229,11 @@ fn steps(db: &Connection) -> Result<Vec<StepRow>> {
 
 /// The trajectory metadata blob, decoded later by the caller.
 fn trajectory_metadata(db: &Connection) -> Result<Option<Vec<u8>>> {
-    match db.query_row("SELECT data FROM trajectory_metadata_blob LIMIT 1", [], |row| {
-        row.get::<_, Option<Vec<u8>>>(0)
-    }) {
+    match db.query_row(
+        "SELECT data FROM trajectory_metadata_blob LIMIT 1",
+        [],
+        |row| row.get::<_, Option<Vec<u8>>>(0),
+    ) {
         Ok(data) => Ok(data),
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
         Err(error) => Err(error.into()),
@@ -212,30 +252,39 @@ fn cascade_id(db: &Connection) -> Option<String> {
     .filter(|id| !id.is_empty())
 }
 
-/// Every model the conversation's generations name, in first-seen order.
-fn models(db: &Connection) -> Result<Vec<ModelRef>> {
+/// Every model the conversation's generations name, in first-seen order, and the model of each
+/// generation by its id (what a planner response names in its field 6).
+fn generations(db: &Connection) -> Result<(Vec<ModelRef>, HashMap<String, String>)> {
     let mut query = db.prepare("SELECT data FROM gen_metadata ORDER BY idx")?;
     let blobs: Vec<Option<Vec<u8>>> = query
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    let mut out: Vec<ModelRef> = Vec::new();
+    let mut models: Vec<ModelRef> = Vec::new();
+    let mut by_generation = HashMap::new();
     for blob in blobs.into_iter().flatten() {
-        let Some(model) = Message::decode(&blob)
+        let Some(chat) = Message::decode(&blob)
             .ok()
             .and_then(|m| m.message(field::CHAT_MODEL))
-            .and_then(|m| m.string(field::RESPONSE_MODEL).map(str::to_owned))
-            .filter(|m| !m.is_empty())
         else {
             continue;
         };
-        if !out.iter().any(|known| known.id == model) {
-            out.push(ModelRef {
+        let Some(model) = chat.string(field::RESPONSE_MODEL).filter(|m| !m.is_empty()) else {
+            continue;
+        };
+        if let Some(generation) = chat
+            .message(field::CHAT_USAGE)
+            .and_then(|usage| usage.string(field::USAGE_GENERATION).map(str::to_owned))
+        {
+            by_generation.insert(generation, model.to_string());
+        }
+        if !models.iter().any(|known| known.id == model) {
+            models.push(ModelRef {
                 provider: None,
-                id: model,
+                id: model.to_string(),
             });
         }
     }
-    Ok(out)
+    Ok((models, by_generation))
 }
 
 /// A `google.protobuf.Timestamp` as RFC 3339 with milliseconds.
@@ -331,43 +380,168 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
+/// A tool call as agy records it: its id, its name and its arguments as JSON text.
+fn tool_call(call: &Message<'_>) -> Option<ToolCall> {
+    let id = call.string(field::CALL_ID).filter(|id| !id.is_empty())?;
+    let name = call.string(field::CALL_NAME).unwrap_or_default();
+    let arguments = call.string(field::CALL_ARGUMENTS).unwrap_or_default();
+    Some(ToolCall {
+        id: id.to_string(),
+        source_name: name.to_string(),
+        canonical: Some(CanonicalTool::from_agy(name)),
+        // Arguments that are not JSON are kept as the text agy recorded.
+        input: serde_json::from_str(arguments)
+            .unwrap_or_else(|_| Value::String(arguments.to_string())),
+    })
+}
+
+/// A failed step's two error texts, as `(short, full)`.
+fn error_of(payload: &Message<'_>) -> Option<(String, String)> {
+    let error = payload.message(field::ERROR)?;
+    let short = error.string(field::ERROR_SHORT).unwrap_or_default();
+    let full = error.string(field::ERROR_FULL).unwrap_or_default();
+    (!short.is_empty() || !full.is_empty()).then(|| (short.to_string(), full.to_string()))
+}
+
+/// One planner response: its text, reasoning text and tool calls, and the model that wrote it.
+fn response_of(
+    step: &StepRow,
+    payload: &Message<'_>,
+    models: &HashMap<String, String>,
+) -> Option<Kind> {
+    let response = payload.message(field::PLANNER_RESPONSE)?;
+    let calls: Vec<ToolCall> = response
+        .messages(field::TOOL_CALLS)
+        .iter()
+        .filter_map(tool_call)
+        .collect();
+    let text: Vec<String> = [field::RESPONSE_TEXT, field::RESPONSE_SHOWN]
+        .into_iter()
+        .find_map(|number| response.string(number).filter(|t| !t.is_empty()))
+        .map(|text| vec![text.to_string()])
+        .unwrap_or_default();
+    let reasoning: Vec<Reasoning> = response
+        .string(field::RESPONSE_THINKING)
+        .filter(|thinking| !thinking.is_empty())
+        .map(|thinking| Reasoning {
+            text: thinking.to_string(),
+            opaque: None,
+        })
+        .into_iter()
+        .collect();
+    if text.is_empty() && calls.is_empty() && reasoning.is_empty() {
+        return None;
+    }
+    let model = response
+        .string(field::RESPONSE_GENERATION)
+        .and_then(|generation| models.get(generation))
+        .map(|model| ModelRef {
+            provider: None,
+            id: model.clone(),
+        });
+    let end = if step.status == STATUS_ERROR {
+        StepEnd::Error
+    } else if calls.is_empty() {
+        StepEnd::Completed
+    } else {
+        StepEnd::ToolUse
+    };
+    Some(Kind::Step {
+        model,
+        reasoning,
+        text,
+        calls,
+        end,
+    })
+}
+
+/// A generic tool step: the result of the call its metadata names, or the error it failed with.
+fn result_of(step: &StepRow, payload: &Message<'_>) -> Option<Kind> {
+    let call = payload
+        .message(field::METADATA)?
+        .message(field::METADATA_TOOL_CALL)?;
+    let call_id = call.string(field::CALL_ID).filter(|id| !id.is_empty())?;
+    let error = error_of(payload);
+    let is_error = step.status == STATUS_ERROR || error.is_some();
+    let text = match error {
+        Some((short, full)) => {
+            if full.is_empty() {
+                short
+            } else {
+                full
+            }
+        }
+        None => payload
+            .message(field::GENERIC)
+            .and_then(|generic| generic.message(field::GENERIC_RESULT))
+            .and_then(|result| result.string(field::GENERIC_RESULT_TEXT).map(str::to_owned))
+            .unwrap_or_default(),
+    };
+    Some(Kind::Results {
+        results: vec![ToolResult {
+            call_id: call_id.to_string(),
+            content: ResultContent::Text(text),
+            is_error,
+            truncated_by_source: false,
+        }],
+    })
+}
+
 /// The semantic kind of one step, or `None` for what this reader keeps as internal.
-fn kind_of(step: &StepRow, payload: &Message<'_>) -> Option<Kind> {
+fn kind_of(
+    step: &StepRow,
+    payload: &Message<'_>,
+    models: &HashMap<String, String>,
+) -> Option<Kind> {
     match step.step_type {
         USER_INPUT => Some(Kind::User {
             text: user_text(&payload.message(field::USER_INPUT)?)?,
             attachments: Vec::new(),
         }),
-        PLANNER_RESPONSE => {
-            let response = payload.message(field::PLANNER_RESPONSE)?;
-            if response.get(field::TOOL_CALLS).is_some() {
-                return None;
-            }
-            let text = response
-                .string(field::RESPONSE_TEXT)
-                .filter(|text| !text.is_empty())?;
-            Some(Kind::Step {
-                model: None,
-                reasoning: Vec::new(),
-                text: vec![text.to_string()],
-                calls: Vec::new(),
-                end: if step.status == STATUS_ERROR {
-                    StepEnd::Error
-                } else {
-                    StepEnd::Completed
-                },
-            })
-        }
+        PLANNER_RESPONSE => response_of(step, payload, models),
+        GENERIC => result_of(step, payload),
+        // shortcut: an error step that is not a tool's stays internal, its error in `decoded`;
+        // read it as a failed turn once a capture shows one.
         _ => None,
     }
 }
 
-/// One step as an entry, its row kept verbatim (the payload as hex) in `raw`.
-fn entry(step: &StepRow) -> (Entry, Option<String>) {
+/// What mukade read from a step that the session model has no place for: the response's token
+/// usage and a failed step's two error texts. `None` when the step has neither.
+fn decoded(payload: &Message<'_>) -> Option<Value> {
+    let mut out = serde_json::Map::new();
+    if let Some(usage) = payload
+        .message(field::METADATA)
+        .and_then(|metadata| metadata.message(field::METADATA_USAGE))
+    {
+        let mut tokens = serde_json::Map::new();
+        for (key, number) in [
+            ("input_tokens", field::USAGE_INPUT),
+            ("output_tokens", field::USAGE_OUTPUT),
+            ("thinking_tokens", field::USAGE_THINKING),
+            ("response_tokens", field::USAGE_RESPONSE),
+        ] {
+            if let Some(count) = usage.varint(number) {
+                tokens.insert(key.into(), json!(count));
+            }
+        }
+        if !tokens.is_empty() {
+            out.insert("usage".into(), Value::Object(tokens));
+        }
+    }
+    if let Some((short, full)) = error_of(payload) {
+        out.insert("error".into(), json!({"short": short, "full": full}));
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+/// One step as an entry, its row kept verbatim (the payload as hex) in `raw`, with what mukade
+/// decoded from it that has no place in the session model under `decoded`.
+fn entry(step: &StepRow, models: &HashMap<String, String>) -> (Entry, Option<String>) {
     let payload = Message::decode(&step.payload).ok();
     let kind = payload
         .as_ref()
-        .and_then(|payload| kind_of(step, payload))
+        .and_then(|payload| kind_of(step, payload, models))
         .unwrap_or(Kind::Meta {
             kind: MetaKind::Internal,
         });
@@ -376,13 +550,16 @@ fn entry(step: &StepRow) -> (Entry, Option<String>) {
         .and_then(|payload| payload.message(field::METADATA))
         .and_then(|metadata| metadata.message(field::METADATA_CREATED_AT))
         .and_then(|time| timestamp(&time));
-    let raw = json!({
+    let mut raw = json!({
         "idx": step.idx,
         "step_type": step.step_type,
         "status": step.status,
         "step_format": step.format,
         "step_payload": hex(&step.payload),
     });
+    if let Some(decoded) = payload.as_ref().and_then(decoded) {
+        raw["decoded"] = decoded;
+    }
     (
         Entry {
             id: format!("step-{}", step.idx),
@@ -451,12 +628,20 @@ fn read_conversation(path: &Path) -> Result<Session> {
         .or_else(|| file_id(path))
         .context("a conversation database names its conversation")?;
     let (cwd, created) = folder_and_created(trajectory_metadata(&db)?.as_deref());
-    let models = models(&db)?;
-    let mut entries = Vec::new();
+    let (models, by_generation) = generations(&db)?;
+    let mut entries: Vec<Entry> = Vec::new();
     let mut updated = None;
     for step in steps(&db)? {
-        let (entry, time) = entry(&step);
+        let (entry, time) = entry(&step, &by_generation);
         updated = time.or(updated);
+        // The results of one response's calls are one entry, as the model received them.
+        if let (Kind::Results { results }, Some(last)) = (&entry.kind, entries.last_mut())
+            && let Kind::Results { results: before } = &mut last.kind
+        {
+            before.extend(results.iter().cloned());
+            last.raw.extend(entry.raw);
+            continue;
+        }
         entries.push(entry);
     }
     drop(db);
