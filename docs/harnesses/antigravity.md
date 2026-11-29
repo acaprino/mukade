@@ -19,9 +19,9 @@ Evidence: **[V]** = observed on this machine; **[P]** = pond's agy adapter and f
 | **Hop as source** | ✅ into all six; agy's argument names are not mapped, so its tool calls travel as text |
 | **Hop as destination** | ⚠️ `--dest-id` is a UUID the store does not hold; `--dest-path`, `--dest-agent`, `--metadata-file` and `--compaction native` are refused |
 | **Resume** | ✅ headless; ⚠️ `agy --conversation <id>` in its window not run **[U]**; a headless one (`--resume-prompt`) reads agy's JSON reply and fails if the `conversation_id` differs |
-| **Handoff** | ⚠️ `agy -i <prompt>`, from agy's help: not run **[U]** |
+| **Handoff** | ✅ `agy -i <prompt>` takes the prompt ([record](../verification/2026-11-29-agy-chat-live.md#the-handoff-command)); in a real terminal, the folder it works in **[U]** |
 | **Summary by its own model** | ❌ refused: `agy -p` always records a conversation |
-| **Chat member** | ✅ `mukade chat launch antigravity` (hooks in the project's `.agents/hooks.json`), a live room on 1.5.20 ([record](../verification/2026-11-29-agy-chat-live.md)); ⚠️ the room's tools need `chat connect antigravity`, only dry-run against the real file |
+| **Chat member** | ✅ `mukade chat launch antigravity` (hooks in the project's `.agents/hooks.json`), a live room on 1.5.20 ([record](../verification/2026-11-29-agy-chat-live.md)); ✅ it sends too, after `chat connect antigravity` (live, 1.5.20) |
 | **mukade name** | `antigravity` |
 
 ## Quick start
@@ -83,7 +83,9 @@ answer `{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}`, `Stop` 
   folders **by name**, so an added one can take the project's place
   ([record](../verification/2026-11-29-agy-hooks.md#workspace-order)).
 - The MCP entry is `chat connect antigravity`'s, in the user file: no credential goes into a project.
-  Without it a member receives the room's messages and cannot send; sending was never exercised **[U]**.
+  Without it a member receives the room's messages and cannot send. With it, agy still asks before
+  running a tool: in `-p` mode it denies it and goes on, so pass `-- --settings <file>` with
+  `{"permissions":{"allow":["mcp(mukade/*)"]}}`; the window asks the person **[U]**.
 - The `mukade` entry **stays** in the project's `.agents/hooks.json` after the member exits. It
   names the mukade executable by path; agy ignores a hook whose program is gone, in print mode
   **[V]** (the window: **[U]**). Delete the key to undo it.

@@ -853,7 +853,9 @@ What the launched instance gets, without any setting of yours changing:
      the mukade executable's path and no credential, **stays after the instance exits**, and does
      nothing outside a room (agy 1.5.20 also ignores it when the executable is gone, in print
      mode). Delete the `mukade` key to undo it; keep it out of commits. The room's tools come from
-     `mukade chat connect antigravity`: without it the member receives and cannot send.
+     `mukade chat connect antigravity`: without it the member receives and cannot send. In print
+     mode agy denies a tool that needs approval: allow mukade's with
+     `-- --settings <file>` holding `{"permissions":{"allow":["mcp(mukade/*)"]}}`.
 2. At session start it joins the room; its name, role, `member_handle` and the rules of its role are given to the model. OpenCode has no session-start hook: it joins with its first prompt.
 3. At each prompt, what the room wrote since is given to the model: Claude Code and Codex as hook context, OpenCode as a synthetic message ahead of the prompt, Pi as a message with the turn. A batch is acknowledged only at the next hook call, so a batch the session never took comes again.
 4. With `--listen`, at the end of a turn the Stop hook waits (OpenCode: before the session goes idle; Pi: before the run settles); a message addressed to the instance restarts it with the messages. One written to the whole room does not restart it: it comes with the next addressed one, or at the next prompt. In OpenCode and Pi a prompt you type ends the wait at once, and so does Escape in Pi.

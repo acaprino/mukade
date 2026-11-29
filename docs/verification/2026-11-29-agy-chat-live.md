@@ -33,6 +33,25 @@ commands): the same result, `READY antigravity-1` then `TANGERINE`. The project'
 `.agents/hooks.json` already held a hook of another name: it was kept, the `mukade` entry was
 added beside it, and the file held no credential.
 
+## Sending, through `chat connect` (same day, commit `6b76802`)
+
+`mukade chat connect antigravity` against the real `~/.gemini/config/mcp_config.json` (empty);
+`agy mcp list` showed `mukade  http  enabled`. A member was launched with
+`--settings <file>` holding `{"permissions":{"allow":["mcp(mukade/*)"]}}` (this session only):
+in print mode agy denies a tool that needs approval and goes on.
+
+- First try, the prompt forbidding other tools: `chat_send` reached the server and was refused
+  (`unknown field`): agy had not read the tool's schema and sent `message` for `text`.
+- Second try, free to read the schema: the ledger holds `message antigravity-1 HELLO-FROM-AGY`.
+- `chat disconnect antigravity` left `{"mcpServers":{}}`; the empty file was put back.
+
+## The handoff command
+
+`agy -i "Reply with exactly: HANDOFF-OK"`, run without a terminal: a conversation appeared whose
+first message was that prompt, answered `HANDOFF-OK`; the process stayed up until stopped. It
+recorded **no workspace folder**; whether that is the folder-trust question of a real terminal is
+**[U]**.
+
 ## Cleanup
 
 `agy conversations clean <id>`, its `brain/<id>/` removed, agy's summary cache put back from the
@@ -40,5 +59,5 @@ copy taken before (it differed only by this conversation).
 
 ## Not checked
 
-The member calling mukade's MCP tools (print mode, no tool was asked for); the interactive
-window; `chat connect antigravity` against the real file; Linux and macOS.
+The interactive window (its approval of mukade's tools, its folder-trust question, `agy
+--conversation <id>`); Linux and macOS.
