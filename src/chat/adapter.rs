@@ -154,8 +154,10 @@ impl HookInput {
     /// From the JSON a harness gives its hook on standard input. The session id names a state
     /// file, so it is held to a plain shape.
     pub fn from_json(value: &Value) -> Result<Self, ChatError> {
+        // agy names them in camelCase (`conversationId`, `transcriptPath`).
         let session_id = value["session_id"]
             .as_str()
+            .or_else(|| value["conversationId"].as_str())
             .filter(|id| {
                 (1..=128).contains(&id.len())
                     && id
@@ -172,6 +174,7 @@ impl HookInput {
             session_id: session_id.to_string(),
             transcript_path: value["transcript_path"]
                 .as_str()
+                .or_else(|| value["transcriptPath"].as_str())
                 .filter(|p| !p.is_empty())
                 .map(str::to_owned),
         })

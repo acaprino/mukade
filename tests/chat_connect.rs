@@ -368,6 +368,12 @@ fn each_harness_names_its_own_file_and_tables() {
             vec!["mcpServers"],
             Format::Json,
         ),
+        (
+            "antigravity",
+            home.join(".gemini").join("config").join("mcp_config.json"),
+            vec!["mcpServers"],
+            Format::Json,
+        ),
     ];
     for (name, path, tables, format) in expect {
         let harness: mukade::HarnessId = name.parse().unwrap();

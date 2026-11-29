@@ -29,7 +29,8 @@ mukade chat: one shared local chat service for harness instances
   mukade chat launch <harness> --room <name> [--role peer|lead|worker|observer]
                      [--listen <seconds>] [--max-wakes <n>] [-- <harness arguments>]
                                       start the harness already in the room (claude_code,
-                                      codex, opencode, pi): its hooks or plugin hand it what
+                                      codex, opencode, pi, antigravity): its hooks or plugin
+                                      hand it what
                                       the room writes; --listen keeps it waiting for messages
                                       addressed to it after each turn
   mukade chat <operation> [--<argument> <value>]... [--json] [--output <file>]
@@ -306,7 +307,7 @@ pub fn parse(args: &[String]) -> Result<Command, ChatError> {
                     other if harness.is_none() => {
                         harness = Some(other.parse::<crate::HarnessId>().map_err(|_| {
                             usage(format!(
-                                "unknown harness {other}; one of claude_code, codex, opencode, pi"
+                                "unknown harness {other}; one of claude_code, codex, opencode, pi, antigravity"
                             ))
                         })?);
                     }

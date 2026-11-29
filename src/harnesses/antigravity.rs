@@ -44,6 +44,88 @@ impl Harness for Antigravity {
         crate::reader::antigravity::read_file(path)
     }
 
+    /// agy's user MCP file, which the Antigravity App reads too. agy has no variable that moves
+    /// it.
+    #[cfg(feature = "chat")]
+    fn chat_mcp_target(
+        &self,
+        vars: &crate::catalog::Vars,
+        server: &crate::chat::connect::Server,
+    ) -> Option<crate::chat::connect::Target> {
+        let path = vars
+            .home
+            .as_ref()?
+            .join(".gemini")
+            .join("config")
+            .join("mcp_config.json");
+        Some(crate::chat::connect::Target {
+            path,
+            format: crate::chat::connect::Format::Json,
+            tables: vec!["mcpServers"],
+            entry: serde_json::json!({"url": server.endpoint, "headers": server.headers()}),
+        })
+    }
+
+    /// agy's hook output (its `hooks.md`, checked on 1.5.19): `injectSteps` with a system message
+    /// at session start and before a model call, `decision: continue` at a stop.
+    #[cfg(feature = "chat")]
+    fn chat_hook_output(
+        &self,
+        event: crate::chat::adapter::Event,
+        delivery: &crate::chat::adapter::Delivery,
+    ) -> Option<String> {
+        use crate::chat::adapter::{Delivery, Event};
+        let value = match (event, delivery) {
+            (Event::Stop, Delivery::Continue(text)) => {
+                serde_json::json!({"decision": "continue", "reason": text})
+            }
+            (Event::SessionStart | Event::Prompt, Delivery::Context(text)) => {
+                serde_json::json!({"injectSteps": [{"systemMessage": {"systemMessage": text}}]})
+            }
+            _ => return None,
+        };
+        Some(value.to_string())
+    }
+
+    /// agy with a plugin of the launch folder, added to the workspace (`agy --add-dir`): its hooks
+    /// call `mukade chat hook` and its MCP entry names the running service. Nothing of the user's
+    /// or of the project's is written.
+    #[cfg(feature = "chat")]
+    fn chat_launch(
+        &self,
+        kit: &crate::chat::adapter::Kit,
+    ) -> Result<Option<std::process::Command>, crate::bus::ChatError> {
+        let hook = |event: &str, timeout: u64| {
+            serde_json::json!([{"type": "command", "timeout": timeout,
+                "command": kit.hook_command("antigravity", event)}])
+        };
+        // agy has no hook at a prompt: it runs `PreInvocation` before every model call.
+        let hooks = serde_json::json!({"mukade": {
+            "SessionStart": hook("session-start", 30),
+            "PreInvocation": hook("prompt", 30),
+            "Stop": hook("stop", kit.stop_timeout),
+        }});
+        let mcp = serde_json::json!({"mcpServers": {"mukade": {
+            "url": kit.server.endpoint, "headers": kit.server.headers()}}});
+        let plugin = ".agents/plugins/mukade";
+        kit.write(
+            &format!("{plugin}/plugin.json"),
+            serde_json::json!({"name": "mukade"}).to_string().as_bytes(),
+        )?;
+        kit.write(
+            &format!("{plugin}/hooks.json"),
+            hooks.to_string().as_bytes(),
+        )?;
+        kit.write(
+            &format!("{plugin}/mcp_config.json"),
+            mcp.to_string().as_bytes(),
+        )?;
+        let exe = crate::exe::resolve(self.id(), None);
+        let mut command = std::process::Command::new(crate::exe::spawnable(&exe));
+        command.arg("--add-dir").arg(&kit.folder).args(&kit.args);
+        Ok(Some(command))
+    }
+
     fn user_origin(&self, raw: Option<&Value>) -> crate::reader::origin::Origin {
         raw.map_or(crate::reader::origin::Origin::Unknown, |row| {
             crate::reader::antigravity::user_origin(row)

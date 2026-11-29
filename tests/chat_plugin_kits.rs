@@ -83,6 +83,71 @@ fn opencode_and_pi_read_the_hook_answers_in_the_plugin_format() {
     }
 }
 
+/// agy: a plugin in the launch folder, added with `--add-dir`; its hooks' input and output are
+/// agy's own (checked on 1.5.19), and nothing of the user's is written.
+#[test]
+fn the_antigravity_kit_is_a_plugin_of_the_launch_folder() {
+    let folder = scratch("antigravity").join("launch");
+    let exe = PathBuf::from("/opt/mukade/mukade");
+    let adapter = mukade::harnesses::get(HarnessId::Antigravity);
+    let command = adapter
+        .chat_launch(&kit(folder.clone(), exe, server("s3cr3t"), &["-i", "hi"]))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        args_of(&command),
+        [
+            "--add-dir".to_string(),
+            folder.to_string_lossy().into_owned(),
+            "-i".into(),
+            "hi".into()
+        ]
+    );
+    let plugin = folder.join(".agents").join("plugins").join("mukade");
+    let read = |name: &str| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(plugin.join(name)).unwrap()).unwrap()
+    };
+    assert_eq!(read("plugin.json")["name"], "mukade");
+    let hooks = &read("hooks.json")["mukade"];
+    for (event, word) in [
+        ("SessionStart", "session-start"),
+        ("PreInvocation", "prompt"),
+        ("Stop", "stop"),
+    ] {
+        assert_eq!(
+            hooks[event][0]["command"],
+            format!("\"/opt/mukade/mukade\" chat hook antigravity {word}")
+        );
+    }
+    let mcp = &read("mcp_config.json")["mcpServers"]["mukade"];
+    assert_eq!(mcp["url"], "http://127.0.0.1:4000/mcp");
+    assert!(mcp["headers"].to_string().contains("s3cr3t"));
+
+    let answer = |event, delivery: &Delivery| -> Value {
+        serde_json::from_str(&adapter.chat_hook_output(event, delivery).unwrap()).unwrap()
+    };
+    assert_eq!(
+        answer(Event::Prompt, &Delivery::Context("hi".into())),
+        serde_json::json!({"injectSteps": [{"systemMessage": {"systemMessage": "hi"}}]})
+    );
+    assert_eq!(
+        answer(Event::Stop, &Delivery::Continue("go on".into())),
+        serde_json::json!({"decision": "continue", "reason": "go on"})
+    );
+    // What agy hands a hook, as recorded from 1.5.19.
+    let input = adapter::HookInput::from_json(&serde_json::json!({
+        "conversationId": "bc48a73c-92ff-44e8-9a29-e1c8f9e01e01",
+        "transcriptPath": "C:\\x\\transcript_full.jsonl",
+        "hookEventName": "PreInvocation",
+    }))
+    .unwrap();
+    assert_eq!(input.session_id, "bc48a73c-92ff-44e8-9a29-e1c8f9e01e01");
+    assert_eq!(
+        input.transcript_path.as_deref(),
+        Some("C:\\x\\transcript_full.jsonl")
+    );
+}
+
 /// OpenCode: a server plugin named in `OPENCODE_CONFIG_CONTENT` with the MCP entry, a private
 /// server so the plugin has this environment, and no credential in a file or argument.
 #[test]
