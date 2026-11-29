@@ -30,9 +30,8 @@ mukade chat: one shared local chat service for harness instances
                      [--listen <seconds>] [--max-wakes <n>] [-- <harness arguments>]
                                       start the harness already in the room (claude_code,
                                       codex, opencode, pi, antigravity): its hooks or plugin
-                                      hand it what
-                                      the room writes; --listen keeps it waiting for messages
-                                      addressed to it after each turn
+                                      hand it what the room writes; --listen keeps it waiting
+                                      for messages addressed to it after each turn
   mukade chat <operation> [--<argument> <value>]... [--json] [--output <file>]
 
 Operations: open close reopen delete rooms join rejoin leave members candidates bind unbind
