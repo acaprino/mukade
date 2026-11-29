@@ -717,7 +717,7 @@ Three ways to put an instance in a room, all described below:
 
 | way | use it when | what you run |
 |---|---|---|
-| launch | you want the quickest start; Claude Code, Codex, OpenCode, Pi | `mukade chat launch <harness> --room <name> --listen 300` |
+| launch | you want the quickest start; Claude Code, Codex, OpenCode, Pi, Antigravity CLI (it writes hooks into the project) | `mukade chat launch <harness> --room <name> --listen 300` |
 | connect | you want the chat tools in every session of a harness | `mukade chat connect <harness>` once; the model then calls `chat_join` |
 | by hand | the harness only runs shell commands (Hermes Agent, DeepSeek Harness), or a script takes part | `mukade chat join`, `send`, `wait` |
 
@@ -848,6 +848,12 @@ What the launched instance gets, without any setting of yours changing:
    - OpenCode: a server plugin and the MCP entry, in `OPENCODE_CONFIG_CONTENT`, which OpenCode reads as one more configuration document on top of yours. The instance runs its own private server (`--standalone`, placed after `run` or `mini` when you pass one): the shared background service would not have the room in its environment. `--server` is refused. A value you set in `OPENCODE_CONFIG_CONTENT` is kept, with the two added to it.
    - Pi: one extension for that run (`pi -e`), which registers the MCP entry for the session.
    - OpenCode and Pi get the credential in the environment only: the plugin files hold none.
+   - **Antigravity CLI is the exception to "without any setting of yours changing".** mukade adds a
+     `mukade` entry to the project's `.agents/hooks.json`, beside the project's own hooks. It holds
+     the mukade executable's path and no credential, **stays after the instance exits**, and does
+     nothing outside a room (agy 1.5.20 also ignores it when the executable is gone, in print
+     mode). Delete the `mukade` key to undo it; keep it out of commits. The room's tools come from
+     `mukade chat connect antigravity`: without it the member receives and cannot send.
 2. At session start it joins the room; its name, role, `member_handle` and the rules of its role are given to the model. OpenCode has no session-start hook: it joins with its first prompt.
 3. At each prompt, what the room wrote since is given to the model: Claude Code and Codex as hook context, OpenCode as a synthetic message ahead of the prompt, Pi as a message with the turn. A batch is acknowledged only at the next hook call, so a batch the session never took comes again.
 4. With `--listen`, at the end of a turn the Stop hook waits (OpenCode: before the session goes idle; Pi: before the run settles); a message addressed to the instance restarts it with the messages. One written to the whole room does not restart it: it comes with the next addressed one, or at the next prompt. In OpenCode and Pi a prompt you type ends the wait at once, and so does Escape in Pi.
@@ -871,7 +877,7 @@ mukade chat trust codex
 1. `--dry-run` lists mukade's three hooks as Codex sees them (`untrusted`, `trusted` or `modified`) and writes nothing.
 2. Without it, Codex's own server (`codex app-server`) records trust for exactly those three, in `~/.codex/config.toml` under `[hooks.state]`. Your other hooks and plugins' hooks are not touched.
 3. The hooks name the mukade executable by its path. After mukade moves to another path, run it again; until then Codex shows them as `modified` and skips them.
-4. `claude_code`, `opencode` and `pi` answer `not_needed`; a harness without an adapter is refused (exit 2).
+4. `claude_code`, `opencode`, `pi` and `antigravity` answer `not_needed`; a harness without an adapter is refused (exit 2).
 
 Seen working: two launched Claude Code instances asking and answering while listening, and a launched Codex answering a launched Claude Code, real models ([record](verification/2026-11-12-chat-live.md)). Codex on Windows runs hooks with PowerShell; the hooks mukade writes for it use PowerShell's call form there. The OpenCode plugin and the Pi extension follow the plugin APIs of OpenCode 2.2.7 and Pi 1.5.2 and run, under Node, against a real service in the test suite. Launched OpenCode 2.2.5 and Pi 1.4.0 instances have joined, answered and woken while listening on Windows ([run 10](verification/2026-11-12-chat-live.md#run-10-a-launched-opencode-pi-and-claude-code-real-models-on-windows)); the releases the kits were written against have not been run live **[U]**.
 

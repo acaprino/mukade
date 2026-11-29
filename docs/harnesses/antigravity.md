@@ -83,4 +83,8 @@ answer `{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}`, `Stop` 
   folders **by name**, so an added one can take the project's place
   ([record](../verification/2026-11-29-agy-hooks.md#workspace-order)).
 - The MCP entry is `chat connect antigravity`'s, in the user file: no credential goes into a project.
+  Without it a member receives the room's messages and cannot send; sending was never exercised **[U]**.
+- The `mukade` entry **stays** in the project's `.agents/hooks.json` after the member exits. It
+  names the mukade executable by path; agy ignores a hook whose program is gone, in print mode
+  **[V]** (the window: **[U]**). Delete the key to undo it.
 - Observing an agy member needs `MUKADE_AGY_HOME` set where the chat service starts.

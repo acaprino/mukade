@@ -101,7 +101,7 @@ mukade chat open --name design
 mukade chat tools
 ```
 
-Use `mukade chat launch <harness> --room <name>` to start Claude Code, Codex, OpenCode, or Pi already in a room, or `mukade chat connect <harness> --dry-run` to preview a permanent MCP setup. Launched Claude Code, Codex, OpenCode and Pi instances have exchanged messages through the server in live tests. Built from source? Chat refuses a data folder inside the clone: copy `release/` out of it, or set `MUKADE_DATA_DIR` first ([why](docs/usage.md#local-chat-between-harness-instances)). [Connection instructions](docs/usage.md#local-chat-between-harness-instances) · [Live test record](docs/verification/2026-11-12-chat-live.md)
+Use `mukade chat launch <harness> --room <name>` to start Claude Code, Codex, OpenCode, Pi or Antigravity CLI already in a room (for agy, hooks are added to the project's `.agents/hooks.json`), or `mukade chat connect <harness> --dry-run` to preview a permanent MCP setup. Launched Claude Code, Codex, OpenCode and Pi instances have exchanged messages through the server in live tests. Built from source? Chat refuses a data folder inside the clone: copy `release/` out of it, or set `MUKADE_DATA_DIR` first ([why](docs/usage.md#local-chat-between-harness-instances)). [Connection instructions](docs/usage.md#local-chat-between-harness-instances) · [Live test record](docs/verification/2026-11-12-chat-live.md)
 
 ## Rust library
 
