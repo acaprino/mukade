@@ -35,6 +35,7 @@ retired_reason: null
 supersedes:
 superseded_by: null
 changes:
+  - 2026-11-29: amendment: agy opens a database written from scratch; the writer is feasible.
 ---
 
 # ADR-0006: Antigravity CLI enters as a source; its writer waits for agy to open what mukade wrote
@@ -42,6 +43,13 @@ changes:
 <!-- adr-header:start -->
 Version 1 · Proposed 2026-11-28 by Alfio Caprino · Accepted 2026-11-28
 <!-- adr-header:end -->
+
+## Amendment 2026-11-29: agy opens a database it did not write
+
+Decision 2's question is answered for the format: agy 1.5.19 listed and continued, with its
+history, a conversation database written from scratch
+([verification](../verification/2026-11-29-agy-writer-question.md)). The writer is built next;
+the condition to register it stands: a database **mukade** wrote must be listed and opened by agy.
 
 ## Context and Problem Statement
 
