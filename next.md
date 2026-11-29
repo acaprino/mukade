@@ -13,8 +13,8 @@ Its step numbers are in brackets below.
 - Map agy's argument names (`CommandLine`, `AbsolutePath`) so its tool calls hop as calls.
 - `run_command` reads as Bash; on Windows agy may run PowerShell **[U]**.
 - A canceled planner response reads as completed, so `--interrupted drop` keeps it (no capture) **[U]**.
-- In a real terminal: the folder `agy -i` (handoff) works in after its folder-trust question,
-  `agy --conversation <id>`, and how the window approves mukade's chat tools **[U]**.
+- In a real terminal: `agy --conversation <id>`, and how the window approves mukade's chat tools
+  **[U]**.
 - A conversation with several workspace folders lists the first by name (agy runs commands there).
 - agy keeps probes in `cache/last_conversations.json` after `agy conversations clean`.
 

@@ -49,8 +49,12 @@ in print mode agy denies a tool that needs approval and goes on.
 
 `agy -i "Reply with exactly: HANDOFF-OK"`, run without a terminal: a conversation appeared whose
 first message was that prompt, answered `HANDOFF-OK`; the process stayed up until stopped. It
-recorded **no workspace folder**; whether that is the folder-trust question of a real terminal is
-**[U]**.
+recorded **no workspace folder**.
+
+The owner then ran `agy -i "Reply with OK"` in a real terminal (1.5.20), from the home folder: it
+answered, the conversation records that folder, and agy added it to `trustedWorkspaces` in
+`~/.gemini/antigravity-cli/settings.json`, a file that was not there before. So the missing folder
+above came from running without a terminal. A project folder was not tried.
 
 ## Cleanup
 
