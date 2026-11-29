@@ -38,12 +38,13 @@ superseded_by: null
 changes:
   - 2026-11-29: amendment: agy opens a database written from scratch; the writer is feasible.
   - 2026-11-29: agy 1.5.20 continued a conversation mukade wrote; Antigravity is a destination.
+  - 2026-11-29: both amendments accepted by the owner; decision 1 is superseded by them.
 ---
 
 # ADR-0006: Antigravity CLI enters as a source; its writer waits for agy to open what mukade wrote
 
 <!-- adr-header:start -->
-Version 1 · Proposed 2026-11-28 by Alfio Caprino · Accepted 2026-11-28
+Version 1 · Proposed 2026-11-28 by Alfio Caprino · Accepted 2026-11-28 · Amendments accepted 2026-11-29
 <!-- adr-header:end -->
 
 ## Amendment 2026-11-29: agy opens a database it did not write
