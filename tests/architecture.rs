@@ -33,6 +33,7 @@ const ADAPTER_FILES: &[&str] = &[
     "src/reader/hermes.rs",
     "src/reader/deepseek_harness.rs",
     "src/reader/antigravity.rs",
+    "src/writer/antigravity.rs",
     "src/writer/claude_code.rs",
     "src/writer/codex.rs",
     "src/writer/deepseek_harness.rs",
