@@ -476,6 +476,8 @@ pub struct Kit {
     pub exe: PathBuf,
     /// A private folder for this harness's launch files.
     pub folder: PathBuf,
+    /// The folder the instance is started in.
+    pub project: PathBuf,
     /// The running service, for the harness's MCP entry.
     pub server: super::connect::Server,
     /// Seconds the stop hook is given: the listening time plus a margin.

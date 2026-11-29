@@ -18,10 +18,10 @@ Evidence: **[V]** = observed on this machine; **[P]** = pond's agy adapter and f
 | **Write** | ✅ a new database per hop (ADR-0006); tools travel as text; no model, no reasoning of its own, no image |
 | **Hop as source** | ✅ into all six; agy's argument names are not mapped, so its tool calls travel as text |
 | **Hop as destination** | ⚠️ `--dest-id` is a UUID the store does not hold; `--dest-path`, `--dest-agent`, `--metadata-file` and `--compaction native` are refused |
-| **Resume** | ✅ `agy --conversation <id>`; a headless one (`--resume-prompt`) reads agy's JSON reply and fails if the `conversation_id` differs |
-| **Handoff** | ✅ `agy -i <prompt>` |
+| **Resume** | ✅ headless; ⚠️ `agy --conversation <id>` in its window not run **[U]**; a headless one (`--resume-prompt`) reads agy's JSON reply and fails if the `conversation_id` differs |
+| **Handoff** | ⚠️ `agy -i <prompt>`, from agy's help: not run **[U]** |
 | **Summary by its own model** | ❌ refused: `agy -p` always records a conversation |
-| **Chat member** | ✅ `mukade chat launch antigravity` (a plugin added with `--add-dir`), a live room on 1.5.20 ([record](../verification/2026-11-29-agy-chat-live.md)); ⚠️ `chat connect antigravity` not run against the real file |
+| **Chat member** | ✅ `mukade chat launch antigravity` (hooks in the project's `.agents/hooks.json`); ⚠️ the room's tools need `chat connect antigravity`, only dry-run against the real file |
 | **mukade name** | `antigravity` |
 
 ## Quick start
@@ -72,14 +72,15 @@ What agy needs to continue a database, and what it adds itself:
 
 ## Hooks (chat)
 
-agy reads `hooks.json` from a plugin in an added workspace folder
-(`<folder>/.agents/plugins/<name>/`), runs each command with the folder's `.agents` parent, passes
-the environment through, and takes camelCase JSON **[V][D]**: `SessionStart` and `PreInvocation`
+mukade adds its hooks to the project's `.agents/hooks.json` under the name `mukade`, beside the
+project's own; outside a room they do nothing. agy runs each command from that folder, passes the
+environment through, and takes camelCase JSON **[V][D]**: `SessionStart` and `PreInvocation`
 answer `{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}`, `Stop` answers
-`{"decision": "continue", "reason": "..."}`; an empty answer is accepted. A plugin's
-`mcp_config.json` with `url` and `headers` connects **[V]**.
+`{"decision": "continue", "reason": "..."}`; an empty answer is accepted.
 
 - agy has no prompt hook: mukade delivers at `PreInvocation`, before every model call.
-- The launch folder is part of agy's workspace, so the model can read the plugin's files,
-  the shared agent credential among them.
+- No folder is added to agy's workspace: agy runs its commands in the first of its workspace
+  folders **by name**, so an added one can take the project's place
+  ([record](../verification/2026-11-29-agy-hooks.md#workspace-order)).
+- The MCP entry is `chat connect antigravity`'s, in the user file: no credential goes into a project.
 - Observing an agy member needs `MUKADE_AGY_HOME` set where the chat service starts.

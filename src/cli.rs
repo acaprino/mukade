@@ -62,7 +62,7 @@ writes a note (from the template handoff-prompts/continue.md beside the executab
 mukade-data/handoffs/, prints the note, a blank line, `note: <path>`, then the command that starts
 <dest-harness> with a first prompt that points at the note, as one JSON array. With `--run` it runs
 that command in the session's folder and exits with its status. Only a destination whose command is
-verified can be started (claude_code, codex, antigravity).
+verified can be started (claude_code, codex; antigravity's `agy -i` is taken from its help).
 
 `dump --clip <bytes>` never refuses a session for its size. Every string longer than <bytes> (at
 least 1024) is cut to a prefix, and the document is printed with a `clipped` key that says what was

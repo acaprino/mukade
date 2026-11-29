@@ -1,4 +1,4 @@
-//! The Antigravity CLI reader (`agy` 1.2.0 to 1.5.19: conversation databases of schema 1).
+//! The Antigravity CLI reader (`agy` 1.2.0 to 1.5.20: conversation databases of schema 1).
 //!
 //! Facts this reader depends on (docs/superpowers/specs/2026-11-28-antigravity-cli-design.md):
 //!
@@ -180,7 +180,7 @@ fn open_checked(path: &Path) -> Result<Connection> {
     if version != SCHEMA_VERSION {
         bail!(
             "{} is an Antigravity conversation database of schema {version}; mukade reads schema \
-             {SCHEMA_VERSION} (agy 1.2.0 to 1.5.19)",
+             {SCHEMA_VERSION} (agy 1.2.0 to 1.5.20)",
             path.display()
         );
     }
@@ -730,7 +730,6 @@ fn read_conversation(path: &Path) -> Result<Session> {
         _ => None,
     });
     let title = titles(store_of(path)).remove(&id).or(first_prompt);
-    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
     Ok(Session {
         meta: Meta {
             harness: HarnessId::Antigravity,
@@ -745,7 +744,8 @@ fn read_conversation(path: &Path) -> Result<Session> {
             parent,
             parent_kind,
             source_path: Some(path.to_string_lossy().into_owned()),
-            source_sha256: Some(crate::sha256::sha256_hex(&bytes)),
+            // None: the fingerprint is taken of the records read, the WAL's included.
+            source_sha256: None,
         },
         entries,
         branches: Vec::new(),

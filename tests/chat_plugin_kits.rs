@@ -22,6 +22,7 @@ fn scratch(tag: &str) -> PathBuf {
 fn kit(folder: PathBuf, exe: PathBuf, server: mukade::chat::connect::Server, args: &[&str]) -> Kit {
     Kit {
         exe,
+        project: folder.join("project"),
         folder,
         server,
         stop_timeout: adapter::STOP_HOOK_TIMEOUT,
@@ -83,45 +84,45 @@ fn opencode_and_pi_read_the_hook_answers_in_the_plugin_format() {
     }
 }
 
-/// agy: a plugin in the launch folder, added with `--add-dir`; its hooks' input and output are
-/// agy's own (checked on 1.5.19), and nothing of the user's is written.
+/// agy: its hooks join the project's own `.agents/hooks.json`, with no credential, and nothing
+/// is added to its workspace. Its hooks' input and output are agy's own (checked on 1.5.19).
 #[test]
-fn the_antigravity_kit_is_a_plugin_of_the_launch_folder() {
-    let folder = scratch("antigravity").join("launch");
-    let exe = PathBuf::from("/opt/mukade/mukade");
-    let adapter = mukade::harnesses::get(HarnessId::Antigravity);
-    let command = adapter
-        .chat_launch(&kit(folder.clone(), exe, server("s3cr3t"), &["-i", "hi"]))
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        args_of(&command),
-        [
-            "--add-dir".to_string(),
-            folder.to_string_lossy().into_owned(),
-            "-i".into(),
-            "hi".into()
-        ]
+fn the_antigravity_hooks_join_the_projects_own() {
+    let scratch = scratch("antigravity");
+    let launch = kit(
+        scratch.join("launch"),
+        PathBuf::from("/opt/mukade/mukade"),
+        server("s3cr3t"),
+        &["-i", "hi"],
     );
-    let plugin = folder.join(".agents").join("plugins").join("mukade");
-    let read = |name: &str| -> Value {
-        serde_json::from_str(&std::fs::read_to_string(plugin.join(name)).unwrap()).unwrap()
-    };
-    assert_eq!(read("plugin.json")["name"], "mukade");
-    let hooks = &read("hooks.json")["mukade"];
+    let file = launch.project.join(".agents").join("hooks.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, r#"{"lint": {"Stop": [{"command": "lint"}]}}"#).unwrap();
+    let adapter = mukade::harnesses::get(HarnessId::Antigravity);
+    let command = adapter.chat_launch(&launch).unwrap().unwrap();
+    assert_eq!(args_of(&command), ["-i", "hi"]);
+    let read =
+        || -> Value { serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap() };
+    let hooks = read();
+    assert_eq!(hooks["lint"]["Stop"][0]["command"], "lint");
     for (event, word) in [
         ("SessionStart", "session-start"),
         ("PreInvocation", "prompt"),
         ("Stop", "stop"),
     ] {
         assert_eq!(
-            hooks[event][0]["command"],
+            hooks["mukade"][event][0]["command"],
             format!("\"/opt/mukade/mukade\" chat hook antigravity {word}")
         );
     }
-    let mcp = &read("mcp_config.json")["mcpServers"]["mukade"];
-    assert_eq!(mcp["url"], "http://127.0.0.1:4000/mcp");
-    assert!(mcp["headers"].to_string().contains("s3cr3t"));
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("s3cr3t"));
+    // A second launch changes nothing more.
+    adapter.chat_launch(&launch).unwrap().unwrap();
+    assert_eq!(read(), hooks);
+    // A file that is not JSON is refused and left as it is.
+    std::fs::write(&file, "// mine\n{}").unwrap();
+    assert!(adapter.chat_launch(&launch).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "// mine\n{}");
 
     let answer = |event, delivery: &Delivery| -> Value {
         serde_json::from_str(&adapter.chat_hook_output(event, delivery).unwrap()).unwrap()

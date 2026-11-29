@@ -109,7 +109,8 @@ fn a_conversation_reads_as_its_prompts_and_answers() {
         session.meta.title
     );
     assert!(session.meta.parent.is_none() && session.meta.parent_kind.is_none());
-    assert!(session.meta.source_sha256.is_some());
+    // The fingerprint is of the records, not of the database file: a WAL step counts.
+    assert!(session.meta.source_sha256.is_none());
 
     // The prompt, four calls each answered by its result, the closing answer.
     assert_eq!(

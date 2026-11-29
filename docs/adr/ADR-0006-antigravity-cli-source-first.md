@@ -11,6 +11,7 @@ scope:
     - src/roots.rs
     - src/protobuf.rs
     - src/reader/antigravity.rs
+    - src/writer/antigravity.rs
     - src/harnesses/antigravity.rs
     - src/detect/antigravity.rs
   modules:

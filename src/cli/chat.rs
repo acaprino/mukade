@@ -836,6 +836,8 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
             .join("adapters")
             .join(launch.harness.as_str())
             .join(format!("launch-{}", uuid::Uuid::new_v4().simple())),
+        project: std::env::current_dir()
+            .map_err(|_| failed("transport_failure", "the current folder cannot be found"))?,
         server: crate::chat::connect::Server {
             endpoint: config.endpoint,
             token: config.token,
@@ -892,6 +894,7 @@ fn run_trust(harness: crate::HarnessId, dry_run: bool) -> Result<Value, ChatErro
         exe: std::env::current_exe()
             .map_err(|_| failed("transport_failure", "the mukade executable cannot be found"))?,
         folder: PathBuf::new(),
+        project: PathBuf::new(),
         // Only the hooks matter here; the MCP entry is not part of what is trusted.
         server: crate::chat::connect::Server {
             endpoint: String::new(),

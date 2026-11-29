@@ -425,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn the_destinations_are_the_harnesses_with_a_verified_start_command() {
+    fn the_destinations_are_the_harnesses_with_a_start_command() {
         assert_eq!(
             destinations(),
             vec![

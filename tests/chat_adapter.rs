@@ -519,6 +519,7 @@ fn the_claude_code_kit_is_a_plugin_whose_hooks_call_mukade() {
     let kit = adapter::Kit {
         exe: PathBuf::from(r"C:\Program Files\mukade\mukade.exe"),
         folder: folder.clone(),
+        project: folder.clone(),
         server: mukade::chat::connect::Server {
             endpoint: "http://127.0.0.1:4000/mcp".into(),
             token: "t0k3n".into(),
@@ -635,6 +636,7 @@ fn the_codex_launch_is_configuration_overrides_and_keeps_the_credential_off_the_
     let kit = adapter::Kit {
         exe: PathBuf::from(r"C:\Program Files\it's\mukade.exe"),
         folder: scratch("codex-kit").join("launch"),
+        project: PathBuf::new(),
         server: mukade::chat::connect::Server {
             endpoint: "http://127.0.0.1:4000/mcp".into(),
             token: "s3cr3t-t0k3n".into(),

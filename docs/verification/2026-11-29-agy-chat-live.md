@@ -25,6 +25,9 @@ The message was sent while the member listened at the end of its first turn.
 - Exit 0. Nothing was written in the launch folder's working directory, and
   `~/.gemini/config/mcp_config.json` was unchanged.
 
+This run used the launch kit as it was then (a plugin added with `--add-dir`), since replaced
+([workspace order](2026-11-29-agy-hooks.md#workspace-order)).
+
 ## Cleanup
 
 `agy conversations clean <id>`, its `brain/<id>/` removed, agy's summary cache put back from the

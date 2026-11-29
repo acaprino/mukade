@@ -8,6 +8,17 @@ Its step numbers are in brackets below.
 
 ---
 
+## Open from Antigravity CLI (2026-11-29)
+
+- Map agy's argument names (`CommandLine`, `AbsolutePath`) so its tool calls hop as calls.
+- `run_command` reads as Bash; on Windows agy may run PowerShell **[U]**.
+- A canceled planner response reads as completed, so `--interrupted drop` keeps it (no capture) **[U]**.
+- `agy -i` (handoff) and `agy --conversation <id>` in its window were never run **[U]**.
+- `chat connect antigravity` was only dry-run against the real file; an agy member calling the
+  room's tools was never exercised **[U]**.
+- A conversation with several workspace folders lists the first by name (agy runs commands there).
+- agy keeps probes in `cache/last_conversations.json` after `agy conversations clean`.
+
 ## ✅ Done on 2026-11-28
 
 | what | before | now |

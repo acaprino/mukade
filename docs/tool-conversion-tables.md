@@ -323,6 +323,12 @@ Keys outside these are not written: a call carrying one is text form, because dr
 what the call did (`Destination::accepted_keys`). An image in a result is not carried (dsh keeps a
 reference into its attachment store).
 
+### 4.6 Antigravity CLI
+
+As a source, `run_command` reads as Bash, `view_file` as Read and `invoke_subagent` as Agent
+(`CanonicalTool::from_agy`, agy 1.2.0 names). Their arguments (`CommandLine`, `AbsolutePath`) are
+not mapped yet, so every agy call hops as text. As a destination, every call is text form.
+
 ## 5. Reading Codex Desktop "code mode" (`exec`)
 
 [V: census] Codex Desktop rollouts (`originator: codex_work_desktop`) hold almost every call as

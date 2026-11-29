@@ -87,9 +87,11 @@ impl Harness for Antigravity {
         Some(value.to_string())
     }
 
-    /// agy with a plugin of the launch folder, added to the workspace (`agy --add-dir`): its hooks
-    /// call `mukade chat hook` and its MCP entry names the running service. Nothing of the user's
-    /// or of the project's is written.
+    /// agy with its hooks in the project's own `.agents/hooks.json`, beside the project's, under
+    /// mukade's name: they call `mukade chat hook` and do nothing outside a room. agy runs its
+    /// commands in the first of its workspace folders by name, so no folder of mukade's is added
+    /// to them. The MCP entry is the user's own (`mukade chat connect antigravity`): a
+    /// credential never goes into a project.
     #[cfg(feature = "chat")]
     fn chat_launch(
         &self,
@@ -100,29 +102,22 @@ impl Harness for Antigravity {
                 "command": kit.hook_command("antigravity", event)}])
         };
         // agy has no hook at a prompt: it runs `PreInvocation` before every model call.
-        let hooks = serde_json::json!({"mukade": {
-            "SessionStart": hook("session-start", 30),
-            "PreInvocation": hook("prompt", 30),
-            "Stop": hook("stop", kit.stop_timeout),
-        }});
-        let mcp = serde_json::json!({"mcpServers": {"mukade": {
-            "url": kit.server.endpoint, "headers": kit.server.headers()}}});
-        let plugin = ".agents/plugins/mukade";
-        kit.write(
-            &format!("{plugin}/plugin.json"),
-            serde_json::json!({"name": "mukade"}).to_string().as_bytes(),
+        let file = add_hooks(
+            &kit.project,
+            serde_json::json!({
+                "SessionStart": hook("session-start", 30),
+                "PreInvocation": hook("prompt", 30),
+                "Stop": hook("stop", kit.stop_timeout),
+            }),
         )?;
-        kit.write(
-            &format!("{plugin}/hooks.json"),
-            hooks.to_string().as_bytes(),
-        )?;
-        kit.write(
-            &format!("{plugin}/mcp_config.json"),
-            mcp.to_string().as_bytes(),
-        )?;
+        eprintln!(
+            "mukade: agy's hooks are in {}; for the room's tools run `mukade chat connect \
+             antigravity` (again when the service's address changes)",
+            file.display()
+        );
         let exe = crate::exe::resolve(self.id(), None);
         let mut command = std::process::Command::new(crate::exe::spawnable(&exe));
-        command.arg("--add-dir").arg(&kit.folder).args(&kit.args);
+        command.args(&kit.args);
         Ok(Some(command))
     }
 
@@ -164,6 +159,42 @@ impl Harness for Antigravity {
     ) -> Result<Reply, String> {
         Err("Antigravity CLI has no summary run".into())
     }
+}
+
+/// Put mukade's hooks into `project`'s `.agents/hooks.json` under the name `mukade`, keeping the
+/// file's other hooks. A file that is not a JSON object is refused and left as it is.
+#[cfg(feature = "chat")]
+fn add_hooks(project: &Path, hooks: Value) -> Result<PathBuf, crate::bus::ChatError> {
+    let folder = project.join(".agents");
+    let file = folder.join("hooks.json");
+    let failed = |message: String| crate::bus::ChatError {
+        code: "storage_failure".into(),
+        message,
+        retryable: false,
+        ack_batch_id: None,
+    };
+    let mut all = match std::fs::read_to_string(&file) {
+        Ok(text) if text.trim().is_empty() => serde_json::Map::new(),
+        Ok(text) => serde_json::from_str(&text).map_err(|error| {
+            failed(format!(
+                "{} is not a JSON object ({error}): mukade adds its hooks there and leaves it \
+                 as it is",
+                file.display()
+            ))
+        })?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(error) => return Err(failed(format!("read {}: {error}", file.display()))),
+    };
+    all.insert("mukade".into(), hooks);
+    let text = format!("{:#}\n", Value::Object(all));
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(&folder)?;
+        let temporary = file.with_extension("json.mukade-tmp");
+        std::fs::write(&temporary, &text)?;
+        std::fs::rename(&temporary, &file)
+    };
+    write().map_err(|error| failed(format!("write {}: {error}", file.display())))?;
+    Ok(file)
 }
 
 impl Destination for Antigravity {
