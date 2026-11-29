@@ -28,6 +28,11 @@ The message was sent while the member listened at the end of its first turn.
 This run used the launch kit as it was then (a plugin added with `--add-dir`), since replaced
 ([workspace order](2026-11-29-agy-hooks.md#workspace-order)).
 
+**Run again with the hooks in the project** (Verify run 46259465221, commit `6b76802`, same
+commands): the same result, `READY antigravity-1` then `TANGERINE`. The project's
+`.agents/hooks.json` already held a hook of another name: it was kept, the `mukade` entry was
+added beside it, and the file held no credential.
+
 ## Cleanup
 
 `agy conversations clean <id>`, its `brain/<id>/` removed, agy's summary cache put back from the
