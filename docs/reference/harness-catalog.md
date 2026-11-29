@@ -139,6 +139,7 @@ fall back to them when the store variable is unset or empty; other commands use 
 | `src/exe.rs` `resolve()` | `binary.name`, `binary.locations` for the running platform (`src/catalog.rs` `binary_candidates()`) |
 | `src/detect/engine.rs` `engine_beside_store()` (`mukade scan`, `--dest-root`) | `binary.beside_store` |
 | `mukade harnesses` (`src/cli.rs` `print_harnesses()`) | `display`, `binary.flag`/`binary.env` (labels), `store.env`, `store.default`, `store.layout`, `config`, `lineage` |
+| `mukade harnesses --json` (`src/cli.rs` `harnesses_json()`) | `display`, `config` |
 | OpenCode's MCP target and global configuration file (`src/harnesses/opencode.rs` `chat_mcp_target()`, `global_config_files()`) | `config.default` |
 | writers' receipts (`src/catalog.rs` `resume()`) | `resume` |
 | `mukade handoff`, the desktop app's Start in… (`src/handoff.rs` `destinations()`, `src/catalog.rs` `interactive_start()`) | `interactive_start`: a harness is a handoff destination when it has one |

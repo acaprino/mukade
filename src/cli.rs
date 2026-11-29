@@ -29,7 +29,7 @@ use serde_json::json;
 use std::io::Write;
 
 pub const USAGE: &str = "\
-mukade harnesses
+mukade harnesses [[<harness>] --json]
 mukade list  <harness> [options]
 mukade intents
 mukade dump  <harness> <session-id> [options]
@@ -48,6 +48,11 @@ mukade chat  start|status|stop|<operation> [options]    (mukade chat --help)
 `harnesses` lists every supported harness with the executable and store mukade finds on this
 machine, its version, session/fork counts and lineage support. Store reads are read-only; discovered
 executables are asked for `--version`.
+
+`harnesses --json` is the form for a program: one JSON object with each harness's name, the
+executable mukade finds (null when there is none), its version and its configuration folder, for
+every harness or for the one named. It opens no store; a version is asked for once per executable
+file and kept in mukade's cache.
 
 `overview` prints the listing's row for one session (the keys of a `list` row) read from the two
 ends of its file, never its conversation: its cost does not grow with the session. The id is the
@@ -165,6 +170,7 @@ options:
   --dest-root <dir>        hop: the destination's store or installation folder
   --depth <n>              scan: how many folder levels to descend (default 8)
   --json                   work: print the work as one JSON object
+                           harnesses: print the harnesses as one JSON object
   --run                    handoff: run the command in the session's folder
   --claude-exe <path>      the claude binary to spawn
   --codex-exe <path>       the codex binary to spawn
@@ -319,8 +325,8 @@ pub fn run(args: &[String]) -> Result<()> {
     if flags.archived.is_some() && command != "list" {
         anyhow::bail!("--archived is supported only by list");
     }
-    if flags.json && command != "work" {
-        anyhow::bail!("--json is supported only by work");
+    if flags.json && !matches!(command.as_str(), "work" | "harnesses") {
+        anyhow::bail!("--json is supported only by work and harnesses");
     }
     if flags.run && command != "handoff" {
         anyhow::bail!("--run is supported only by handoff");
@@ -429,9 +435,25 @@ pub fn run(args: &[String]) -> Result<()> {
         crate::writer::opencode::validate_agent(agent)?;
     }
     if command == "harnesses" {
-        no_more(&positional, 0)?;
-        anyhow::ensure!(flags == Flags::default(), "harnesses takes no options");
-        print_harnesses()?;
+        anyhow::ensure!(
+            flags
+                == Flags {
+                    json: flags.json,
+                    ..Flags::default()
+                },
+            "harnesses takes no options but --json"
+        );
+        if flags.json {
+            no_more(&positional, 1)?;
+            let only = positional
+                .first()
+                .map(|name| name.parse::<HarnessId>())
+                .transpose()?;
+            println!("{}", serde_json::to_string_pretty(&harnesses_json(only))?);
+        } else {
+            no_more(&positional, 0)?;
+            print_harnesses()?;
+        }
         return Ok(());
     }
     if flags.depth.is_some() && command != "scan" {
@@ -1145,6 +1167,48 @@ fn print_harnesses() -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// What `harnesses --json` prints: every harness, or the one named. No store is opened, and each
+/// version is asked for at most once per executable file ([`crate::exe::version_of`]), in parallel.
+fn harnesses_json(only: Option<HarnessId>) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = std::thread::scope(|scope| {
+        let probes: Vec<_> = HarnessId::ALL
+            .into_iter()
+            .filter(|harness| only.is_none_or(|only| only == *harness))
+            .map(|harness| scope.spawn(move || harness_json(harness)))
+            .collect();
+        probes
+            .into_iter()
+            .map(|probe| probe.join().expect("a probe does not panic"))
+            .collect()
+    });
+    json!({ "schema": "mukade.harnesses/1", "harnesses": rows })
+}
+
+fn harness_json(harness: HarnessId) -> serde_json::Value {
+    use crate::exe::Source;
+    let (binary, source) = crate::exe::resolve_source(harness, None);
+    let source = match source {
+        Source::Override => Some("override"),
+        Source::Env => Some("environment"),
+        Source::Path => Some("path"),
+        Source::WellKnown => Some("catalog"),
+        // The plain command name is what a spawn would try, not an executable that was found.
+        Source::Name => None,
+    };
+    let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+    let default =
+        crate::catalog::config_default_with(harness, &crate::catalog::Vars::from_env()).map(text);
+    json!({
+        "harness": harness.as_str(),
+        "name": crate::catalog::entry(harness).display,
+        "executable": source.map(|source| json!({ "path": binary, "source": source })),
+        "version": source.and_then(|_| crate::exe::version_of(&binary)),
+        "config": crate::catalog::config_root(harness).map(|(path, source)| {
+            json!({ "path": text(path), "source": source, "default": default })
+        }),
+    })
 }
 
 /// Hand back a written session: its receipt on stdout first, so a caller always learns what was
