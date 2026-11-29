@@ -13,8 +13,7 @@ const installations: Installation[] = [
   { key: 'pi', harness: 'pi', label: 'Pi', scanned: false, destination: true, count: 0 },
   { key: 'hermes', harness: 'hermes', label: 'Hermes', scanned: false, destination: true, count: 0, error: 'state.db: database is locked' },
   { key: 'deepseek_harness', harness: 'deepseek_harness', label: 'DeepSeek Harness', scanned: false, destination: true, count: 0 },
-  // A source only: mukade reads its conversations and writes none.
-  { key: 'antigravity', harness: 'antigravity', label: 'Antigravity CLI', scanned: false, destination: false, count: 0 },
+  { key: 'antigravity', harness: 'antigravity', label: 'Antigravity CLI', scanned: false, destination: true, count: 0 },
 ];
 const JANURA: Installation = {
   key: 'opencode@D:\\apps\\JanuraCode\\data\\share\\opencode\\opencode.db', harness: 'opencode', label: 'OpenCode · JanuraCode',
@@ -384,7 +383,7 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       id: item.harness, display: item.label, status: i === 4 ? 'missing' : 'installed', source: i === 1 ? 'the catalog\'s location' : 'PATH',
       binary: i === 4 ? undefined : `C:\\Users\\me\\AppData\\Roaming\\npm\\${item.harness}.cmd`, version: i === 4 ? undefined : `1.${i}.0`,
       store: `C:\\Users\\me\\.${item.harness}`, store_exists: i !== 4, binary_env: `MUKADE_${item.harness.toUpperCase()}_EXE`, store_env: `${item.harness.toUpperCase()}_HOME`,
-      destination: item.destination,
+      destination: true,
       install_command: item.harness === 'hermes' ? undefined : item.harness === 'antigravity' ? 'winget install Google.AntigravityCLI' : `npm install -g ${item.harness}`,
       sandbox_package: item.harness === 'hermes' || item.harness === 'antigravity' ? undefined : `@example/${item.harness}`,
     })), 300);

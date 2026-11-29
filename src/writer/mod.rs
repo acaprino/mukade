@@ -1,6 +1,7 @@
 //! Writers: [`Session`] â†’ a new native session in a destination's store
 //! (docs/session-interchange-spec.md Â§1.2, Â§8.2).
 
+pub mod antigravity;
 pub mod claude_code;
 pub mod codex;
 pub mod deepseek_harness;

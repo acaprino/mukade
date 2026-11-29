@@ -233,7 +233,7 @@
         "fields": ["parent_references", "trajectory_metadata.parent_conversation_id"],
         "note": "a fork names the conversation and step it was forked at in parent_references; a subagent names its parent in its trajectory metadata"
       },
-      "resume": ["{exe}", "--conversation", "{id}", "-p"],
+      "resume": ["{exe}", "--conversation", "{id}", "--output-format", "json", "-p"],
       "interactive_resume": ["{exe}", "--conversation", "{id}"],
       "interactive_start": ["{exe}", "-i", "{prompt}"]
     }

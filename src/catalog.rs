@@ -601,7 +601,7 @@ mod tests {
         // `-p` takes the prompt as its value (agy 1.5.19), so it comes last.
         assert_eq!(
             resume(HarnessId::Antigravity, "agy", "abc", None)[1..],
-            ["--conversation", "abc", "-p"]
+            ["--conversation", "abc", "--output-format", "json", "-p"]
         );
     }
 

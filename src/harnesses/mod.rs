@@ -358,6 +358,12 @@ pub trait Destination: Send + Sync {
         false
     }
 
+    /// The reply of a resume prompt run in the session `id`, from what the run printed, once it
+    /// shows it continued that session. By default the run's output is the reply.
+    fn resume_reply(&self, output: String, _id: &str) -> Result<String, String> {
+        Ok(output)
+    }
+
     /// An image as a tool result of this destination carries it.
     fn image_in_result(&self, image: &Image) -> Value;
 

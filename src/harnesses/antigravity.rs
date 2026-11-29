@@ -1,13 +1,15 @@
 //! Antigravity CLI (`agy`): one SQLite database per conversation under
-//! `~/.gemini/antigravity-cli/conversations`. A source only for now (ADR-0006): mukade reads its
-//! conversations and writes none.
+//! `~/.gemini/antigravity-cli/conversations`. A source, and a destination whose tool calls travel
+//! as text (ADR-0006).
 
-use super::{Harness, StoreStats};
+use super::{Destination, Harness, InterchangeDocument, StoreStats};
 use crate::hop::HopError;
-use crate::model::{HarnessId, Session};
+use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
 use crate::reader::Reader;
 use crate::roots::StoreRoots;
 use crate::summary::{Reply, SummarizeOpts, SummaryCommand};
+use crate::tools::{Shell, ToolSet, Translation};
+use crate::writer::{WriteOpts, Writer, media::Image};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -32,6 +34,10 @@ impl Harness for Antigravity {
 
     fn reader(&self) -> &'static dyn Reader {
         &crate::reader::antigravity::Antigravity
+    }
+
+    fn destination(&self) -> Option<&dyn Destination> {
+        Some(self)
     }
 
     fn read_file(&self, path: &Path) -> anyhow::Result<Session> {
@@ -75,5 +81,112 @@ impl Harness for Antigravity {
         _output_file: Option<&str>,
     ) -> Result<Reply, String> {
         Err("Antigravity CLI has no summary run".into())
+    }
+}
+
+impl Destination for Antigravity {
+    fn writer(&self) -> &'static dyn Writer {
+        &crate::writer::antigravity::Antigravity
+    }
+
+    /// agy speaks to its own provider; no other harness's payload fits it.
+    fn protocol(&self) -> Option<Protocol> {
+        None
+    }
+
+    fn payload_has_place(&self, _opaque: &Opaque) -> bool {
+        false
+    }
+
+    /// A new conversation only: agy names its files by their id, so no path is reserved, and an id
+    /// the store already holds is refused. Native compaction is not shown to work.
+    fn validate_write(&self, opts: &WriteOpts) -> anyhow::Result<()> {
+        if opts.dest_path.is_some() {
+            anyhow::bail!(
+                "--dest-path is not supported toward Antigravity: agy names a conversation file \
+                 by its id"
+            );
+        }
+        if opts.dest_agent.is_some() || opts.metadata.is_some() {
+            anyhow::bail!(
+                "--dest-agent and --metadata-file are supported only for an OpenCode destination"
+            );
+        }
+        if opts.native_budget.is_some() {
+            anyhow::bail!("--compaction native is not supported toward Antigravity");
+        }
+        if let Some(id) = opts.dest_id.as_deref() {
+            uuid::Uuid::parse_str(id)
+                .map_err(|_| anyhow::anyhow!("invalid destination session ID"))?;
+            let taken = opts.roots.agy_conversations().is_some_and(|dir| {
+                ["db", "pb"]
+                    .iter()
+                    .any(|extension| dir.join(format!("{id}.{extension}")).exists())
+            });
+            anyhow::ensure!(!taken, "Antigravity already has a conversation {id}");
+        }
+        Ok(())
+    }
+
+    fn interchange_document(&self) -> Option<&'static dyn InterchangeDocument> {
+        None
+    }
+
+    fn offered(&self) -> ToolSet {
+        ToolSet { names: &[] }
+    }
+
+    fn translate(
+        &self,
+        _canonical: &CanonicalTool,
+        _source_name: &str,
+        _input: &Value,
+        _dest_shell: Option<Shell>,
+    ) -> Translation {
+        Translation::Text {
+            why: "tool calls travel into Antigravity as text",
+        }
+    }
+
+    fn image_in_result(&self, _image: &Image) -> Value {
+        Value::Null
+    }
+
+    fn flattens_result_blocks(&self) -> bool {
+        true
+    }
+
+    /// agy runs a new conversation for an id it does not know and still exits 0: the reply's
+    /// `conversation_id` has to be the one asked for.
+    fn resume_reply(&self, output: String, id: &str) -> Result<String, String> {
+        let reply: Value = serde_json::from_str(&output)
+            .map_err(|error| format!("agy did not print its JSON reply ({error}): {output}"))?;
+        let continued = reply["conversation_id"].as_str().unwrap_or_default();
+        if continued != id {
+            return Err(format!(
+                "agy answered in conversation {continued:?}, not {id}: it starts a new one for an \
+                 id it does not find in ~/.gemini/antigravity-cli"
+            ));
+        }
+        Ok(reply["response"]
+            .as_str()
+            .map_or_else(|| output.clone(), |text| text.trim_end().to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_resume_that_answers_in_another_conversation_is_an_error() {
+        let reply = r#"{"conversation_id":"a","status":"SUCCESS","response":"PLUM\n"}"#;
+        assert_eq!(
+            Antigravity.resume_reply(reply.into(), "a"),
+            Ok("PLUM".to_string())
+        );
+        let other = Antigravity.resume_reply(reply.into(), "b").unwrap_err();
+        assert!(other.contains("not b"), "{other}");
+        assert!(Antigravity.resume_reply("hello".into(), "a").is_err());
     }
 }

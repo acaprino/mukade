@@ -714,20 +714,6 @@ fn the_cli_lists_and_dumps_an_antigravity_conversation() {
     assert!(stdout.contains("antigravity"), "{stdout}");
 }
 
-#[test]
-fn a_hop_into_antigravity_is_refused_before_anything_is_written() {
-    let scratch = support::scratch(HarnessId::Antigravity, "cli-hop-into");
-    let claude = support::stage_fixture(HarnessId::ClaudeCode, &scratch);
-    let (code, stdout, stderr) =
-        support::cli_code(&scratch, &["hop", "claude_code", &claude, "antigravity"]);
-    assert_eq!(code, Some(2), "{stdout}{stderr}");
-    assert!(stderr.contains("source only"), "{stderr}");
-    assert!(
-        !scratch.join("home").join("agy").exists(),
-        "nothing written"
-    );
-}
-
 /// `list --children` names each parent and its kind; `dump --children` nests the subagent under
 /// the conversation that started it, and `hop --children` writes it too.
 #[test]
@@ -952,4 +938,108 @@ fn a_session_is_handed_to_agy_with_its_note_as_first_prompt() {
     assert_eq!(command.len(), 3, "{command:?}");
     assert_eq!(command[..2], ["agy", "-i"]);
     assert!(command[2].contains("handoffs"), "{command:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// the writer
+
+/// A Claude Code session hops into agy and is read back as the same prompts and answers, in the
+/// folder asked for; the same `--dest-id` again is refused and changes nothing.
+#[test]
+fn a_hop_into_antigravity_writes_a_conversation_the_reader_reads_back() {
+    let scratch = support::scratch(HarnessId::Antigravity, "write");
+    let claude = support::stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let work = scratch.join("my work");
+    std::fs::create_dir_all(&work).unwrap();
+    let id = "7d3c0a52-1111-4222-8333-944455556666";
+    let args = [
+        "hop",
+        "claude_code",
+        claude.as_str(),
+        "antigravity",
+        "--cwd",
+        work.to_str().unwrap(),
+        "--dest-id",
+        id,
+    ];
+    let (code, stdout, stderr) = support::cli_code(&scratch, &args);
+    assert_eq!(code, Some(0), "{stderr}");
+    let receipt = assert_clean(&stdout, HarnessId::Antigravity);
+    assert_eq!(receipt["id"], id);
+    assert_eq!(receipt["manifest"]["counts"]["tool_calls"], 0);
+    assert_eq!(
+        receipt["resume"],
+        serde_json::json!(["agy", "--conversation", id, "--output-format", "json", "-p"])
+    );
+    let file = PathBuf::from(receipt["location"].as_str().unwrap());
+    let written = support::read_destination(HarnessId::Antigravity, file.to_str().unwrap());
+    assert_eq!(written.meta.id, id);
+    assert_eq!(
+        written.meta.cwd.as_deref().map(Path::new),
+        Some(work.as_path())
+    );
+    assert_eq!(written.meta.parent, None);
+    let source = support::read_source(HarnessId::ClaudeCode);
+    let said = support::user_texts(&source);
+    let heard = support::user_texts(&written);
+    for prompt in said.iter().filter(|prompt| !prompt.is_empty()) {
+        assert!(heard.contains(prompt), "{prompt:?} not in {heard:#?}");
+    }
+    let answers: String = written
+        .conversation()
+        .filter_map(|entry| match &entry.kind {
+            Kind::Step { text, .. } => Some(text.join("\n")),
+            _ => None,
+        })
+        .collect();
+    for entry in source.conversation() {
+        if let Kind::Step { text, .. } = &entry.kind {
+            for answer in text {
+                assert!(answers.contains(answer.as_str()), "{answer:?}");
+            }
+        }
+    }
+    let listed = antigravity::Antigravity
+        .list(&support::roots(&scratch))
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, id);
+    assert_eq!(listed[0].unreadable, None);
+
+    let before = std::fs::read(&file).unwrap();
+    let (code, stdout, stderr) = support::cli_code(&scratch, &args);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("already has a conversation"), "{stderr}");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+#[test]
+fn what_antigravity_cannot_take_is_refused() {
+    let scratch = support::scratch(HarnessId::Antigravity, "write-refused");
+    let claude = support::stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let outside = scratch.join("outside.db");
+    for (flags, expected, named) in [
+        (
+            vec!["--dest-path", outside.to_str().unwrap()],
+            2,
+            "--dest-path",
+        ),
+        (
+            vec!["--compaction", "native", "--context-window", "100000"],
+            2,
+            "--compaction native",
+        ),
+        (vec!["--dest-agent", "x"], 1, "--dest-agent"),
+        (vec!["--dest-id", "ses_1"], 1, "invalid"),
+    ] {
+        let mut args = vec!["hop", "claude_code", claude.as_str(), "antigravity"];
+        args.extend(flags.iter().copied());
+        let (code, stdout, stderr) = support::cli_code(&scratch, &args);
+        assert_eq!(code, Some(expected), "{flags:?}: {stdout}{stderr}");
+        assert!(stderr.contains(named), "{flags:?}: {stderr}");
+    }
+    assert!(
+        !scratch.join("home").join("agy").exists(),
+        "nothing written"
+    );
 }

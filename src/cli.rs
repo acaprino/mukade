@@ -83,8 +83,8 @@ variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DB` with its `XDG_*`, `P
 `HERMES_HOME`, `DSH_HOME`, `MUKADE_AGY_HOME`). An unset variable means that harness's configured
 store; Claude Code, Codex, Pi, Hermes, DeepSeek Harness and Antigravity CLI need an explicit root.
 `MUKADE_AGY_HOME` is mukade's own: agy has no variable that moves its store
-(`~/.gemini/antigravity-cli`). Antigravity CLI is a source only: mukade reads its conversations and
-writes none.
+(`~/.gemini/antigravity-cli`): set it to that folder for a hop into Antigravity too. Tool calls
+travel into Antigravity as text.
 
 `detect` prints which harness stores a directory holds, with the evidence: session records, Pi's
 models.json, Hermes's state.db, Antigravity's conversation databases or OpenCode's opencode.db

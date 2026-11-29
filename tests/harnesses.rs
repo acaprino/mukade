@@ -70,20 +70,12 @@ fn hermes_deepseek_harness_and_antigravity_are_named_as_users_type_them() {
     );
 }
 
-/// Every registered harness is a destination (Hermes through its own import), except Antigravity
-/// CLI, a source only until agy is shown to open a conversation mukade wrote (ADR-0006). A harness
-/// with no writer is refused before planning, with a reason (exit 2).
+/// Every registered harness is a destination now (Hermes through its own import). A harness with
+/// no writer is refused before planning: `src/harnesses/mod.rs` tests that with a source-only one.
 #[test]
-fn every_registered_harness_but_antigravity_is_a_destination() {
+fn every_registered_harness_is_a_destination() {
     for id in HarnessId::ALL {
-        let refusal = mukade::harnesses::destination(id).err();
-        if id == HarnessId::Antigravity {
-            let refusal = refusal.expect("Antigravity CLI is a source only");
-            assert_eq!(refusal.exit_code(), 2, "{refusal}");
-            assert!(refusal.to_string().contains("source only"), "{refusal}");
-        } else {
-            assert!(refusal.is_none(), "{id}");
-        }
+        assert!(mukade::harnesses::destination(id).is_ok(), "{id}");
     }
 }
 
@@ -458,7 +450,7 @@ fn only_pi_keeps_the_end_of_a_failed_step() {
 }
 
 #[test]
-fn claude_code_codex_deepseek_harness_and_hermes_flatten_result_blocks() {
+fn claude_code_codex_deepseek_harness_hermes_and_antigravity_flatten_result_blocks() {
     for id in destinations() {
         assert_eq!(
             destination(id).flattens_result_blocks(),
@@ -468,6 +460,7 @@ fn claude_code_codex_deepseek_harness_and_hermes_flatten_result_blocks() {
                     | HarnessId::Codex
                     | HarnessId::DeepSeekHarness
                     | HarnessId::Hermes
+                    | HarnessId::Antigravity
             ),
             "{id}"
         );
