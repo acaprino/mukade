@@ -20,7 +20,7 @@ export type ChatViewId = (typeof CHAT_VIEWS)[number];
 /** What the replay steps through: one event a second. */
 const PLAY_MS = 1000;
 
-export const HARNESSES = [['claude_code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi']] as const;
+export const HARNESSES = [['claude_code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['antigravity', 'Antigravity']] as const;
 export const ROLES = [['peer', 'peer'], ['lead', 'lead'], ['worker', 'worker'], ['observer', 'observer']] as const;
 
 /** The window's member in a room: the handle it writes with, kept across restarts. */

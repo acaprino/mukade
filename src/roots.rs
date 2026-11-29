@@ -7,9 +7,9 @@
 use crate::model::HarnessId;
 use std::path::{Path, PathBuf};
 
-/// The store locations of the harnesses. `None` is refused for Claude Code, Codex, Pi, Hermes and
-/// DeepSeek Harness, which have no store to read or write without one; OpenCode then uses the store
-/// its own configuration names.
+/// The store locations of the harnesses. `None` is refused for Claude Code, Codex, Pi, Hermes,
+/// DeepSeek Harness and Antigravity CLI, which have no store to read or write without one; OpenCode
+/// then uses the store its own configuration names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StoreRoots {
     /// Claude Code: `CLAUDE_CONFIG_DIR`; the sessions live under `projects/`.
@@ -24,6 +24,9 @@ pub struct StoreRoots {
     pub hermes_home: Option<PathBuf>,
     /// DeepSeek Harness: `DSH_HOME`; the sessions live under `sessions/`.
     pub dsh_home: Option<PathBuf>,
+    /// Antigravity CLI: `MUKADE_AGY_HOME`, mukade's own variable (agy has none); the
+    /// conversations live under `conversations/`.
+    pub agy_home: Option<PathBuf>,
 }
 
 impl StoreRoots {
@@ -72,6 +75,11 @@ impl StoreRoots {
     /// DeepSeek Harness's `sessions/` directory, the persistence root of every shipped profile.
     pub fn dsh_sessions(&self) -> Option<PathBuf> {
         self.dsh_home.as_deref().map(|d| d.join("sessions"))
+    }
+
+    /// Antigravity CLI's `conversations/` directory, one SQLite database per conversation.
+    pub fn agy_conversations(&self) -> Option<PathBuf> {
+        self.agy_home.as_deref().map(|d| d.join("conversations"))
     }
 
     /// One harness's store, as its variable names it.

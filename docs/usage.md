@@ -1,7 +1,7 @@
 # Using mukade — command-line guide
 
 Use this page to run `mukade` from a shell. Mukade moves a coding-agent session from one harness to
-another — Claude Code, Codex CLI, OpenCode, Pi, Hermes Agent, DeepSeek Harness — and the destination
+another — Claude Code, Codex CLI, OpenCode, Pi, Hermes Agent, DeepSeek Harness, Antigravity CLI — and the destination
 continues it **as one of its own sessions**.
 
 - The desktop app browses, reads, hops, exports, imports and resumes sessions in a window: [desktop
@@ -129,7 +129,7 @@ Always true:
 | `mukade hop <src-harness> <session-id> <dst-harness> [options]` | read the source and write the destination in one process | receipt |
 | `mukade document opencode <src-harness> <session-id> [options]` | OpenCode's import document, nothing written | JSON |
 
-- Harness names: `claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness`. Store variables per harness:
+- Harness names: `claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness`, `antigravity`. Store variables per harness:
   [section 7](#7-stores-and-executables).
 - With `--root` the harness may be left out of `list`, `dump` and a hop's source. `write` always
   needs it.
@@ -271,7 +271,7 @@ Prints which harness stores one folder holds, with the evidence.
 Prints one JSON line per session.
 
 1. Set the harness's store variable ([section 7](#7-stores-and-executables)) or pass `--root`: Claude
-   Code, Codex, Pi, Hermes and DeepSeek Harness need an explicit root, and `list opencode` needs `OPENCODE_DB` or `--root` (it
+   Code, Codex, Pi, Hermes, DeepSeek Harness and Antigravity CLI need an explicit root, and `list opencode` needs `OPENCODE_DB` or `--root` (it
    never falls back to OpenCode's configured store). It reads the database read-only, without starting
    OpenCode.
 2. Run `mukade list <harness>`.
@@ -717,7 +717,7 @@ Three ways to put an instance in a room, all described below:
 
 | way | use it when | what you run |
 |---|---|---|
-| launch | you want the quickest start; Claude Code, Codex, OpenCode, Pi | `mukade chat launch <harness> --room <name> --listen 300` |
+| launch | you want the quickest start; Claude Code, Codex, OpenCode, Pi, Antigravity CLI (it writes hooks into the project) | `mukade chat launch <harness> --room <name> --listen 300` |
 | connect | you want the chat tools in every session of a harness | `mukade chat connect <harness>` once; the model then calls `chat_join` |
 | by hand | the harness only runs shell commands (Hermes Agent, DeepSeek Harness), or a script takes part | `mukade chat join`, `send`, `wait` |
 
@@ -848,6 +848,14 @@ What the launched instance gets, without any setting of yours changing:
    - OpenCode: a server plugin and the MCP entry, in `OPENCODE_CONFIG_CONTENT`, which OpenCode reads as one more configuration document on top of yours. The instance runs its own private server (`--standalone`, placed after `run` or `mini` when you pass one): the shared background service would not have the room in its environment. `--server` is refused. A value you set in `OPENCODE_CONFIG_CONTENT` is kept, with the two added to it.
    - Pi: one extension for that run (`pi -e`), which registers the MCP entry for the session.
    - OpenCode and Pi get the credential in the environment only: the plugin files hold none.
+   - **Antigravity CLI is the exception to "without any setting of yours changing".** mukade adds a
+     `mukade` entry to the project's `.agents/hooks.json`, beside the project's own hooks. It holds
+     the mukade executable's path and no credential, **stays after the instance exits**, and does
+     nothing outside a room (agy 1.5.20 also ignores it when the executable is gone, in print
+     mode). Delete the `mukade` key to undo it; keep it out of commits. The room's tools come from
+     `mukade chat connect antigravity`: without it the member receives and cannot send. In print
+     mode agy denies a tool that needs approval: allow mukade's with
+     `-- --settings <file>` holding `{"permissions":{"allow":["mcp(mukade/*)"]}}`.
 2. At session start it joins the room; its name, role, `member_handle` and the rules of its role are given to the model. OpenCode has no session-start hook: it joins with its first prompt.
 3. At each prompt, what the room wrote since is given to the model: Claude Code and Codex as hook context, OpenCode as a synthetic message ahead of the prompt, Pi as a message with the turn. A batch is acknowledged only at the next hook call, so a batch the session never took comes again.
 4. With `--listen`, at the end of a turn the Stop hook waits (OpenCode: before the session goes idle; Pi: before the run settles); a message addressed to the instance restarts it with the messages. One written to the whole room does not restart it: it comes with the next addressed one, or at the next prompt. In OpenCode and Pi a prompt you type ends the wait at once, and so does Escape in Pi.
@@ -871,7 +879,7 @@ mukade chat trust codex
 1. `--dry-run` lists mukade's three hooks as Codex sees them (`untrusted`, `trusted` or `modified`) and writes nothing.
 2. Without it, Codex's own server (`codex app-server`) records trust for exactly those three, in `~/.codex/config.toml` under `[hooks.state]`. Your other hooks and plugins' hooks are not touched.
 3. The hooks name the mukade executable by its path. After mukade moves to another path, run it again; until then Codex shows them as `modified` and skips them.
-4. `claude_code`, `opencode` and `pi` answer `not_needed`; a harness without an adapter is refused (exit 2).
+4. `claude_code`, `opencode`, `pi` and `antigravity` answer `not_needed`; a harness without an adapter is refused (exit 2).
 
 Seen working: two launched Claude Code instances asking and answering while listening, and a launched Codex answering a launched Claude Code, real models ([record](verification/2026-11-12-chat-live.md)). Codex on Windows runs hooks with PowerShell; the hooks mukade writes for it use PowerShell's call form there. The OpenCode plugin and the Pi extension follow the plugin APIs of OpenCode 2.2.7 and Pi 1.5.2 and run, under Node, against a real service in the test suite. Launched OpenCode 2.2.5 and Pi 1.4.0 instances have joined, answered and woken while listening on Windows ([run 10](verification/2026-11-12-chat-live.md#run-10-a-launched-opencode-pi-and-claude-code-real-models-on-windows)); the releases the kits were written against have not been run live **[U]**.
 
@@ -1014,7 +1022,7 @@ mukade hop codex YOUR_CODEX_THREAD_ID claude_code --cwd 'C:\work\my-project' --c
 | Pi | `compaction` with `firstKeptEntryId` |
 | Codex | `compacted` with `replacement_history` |
 | Claude Code | `compact_boundary` followed by an `isCompactSummary` row |
-| Hermes, DeepSeek Harness | none: `--compaction native` toward them is refused (exit 2); use `portable` or no compaction |
+| Hermes, DeepSeek Harness, Antigravity | none: `--compaction native` toward them is refused (exit 2); use `portable` or no compaction |
 
 - `--context-window` is required (above zero); `--max-output-tokens` defaults to 16000;
   `--text-token-factor` is optional (a positive number; default chars/3).
@@ -1050,7 +1058,9 @@ mukade write opencode 'C:\work\summary.json' --cwd 'C:\work\my-project'
   with `--from-file` unless the source is Pi (only Pi forks a session from a file). A Hermes or
   DeepSeek Harness **source** is refused with its reason: neither has a run that leaves the session
   as it was (`hermes chat --resume` and `dsh --session-id` append the question to it). Use `portable`
-  or `native` for those two, or any other source's summary.
+  or `native` for those two, or any other source's summary. An Antigravity **source** is refused too
+  (`agy -p` always records a conversation) and has no summary of its own for `portable`: hop it
+  whole, or use `native`.
 - If OpenCode's fork could not be deleted, `dump` prints on stderr
   `the summarizing run left a fork in the source store: run <command>`.
 
@@ -1185,7 +1195,7 @@ What a destination does with them:
 | Claude Code | one file, every row naming its `parentUuid`; each branch is written right after the row it leaves from, and the resumed path ends the file, so `last-prompt` and "newest row" name the same leaf |
 | Pi | one file, `id` / `parentId` entries laid out the same way; the last entry is the leaf, so a branch that leaves after the resumed path's last message is left out (written last, it would be the one Pi resumes) |
 | Codex | the branch is written, then undone by a `thread_rolled_back` of its user turns, so Codex resumes the path. Only a branch that starts at a user turn can be undone that way; another is left out |
-| OpenCode, Hermes, DeepSeek Harness | none: one conversation, every branch left out |
+| OpenCode, Hermes, DeepSeek Harness, Antigravity | none: one conversation, every branch left out |
 
 A branch is written only if, with the path it shares, it would pass the same checks as the whole
 conversation (every call answered once, no foreign reasoning). One that would not, or that leaves
@@ -1211,7 +1221,7 @@ first (the [hop registry](#the-hop-registry)):
 |---|---|
 | Claude Code | `forkedFrom: {sessionId, messageUuid}` on every row the fork shares with the origin's copy, naming that copy and its row, as `/branch` writes it |
 | Pi | the header's `parentSession`: the origin copy's file, as `/fork` writes it |
-| Codex, OpenCode, Hermes, DeepSeek Harness | none yet: the manifest names the origin |
+| Codex, OpenCode, Hermes, DeepSeek Harness, Antigravity | none yet: the manifest names the origin |
 
 The shared rows are found by content: the blocks of the fork's plan that are the same, from the
 first, as those of the origin's copy. `manifest.dest.parent` names the copy linked to. A fork whose
@@ -1258,6 +1268,7 @@ What `hop --children` writes, per destination:
 | Pi | a session file of its own | none: Pi's `parentSession` means fork, not spawner |
 | Hermes | an import of its own (about a minute each) | none: the import has no field for a spawner |
 | DeepSeek Harness | a log of its own | none |
+| Antigravity | a conversation of its own | none |
 
 - **Same pipeline, same options.** A child is read, planned and written like the session:
   `--reasoning`, `--without-tools`, `--tool-map`, the destination facts. `--dest-id`, `--dest-path`,
@@ -1284,7 +1295,7 @@ What `hop --children` writes, per destination:
 |---|---|
 | `source_id` | the child's id in the source |
 | `dest_id`, `dest_path` | its id and file (or database) in the destination |
-| `link` | `native` (OpenCode, Claude Code) or `none` (Codex, Pi, Hermes, DeepSeek Harness) |
+| `link` | `native` (OpenCode, Claude Code) or `none` (Codex, Pi, Hermes, DeepSeek Harness, Antigravity) |
 | `depth` | 1 for a child of the session, 2 for a child of a child, … |
 | `compaction` | how it was written: `none` or `native` |
 | `inherits_context` | `true` when the child starts from its parent's conversation, which its file does not hold |
@@ -1342,7 +1353,7 @@ Where the opaque part fits (`src/policy.rs` `payload_fits()`):
 | Codex | an encrypted payload only |
 | Pi | a signature, or an Anthropic encrypted payload, written as a `redacted: true` thinking block |
 | OpenCode | either |
-| Hermes, DeepSeek Harness | nothing: reasoning text is carried (dsh) or dropped (Hermes's import has no place for it); a signature or encrypted payload never |
+| Hermes, DeepSeek Harness, Antigravity | nothing: reasoning text is carried (dsh) or dropped (Hermes's import and Antigravity's writer have no place for it, unless `--reasoning as_text`); a signature or encrypted payload never |
 
 **OpenCode, Pi, Hermes and DeepSeek Harness** speak whatever provider they are configured with, so their protocol is unknown and
 **by default every reasoning block toward them is dropped**. Name the protocol to keep blocks of the
@@ -1379,8 +1390,8 @@ See the [README](../README.md#rust-library).
 | option | rule |
 |---|---|
 | `--expect-sha256 <hash>` | `hop` only; 64 hex digits. Checks the captured source fingerprint before writing or starting a source-model summary; a mismatch is refused (exit 2). It covers the selected source in its entirety: an appended file changes it |
-| `--dest-id <id>` | reserves the destination session ID: `ses_<id>` for OpenCode, a UUID for Claude Code, Codex and Pi, `session-<uuid>` (or a UUID) for DeepSeek Harness. Hermes refuses it: Hermes allocates the id |
-| `--dest-path <path>` | reserves the destination file itself, for the file-based destinations (Claude Code, Codex, Pi). Hermes (a database) and DeepSeek Harness (found by id and project folder) refuse it (exit 2). Absolute, inside the destination root, free of `..`. OpenCode refuses it (exit 2): its native import allocates the file. `hop` checks it before reading the source, so a refused path runs nothing, a summarizing model included |
+| `--dest-id <id>` | reserves the destination session ID: `ses_<id>` for OpenCode, a UUID for Claude Code, Codex, Pi and Antigravity (one its store does not hold), `session-<uuid>` (or a UUID) for DeepSeek Harness. Hermes refuses it: Hermes allocates the id |
+| `--dest-path <path>` | reserves the destination file itself, for the file-based destinations (Claude Code, Codex, Pi). Hermes (a database), Antigravity (named by its id) and DeepSeek Harness (found by id and project folder) refuse it (exit 2). Absolute, inside the destination root, free of `..`. OpenCode refuses it (exit 2): its native import allocates the file. `hop` checks it before reading the source, so a refused path runs nothing, a summarizing model included |
 | `--dest-agent <name>` | OpenCode only: the primary agent (every other destination refuses it) |
 | `--metadata-file <path>` | OpenCode only: a JSON object stored as session metadata; at most 1 MiB; protect it like the session |
 | `--tool-map <path>` | explicit bindings instead of the destination catalog's defaults (below) |
@@ -1406,10 +1417,11 @@ See the [README](../README.md#rust-library).
 | Pi | `pi` | `PI_CODING_AGENT_DIR` | `--pi-exe` | `MUKADE_PI_EXE` |
 | Hermes Agent | `hermes` | `HERMES_HOME` (the folder holding `state.db`) | `--hermes-exe` | `MUKADE_HERMES_EXE` |
 | DeepSeek Harness | `deepseek_harness` | `DSH_HOME` (the folder holding `sessions/`) | `--dsh-exe` | `MUKADE_DSH_EXE` |
+| Antigravity CLI | `antigravity` | `MUKADE_AGY_HOME`, mukade's own (the folder holding `conversations/`; agy has no variable) | `--agy-exe` | `MUKADE_AGY_EXE` |
 
 **Stores.**
 
-- Claude Code, Codex, Pi, Hermes and DeepSeek Harness require an explicit root, even for standard
+- Claude Code, Codex, Pi, Hermes, DeepSeek Harness and Antigravity CLI require an explicit root, even for standard
   installations (an empty variable is no root). Hermes's own home is `%LOCALAPPDATA%\hermes` (Windows) or `~/.hermes`; dsh's is `~/.dsh`.
 - OpenCode: `list opencode` needs an explicit `OPENCODE_DB` or `--root`; without one it refuses with
   `OPENCODE_DB is not set: no OpenCode store to list`. The OpenCode processes mukade starts
@@ -1488,6 +1500,7 @@ examples above work for any pair; what changes per harness:
 | Pi | `PI_CODING_AGENT_DIR`, kept set for `resume` | `--pi-exe` (a `.cmd` launcher works) | a separate agent directory does not prove every resource Pi reads is isolated |
 | Hermes Agent | `HERMES_HOME`, set for the import and for `resume` | `--hermes-exe` | a destination only through `hermes sessions import`: tools travel as text, the id is Hermes's, the import takes about a minute |
 | DeepSeek Harness | `DSH_HOME` | `--dsh-exe` (a `.cmd` launcher works) | the log is written by mukade; resume from the session's own folder |
+| Antigravity CLI | `MUKADE_AGY_HOME`, set to agy's own `~/.gemini/antigravity-cli` | `--agy-exe`, `--dest-id` | tools travel as text; resume from the project folder ([harness page](harnesses/antigravity.md)) |
 
 **Every harness is a destination.** How each is written:
 
@@ -1499,6 +1512,7 @@ examples above work for any pair; what changes per harness:
 | Pi | mukade, a JSONL file | UUID | translated | ✅ | `pi -p --session <file>` |
 | Hermes Agent | `hermes sessions import` of a Claude-shaped file | Hermes's own | text form only | ❌ refused | `hermes chat -Q --resume <id> -q` |
 | DeepSeek Harness | mukade, a zstd log | `session-<uuid>` | translated (files, search, fetch, shell) | ❌ refused | `dsh --profile headless --session-id <id>` (add a task) |
+| Antigravity CLI | mukade, a SQLite conversation | UUID | text form only | ❌ refused | `agy --conversation <id> --output-format json -p` (add a prompt) |
 
 A harness in its own folder, as destination:
 

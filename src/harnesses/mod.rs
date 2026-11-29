@@ -3,6 +3,7 @@
 //! the adapter in `<harness>.rs` is the one place it is made.
 //! The readers, writers and detectors stay in their own folders; the adapter refers to them.
 
+mod antigravity;
 mod claude_code;
 mod codex;
 mod deepseek_harness;
@@ -357,6 +358,12 @@ pub trait Destination: Send + Sync {
         false
     }
 
+    /// The reply of a resume prompt run in the session `id`, from what the run printed, once it
+    /// shows it continued that session. By default the run's output is the reply.
+    fn resume_reply(&self, output: String, _id: &str) -> Result<String, String> {
+        Ok(output)
+    }
+
     /// An image as a tool result of this destination carries it.
     fn image_in_result(&self, image: &Image) -> Value;
 
@@ -417,11 +424,12 @@ pub fn get(id: HarnessId) -> &'static dyn Harness {
         HarnessId::Pi => &pi::Pi,
         HarnessId::Hermes => &hermes::Hermes,
         HarnessId::DeepSeekHarness => &deepseek_harness::DeepSeekHarness,
+        HarnessId::Antigravity => &antigravity::Antigravity,
     }
 }
 
 /// Every adapter, in [`HarnessId::ALL`] order.
-pub fn all() -> [&'static dyn Harness; 6] {
+pub fn all() -> [&'static dyn Harness; 7] {
     HarnessId::ALL.map(get)
 }
 

@@ -508,7 +508,13 @@ pub(crate) fn import_inner(
     if let Some(prompt) = opts.resume.as_ref() {
         let cwd = write_opts.cwd.as_deref().map(Path::new);
         let store = Some((dest, &write_opts.roots));
-        match run_resume_with(&written.resume, cwd, store, &prompt.text, prompt.timeout) {
+        let resumed = run_resume_with(&written.resume, cwd, store, &prompt.text, prompt.timeout)
+            .and_then(|output| {
+                destination
+                    .resume_reply(output, &written.id)
+                    .map_err(resume_error)
+            });
+        match resumed {
             Ok(output) => receipt.resume_output = Some(output),
             Err(HopError::ResumeFailed { reason, .. }) => {
                 losses.push(format!("the resume prompt did not complete: {reason}"));

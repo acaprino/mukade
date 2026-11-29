@@ -1149,6 +1149,7 @@ fn reconstructed_parallel_calls_round_trip_through_each_destination_format() {
         opencode_db: None,
         hermes_home: None,
         dsh_home: None,
+        agy_home: None,
     };
     for dest in [
         HarnessId::ClaudeCode,
@@ -1186,7 +1187,10 @@ fn reconstructed_parallel_calls_round_trip_through_each_destination_format() {
                 HarnessId::ClaudeCode => claude_code::read_file(path).unwrap(),
                 HarnessId::Codex => mukade::reader::codex::read_file(path).unwrap(),
                 HarnessId::Pi => pi::read_file(path).unwrap(),
-                HarnessId::OpenCode | HarnessId::Hermes | HarnessId::DeepSeekHarness => {
+                HarnessId::OpenCode
+                | HarnessId::Hermes
+                | HarnessId::DeepSeekHarness
+                | HarnessId::Antigravity => {
                     unreachable!()
                 }
             }

@@ -207,6 +207,36 @@
         "note": "a subagent or fork log names its parent in its header"
       },
       "resume": ["{exe}", "--profile", "headless", "--session-id", "{id}"]
+    },
+    {
+      "id": "antigravity",
+      "display": "Antigravity CLI",
+      "binary": {
+        "name": "agy",
+        "flag": "--agy-exe",
+        "env": "MUKADE_AGY_EXE",
+        "locations": {
+          "windows": ["{local_app_data}/agy/bin/agy.exe", "{local_app_data}/Microsoft/WinGet/Links/agy.exe"],
+          "macos": ["{home}/.local/bin/agy"],
+          "linux": ["{home}/.local/bin/agy"]
+        }
+      },
+      "store": {
+        "env": "MUKADE_AGY_HOME",
+        "env_is_mukades_own": true,
+        "default": "{home}/.gemini/antigravity-cli",
+        "root_is_a_file": false,
+        "layout": ["conversations/<conversation-id>.db (SQLite; trajectory_meta, steps)", "conversation_summaries.db"]
+      },
+      "config": { "default": "{home}/.gemini/config" },
+      "lineage": {
+        "recorded": true,
+        "fields": ["parent_references", "trajectory_metadata.parent_conversation_id"],
+        "note": "a fork names the conversation and step it was forked at in parent_references; a subagent names its parent in its trajectory metadata"
+      },
+      "resume": ["{exe}", "--conversation", "{id}", "--output-format", "json", "-p"],
+      "interactive_resume": ["{exe}", "--conversation", "{id}"],
+      "interactive_start": ["{exe}", "-i", "{prompt}"]
     }
   ]
 }

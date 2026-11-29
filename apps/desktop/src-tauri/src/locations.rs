@@ -228,6 +228,7 @@ mod tests {
             pi_agent_dir: Some(PathBuf::from("home/.pi/agent")),
             hermes_home: Some(PathBuf::from("home/.hermes")),
             dsh_home: Some(PathBuf::from("home/.dsh")),
+            agy_home: Some(PathBuf::from("home/.gemini/antigravity-cli")),
         }
     }
 

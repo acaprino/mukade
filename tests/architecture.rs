@@ -4,13 +4,14 @@
 use std::path::Path;
 
 /// The names a branch on one harness is written with.
-const HARNESS_ARMS: [&str; 6] = [
+const HARNESS_ARMS: [&str; 7] = [
     "HarnessId::ClaudeCode",
     "HarnessId::Codex",
     "HarnessId::OpenCode",
     "HarnessId::Pi",
     "HarnessId::Hermes",
     "HarnessId::DeepSeekHarness",
+    "HarnessId::Antigravity",
 ];
 
 /// The folders searched, from the repository root.
@@ -31,6 +32,8 @@ const ADAPTER_FILES: &[&str] = &[
     "src/reader/pi.rs",
     "src/reader/hermes.rs",
     "src/reader/deepseek_harness.rs",
+    "src/reader/antigravity.rs",
+    "src/writer/antigravity.rs",
     "src/writer/claude_code.rs",
     "src/writer/codex.rs",
     "src/writer/deepseek_harness.rs",
@@ -43,6 +46,7 @@ const ADAPTER_FILES: &[&str] = &[
     "src/detect/pi.rs",
     "src/detect/hermes.rs",
     "src/detect/deepseek_harness.rs",
+    "src/detect/antigravity.rs",
     "src/model/harness.rs",
 ];
 

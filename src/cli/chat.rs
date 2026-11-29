@@ -29,9 +29,9 @@ mukade chat: one shared local chat service for harness instances
   mukade chat launch <harness> --room <name> [--role peer|lead|worker|observer]
                      [--listen <seconds>] [--max-wakes <n>] [-- <harness arguments>]
                                       start the harness already in the room (claude_code,
-                                      codex, opencode, pi): its hooks or plugin hand it what
-                                      the room writes; --listen keeps it waiting for messages
-                                      addressed to it after each turn
+                                      codex, opencode, pi, antigravity): its hooks or plugin
+                                      hand it what the room writes; --listen keeps it waiting
+                                      for messages addressed to it after each turn
   mukade chat <operation> [--<argument> <value>]... [--json] [--output <file>]
 
 Operations: open close reopen delete rooms join rejoin leave members candidates bind unbind
@@ -306,7 +306,7 @@ pub fn parse(args: &[String]) -> Result<Command, ChatError> {
                     other if harness.is_none() => {
                         harness = Some(other.parse::<crate::HarnessId>().map_err(|_| {
                             usage(format!(
-                                "unknown harness {other}; one of claude_code, codex, opencode, pi"
+                                "unknown harness {other}; one of claude_code, codex, opencode, pi, antigravity"
                             ))
                         })?);
                     }
@@ -836,6 +836,8 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
             .join("adapters")
             .join(launch.harness.as_str())
             .join(format!("launch-{}", uuid::Uuid::new_v4().simple())),
+        project: std::env::current_dir()
+            .map_err(|_| failed("transport_failure", "the current folder cannot be found"))?,
         server: crate::chat::connect::Server {
             endpoint: config.endpoint,
             token: config.token,
@@ -892,6 +894,7 @@ fn run_trust(harness: crate::HarnessId, dry_run: bool) -> Result<Value, ChatErro
         exe: std::env::current_exe()
             .map_err(|_| failed("transport_failure", "the mukade executable cannot be found"))?,
         folder: PathBuf::new(),
+        project: PathBuf::new(),
         // Only the hooks matter here; the MCP entry is not part of what is trusted.
         server: crate::chat::connect::Server {
             endpoint: String::new(),

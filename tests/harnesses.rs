@@ -44,8 +44,16 @@ fn every_id_has_its_own_adapter() {
 }
 
 #[test]
-fn hermes_and_deepseek_harness_are_named_as_users_type_them() {
-    assert_eq!(HarnessId::ALL.len(), 6);
+fn hermes_deepseek_harness_and_antigravity_are_named_as_users_type_them() {
+    assert_eq!(HarnessId::ALL.len(), 7);
+    assert_eq!(
+        "antigravity".parse::<HarnessId>().unwrap(),
+        HarnessId::Antigravity
+    );
+    assert_eq!(
+        serde_json::to_value(HarnessId::Antigravity).unwrap(),
+        "antigravity"
+    );
     assert_eq!("hermes".parse::<HarnessId>().unwrap(), HarnessId::Hermes);
     assert_eq!(
         "deepseek_harness".parse::<HarnessId>().unwrap(),
@@ -56,7 +64,10 @@ fn hermes_and_deepseek_harness_are_named_as_users_type_them() {
         "deepseek_harness"
     );
     let unknown = "nonesuch".parse::<HarnessId>().unwrap_err().to_string();
-    assert!(unknown.contains("hermes, deepseek_harness"), "{unknown}");
+    assert!(
+        unknown.contains("hermes, deepseek_harness, antigravity"),
+        "{unknown}"
+    );
 }
 
 /// Every registered harness is a destination now (Hermes through its own import). A harness with
@@ -77,6 +88,7 @@ fn every_root() -> StoreRoots {
         pi_agent_dir: Some(PathBuf::from("stores/pi")),
         hermes_home: Some(PathBuf::from("stores/hermes")),
         dsh_home: Some(PathBuf::from("stores/dsh")),
+        agy_home: Some(PathBuf::from("stores/agy")),
     }
 }
 
@@ -90,6 +102,7 @@ fn the_store_root_is_the_roots_field() {
         HarnessId::Pi => roots.pi_agent_dir.as_deref(),
         HarnessId::Hermes => roots.hermes_home.as_deref(),
         HarnessId::DeepSeekHarness => roots.dsh_home.as_deref(),
+        HarnessId::Antigravity => roots.agy_home.as_deref(),
     };
     for id in HarnessId::ALL {
         assert_eq!(get(id).store_root(&roots), field(id), "{id}");
@@ -176,16 +189,19 @@ fn a_store_path_is_resolved_the_way_its_harness_reads_it() {
     }
 }
 
+/// Antigravity CLI is left out: agy has no variable that moves its store, so its adapter sets
+/// none (`MUKADE_AGY_HOME` is mukade's own).
 #[test]
 fn the_store_env_names_the_root_or_clears_opencode() {
     let roots = every_root();
     let variable = |id| match id {
-        HarnessId::ClaudeCode => "CLAUDE_CONFIG_DIR",
-        HarnessId::Codex => "CODEX_HOME",
-        HarnessId::OpenCode => "OPENCODE_DB",
-        HarnessId::Pi => "PI_CODING_AGENT_DIR",
-        HarnessId::Hermes => "HERMES_HOME",
-        HarnessId::DeepSeekHarness => "DSH_HOME",
+        HarnessId::ClaudeCode => Some("CLAUDE_CONFIG_DIR"),
+        HarnessId::Codex => Some("CODEX_HOME"),
+        HarnessId::OpenCode => Some("OPENCODE_DB"),
+        HarnessId::Pi => Some("PI_CODING_AGENT_DIR"),
+        HarnessId::Hermes => Some("HERMES_HOME"),
+        HarnessId::DeepSeekHarness => Some("DSH_HOME"),
+        HarnessId::Antigravity => None,
     };
     let env_of = |command: &std::process::Command, name: &str| {
         command
@@ -196,8 +212,13 @@ fn the_store_env_names_the_root_or_clears_opencode() {
     for id in HarnessId::ALL {
         let mut command = std::process::Command::new("harness");
         get(id).apply_store_env(&roots, &mut command);
+        let Some(variable) = variable(id) else {
+            assert_eq!(command.get_envs().count(), 0, "{id} sets no variable");
+            assert!(mukade::catalog::entry(id).store.env_is_mukades_own, "{id}");
+            continue;
+        };
         assert_eq!(
-            env_of(&command, variable(id)),
+            env_of(&command, variable),
             Some(get(id).store_root(&roots).map(Path::to_path_buf)),
             "{id}"
         );
@@ -221,7 +242,10 @@ fn the_store_env_names_the_root_or_clears_opencode() {
 
 #[test]
 fn read_file_reads_each_fixture() {
-    for id in WITH_FIXTURE.into_iter().chain([HarnessId::DeepSeekHarness]) {
+    for id in WITH_FIXTURE
+        .into_iter()
+        .chain([HarnessId::DeepSeekHarness, HarnessId::Antigravity])
+    {
         let session = get(id)
             .read_file(&support::source_path(id))
             .unwrap_or_else(|error| panic!("{id}: {error:#}"));
@@ -239,6 +263,7 @@ fn names_from_the_catalog_are_the_ones_users_type() {
         "PI_CODING_AGENT_DIR",
         "HERMES_HOME",
         "DSH_HOME",
+        "MUKADE_AGY_HOME",
     ];
     let exe_env = [
         "MUKADE_CLAUDE_EXE",
@@ -247,6 +272,7 @@ fn names_from_the_catalog_are_the_ones_users_type() {
         "MUKADE_PI_EXE",
         "MUKADE_HERMES_EXE",
         "MUKADE_DSH_EXE",
+        "MUKADE_AGY_EXE",
     ];
     let flag = [
         "--claude-exe",
@@ -255,9 +281,10 @@ fn names_from_the_catalog_are_the_ones_users_type() {
         "--pi-exe",
         "--hermes-exe",
         "--dsh-exe",
+        "--agy-exe",
     ];
-    let binary = ["claude", "codex", "opencode", "pi", "hermes", "dsh"];
-    let lineage = [true; 6];
+    let binary = ["claude", "codex", "opencode", "pi", "hermes", "dsh", "agy"];
+    let lineage = [true; 7];
     for (n, id) in HarnessId::ALL.into_iter().enumerate() {
         assert_eq!(catalog::store_env(id), store[n], "{id}");
         assert_eq!(catalog::binary_env(id), exe_env[n], "{id}");
@@ -423,7 +450,7 @@ fn only_pi_keeps_the_end_of_a_failed_step() {
 }
 
 #[test]
-fn claude_code_codex_deepseek_harness_and_hermes_flatten_result_blocks() {
+fn claude_code_codex_deepseek_harness_hermes_and_antigravity_flatten_result_blocks() {
     for id in destinations() {
         assert_eq!(
             destination(id).flattens_result_blocks(),
@@ -433,6 +460,7 @@ fn claude_code_codex_deepseek_harness_and_hermes_flatten_result_blocks() {
                     | HarnessId::Codex
                     | HarnessId::DeepSeekHarness
                     | HarnessId::Hermes
+                    | HarnessId::Antigravity
             ),
             "{id}"
         );

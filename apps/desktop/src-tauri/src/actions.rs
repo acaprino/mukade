@@ -1052,7 +1052,7 @@ mod tests {
     }
 
     #[test]
-    fn the_handoff_offers_the_locations_of_claude_code_and_codex() {
+    fn the_handoff_offers_the_locations_that_start_with_a_prompt() {
         let scratch = Scratch::new("handoff-options");
         let (folder, state) = project(&scratch);
         let options = handoff_options_in(&state, "codex", "h1", None).unwrap();
@@ -1062,7 +1062,7 @@ mod tests {
             .iter()
             .map(|destination| destination.key.as_str())
             .collect();
-        assert_eq!(keys, ["claude_code", "codex"]);
+        assert_eq!(keys, ["claude_code", "codex", "antigravity"]);
         assert!(options.note.contains("Port the parser"), "{}", options.note);
         assert_eq!(options.cwd, Some(folder.display().to_string()));
     }

@@ -144,7 +144,7 @@ pub async fn stop() -> CmdResult<Value> {
 }
 
 /// The harnesses `mukade chat launch` runs.
-pub const LAUNCHABLE: [&str; 4] = ["claude_code", "codex", "opencode", "pi"];
+pub const LAUNCHABLE: [&str; 5] = ["claude_code", "codex", "opencode", "pi", "antigravity"];
 const ROLES: [&str; 4] = ["peer", "lead", "worker", "observer"];
 /// The longest a launched agent listens between turns, as the command line allows.
 const MAX_LISTEN: u64 = 3600;

@@ -1,5 +1,8 @@
 # Live tests: mukade against real harnesses
 
+Antigravity CLI is left out: agy has no variable that moves its store, so it cannot be kept in a
+folder of its own.
+
 One command installs pinned copies of the six harnesses, each with its own store, and checks that every
 harness opens what mukade writes into it. It prints a matrix of pass, fail and not checked per pair of
 harnesses. Nothing touches your real stores, sessions, configuration or credentials, and no model is

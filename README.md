@@ -65,7 +65,7 @@ Run the receipt's `resume` command from the project folder. Pass `--cwd` when th
 
 ## Supported harnesses
 
-All six adapters can list and export sessions, and can act as both the source and destination of a hop. `mukade harnesses` shows which installations and stores Mukade can see on your machine.
+All seven adapters can list and export sessions, and can act as both the source and destination of a hop. `mukade harnesses` shows which installations and stores Mukade can see on your machine.
 
 | Harness | CLI ID | Session support | Chat connection |
 | --- | --- | --- | --- |
@@ -75,6 +75,7 @@ All six adapters can list and export sessions, and can act as both the source an
 | <img src="docs/assets/branding/harnesses/pi.svg" width="24" alt=""> **[Pi](docs/harnesses/pi.md)** | `pi` | Read and write · carries every branch of its tree | CLI · MCP setup · launch extension (seen live with Pi 1.4.0) |
 | <img src="docs/assets/branding/harnesses/hermes.png" width="24" alt=""> **[Hermes Agent](docs/harnesses/hermes-agent.md)** | `hermes` | Read and write · imported tool history travels as text | CLI |
 | <img src="docs/assets/branding/harnesses/deepseek.svg" width="24" alt=""> **[DeepSeek Harness](docs/harnesses/deepseek-harness.md)** | `deepseek_harness` | Read and write · native `dsh` session logs | CLI |
+| **[Antigravity CLI](docs/harnesses/antigravity.md)** | `antigravity` | Read and write · tool history travels as text in both directions | CLI · MCP setup · launch hooks in the project (seen live with agy 1.5.20) |
 
 Every pair of the six, at the versions out on 2026-11-28 (Claude Code 2.1.332, Codex 0.172.0, OpenCode 2.4.2, Pi 1.7.0, Hermes 0.23.5, DeepSeek Harness 0.2.2-rc.5), was hopped, read back and opened by the destination itself, each in a store of its own and without a model: [live tests](docs/live-tests.md) · [record](docs/verification/2026-11-28-live-runner.md). Hermes import and readback were [verified on v0.23.1](docs/verification/2026-11-12-hermes-writer-live.md). A DeepSeek session was imported and resumed with [`dsh` 0.2.2-rc.1](docs/verification/2026-11-12-dsh-writer-live.md). Source-model summaries and destination-native compaction are available for Claude Code, Codex, OpenCode, and Pi. The Codex summary path was tested against a mock provider. [Compaction options](docs/usage.md#5-choose-what-travels) · [Summary verification](docs/verification/source-model-summary-live.md)
 
@@ -100,7 +101,7 @@ mukade chat open --name design
 mukade chat tools
 ```
 
-Use `mukade chat launch <harness> --room <name>` to start Claude Code, Codex, OpenCode, or Pi already in a room, or `mukade chat connect <harness> --dry-run` to preview a permanent MCP setup. Launched Claude Code, Codex, OpenCode and Pi instances have exchanged messages through the server in live tests. Built from source? Chat refuses a data folder inside the clone: copy `release/` out of it, or set `MUKADE_DATA_DIR` first ([why](docs/usage.md#local-chat-between-harness-instances)). [Connection instructions](docs/usage.md#local-chat-between-harness-instances) · [Live test record](docs/verification/2026-11-12-chat-live.md)
+Use `mukade chat launch <harness> --room <name>` to start Claude Code, Codex, OpenCode, Pi or Antigravity CLI already in a room (for agy, hooks are added to the project's `.agents/hooks.json`), or `mukade chat connect <harness> --dry-run` to preview a permanent MCP setup. Launched Claude Code, Codex, OpenCode and Pi instances have exchanged messages through the server in live tests. Built from source? Chat refuses a data folder inside the clone: copy `release/` out of it, or set `MUKADE_DATA_DIR` first ([why](docs/usage.md#local-chat-between-harness-instances)). [Connection instructions](docs/usage.md#local-chat-between-harness-instances) · [Live test record](docs/verification/2026-11-12-chat-live.md)
 
 ## Rust library
 

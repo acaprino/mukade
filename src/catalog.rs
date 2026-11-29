@@ -76,6 +76,10 @@ pub struct Locations {
 #[derive(Debug, Deserialize)]
 pub struct Store {
     pub env: String,
+    /// The variable is mukade's own: it moves where mukade reads the store, never the harness,
+    /// which has no variable of its own (Antigravity CLI).
+    #[serde(default)]
+    pub env_is_mukades_own: bool,
     pub default: String,
     /// The default on a platform whose convention differs from [`Store::default`].
     #[serde(default)]
@@ -523,6 +527,42 @@ mod tests {
         );
         assert_eq!(config_env(HarnessId::OpenCode), None);
         assert_eq!(linux(HarnessId::DeepSeekHarness), None);
+        assert_eq!(
+            linux(HarnessId::Antigravity),
+            Some(PathBuf::from("/home/user/.gemini/config"))
+        );
+        assert_eq!(config_env(HarnessId::Antigravity), None);
+    }
+
+    /// agy has no variable that moves its store: the catalog's is mukade's own, and the default
+    /// is the CLI's folder under `~/.gemini` on every platform.
+    #[test]
+    fn antigravity_is_read_from_its_own_folder_under_gemini() {
+        for platform in ["windows", "macos", "linux"] {
+            assert_eq!(
+                store_default_on(HarnessId::Antigravity, platform, &vars()),
+                Some(PathBuf::from("/home/user/.gemini/antigravity-cli"))
+            );
+        }
+        assert_eq!(store_env(HarnessId::Antigravity), "MUKADE_AGY_HOME");
+        assert!(entry(HarnessId::Antigravity).store.env_is_mukades_own);
+        assert!(
+            HarnessId::ALL
+                .into_iter()
+                .filter(|h| entry(*h).store.env_is_mukades_own)
+                .eq([HarnessId::Antigravity])
+        );
+        assert_eq!(
+            binary_candidates_with(HarnessId::Antigravity, "windows", &vars()),
+            [
+                PathBuf::from("/local-app-data/agy/bin/agy.exe"),
+                PathBuf::from("/local-app-data/Microsoft/WinGet/Links/agy.exe"),
+            ]
+        );
+        assert_eq!(
+            binary_candidates_with(HarnessId::Antigravity, "linux", &vars()),
+            [PathBuf::from("/home/user/.local/bin/agy")]
+        );
     }
 
     #[test]
@@ -561,10 +601,20 @@ mod tests {
             tail(HarnessId::DeepSeekHarness),
             ["--profile", "headless", "--session-id", "abc"]
         );
+        assert_eq!(tail(HarnessId::Antigravity), ["--conversation", "abc"]);
+        // `-p` takes the prompt as its value (agy 1.5.19), so it comes last.
+        assert_eq!(
+            resume(HarnessId::Antigravity, "agy", "abc", None)[1..],
+            ["--conversation", "abc", "--output-format", "json", "-p"]
+        );
     }
 
     #[test]
-    fn claude_code_and_codex_start_with_a_prompt_and_no_other_harness_does() {
+    fn claude_code_codex_and_antigravity_start_with_a_prompt_and_no_other_harness_does() {
+        assert_eq!(
+            interactive_start(HarnessId::Antigravity, "agy", "p q"),
+            Some(vec!["agy".into(), "-i".into(), "p q".into()])
+        );
         assert_eq!(
             interactive_start(HarnessId::ClaudeCode, "claude", "p q"),
             Some(vec!["claude".into(), "p q".into()])

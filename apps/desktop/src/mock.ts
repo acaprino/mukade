@@ -13,6 +13,7 @@ const installations: Installation[] = [
   { key: 'pi', harness: 'pi', label: 'Pi', scanned: false, destination: true, count: 0 },
   { key: 'hermes', harness: 'hermes', label: 'Hermes', scanned: false, destination: true, count: 0, error: 'state.db: database is locked' },
   { key: 'deepseek_harness', harness: 'deepseek_harness', label: 'DeepSeek Harness', scanned: false, destination: true, count: 0 },
+  { key: 'antigravity', harness: 'antigravity', label: 'Antigravity CLI', scanned: false, destination: true, count: 0 },
 ];
 const JANURA: Installation = {
   key: 'opencode@D:\\apps\\JanuraCode\\data\\share\\opencode\\opencode.db', harness: 'opencode', label: 'OpenCode · JanuraCode',
@@ -52,6 +53,15 @@ const sessions: Record<string, SessionRow[]> = {
   pi: [row('pi-2026-11-10', 'Pi compaction check', 60 * 48, { path: 'C:\\Users\\me\\.pi\\agent\\sessions\\pi-2026-11-10.jsonl' })],
   hermes: [],
   deepseek_harness: [row('dsh-41c2', 'Headless review', 60 * 30, { cwd: 'C:\\work\\site' })],
+  antigravity: [
+    row('3f72cf51-666b-4a7c-a08f-1ade2eaafa0f', 'Run ls, then view README.md', 60 * 3, {
+      cwd: 'C:\\work\\site', path: 'C:\\Users\\me\\.gemini\\antigravity-cli\\conversations\\3f72cf51-666b-4a7c-a08f-1ade2eaafa0f.db',
+    }),
+    row('0d2c1b00-0000-4000-8000-00000000000a', '', 60 * 24 * 40, {
+      title: undefined, cwd: undefined, path: 'C:\\Users\\me\\.gemini\\antigravity-cli\\conversations\\0d2c1b00-0000-4000-8000-00000000000a.pb',
+      unreadable: "a legacy Antigravity conversation (.pb): it is encrypted with a key that is agy's own, and mukade cannot read it",
+    }),
+  ],
 };
 
 // The work in a session's folder: the three repositories of a hosted chat, one clean repository
@@ -334,7 +344,7 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       const source = sessions[key]?.find((row) => row.id === args.id);
       if (!source?.cwd) return delay({ refusal: 'no folder: nothing to start a harness in', destinations: [], note: '', cwd: null } satisfies HandoffOptions);
       return delay({
-        destinations: installations.filter((item) => item.harness === 'claude_code' || item.harness === 'codex').map((item) => ({ key: item.key, label: item.label })),
+        destinations: installations.filter((item) => ['claude_code', 'codex', 'antigravity'].includes(item.harness)).map((item) => ({ key: item.key, label: item.label })),
         note: handoffNote(source), cwd: source.cwd,
       } satisfies HandoffOptions, 250);
     }
@@ -369,11 +379,13 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       }
       return delay(['mukade.exe', 'chat', 'launch', String(args.harness), '--room', String(args.room), '--role', String(args.role), '--listen', String(args.listen)]);
     }
-    case 'harness_inventory': return delay(installations.slice(0, 6).map((item, i) => ({
+    case 'harness_inventory': return delay(installations.slice(0, 7).map((item, i) => ({
       id: item.harness, display: item.label, status: i === 4 ? 'missing' : 'installed', source: i === 1 ? 'the catalog\'s location' : 'PATH',
       binary: i === 4 ? undefined : `C:\\Users\\me\\AppData\\Roaming\\npm\\${item.harness}.cmd`, version: i === 4 ? undefined : `1.${i}.0`,
       store: `C:\\Users\\me\\.${item.harness}`, store_exists: i !== 4, binary_env: `MUKADE_${item.harness.toUpperCase()}_EXE`, store_env: `${item.harness.toUpperCase()}_HOME`,
-      destination: true, install_command: item.harness === 'hermes' ? undefined : `npm install -g ${item.harness}`, sandbox_package: item.harness === 'hermes' ? undefined : `@example/${item.harness}`,
+      destination: true,
+      install_command: item.harness === 'hermes' ? undefined : item.harness === 'antigravity' ? 'winget install Google.AntigravityCLI' : `npm install -g ${item.harness}`,
+      sandbox_package: item.harness === 'hermes' || item.harness === 'antigravity' ? undefined : `@example/${item.harness}`,
     })), 300);
     case 'system_roots': return delay(['C:\\Users\\me', 'C:\\Program Files', 'D:\\apps', 'D:\\Software']);
     case 'scan_folder': return delay({ dir: String(args.dir), visited: 120, truncated: false,

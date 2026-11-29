@@ -22,6 +22,7 @@ fn scratch(tag: &str) -> PathBuf {
 fn kit(folder: PathBuf, exe: PathBuf, server: mukade::chat::connect::Server, args: &[&str]) -> Kit {
     Kit {
         exe,
+        project: folder.join("project"),
         folder,
         server,
         stop_timeout: adapter::STOP_HOOK_TIMEOUT,
@@ -81,6 +82,71 @@ fn opencode_and_pi_read_the_hook_answers_in_the_plugin_format() {
             "{other} has no adapter"
         );
     }
+}
+
+/// agy: its hooks join the project's own `.agents/hooks.json`, with no credential, and nothing
+/// is added to its workspace. Its hooks' input and output are agy's own (checked on 1.5.19).
+#[test]
+fn the_antigravity_hooks_join_the_projects_own() {
+    let scratch = scratch("antigravity");
+    let launch = kit(
+        scratch.join("launch"),
+        PathBuf::from("/opt/mukade/mukade"),
+        server("s3cr3t"),
+        &["-i", "hi"],
+    );
+    let file = launch.project.join(".agents").join("hooks.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, r#"{"lint": {"Stop": [{"command": "lint"}]}}"#).unwrap();
+    let adapter = mukade::harnesses::get(HarnessId::Antigravity);
+    let command = adapter.chat_launch(&launch).unwrap().unwrap();
+    assert_eq!(args_of(&command), ["-i", "hi"]);
+    let read =
+        || -> Value { serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap() };
+    let hooks = read();
+    assert_eq!(hooks["lint"]["Stop"][0]["command"], "lint");
+    for (event, word) in [
+        ("SessionStart", "session-start"),
+        ("PreInvocation", "prompt"),
+        ("Stop", "stop"),
+    ] {
+        assert_eq!(
+            hooks["mukade"][event][0]["command"],
+            format!("\"/opt/mukade/mukade\" chat hook antigravity {word}")
+        );
+    }
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("s3cr3t"));
+    // A second launch changes nothing more.
+    adapter.chat_launch(&launch).unwrap().unwrap();
+    assert_eq!(read(), hooks);
+    // A file that is not JSON is refused and left as it is.
+    std::fs::write(&file, "// mine\n{}").unwrap();
+    assert!(adapter.chat_launch(&launch).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "// mine\n{}");
+
+    let answer = |event, delivery: &Delivery| -> Value {
+        serde_json::from_str(&adapter.chat_hook_output(event, delivery).unwrap()).unwrap()
+    };
+    assert_eq!(
+        answer(Event::Prompt, &Delivery::Context("hi".into())),
+        serde_json::json!({"injectSteps": [{"systemMessage": {"systemMessage": "hi"}}]})
+    );
+    assert_eq!(
+        answer(Event::Stop, &Delivery::Continue("go on".into())),
+        serde_json::json!({"decision": "continue", "reason": "go on"})
+    );
+    // What agy hands a hook, as recorded from 1.5.19.
+    let input = adapter::HookInput::from_json(&serde_json::json!({
+        "conversationId": "bc48a73c-92ff-44e8-9a29-e1c8f9e01e01",
+        "transcriptPath": "C:\\x\\transcript_full.jsonl",
+        "hookEventName": "PreInvocation",
+    }))
+    .unwrap();
+    assert_eq!(input.session_id, "bc48a73c-92ff-44e8-9a29-e1c8f9e01e01");
+    assert_eq!(
+        input.transcript_path.as_deref(),
+        Some("C:\\x\\transcript_full.jsonl")
+    );
 }
 
 /// OpenCode: a server plugin named in `OPENCODE_CONFIG_CONTENT` with the MCP entry, a private
