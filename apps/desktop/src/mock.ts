@@ -345,7 +345,7 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       const source = sessions[key]?.find((row) => row.id === args.id);
       if (!source?.cwd) return delay({ refusal: 'no folder: nothing to start a harness in', destinations: [], note: '', cwd: null } satisfies HandoffOptions);
       return delay({
-        destinations: installations.filter((item) => item.harness === 'claude_code' || item.harness === 'codex').map((item) => ({ key: item.key, label: item.label })),
+        destinations: installations.filter((item) => ['claude_code', 'codex', 'antigravity'].includes(item.harness)).map((item) => ({ key: item.key, label: item.label })),
         note: handoffNote(source), cwd: source.cwd,
       } satisfies HandoffOptions, 250);
     }

@@ -778,3 +778,178 @@ fn the_cli_carries_a_subagent_with_its_parent() {
         "{receipt:#}"
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// hop out, handoff
+
+/// A scratch home with the agy fixtures and a project folder to hop into.
+fn hop_scratch(tag: &str) -> (PathBuf, String) {
+    let scratch = support::scratch(HarnessId::Antigravity, tag);
+    support::stage_antigravity(&scratch);
+    let work = scratch.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let work = work.to_str().unwrap().to_string();
+    (scratch, work)
+}
+
+/// The write passed the strict gate and nothing of the call pairing had to be repaired.
+fn assert_clean(stdout: &str, dest: HarnessId) -> Value {
+    let receipt: Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("{dest}: {e}: {stdout}"));
+    let manifest = &receipt["manifest"];
+    assert_eq!(manifest["strict"]["checked"], true, "{dest}: {receipt:#}");
+    for repair in [
+        "dropped_orphan_results",
+        "dropped_duplicate_results",
+        "unanswered_calls",
+    ] {
+        assert_eq!(manifest["counts"][repair], 0, "{dest}: {repair}");
+    }
+    receipt
+}
+
+/// The conversation with tools hops into every harness that writes files, through the binary.
+#[test]
+fn the_cli_hops_a_conversation_into_the_harnesses_that_write_files() {
+    for (dest, version) in [
+        (HarnessId::ClaudeCode, "2.1.311"),
+        (HarnessId::Codex, "0.164.0"),
+        (HarnessId::Pi, "1.2.0"),
+        (HarnessId::DeepSeekHarness, "0.2.2-rc.1"),
+    ] {
+        let (scratch, work) = hop_scratch(&format!("hop-{}", dest.as_str()));
+        let (code, stdout, stderr) = support::cli_code(
+            &scratch,
+            &[
+                "hop",
+                "antigravity",
+                TOOLS,
+                dest.as_str(),
+                "--dest-version",
+                version,
+                "--model-provider",
+                "h27",
+                "--cwd",
+                &work,
+            ],
+        );
+        assert_eq!(code, Some(0), "{dest}: {stderr}");
+        let receipt = assert_clean(&stdout, dest);
+        let written = support::read_destination(dest, receipt["location"].as_str().unwrap());
+        let prompts = support::user_texts(&written);
+        assert!(
+            prompts.iter().any(|t| t.contains("Do these in order")),
+            "{dest}: {prompts:?}"
+        );
+    }
+}
+
+/// Hermes is written through its own import: a stand-in keeps the file it is handed.
+#[test]
+fn the_cli_hops_a_conversation_into_hermes() {
+    const CONFIRMED: &str = "Imported Claude Code session as 20261112_000000_abc123";
+    let (scratch, work) = hop_scratch("hop-hermes");
+    let handed = scratch.join("bin").join("handed.jsonl");
+    let to = handed.display();
+    let exe = support::launcher(
+        &scratch.join("bin"),
+        "hermes",
+        &format!("copy /Y %5 \"{to}\" >nul\r\necho {CONFIRMED}"),
+        &format!("cp \"$5\" '{to}'\necho '{CONFIRMED}'"),
+    );
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &[
+            "hop",
+            "antigravity",
+            TOOLS,
+            "hermes",
+            "--dest-version",
+            "0.23.1",
+            "--hermes-exe",
+            exe.to_str().unwrap(),
+            "--cwd",
+            &work,
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_clean(&stdout, HarnessId::Hermes);
+    let handed = std::fs::read_to_string(handed).unwrap();
+    assert!(handed.contains("Do these in order"), "{handed}");
+}
+
+/// OpenCode imports a document itself: the document holds the conversation.
+#[test]
+fn the_cli_exports_a_conversation_as_an_opencode_document() {
+    let (scratch, work) = hop_scratch("document-opencode");
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &[
+            "document",
+            "opencode",
+            "antigravity",
+            TOOLS,
+            "--dest-version",
+            "2.1.4",
+            "--project-id",
+            "global",
+            "--model-provider",
+            "h27",
+            "--model",
+            "m1",
+            "--cwd",
+            &work,
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("Do these in order"), "{stdout}");
+    assert!(stdout.contains("Ran `ls` listing"), "{stdout}");
+}
+
+#[test]
+fn a_summary_from_antigravity_is_refused_with_its_reason() {
+    let (scratch, work) = hop_scratch("summary");
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &[
+            "hop",
+            "antigravity",
+            TOOLS,
+            "pi",
+            "--compaction",
+            "summary",
+            "--dest-version",
+            "1.2.0",
+            "--cwd",
+            &work,
+        ],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("agy has no run that saves nothing"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_session_is_handed_to_agy_with_its_note_as_first_prompt() {
+    let scratch = support::scratch(HarnessId::Antigravity, "handoff");
+    support::stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let data = scratch.join("data");
+    let (code, stdout, stderr) = support::cli_in(
+        &scratch,
+        &scratch,
+        &[
+            "handoff",
+            "claude_code",
+            support::source_id(HarnessId::ClaudeCode),
+            "antigravity",
+        ],
+        &[("MUKADE_DATA_DIR", data.to_str().unwrap())],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let command: Vec<String> = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+    assert_eq!(command.len(), 3, "{command:?}");
+    assert_eq!(command[..2], ["agy", "-i"]);
+    assert!(command[2].contains("handoffs"), "{command:?}");
+}

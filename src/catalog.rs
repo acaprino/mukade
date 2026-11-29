@@ -598,14 +598,19 @@ mod tests {
             ["--profile", "headless", "--session-id", "abc"]
         );
         assert_eq!(tail(HarnessId::Antigravity), ["--conversation", "abc"]);
+        // `-p` takes the prompt as its value (agy 1.5.19), so it comes last.
         assert_eq!(
             resume(HarnessId::Antigravity, "agy", "abc", None)[1..],
-            ["-p", "--conversation", "abc"]
+            ["--conversation", "abc", "-p"]
         );
     }
 
     #[test]
-    fn claude_code_and_codex_start_with_a_prompt_and_no_other_harness_does() {
+    fn claude_code_codex_and_antigravity_start_with_a_prompt_and_no_other_harness_does() {
+        assert_eq!(
+            interactive_start(HarnessId::Antigravity, "agy", "p q"),
+            Some(vec!["agy".into(), "-i".into(), "p q".into()])
+        );
         assert_eq!(
             interactive_start(HarnessId::ClaudeCode, "claude", "p q"),
             Some(vec!["claude".into(), "p q".into()])
@@ -619,7 +624,6 @@ mod tests {
             HarnessId::Pi,
             HarnessId::Hermes,
             HarnessId::DeepSeekHarness,
-            HarnessId::Antigravity,
         ] {
             assert_eq!(interactive_start(other, "x", "p"), None);
         }

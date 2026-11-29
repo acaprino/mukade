@@ -425,10 +425,14 @@ mod tests {
     }
 
     #[test]
-    fn the_destinations_are_claude_code_and_codex() {
+    fn the_destinations_are_the_harnesses_with_a_verified_start_command() {
         assert_eq!(
             destinations(),
-            vec![HarnessId::ClaudeCode, HarnessId::Codex]
+            vec![
+                HarnessId::ClaudeCode,
+                HarnessId::Codex,
+                HarnessId::Antigravity
+            ]
         );
     }
 }

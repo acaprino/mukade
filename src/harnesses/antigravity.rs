@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// Why `--compaction summary` is refused for an Antigravity CLI conversation.
 const NO_SUMMARY: &str = "--compaction summary is not available from an Antigravity CLI \
                           conversation: agy has no run that saves nothing (`agy -p` always records \
-                          a conversation). Use --compaction portable instead";
+                          a conversation). Hop the whole conversation, or use --compaction native";
 
 pub(super) struct Antigravity;
 
