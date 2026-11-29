@@ -26,6 +26,7 @@ Install, store, compaction, tools, hooks; read before touching that harness's re
 | [Pi](harnesses/pi.md) | reads and writes |
 | [Hermes Agent](harnesses/hermes-agent.md) | reads `state.db`; writes through `hermes sessions import` (tools as text) |
 | [DeepSeek Harness](harnesses/deepseek-harness.md) | reads and writes its zstd session logs |
+| [Antigravity CLI](harnesses/antigravity.md) | reads and writes its conversation databases (tools as text) |
 
 ## Technical reference
 
@@ -44,6 +45,7 @@ Install, store, compaction, tools, hooks; read before touching that harness's re
 | [ADR index](adr/README.md) | before touching what an active record governs; how a record is Accepted |
 | [ADR-0001](adr/ADR-0001-installation-scan-in-library-and-cli.md) | you work on `scan`: a library capability the CLI exposes first (Accepted) |
 | [ADR-0002](adr/ADR-0002-hermes-and-deepseek-harness-read-first.md) | you change how Hermes or DeepSeek Harness are read or written: read-first plan, amended 2026-11-12 (Accepted with changes) |
+| [ADR-0006](adr/ADR-0006-antigravity-cli-source-first.md) | you change how Antigravity CLI is read or written (Accepted, amended 2026-11-29) |
 | [ADR-0005](adr/ADR-0005-hosted-chats-read-locally.md) | you work on the chats the Codex app hosts on ChatGPT, the work view or the handoff: what is read, what is never done (Proposed, with its [design](superpowers/specs/2026-11-21-chatgpt-hosted-chats-design.md)) |
 
 ## Verification records
@@ -60,6 +62,7 @@ Records of single runs, not guarantees for later versions, in [verification/](ve
 
 **Compaction, platforms, listing, code mode:**
 
+- [agy writer question](verification/2026-11-29-agy-writer-question.md) and [agy hooks](verification/2026-11-29-agy-hooks.md): what agy needs to continue a database mukade writes, and its hook and plugin contract (2026-11-29).
 - [Hermes writer live](verification/2026-11-12-hermes-writer-live.md): a Claude fixture imported into the real store through `hermes sessions import`, read back (2026-11-12).
 - [DeepSeek Harness writer live](verification/2026-11-12-dsh-writer-live.md): a fixture hopped into `~/.dsh`, resumed by `dsh` 0.2.2-rc.1 (2026-11-12).
 - [Native compaction records](verification/native-compaction-live.md): §4.4's records accepted live by the four harnesses.

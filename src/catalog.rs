@@ -527,7 +527,11 @@ mod tests {
         );
         assert_eq!(config_env(HarnessId::OpenCode), None);
         assert_eq!(linux(HarnessId::DeepSeekHarness), None);
-        assert_eq!(linux(HarnessId::Antigravity), None, "slice 07 states it");
+        assert_eq!(
+            linux(HarnessId::Antigravity),
+            Some(PathBuf::from("/home/user/.gemini/config"))
+        );
+        assert_eq!(config_env(HarnessId::Antigravity), None);
     }
 
     /// agy has no variable that moves its store: the catalog's is mukade's own, and the default

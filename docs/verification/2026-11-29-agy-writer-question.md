@@ -49,6 +49,12 @@ after checking they held only the probes. The store's `conversations/` and `brai
 then equalled the ones taken before the run. Always pass ids: without them `clean` matches
 conversations by age or size.
 
+Found later the same day: agy keeps a summary cache of its own (`jetbox_summaries_proto.pb`),
+which restored the probes' rows in `conversation_summaries.db` on the next runs. With agy closed,
+the cache was put back from the copy taken before the run (it differed only by the probes'
+entries) and the rows without a database were deleted. `agy conversations list` then showed the
+conversations there were before, and no row came back.
+
 ## Not checked
 
 - The interactive window (`agy --conversation <id>` without `-p`).

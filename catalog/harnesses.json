@@ -228,6 +228,7 @@
         "root_is_a_file": false,
         "layout": ["conversations/<conversation-id>.db (SQLite; trajectory_meta, steps)", "conversation_summaries.db"]
       },
+      "config": { "default": "{home}/.gemini/config" },
       "lineage": {
         "recorded": true,
         "fields": ["parent_references", "trajectory_metadata.parent_conversation_id"],

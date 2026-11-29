@@ -15,13 +15,14 @@ Top level: `schema`, `description`, `expansions` (the tokens below, for readers;
 
 | key | meaning |
 |---|---|
-| `id` | command-line name: `claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness` |
+| `id` | command-line name: `claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness`, `antigravity` |
 | `display` | the name people read |
 | `binary.name` | command looked up on `PATH` |
 | `binary.flag` / `binary.env` | `--<harness>-exe` and `MUKADE_*_EXE`, the two overrides |
 | `binary.locations` | installers' own locations per platform (fallback after `PATH`) |
 | `binary.beside_store` | where a self-contained installation keeps its executable, relative to the store's folder or one of its three nearest ancestors, per platform; read by `mukade scan` and `--dest-root` (portable JanuraCode: `resources/opencode-cli/opencode.exe`) |
 | `store.env` | variable that points mukade at the store |
+| `store.env_is_mukades_own` | `true` when the harness has no such variable and `store.env` moves only where mukade reads (Antigravity CLI) |
 | `store.default` | the harness's own default store, a string with tokens |
 | `store.default_on` | a default for a platform whose convention differs (`windows`, `macos`, `linux`): Hermes on Windows |
 | `store.root_is_a_file` | `true` for OpenCode: the store is the SQLite database |
@@ -67,7 +68,7 @@ Native-install locations catalogued, in the order tried:
 
 These are fallbacks after `PATH`; order: [usage §7](../usage.md#7-stores-and-executables).
 
-## The six entries
+## The seven entries
 
 | harness | binary | store variable | default store | configuration folder | layout | lineage |
 |---|---|---|---|---|---|---|
@@ -77,6 +78,7 @@ These are fallbacks after `PATH`; order: [usage §7](../usage.md#7-stores-and-ex
 | Pi | `pi` | `PI_CODING_AGENT_DIR` | `{home}/.pi/agent` | the store's | `sessions/--<project>--/<stamp>_<session-id>.jsonl`, `models.json` | `parentSession` in the session header |
 | Hermes Agent | `hermes` | `HERMES_HOME` | `{home}/.hermes`; Windows `{local_app_data}/hermes` | the store's | `state.db (SQLite; sessions, messages)` | `parent_session_id`, `model_config._delegate_from` (subagent), `model_config._branched_from` (`/branch`) |
 | DeepSeek Harness | `dsh` | `DSH_HOME` | `{home}/.dsh` | not established | `sessions/--<project>--/<session-id>/session.v4.jsonl.zstd`, `sessions/_no-cwd/<session-id>/session.v4.jsonl.zstd` | `parentSession`, `origin`, `isSeeded` in the log's header |
+| Antigravity CLI | `agy` | `MUKADE_AGY_HOME` (mukade's own) | `{home}/.gemini/antigravity-cli` | `{home}/.gemini/config` | `conversations/<conversation-id>.db`, `conversation_summaries.db` | `parent_references` (a fork), the trajectory metadata's parent conversation (a subagent) |
 
 Lineage, per reader: a Codex subagent's rollout names its spawning thread in `session_meta.parent_thread_id`
 (else `session_id`), kept as `meta.parent` with `Spawn`; a fork names its origin in `forked_from_id`,

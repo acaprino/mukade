@@ -100,7 +100,7 @@ the report keeps to a **primary-source-only** standard.
 | pi | configurable session files | JSONL tree | parent-linked tree/branching |
 | Oh My Pi | `~/.omp/agent/sessions` | pi-family session form + extensions | session/tree semantics |
 | Grok CLI | `~/.grok/sessions` | ACP `updates.jsonl` | session ID |
-| Antigravity | backend; local ID cache only | service objects | rewind/undo/fork |
+| Antigravity CLI | `~/.gemini/antigravity-cli/conversations` | one SQLite database per conversation, protobuf blobs | rewind/fork/subagents |
 | Hermes | JSON catalogs + SQLite + session export | internal DB/JSON; export JSONL/MD | session/channel/delegation |
 | OpenHands | pluggable persistence/object store | conversation/event state | conversation/runtime |
 | Devin | cloud service | service session/steps | `/fork [step]`, `/revert`, `/btw` |
@@ -129,7 +129,7 @@ the report keeps to a **primary-source-only** standard.
 | pi | format-dependent | compaction/branch summaries | opaque provider content | resume/continue | `c:7search5+7search17` |
 | Oh My Pi | format-dependent | pi-family | opaque | Claude/Codex import | `c:7search18` |
 | Grok CLI | `stopReason` for headless; ACP lifecycle for full replay | not verified | optional `thought`; not portable | resume/export, no general import | `c:10search4+10search25` |
-| Antigravity | backend state | backend | opaque | resume and vendor migration | `c:11search7+11search16` |
+| Antigravity CLI | step status | not verified | Gemini-signed, not portable | resume; no import | [mukade](../harnesses/antigravity.md) |
 | Hermes | session runtime | explicit compression | opaque | resume/search/export/import backup | `f:31file0:L1-L12` |
 | OpenHands | execution/sandbox status | condenser | opaque | API recovery; no universal file import | `c:12search1+12search8` |
 | Devin | service step state | internal | opaque | resume/export; no arbitrary import | `c:12search2` |
@@ -504,6 +504,10 @@ dossier.
 | 10 Stability **[D]** | The official repository showed no conventional stable GitHub releases: pin a source revision and ACP schema version | `c:10search0` |
 
 ### Antigravity
+
+**Superseded (2026-11-28).** The CLI keeps each conversation in a local SQLite database with
+unencrypted protobuf; the claim below that it is backend-only is out of date. mukade's notes are
+the authority: [antigravity.md](../harnesses/antigravity.md).
 
 | Item | Claim | Src |
 |---|---|---|

@@ -129,7 +129,7 @@ Always true:
 | `mukade hop <src-harness> <session-id> <dst-harness> [options]` | read the source and write the destination in one process | receipt |
 | `mukade document opencode <src-harness> <session-id> [options]` | OpenCode's import document, nothing written | JSON |
 
-- Harness names: `claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness`. Store variables per harness:
+- Harness names: `claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness`, `antigravity`. Store variables per harness:
   [section 7](#7-stores-and-executables).
 - With `--root` the harness may be left out of `list`, `dump` and a hop's source. `write` always
   needs it.
@@ -1406,6 +1406,7 @@ See the [README](../README.md#rust-library).
 | Pi | `pi` | `PI_CODING_AGENT_DIR` | `--pi-exe` | `MUKADE_PI_EXE` |
 | Hermes Agent | `hermes` | `HERMES_HOME` (the folder holding `state.db`) | `--hermes-exe` | `MUKADE_HERMES_EXE` |
 | DeepSeek Harness | `deepseek_harness` | `DSH_HOME` (the folder holding `sessions/`) | `--dsh-exe` | `MUKADE_DSH_EXE` |
+| Antigravity CLI | `antigravity` | `MUKADE_AGY_HOME`, mukade's own (the folder holding `conversations/`; agy has no variable) | `--agy-exe` | `MUKADE_AGY_EXE` |
 
 **Stores.**
 
@@ -1488,6 +1489,7 @@ examples above work for any pair; what changes per harness:
 | Pi | `PI_CODING_AGENT_DIR`, kept set for `resume` | `--pi-exe` (a `.cmd` launcher works) | a separate agent directory does not prove every resource Pi reads is isolated |
 | Hermes Agent | `HERMES_HOME`, set for the import and for `resume` | `--hermes-exe` | a destination only through `hermes sessions import`: tools travel as text, the id is Hermes's, the import takes about a minute |
 | DeepSeek Harness | `DSH_HOME` | `--dsh-exe` (a `.cmd` launcher works) | the log is written by mukade; resume from the session's own folder |
+| Antigravity CLI | `MUKADE_AGY_HOME`, set to agy's own `~/.gemini/antigravity-cli` | `--agy-exe`, `--dest-id` | tools travel as text; resume from the project folder ([harness page](harnesses/antigravity.md)) |
 
 **Every harness is a destination.** How each is written:
 
