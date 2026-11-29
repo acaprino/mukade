@@ -21,12 +21,16 @@
 //! error's two texts have no place in the session model: they are in `raw`, under `decoded`. The
 //! other step types (a subagent's message, an ephemeral notice) are [`MetaKind::Internal`] entries
 //! with their payload.
+//!
+//! Lineage: a subagent names its parent conversation in its trajectory metadata; a fork names its
+//! origin and the step it was taken at in `parent_references`. A reference to the conversation
+//! itself is a rewind, not lineage.
 
 use super::json::title_line;
 use super::{Lookup, Reader, SessionInfo};
 use crate::model::{
-    CanonicalTool, Entry, HarnessId, Kind, Meta, MetaKind, ModelRef, Reasoning, ResultContent,
-    Session, StepEnd, ToolCall, ToolResult,
+    CanonicalTool, Entry, HarnessId, Kind, Meta, MetaKind, ModelRef, ParentKind, Reasoning,
+    ResultContent, Session, StepEnd, ToolCall, ToolResult,
 };
 use crate::protobuf::Message;
 use crate::roots::StoreRoots;
@@ -66,6 +70,10 @@ const GENERIC: i64 = 132;
 
 /// `steps.status` of a step that failed.
 const STATUS_ERROR: i64 = 7;
+
+/// The `parent_references` kinds that record a fork of another conversation: `/fork` (2) and a
+/// subagent forked from its parent (6), as pond's agy 1.2.0 adapter names them.
+const FORK_REFERENCE_TYPES: [u64; 2] = [2, 6];
 
 /// The index of titles beside the conversations.
 const SUMMARIES: &str = "conversation_summaries.db";
@@ -118,6 +126,16 @@ mod field {
     pub const WORKSPACE_FOLDER: u32 = 1;
     pub const CREATED_AT: u32 = 2;
     pub const WORKSPACE_URIS: u32 = 7;
+    /// Trajectory metadata of a subagent: its parent conversation, and what it was started as
+    /// (its type name, such as `research`).
+    pub const PARENT_CONVERSATION: u32 = 5;
+    pub const SUBAGENT: u32 = 8;
+    pub const SUBAGENT_TYPE: u32 = 1;
+    /// A row of `parent_references`: the step it was taken at, its kind and the conversation it
+    /// names.
+    pub const REFERENCE_STEP: u32 = 2;
+    pub const REFERENCE_TYPE: u32 = 5;
+    pub const REFERENCE_CONVERSATION: u32 = 6;
     /// Generation metadata: the chat model, and the model that answered in it.
     pub const CHAT_MODEL: u32 = 1;
     pub const CHAT_USAGE: u32 = 4;
@@ -347,6 +365,64 @@ fn folder_and_created(blob: Option<&[u8]>) -> (Option<String>, Option<String>) {
     (folder, created)
 }
 
+/// Where a conversation came from. A subagent names its parent in its trajectory metadata. A
+/// fork names its origin and step in `parent_references`, whose newest row naming another
+/// conversation is the fork itself: older ones came with the copied history, and a rewind names
+/// the conversation's own.
+fn lineage(
+    db: &Connection,
+    id: &str,
+    metadata: Option<&[u8]>,
+) -> Result<(Option<String>, Option<ParentKind>)> {
+    let other = |parent: &str| !parent.is_empty() && parent != id;
+    if let Some(metadata) = metadata.and_then(|blob| Message::decode(blob).ok())
+        && let Some(parent) = metadata
+            .string(field::PARENT_CONVERSATION)
+            .filter(|parent| other(parent))
+    {
+        let agent = metadata
+            .message(field::SUBAGENT)
+            .and_then(|subagent| subagent.string(field::SUBAGENT_TYPE))
+            .filter(|agent| !agent.is_empty())
+            .map(str::to_string);
+        return Ok((
+            Some(parent.to_string()),
+            Some(ParentKind::Spawn {
+                call_id: None,
+                agent,
+                inherits_context: false,
+            }),
+        ));
+    }
+    let mut query = db.prepare("SELECT data FROM parent_references ORDER BY idx DESC")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let Some(blob) = row.get::<_, Option<Vec<u8>>>(0)? else {
+            continue;
+        };
+        let Ok(reference) = Message::decode(&blob) else {
+            continue;
+        };
+        if let Some(parent) = reference
+            .string(field::REFERENCE_CONVERSATION)
+            .filter(|parent| other(parent))
+            && reference
+                .varint(field::REFERENCE_TYPE)
+                .is_some_and(|kind| FORK_REFERENCE_TYPES.contains(&kind))
+        {
+            // proto3 leaves a zero step out.
+            let step = reference.varint(field::REFERENCE_STEP).unwrap_or(0);
+            return Ok((
+                Some(parent.to_string()),
+                Some(ParentKind::Fork {
+                    at: Some(format!("step-{step}")),
+                }),
+            ));
+        }
+    }
+    Ok((None, None))
+}
+
 /// What the user typed, without the tags agy may wrap a request in.
 fn user_text(input: &Message<'_>) -> Option<String> {
     let text = input
@@ -471,11 +547,13 @@ fn result_of(step: &StepRow, payload: &Message<'_>) -> Option<Kind> {
                 full
             }
         }
+        // A step with neither (a tool still running) has no result yet: none is made up.
         None => payload
-            .message(field::GENERIC)
-            .and_then(|generic| generic.message(field::GENERIC_RESULT))
-            .and_then(|result| result.string(field::GENERIC_RESULT_TEXT).map(str::to_owned))
-            .unwrap_or_default(),
+            .message(field::GENERIC)?
+            .message(field::GENERIC_RESULT)?
+            .string(field::GENERIC_RESULT_TEXT)
+            .unwrap_or_default()
+            .to_string(),
     };
     Some(Kind::Results {
         results: vec![ToolResult {
@@ -627,7 +705,9 @@ fn read_conversation(path: &Path) -> Result<Session> {
     let id = cascade_id(&db)
         .or_else(|| file_id(path))
         .context("a conversation database names its conversation")?;
-    let (cwd, created) = folder_and_created(trajectory_metadata(&db)?.as_deref());
+    let metadata = trajectory_metadata(&db)?;
+    let (cwd, created) = folder_and_created(metadata.as_deref());
+    let (parent, parent_kind) = lineage(&db, &id, metadata.as_deref())?;
     let (models, by_generation) = generations(&db)?;
     let mut entries: Vec<Entry> = Vec::new();
     let mut updated = None;
@@ -662,8 +742,8 @@ fn read_conversation(path: &Path) -> Result<Session> {
             created,
             models,
             git_branch: None,
-            parent: None,
-            parent_kind: None,
+            parent,
+            parent_kind,
             source_path: Some(path.to_string_lossy().into_owned()),
             source_sha256: Some(crate::sha256::sha256_hex(&bytes)),
         },
@@ -740,15 +820,21 @@ fn listed(path: &Path, titles: &HashMap<String, String>) -> (SessionInfo, Option
     }
     let peeked = with_retry(|| {
         let db = open_checked(path)?;
-        let (cwd, _) = folder_and_created(trajectory_metadata(&db)?.as_deref());
-        Ok((cascade_id(&db), cwd, first_prompt(&db)))
+        let metadata = trajectory_metadata(&db)?;
+        let (cwd, _) = folder_and_created(metadata.as_deref());
+        let cascade = cascade_id(&db);
+        let id = cascade.as_deref().unwrap_or(&info.id);
+        let origin = lineage(&db, id, metadata.as_deref())?;
+        Ok((cascade, cwd, first_prompt(&db), origin))
     });
     match peeked {
-        Ok((cascade, cwd, prompt)) => {
+        Ok((cascade, cwd, prompt, (parent, parent_kind))) => {
             if let Some(cascade) = cascade {
                 info.id = cascade;
             }
             info.cwd = cwd;
+            info.parent = parent;
+            info.parent_kind = parent_kind;
             if info.title.is_none() {
                 info.title = title_line(prompt.as_deref());
             }
@@ -758,10 +844,11 @@ fn listed(path: &Path, titles: &HashMap<String, String>) -> (SessionInfo, Option
     (info, activity)
 }
 
-/// Every conversation of the store, newest activity first.
+/// The conversations of the store, newest activity first. `roots_only` leaves out subagent
+/// conversations, which a picker never shows; a fork is a conversation of its own and stays.
 // shortcut: no listing cache yet (Claude Code's stamp-keyed one); add it when a store of
 // hundreds of conversations lists slowly.
-fn list_in(roots: &StoreRoots) -> Result<Vec<SessionInfo>> {
+fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     let dir = conversations(roots, "list")?;
     let titles = titles(dir.parent());
     let mut out: Vec<(SessionInfo, Option<SystemTime>)> = conversation_files(&dir)?
@@ -769,7 +856,11 @@ fn list_in(roots: &StoreRoots) -> Result<Vec<SessionInfo>> {
         .map(|path| listed(path, &titles))
         .collect();
     out.sort_by(|(a, a_time), (b, b_time)| b_time.cmp(a_time).then_with(|| a.id.cmp(&b.id)));
-    Ok(out.into_iter().map(|(info, _)| info).collect())
+    Ok(out
+        .into_iter()
+        .map(|(info, _)| info)
+        .filter(|info| !roots_only || !matches!(info.parent_kind, Some(ParentKind::Spawn { .. })))
+        .collect())
 }
 
 /// The database of the conversation a user typed: its whole id, or the only one it starts.
@@ -814,7 +905,11 @@ impl Reader for Antigravity {
     }
 
     fn list(&self, roots: &StoreRoots) -> Result<Vec<SessionInfo>> {
-        list_in(roots)
+        list_in(roots, true)
+    }
+
+    fn list_all(&self, roots: &StoreRoots) -> Result<Vec<SessionInfo>> {
+        list_in(roots, false)
     }
 
     fn read(&self, id: &str, roots: &StoreRoots) -> Result<Session> {

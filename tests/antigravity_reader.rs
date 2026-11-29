@@ -5,8 +5,12 @@
 //! its parent, and a headless run without a workspace. The store tests copy it into a scratch
 //! home: nothing reads or writes the user's own `~/.gemini`.
 
+use mukade::children;
 use mukade::harnesses;
-use mukade::model::{CanonicalTool, HarnessId, Kind, MetaKind, Session, StepEnd, ToolCall};
+use mukade::model::{
+    CanonicalTool, HarnessId, Kind, MetaKind, ParentKind, Session, StepEnd, ToolCall,
+};
+use mukade::protobuf::{Encoder, Message};
 use mukade::reader::{Lookup, Reader, antigravity};
 use mukade::roots::StoreRoots;
 use serde_json::Value;
@@ -382,7 +386,8 @@ fn the_store_lists_every_conversation_newest_activity_first() {
         .list(&roots)
         .expect("the store lists");
     let ids: Vec<&str> = listed.iter().map(|info| info.id.as_str()).collect();
-    assert_eq!(ids, [TOOLS, CHILD, PARENT, FORK, ORIGIN, HEADLESS]);
+    // The subagent hangs under its parent: `list` leaves it out, `list_all` names it.
+    assert_eq!(ids, [TOOLS, PARENT, FORK, ORIGIN, HEADLESS]);
     for info in &listed {
         assert_eq!(info.unreadable, None, "{}", info.id);
         assert!(
@@ -408,10 +413,13 @@ fn the_store_lists_every_conversation_newest_activity_first() {
         "{:?}",
         tools.title
     );
-    assert_eq!(antigravity::Antigravity.list_all(&roots).unwrap().len(), 6);
+    let all = antigravity::Antigravity.list_all(&roots).unwrap();
+    let ids: Vec<&str> = all.iter().map(|info| info.id.as_str()).collect();
+    assert_eq!(ids, [TOOLS, CHILD, PARENT, FORK, ORIGIN, HEADLESS]);
     let stats = harnesses::get(HarnessId::Antigravity).store_stats(&roots);
-    assert_eq!(stats.sessions.unwrap(), 6);
-    assert!(matches!(stats.forks, Some(Ok(_))), "{:?}", stats.forks);
+    assert_eq!(stats.sessions.unwrap(), 5);
+    // One fork; the rewound conversation's own reference is not one.
+    assert_eq!(stats.forks, Some(Ok(1)));
 }
 
 #[test]
@@ -430,7 +438,7 @@ fn a_legacy_conversation_is_listed_with_why_it_cannot_be_read() {
     )
     .unwrap();
     let listed = antigravity::Antigravity.list(&roots).unwrap();
-    assert_eq!(listed.len(), 7);
+    assert_eq!(listed.len(), 6);
     let row = listed.iter().find(|info| info.id == legacy).unwrap();
     assert!(
         row.unreadable
@@ -570,6 +578,96 @@ fn a_live_conversation_is_read_with_its_latest_steps_and_left_alone() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// lineage
+
+#[test]
+fn a_fork_names_its_origin_and_step_and_a_rewind_is_no_lineage() {
+    let (_, roots) = store("lineage-fork");
+    // The fork's newest reference is the fork itself (step 3); the older one (step 1) came with
+    // the history it copied.
+    let at_step_3 = Some(ParentKind::Fork {
+        at: Some("step-3".into()),
+    });
+    let fork = read(&roots, FORK).unwrap();
+    assert_eq!(fork.meta.parent.as_deref(), Some(ORIGIN));
+    assert_eq!(fork.meta.parent_kind, at_step_3);
+    // The origin was rewound: its reference names itself.
+    let origin = read(&roots, ORIGIN).unwrap();
+    assert_eq!(origin.meta.parent, None);
+    assert_eq!(origin.meta.parent_kind, None);
+    // The listing says the same.
+    let listed = antigravity::Antigravity.list(&roots).unwrap();
+    let row = |id: &str| listed.iter().find(|info| info.id == id).unwrap();
+    assert_eq!(row(FORK).parent.as_deref(), Some(ORIGIN));
+    assert_eq!(row(FORK).parent_kind, at_step_3);
+    assert_eq!(row(ORIGIN).parent, None);
+    assert_eq!(row(ORIGIN).parent_kind, None);
+}
+
+#[test]
+fn a_subagent_hangs_under_its_parent_and_the_parents_call() {
+    let (_, roots) = store("lineage-subagent");
+    let spawn = Some(ParentKind::Spawn {
+        call_id: None,
+        agent: Some("research".into()),
+        inherits_context: false,
+    });
+    let child = read(&roots, CHILD).unwrap();
+    assert_eq!(child.meta.parent.as_deref(), Some(PARENT));
+    assert_eq!(child.meta.parent_kind, spawn);
+    let all = antigravity::Antigravity.list_all(&roots).unwrap();
+    let row = all.iter().find(|info| info.id == CHILD).unwrap();
+    assert_eq!(row.parent.as_deref(), Some(PARENT));
+    assert_eq!(row.parent_kind, spawn);
+
+    let parent = read(&roots, PARENT).unwrap();
+    assert_eq!(parent.meta.parent, None);
+    let kids = children::read_children(&parent, &roots).expect("the children read");
+    assert_eq!(kids.len(), 1, "{kids:?}");
+    assert_eq!(kids[0].info.id, CHILD);
+    assert_eq!(kids[0].depth, 1);
+    // The `invoke_subagent` call whose result names the child.
+    assert_eq!(kids[0].call_id.as_deref(), Some("call_1102165"));
+    assert_eq!(
+        kids[0].session.as_ref().map(|s| s.meta.id.as_str()),
+        Ok(CHILD)
+    );
+}
+
+/// A tool step with neither a result nor an error (a tool still running) answers nothing: no
+/// empty result is made up. No capture has one, so the step is made by dropping field 140.
+#[test]
+fn a_tool_step_without_a_result_answers_nothing() {
+    let (store, roots) = store("no-result");
+    let db = rusqlite::Connection::open(conversation(&store, TOOLS)).unwrap();
+    let payload: Vec<u8> = db
+        .query_row("SELECT step_payload FROM steps WHERE idx = 2", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let mut without = Encoder::new();
+    for (number, value) in Message::decode(&payload).unwrap().fields {
+        if number == 140 {
+            continue;
+        }
+        match value {
+            mukade::protobuf::Value::Varint(n) => without.varint(number, n),
+            mukade::protobuf::Value::Fixed64(n) => without.fixed64(number, n),
+            mukade::protobuf::Value::Bytes(b) => without.bytes(number, b),
+            mukade::protobuf::Value::Fixed32(n) => without.fixed32(number, n),
+        };
+    }
+    db.execute(
+        "UPDATE steps SET step_payload = ?1 WHERE idx = 2",
+        [without.finish()],
+    )
+    .unwrap();
+    drop(db);
+    let session = read(&roots, TOOLS).unwrap();
+    assert_eq!(kinds(&session)[..3], ["user", "step", "meta"]);
+}
+
+// ---------------------------------------------------------------------------------------------
 // the command line
 
 #[test]
@@ -582,7 +680,7 @@ fn the_cli_lists_and_dumps_an_antigravity_conversation() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(rows.len(), 6, "{stdout}");
+    assert_eq!(rows.len(), 5, "{stdout}");
     let tools = rows.iter().find(|row| row["id"] == TOOLS).expect("listed");
     assert_eq!(tools["cwd"], "/tmp/agy-fixture/project");
     assert!(tools["location"].as_str().unwrap().ends_with(".db"));
@@ -610,7 +708,7 @@ fn the_cli_lists_and_dumps_an_antigravity_conversation() {
     let root = scratch.join("home").join("agy");
     let (ok, stdout, stderr) = support::cli(&scratch, &["list", "--root", root.to_str().unwrap()]);
     assert!(ok, "{stderr}");
-    assert_eq!(stdout.lines().count(), 6, "{stdout}");
+    assert_eq!(stdout.lines().count(), 5, "{stdout}");
     let (ok, stdout, _) = support::cli(&scratch, &["detect", root.to_str().unwrap()]);
     assert!(ok);
     assert!(stdout.contains("antigravity"), "{stdout}");
@@ -627,5 +725,56 @@ fn a_hop_into_antigravity_is_refused_before_anything_is_written() {
     assert!(
         !scratch.join("home").join("agy").exists(),
         "nothing written"
+    );
+}
+
+/// `list --children` names each parent and its kind; `dump --children` nests the subagent under
+/// the conversation that started it, and `hop --children` writes it too.
+#[test]
+fn the_cli_carries_a_subagent_with_its_parent() {
+    let scratch = support::scratch(HarnessId::Antigravity, "cli-children");
+    support::stage_antigravity(&scratch);
+    fn json(text: &str) -> Value {
+        serde_json::from_str(text).unwrap_or_else(|error| panic!("{error}: {text}"))
+    }
+
+    let (ok, stdout, stderr) = support::cli(&scratch, &["list", "antigravity", "--children"]);
+    assert!(ok, "{stderr}");
+    let rows: Vec<Value> = stdout.lines().map(json).collect();
+    assert_eq!(rows.len(), 6, "{stdout}");
+    let row = |id: &str| rows.iter().find(|row| row["id"] == id).unwrap();
+    assert_eq!(row(CHILD)["parent"], PARENT);
+    assert_eq!(row(CHILD)["kind"], "spawn");
+    assert_eq!(row(FORK)["parent"], ORIGIN);
+    assert_eq!(row(FORK)["kind"], "fork");
+    assert!(row(ORIGIN).get("parent").is_none());
+
+    let (ok, stdout, stderr) =
+        support::cli(&scratch, &["dump", "antigravity", PARENT, "--children"]);
+    assert!(ok, "{stderr}");
+    let doc = json(&stdout);
+    assert_eq!(doc["children"][0]["meta"]["id"], CHILD, "{doc:#}");
+    assert_eq!(doc["children"][0]["meta"]["parent"], PARENT);
+
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &[
+            "hop",
+            "antigravity",
+            PARENT,
+            "pi",
+            "--children",
+            "--dest-version",
+            "1.2.0",
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let receipt = json(&stdout);
+    let kids = receipt["manifest"]["children"].as_array().unwrap();
+    assert_eq!(kids.len(), 1, "{receipt:#}");
+    assert_eq!(kids[0]["source_id"], CHILD);
+    assert!(
+        Path::new(kids[0]["dest_path"].as_str().unwrap()).is_file(),
+        "{receipt:#}"
     );
 }
