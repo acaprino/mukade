@@ -21,7 +21,7 @@ Evidence: **[V]** = observed on this machine; **[P]** = pond's agy adapter and f
 | **Resume** | ✅ `agy --conversation <id>`; a headless one (`--resume-prompt`) reads agy's JSON reply and fails if the `conversation_id` differs |
 | **Handoff** | ✅ `agy -i <prompt>` |
 | **Summary by its own model** | ❌ refused: `agy -p` always records a conversation |
-| **Chat member** | ⚠️ `mukade chat launch antigravity` (a plugin added with `--add-dir`) and `chat connect antigravity`; a live room is **[U]** |
+| **Chat member** | ✅ `mukade chat launch antigravity` (a plugin added with `--add-dir`), a live room on 1.5.20 ([record](../verification/2026-11-29-agy-chat-live.md)); ⚠️ `chat connect antigravity` not run against the real file |
 | **mukade name** | `antigravity` |
 
 ## Quick start

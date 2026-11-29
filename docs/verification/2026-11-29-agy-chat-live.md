@@ -1,0 +1,36 @@
+# An agy member in a mukade chat room, live (2026-11-29)
+
+agy 1.5.20 on Windows 11; mukade built by CI (Verify run 46258131479, commit `affb37c`). The
+owner gave the go-ahead (a few model calls, temporary folders). `MUKADE_DATA_DIR` was a temporary
+folder; `MUKADE_AGY_HOME` named agy's store where the service started.
+
+## Run
+
+```
+mukade chat start
+mukade chat open --name probe
+mukade chat join --host --room-id <room> --harness claude_code --role peer --name owner
+mukade chat launch antigravity --room probe --listen 150 --max-wakes 1 -- -p "Say READY and the member name mukade chat gave you. Do not call any tool." --model gemini-3.8-flash-low --output-format json
+mukade chat send --room-id <room> --member-handle <owner> --recipients antigravity-1 --text "Reply with exactly the word TANGERINE. Do not call any tool."
+mukade chat stop
+```
+
+The message was sent while the member listened at the end of its first turn.
+
+## Result
+
+- agy joined as `antigravity-1` (the ledger: `join`, then `bind`).
+- It answered `READY antigravity-1`, so the introduction injected at `SessionStart` reached the
+  model; then `TANGERINE`: the `Stop` hook's wait returned the message and the turn went on.
+- Exit 0. Nothing was written in the launch folder's working directory, and
+  `~/.gemini/config/mcp_config.json` was unchanged.
+
+## Cleanup
+
+`agy conversations clean <id>`, its `brain/<id>/` removed, agy's summary cache put back from the
+copy taken before (it differed only by this conversation).
+
+## Not checked
+
+The member calling mukade's MCP tools (print mode, no tool was asked for); the interactive
+window; `chat connect antigravity` against the real file; Linux and macOS.
