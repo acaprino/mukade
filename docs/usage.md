@@ -115,6 +115,7 @@ Always true:
 | command | does | prints |
 |---|---|---|
 | `mukade harnesses` | inventory of the supported harnesses on this machine | text |
+| `mukade harnesses [<harness>] --json` | the executable, version and configuration folder of each harness, or of one | JSON |
 | `mukade scan <dir> [--depth <n>]` | every installation below a folder | JSON |
 | `mukade detect <dir>` | which harness stores a folder holds | JSON |
 | `mukade list <harness> [options]` | the sessions, one per line | JSON lines |
@@ -183,8 +184,8 @@ Always true:
 ### `mukade harnesses`
 
 Lists every supported harness with the executable and store mukade finds, its version, session and
-fork counts, and the lineage each format records. It takes no options and prints text for a person;
-a program uses the library or `mukade list` (JSON rows).
+fork counts, and the lineage each format records. It prints text for a person; a program reads
+[`--json`](#mukade-harnesses---json).
 
 1. Optional: set the store variables or `MUKADE_*_EXE` ([section 7](#7-stores-and-executables)) for
    non-default locations.
@@ -217,6 +218,36 @@ a program uses the library or `mukade list` (JSON rows).
   `hop` keep their explicit-root behavior.
 - The locations it consults are the [harness catalog](reference/harness-catalog.md)
   (`catalog/harnesses.json`), which ships inside the executable.
+
+#### `mukade harnesses --json`
+
+The form for a program, with one harness (`mukade harnesses claude_code --json`) or all of them. It
+opens no store, so it has no counts. A version is asked for once per executable file and kept in the
+cache ([section 10](#10-where-its-files-go)).
+
+```json
+{
+  "schema": "mukade.harnesses/1",
+  "harnesses": [
+    {
+      "harness": "claude_code",
+      "name": "Claude Code",
+      "executable": { "path": "C:\\Users\\you\\.local\\bin\\claude.EXE", "source": "path" },
+      "version": "2.1.332",
+      "config": { "path": "C:\\Users\\you\\.claude", "source": "default", "default": "C:\\Users\\you\\.claude" }
+    }
+  ]
+}
+```
+
+| key | says |
+|---|---|
+| `schema` | `mukade.harnesses/1`; a change that breaks a reader changes the number, a new key does not |
+| `executable` | the one resolved executable; `source` is `environment` (`MUKADE_*_EXE`), `path` or `catalog`. `null` when none was found |
+| `version` | `null` when there is no executable or it does not answer |
+| `config` | the configuration folder in use, `source` `environment` or `default`, and the `default` folder; `null` where the catalog has not established it |
+
+#### Every command on `PATH`
 
 To enumerate `PATH` matches yourself: `Get-Command claude,codex,opencode,pi,hermes,dsh -All -ErrorAction
 SilentlyContinue | Select-Object Name,Source` (POSIX: `command -v <name>`). For package-managed

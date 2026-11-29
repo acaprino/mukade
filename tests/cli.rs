@@ -1730,12 +1730,21 @@ fn reader_list_all_includes_opencode_forks_while_list_keeps_roots() {
 
 /// Run the inventory with isolated homes and binaries, then apply only this test's environment.
 fn harnesses_with(scratch: &Path, overrides: &[(&str, &str)]) -> (bool, String, String) {
+    harnesses_args(scratch, &[], overrides)
+}
+
+fn harnesses_args(
+    scratch: &Path,
+    args: &[&str],
+    overrides: &[(&str, &str)],
+) -> (bool, String, String) {
     let home = scratch.join("home");
     let isolated = scratch.join("isolated");
     std::fs::create_dir_all(isolated.join("bin")).unwrap();
     let mut command = Command::new(BIN);
     command
         .arg("harnesses")
+        .args(args)
         .env("PATH", isolated.join("bin"))
         .env("USERPROFILE", &home)
         .env("HOME", &home)
@@ -1910,6 +1919,69 @@ fn harnesses_rejects_options_it_does_not_define() {
     let (code, _, stderr) = cli_code(&scratch, &["harnesses", "--root", "elsewhere"]);
     assert_eq!(code, Some(1), "{stderr}");
     assert!(stderr.contains("harnesses takes no options"), "{stderr}");
+    let (code, _, stderr) = cli_code(&scratch, &["harnesses", "--json", "--root", "elsewhere"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    let (code, _, stderr) = cli_code(&scratch, &["harnesses", "claude_code"]);
+    assert_eq!(code, Some(1), "one harness is the JSON form's: {stderr}");
+    let (code, _, stderr) = cli_code(&scratch, &["harnesses", "nobody", "--json"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("unknown harness"), "{stderr}");
+    let (code, _, stderr) = cli_code(&scratch, &["intents", "--json"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("--json is supported only by work and harnesses"),
+        "{stderr}"
+    );
+}
+
+/// The form a program reads (Muro does): what was found, never the plain command name of a harness
+/// that was not, and the configuration folder with the default beside the one in use.
+#[test]
+fn harnesses_json_names_what_was_found_and_where_each_harness_is_configured() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-harnesses-json");
+    let executable = support::launcher(
+        &scratch.join("bin"),
+        "claude",
+        "echo claude-code 9.9.9",
+        "echo claude-code 9.9.9",
+    );
+    let home = scratch.join("home");
+    let data = scratch.join("probe-data");
+    let overrides = [
+        ("MUKADE_CLAUDE_EXE", executable.to_str().unwrap()),
+        ("MUKADE_DATA_DIR", data.to_str().unwrap()),
+    ];
+    let (ok, stdout, stderr) = harnesses_args(&scratch, &["--json"], &overrides);
+    assert!(ok, "{stderr}");
+    let all: serde_json::Value = serde_json::from_str(&stdout).expect("one JSON object");
+    assert_eq!(all["schema"], "mukade.harnesses/1");
+    let rows = all["harnesses"].as_array().unwrap();
+    let named: Vec<_> = rows
+        .iter()
+        .map(|row| row["harness"].as_str().unwrap())
+        .collect();
+    assert_eq!(named, HarnessId::ALL.map(|harness| harness.as_str()));
+
+    let row = |id: &str| rows.iter().find(|row| row["harness"] == id).unwrap();
+    let claude = row("claude_code");
+    assert_eq!(claude["name"], "Claude Code");
+    assert_eq!(claude["executable"]["path"], executable.to_str().unwrap());
+    assert_eq!(claude["executable"]["source"], "environment");
+    assert_eq!(claude["version"], "9.9.9");
+    assert_eq!(claude["config"]["path"], home.to_str().unwrap());
+    assert_eq!(claude["config"]["source"], "environment");
+    let default = claude["config"]["default"].as_str().unwrap();
+    assert_eq!(Path::new(default), home.join(".claude"));
+    // Nothing on PATH and no known location: no executable, no version asked for.
+    assert!(row("codex")["executable"].is_null(), "{stdout}");
+    assert!(row("codex")["version"].is_null(), "{stdout}");
+    // Its configuration folder is not established (catalog/harnesses.json).
+    assert!(row("deepseek_harness")["config"].is_null(), "{stdout}");
+
+    let (ok, stdout, stderr) = harnesses_args(&scratch, &["claude_code", "--json"], &overrides);
+    assert!(ok, "{stderr}");
+    let one: serde_json::Value = serde_json::from_str(&stdout).expect("one JSON object");
+    assert_eq!(one["harnesses"], serde_json::json!([claude]));
 }
 
 /// `--identity` is machine-readable and takes no arguments.
