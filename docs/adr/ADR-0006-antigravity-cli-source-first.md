@@ -36,6 +36,7 @@ supersedes:
 superseded_by: null
 changes:
   - 2026-11-29: amendment: agy opens a database written from scratch; the writer is feasible.
+  - 2026-11-29: agy 1.5.20 continued a conversation mukade wrote; Antigravity is a destination.
 ---
 
 # ADR-0006: Antigravity CLI enters as a source; its writer waits for agy to open what mukade wrote
@@ -50,6 +51,9 @@ Decision 2's question is answered for the format: agy 1.5.19 listed and continue
 history, a conversation database written from scratch
 ([verification](../verification/2026-11-29-agy-writer-question.md)). The writer is built next;
 the condition to register it stands: a database **mukade** wrote must be listed and opened by agy.
+
+**Met the same day.** agy 1.5.20 listed and continued a conversation mukade wrote
+([verification](../verification/2026-11-29-agy-writer-live.md)): Antigravity is a destination.
 
 ## Context and Problem Statement
 

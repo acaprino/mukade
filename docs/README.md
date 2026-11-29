@@ -63,6 +63,7 @@ Records of single runs, not guarantees for later versions, in [verification/](ve
 **Compaction, platforms, listing, code mode:**
 
 - [agy writer question](verification/2026-11-29-agy-writer-question.md) and [agy hooks](verification/2026-11-29-agy-hooks.md): what agy needs to continue a database mukade writes, and its hook and plugin contract (2026-11-29).
+- [agy writer live](verification/2026-11-29-agy-writer-live.md): a Claude fixture hopped into the real store and continued by agy 1.5.20 (2026-11-29).
 - [Hermes writer live](verification/2026-11-12-hermes-writer-live.md): a Claude fixture imported into the real store through `hermes sessions import`, read back (2026-11-12).
 - [DeepSeek Harness writer live](verification/2026-11-12-dsh-writer-live.md): a fixture hopped into `~/.dsh`, resumed by `dsh` 0.2.2-rc.1 (2026-11-12).
 - [Native compaction records](verification/native-compaction-live.md): §4.4's records accepted live by the four harnesses.

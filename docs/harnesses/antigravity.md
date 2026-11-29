@@ -2,8 +2,9 @@
 
 Google's Antigravity CLI, launched as `agy`. mukade reads its conversations from the local
 SQLite databases, hops them into the six other harnesses, writes new ones for a hop into it, and
-runs it as a chat member. Verified on agy 1.5.19 on Windows 11; the reader also on pond's agy
-1.2.0 capture.
+runs it as a chat member. Verified on Windows 11: the writer live on agy 1.5.20
+([record](../verification/2026-11-29-agy-writer-live.md)), the store and the hooks on 1.5.19; the
+reader also on pond's agy 1.2.0 capture.
 
 Evidence: **[V]** = observed on this machine; **[P]** = pond's agy adapter and fixtures
 (`tenequm/pond`, Apache-2.0); **[D]** = the documentation agy installs under
