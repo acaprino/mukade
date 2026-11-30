@@ -45,6 +45,10 @@ use std::time::SystemTime;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Antigravity;
 
+/// The Antigravity IDE reader: same schema-1 SQLite format under `~/.gemini/antigravity`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AntigravityIde;
+
 /// The `user_version` of a conversation database this reader reads.
 const SCHEMA_VERSION: i64 = 1;
 
@@ -695,12 +699,17 @@ fn last_activity(db: &Path) -> Option<SystemTime> {
     modified(db).max(modified(Path::new(&wal)))
 }
 
-/// Read the conversation database at `path`.
+/// Read the conversation database at `path` as an Antigravity CLI session.
 pub fn read_file(path: &Path) -> Result<Session> {
-    with_retry(|| read_conversation(path))
+    read_file_for(path, HarnessId::Antigravity)
 }
 
-fn read_conversation(path: &Path) -> Result<Session> {
+/// Read the conversation database at `path`, tagged with `harness` (CLI or IDE).
+pub fn read_file_for(path: &Path, harness: HarnessId) -> Result<Session> {
+    with_retry(|| read_conversation(path, harness))
+}
+
+fn read_conversation(path: &Path, harness: HarnessId) -> Result<Session> {
     let db = open_checked(path)?;
     let id = cascade_id(&db)
         .or_else(|| file_id(path))
@@ -732,7 +741,7 @@ fn read_conversation(path: &Path) -> Result<Session> {
     let title = titles(store_of(path)).remove(&id).or(first_prompt);
     Ok(Session {
         meta: Meta {
-            harness: HarnessId::Antigravity,
+            harness,
             harness_version: format!("schema {SCHEMA_VERSION}"),
             id,
             cwd,
@@ -773,13 +782,20 @@ fn first_prompt(db: &Connection) -> Option<String> {
 }
 
 /// The conversations folder of the store `roots` names, or the refusal that none is set.
-fn conversations(roots: &StoreRoots, what: &str) -> Result<PathBuf> {
-    roots.agy_conversations().ok_or_else(|| {
-        Lookup::NoStore(format!(
-            "MUKADE_AGY_HOME is not set: no Antigravity CLI store to {what}"
-        ))
-        .into()
-    })
+fn conversations(roots: &StoreRoots, harness: HarnessId, what: &str) -> Result<PathBuf> {
+    let (dir, env, label) = match harness {
+        HarnessId::AntigravityIde => (
+            roots.agy_ide_conversations(),
+            "MUKADE_AGY_IDE_HOME",
+            "Antigravity IDE",
+        ),
+        _ => (
+            roots.agy_conversations(),
+            "MUKADE_AGY_HOME",
+            "Antigravity CLI",
+        ),
+    };
+    dir.ok_or_else(|| Lookup::NoStore(format!("{env} is not set: no {label} store to {what}")).into())
 }
 
 /// The conversation files of `dir`: each database, and each legacy `.pb` with no database.
@@ -848,8 +864,8 @@ fn listed(path: &Path, titles: &HashMap<String, String>) -> (SessionInfo, Option
 /// conversations, which a picker never shows; a fork is a conversation of its own and stays.
 // shortcut: no listing cache yet (Claude Code's stamp-keyed one); add it when a store of
 // hundreds of conversations lists slowly.
-fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
-    let dir = conversations(roots, "list")?;
+fn list_in(roots: &StoreRoots, harness: HarnessId, roots_only: bool) -> Result<Vec<SessionInfo>> {
+    let dir = conversations(roots, harness, "list")?;
     let titles = titles(dir.parent());
     let mut out: Vec<(SessionInfo, Option<SystemTime>)> = conversation_files(&dir)?
         .iter()
@@ -864,7 +880,7 @@ fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
 }
 
 /// The database of the conversation a user typed: its whole id, or the only one it starts.
-fn resolve(dir: &Path, typed: &str) -> Result<PathBuf> {
+fn resolve(dir: &Path, typed: &str, label: &str) -> Result<PathBuf> {
     let files = conversation_files(dir)?;
     let matching: Vec<&PathBuf> = match files
         .iter()
@@ -881,9 +897,9 @@ fn resolve(dir: &Path, typed: &str) -> Result<PathBuf> {
             bail!("{}: {LEGACY}", one.display())
         }
         [one] => Ok((*one).clone()),
-        [] => Err(Lookup::NotFound(format!("no Antigravity CLI conversation {typed:?}")).into()),
+        [] => Err(Lookup::NotFound(format!("no {label} conversation {typed:?}")).into()),
         several => Err(Lookup::Ambiguous(format!(
-            "{typed:?} starts {} Antigravity CLI conversations",
+            "{typed:?} starts {} {label} conversations",
             several.len()
         ))
         .into()),
@@ -905,16 +921,38 @@ impl Reader for Antigravity {
     }
 
     fn list(&self, roots: &StoreRoots) -> Result<Vec<SessionInfo>> {
-        list_in(roots, true)
+        list_in(roots, HarnessId::Antigravity, true)
     }
 
     fn list_all(&self, roots: &StoreRoots) -> Result<Vec<SessionInfo>> {
-        list_in(roots, false)
+        list_in(roots, HarnessId::Antigravity, false)
     }
 
     fn read(&self, id: &str, roots: &StoreRoots) -> Result<Session> {
-        let dir = conversations(roots, "read")?;
-        read_file(&resolve(&dir, id)?)
+        let dir = conversations(roots, HarnessId::Antigravity, "read")?;
+        read_file_for(&resolve(&dir, id, "Antigravity CLI")?, HarnessId::Antigravity)
+    }
+}
+
+impl Reader for AntigravityIde {
+    fn harness(&self) -> HarnessId {
+        HarnessId::AntigravityIde
+    }
+
+    fn list(&self, roots: &StoreRoots) -> Result<Vec<SessionInfo>> {
+        list_in(roots, HarnessId::AntigravityIde, true)
+    }
+
+    fn list_all(&self, roots: &StoreRoots) -> Result<Vec<SessionInfo>> {
+        list_in(roots, HarnessId::AntigravityIde, false)
+    }
+
+    fn read(&self, id: &str, roots: &StoreRoots) -> Result<Session> {
+        let dir = conversations(roots, HarnessId::AntigravityIde, "read")?;
+        read_file_for(
+            &resolve(&dir, id, "Antigravity IDE")?,
+            HarnessId::AntigravityIde,
+        )
     }
 }
 

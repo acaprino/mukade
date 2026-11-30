@@ -237,6 +237,65 @@
       "resume": ["{exe}", "--conversation", "{id}", "--output-format", "json", "-p"],
       "interactive_resume": ["{exe}", "--conversation", "{id}"],
       "interactive_start": ["{exe}", "-i", "{prompt}"]
+    },
+    {
+      "id": "antigravity_ide",
+      "display": "Antigravity IDE",
+      "binary": {
+        "name": "antigravity-ide",
+        "flag": "--antigravity-ide-exe",
+        "env": "MUKADE_AGY_IDE_EXE",
+        "locations": {
+          "windows": ["{local_app_data}/Programs/Antigravity IDE/bin/antigravity-ide.cmd"],
+          "macos": [],
+          "linux": []
+        }
+      },
+      "store": {
+        "env": "MUKADE_AGY_IDE_HOME",
+        "env_is_mukades_own": true,
+        "default": "{home}/.gemini/antigravity",
+        "root_is_a_file": false,
+        "layout": ["conversations/<conversation-id>.db (SQLite; trajectory_meta, steps)", "conversation_summaries.db"]
+      },
+      "config": { "default": "{home}/.gemini/config" },
+      "lineage": {
+        "recorded": true,
+        "fields": ["parent_references", "trajectory_metadata.parent_conversation_id"],
+        "note": "a fork names the conversation and step it was forked at in parent_references; a subagent names its parent in its trajectory metadata"
+      },
+      "resume": []
+    },
+    {
+      "id": "vscode_copilot",
+      "display": "VS Code Copilot",
+      "binary": {
+        "name": "code",
+        "flag": "--vscode-exe",
+        "env": "MUKADE_VSCODE_EXE",
+        "locations": {
+          "windows": ["{local_app_data}/Programs/Microsoft VS Code/bin/code.cmd"],
+          "macos": ["/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"],
+          "linux": []
+        }
+      },
+      "store": {
+        "env": "MUKADE_VSCODE_COPILOT_HOME",
+        "env_is_mukades_own": true,
+        "default": "{xdg_config_home}/Code/User",
+        "default_on": {
+          "windows": "{app_data}/Code/User",
+          "macos": "{home}/Library/Application Support/Code/User"
+        },
+        "root_is_a_file": false,
+        "layout": ["workspaceStorage/<hash>/chatSessions/<session-id>.jsonl", "globalStorage/emptyWindowChatSessions/<session-id>.jsonl"]
+      },
+      "lineage": {
+        "recorded": false,
+        "fields": [],
+        "note": "VS Code Copilot Chat does not record fork or subagent lineage in chatSessions"
+      },
+      "resume": []
     }
   ]
 }

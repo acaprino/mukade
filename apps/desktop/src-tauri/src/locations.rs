@@ -229,6 +229,8 @@ mod tests {
             hermes_home: Some(PathBuf::from("home/.hermes")),
             dsh_home: Some(PathBuf::from("home/.dsh")),
             agy_home: Some(PathBuf::from("home/.gemini/antigravity-cli")),
+            agy_ide_home: Some(PathBuf::from("home/.gemini/antigravity")),
+            vscode_copilot_home: Some(PathBuf::from("home/Code/User")),
         }
     }
 

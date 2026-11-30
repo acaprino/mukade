@@ -81,15 +81,15 @@ not held whole. Both read a session of the store by id; they cannot go with --fr
 `intents` lists the editable summary prompts (name, path, builtin/custom) as JSON, without reading a
 session or starting a harness.
 
-harnesses: claude_code | codex | opencode | pi | hermes | deepseek_harness | antigravity
+harnesses: claude_code | codex | opencode | pi | hermes | deepseek_harness | antigravity | antigravity_ide | vscode_copilot
 
 A `hop` reads the source and writes the destination in one process: set **both** harnesses' store
 variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DB` with its `XDG_*`, `PI_CODING_AGENT_DIR`,
-`HERMES_HOME`, `DSH_HOME`, `MUKADE_AGY_HOME`). An unset variable means that harness's configured
-store; Claude Code, Codex, Pi, Hermes, DeepSeek Harness and Antigravity CLI need an explicit root.
-`MUKADE_AGY_HOME` is mukade's own: agy has no variable that moves its store
-(`~/.gemini/antigravity-cli`): set it to that folder for a hop into Antigravity too. Tool calls
-travel into Antigravity as text.
+`HERMES_HOME`, `DSH_HOME`, `MUKADE_AGY_HOME`, `MUKADE_AGY_IDE_HOME`, `MUKADE_VSCODE_COPILOT_HOME`). An unset variable means that harness's configured
+store; Claude Code, Codex, Pi, Hermes, DeepSeek Harness, Antigravity CLI, Antigravity IDE and VS Code Copilot need an explicit root.
+`MUKADE_AGY_HOME` (`~/.gemini/antigravity-cli`), `MUKADE_AGY_IDE_HOME` (`~/.gemini/antigravity`)
+and `MUKADE_VSCODE_COPILOT_HOME` (`%APPDATA%/Code/User` on Windows) are mukade's own. Tool calls
+travel into Antigravity CLI as text; Antigravity IDE and VS Code Copilot are source-only.
 
 `detect` prints which harness stores a directory holds, with the evidence: session records, Pi's
 models.json, Hermes's state.db, Antigravity's conversation databases or OpenCode's opencode.db
@@ -153,7 +153,7 @@ options:
   --archived <bool>        list: true (default) includes the sessions the harness marked archived,
                            false leaves them out; the same for every harness
   --children               list: also the subagent sessions (Claude Code, Codex, OpenCode, Hermes,
-                           DeepSeek Harness, Antigravity CLI); a row
+                           DeepSeek Harness, Antigravity CLI, Antigravity IDE); a row
                            with a parent names it and its kind, spawn or fork
                            dump: the subagent sessions too, in the document's `children`
                            hop: write them too, each as a session of its own after the session,
@@ -179,9 +179,13 @@ options:
   --hermes-exe <path>      the hermes binary to spawn
   --dsh-exe <path>         the dsh binary to spawn
   --agy-exe <path>         the agy binary (Antigravity CLI) to spawn
+  --antigravity-ide-exe <path>
+                           the antigravity-ide binary (Antigravity IDE) to resolve
+  --vscode-exe <path>      the code binary (VS Code Copilot) to resolve
 
 Executable resolution: --<harness>-exe â†’ MUKADE_CLAUDE_EXE / MUKADE_CODEX_EXE /
-MUKADE_OPENCODE_EXE / MUKADE_PI_EXE / MUKADE_HERMES_EXE / MUKADE_DSH_EXE / MUKADE_AGY_EXE â†’ PATH â†’ the
+MUKADE_OPENCODE_EXE / MUKADE_PI_EXE / MUKADE_HERMES_EXE / MUKADE_DSH_EXE / MUKADE_AGY_EXE /
+MUKADE_AGY_IDE_EXE / MUKADE_VSCODE_EXE â†’ PATH â†’ the
 well-known install locations â†’ the plain command name. --root selects the
 source store of a hop; a portable destination needs its store variable set in the environment
 and its --<harness>-exe. A source OpenCode read spawns the binary its own resolution finds

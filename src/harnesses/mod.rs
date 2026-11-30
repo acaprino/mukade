@@ -10,6 +10,7 @@ mod deepseek_harness;
 mod hermes;
 mod opencode;
 mod pi;
+mod vscode_copilot;
 
 pub(crate) use opencode::fork_of as opencode_fork;
 
@@ -425,11 +426,13 @@ pub fn get(id: HarnessId) -> &'static dyn Harness {
         HarnessId::Hermes => &hermes::Hermes,
         HarnessId::DeepSeekHarness => &deepseek_harness::DeepSeekHarness,
         HarnessId::Antigravity => &antigravity::Antigravity,
+        HarnessId::AntigravityIde => &antigravity::AntigravityIde,
+        HarnessId::VsCodeCopilot => &vscode_copilot::VsCodeCopilot,
     }
 }
 
 /// Every adapter, in [`HarnessId::ALL`] order.
-pub fn all() -> [&'static dyn Harness; 7] {
+pub fn all() -> [&'static dyn Harness; 9] {
     HarnessId::ALL.map(get)
 }
 

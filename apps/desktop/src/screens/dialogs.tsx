@@ -54,7 +54,7 @@ function ResumeRefused({ c, result }: { c: Controller; result: Resumed }) {
         <>
           <Spacer />
           <Button variant="outline" onClick={() => c.close()}>Close</Button>
-          <CopyButton value={command || result.refusal || ''} label="Copy the command" showLabel variant="default" />
+          {command ? <CopyButton value={command} label="Copy the command" showLabel variant="default" /> : null}
         </>
       )}
     >

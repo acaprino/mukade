@@ -1044,3 +1044,63 @@ fn what_antigravity_cannot_take_is_refused() {
         "nothing written"
     );
 }
+
+#[test]
+fn antigravity_ide_lists_reads_hops_out_and_refuses_writes() {
+    let scratch = support::scratch(HarnessId::AntigravityIde, "ide-source");
+    let prefix = support::stage_fixture(HarnessId::AntigravityIde, &scratch);
+    let roots = support::roots(&scratch);
+
+    let listed = antigravity::AntigravityIde.list(&roots).unwrap();
+    assert!(!listed.is_empty());
+    let session = antigravity::AntigravityIde.read(&prefix, &roots).unwrap();
+    assert_eq!(session.meta.harness, HarnessId::AntigravityIde);
+
+    // CLI list and dump work for antigravity_ide.
+    let (code, stdout, stderr) = support::cli_code(&scratch, &["list", "antigravity_ide"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains(&prefix), "{stdout}");
+    let (code, stdout, stderr) = support::cli_code(&scratch, &["dump", "antigravity_ide", &prefix]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("\"antigravity_ide\""), "{stdout}");
+
+    // Hop out into Claude Code works end to end via the CLI.
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &[
+            "hop",
+            "antigravity_ide",
+            &prefix,
+            "claude_code",
+            "--cwd",
+            "/tmp/ide-hop",
+        ],
+    );
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+
+    // Summary compaction from Antigravity IDE is refused cleanly.
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &[
+            "hop",
+            "antigravity_ide",
+            &prefix,
+            "claude_code",
+            "--cwd",
+            "/tmp/ide-hop",
+            "--compaction",
+            "summary",
+        ],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("Antigravity IDE"), "{stderr}");
+
+    // Hop into Antigravity IDE is refused cleanly (source-only, exit 2).
+    let claude = support::stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &["hop", "claude_code", &claude, "antigravity_ide"],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("source only"), "{stderr}");
+}

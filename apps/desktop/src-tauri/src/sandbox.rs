@@ -282,9 +282,15 @@ mod tests {
         // the script elsewhere is not verified.
         for harness in HarnessId::ALL {
             let adapter = harnesses::get(harness);
-            let packaged = !matches!(harness, HarnessId::Hermes | HarnessId::Antigravity);
+            let packaged = !matches!(
+                harness,
+                HarnessId::Hermes
+                    | HarnessId::Antigravity
+                    | HarnessId::AntigravityIde
+                    | HarnessId::VsCodeCopilot
+            );
             let command = match harness {
-                HarnessId::Hermes => false,
+                HarnessId::Hermes | HarnessId::AntigravityIde | HarnessId::VsCodeCopilot => false,
                 HarnessId::Antigravity => cfg!(windows),
                 _ => true,
             };

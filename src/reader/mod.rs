@@ -15,6 +15,7 @@ pub mod json;
 pub mod opencode;
 pub mod origin;
 pub mod pi;
+pub mod vscode_copilot;
 pub mod zstd_frames;
 
 use crate::model::{Entry, HarnessId, Meta, ParentKind, Session};

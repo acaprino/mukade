@@ -1,0 +1,158 @@
+//! Conformance tests for the VS Code Copilot Chat reader (`vscode_copilot`, source-only).
+
+mod support;
+
+use mukade::model::{HarnessId, Kind, StepEnd};
+use mukade::reader::{Reader, vscode_copilot};
+use mukade::roots::StoreRoots;
+
+#[test]
+fn vscode_copilot_reads_jsonl_delta_log_with_tools_thinking_and_splice() {
+    let session = support::read_source(HarnessId::VsCodeCopilot);
+    assert_eq!(session.meta.harness, HarnessId::VsCodeCopilot);
+    assert_eq!(session.meta.harness_version, "v3");
+    assert_eq!(session.meta.id, "d94ed50d-af20-439a-ac2a-593b1d195439");
+    assert_eq!(
+        session.meta.title.as_deref(),
+        Some("Check README and list files")
+    );
+    assert_eq!(
+        session.meta.cwd.as_deref(),
+        Some("C:\\work\\sample-project")
+    );
+    assert_eq!(session.meta.models.len(), 1);
+    assert_eq!(session.meta.models[0].provider.as_deref(), Some("copilot"));
+    assert_eq!(session.meta.models[0].id, "gpt-5");
+
+    // Turn 1: user -> step (thinking + tool call + concatenated text) -> tool result.
+    assert!(matches!(&session.entries[0].kind, Kind::User { text, .. } if text.contains("README.md")));
+    match &session.entries[1].kind {
+        Kind::Step {
+            text,
+            reasoning,
+            calls,
+            end,
+            ..
+        } => {
+            assert_eq!(text, "I read README.md. It describes a small demo project.");
+            assert_eq!(reasoning.len(), 1);
+            assert_eq!(
+                reasoning[0].text.as_deref(),
+                Some("First I will inspect the directory.")
+            );
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].id, "tc-1");
+            assert_eq!(calls[0].source_name, "copilot_readFile");
+            assert_eq!(*end, StepEnd::Completed);
+        }
+        other => panic!("expected step, got {other:?}"),
+    }
+    match &session.entries[2].kind {
+        Kind::Results { results } => {
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].call_id, "tc-1");
+            assert!(results[0].content.text().contains("Sample Project"));
+        }
+        other => panic!("expected tool results, got {other:?}"),
+    }
+
+    // Turn 2: spliced response (index 0 replaced "stale") + errorDetails -> StepEnd::Error.
+    match &session.entries[4].kind {
+        Kind::Step { text, end, .. } => {
+            assert_eq!(text, "Attempted the check before hitting a rate limit.");
+            assert_eq!(*end, StepEnd::Error);
+        }
+        other => panic!("expected error step, got {other:?}"),
+    }
+}
+
+#[test]
+fn vscode_copilot_lists_workspaces_and_empty_window_legacy_json() {
+    let scratch = support::scratch(HarnessId::VsCodeCopilot, "list");
+    let _prefix = support::stage_fixture(HarnessId::VsCodeCopilot, &scratch);
+    let roots = support::roots(&scratch);
+
+    let listed = vscode_copilot::VsCodeCopilot.list(&roots).unwrap();
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    let ws = listed
+        .iter()
+        .find(|s| s.id == "d94ed50d-af20-439a-ac2a-593b1d195439")
+        .expect("workspace session listed");
+    assert_eq!(ws.title.as_deref(), Some("Check README and list files"));
+    assert_eq!(ws.cwd.as_deref(), Some("C:\\work\\sample-project"));
+    assert!(ws.unreadable.is_none());
+
+    let empty = listed
+        .iter()
+        .find(|s| s.id == "legacy-0000-4000-8000-000000000001")
+        .expect("empty window legacy json listed");
+    assert_eq!(empty.title.as_deref(), Some("Empty window legacy chat"));
+    assert_eq!(empty.cwd, None);
+
+    let legacy = vscode_copilot::VsCodeCopilot
+        .read("legacy-0000", &roots)
+        .unwrap();
+    assert_eq!(legacy.meta.id, "legacy-0000-4000-8000-000000000001");
+    assert_eq!(legacy.entries.len(), 2);
+}
+
+#[test]
+fn vscode_copilot_cli_lists_dumps_hops_out_and_refuses_writes() {
+    let scratch = support::scratch(HarnessId::VsCodeCopilot, "cli");
+    let prefix = support::stage_fixture(HarnessId::VsCodeCopilot, &scratch);
+
+    let (code, stdout, stderr) = support::cli_code(&scratch, &["list", "vscode_copilot"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains(&prefix), "{stdout}");
+
+    let (code, stdout, stderr) = support::cli_code(&scratch, &["dump", "vscode_copilot", &prefix]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("\"vscode_copilot\""), "{stdout}");
+
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &[
+            "hop",
+            "vscode_copilot",
+            &prefix,
+            "claude_code",
+            "--cwd",
+            "/tmp/vscode-hop",
+        ],
+    );
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+
+    // Summary compaction from VS Code Copilot is refused cleanly.
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &[
+            "hop",
+            "vscode_copilot",
+            &prefix,
+            "claude_code",
+            "--cwd",
+            "/tmp/vscode-hop",
+            "--compaction",
+            "summary",
+        ],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("VS Code Copilot"), "{stderr}");
+
+    // Hop into VS Code Copilot is refused cleanly (source-only, exit 2).
+    let claude = support::stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &["hop", "claude_code", &claude, "vscode_copilot"],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("source only"), "{stderr}");
+}
+
+#[test]
+fn missing_store_root_is_refused_with_variable_name() {
+    let err = vscode_copilot::VsCodeCopilot
+        .list(&StoreRoots::default())
+        .unwrap_err();
+    assert!(err.to_string().contains("MUKADE_VSCODE_COPILOT_HOME"), "{err}");
+}

@@ -18,7 +18,75 @@ const NO_SUMMARY: &str = "--compaction summary is not available from an Antigrav
                           conversation: agy has no run that saves nothing (`agy -p` always records \
                           a conversation). Hop the whole conversation, or use --compaction native";
 
+/// Why `--compaction summary` is refused for an Antigravity IDE conversation.
+const NO_IDE_SUMMARY: &str = "--compaction summary is not available from an Antigravity IDE \
+                              conversation: Antigravity IDE has no headless summary runner. Hop \
+                              the whole conversation, or use --compaction portable";
+
 pub(super) struct Antigravity;
+
+/// Google's Antigravity IDE (`~/.gemini/antigravity`): source-only, sharing the schema-1 reader.
+pub(super) struct AntigravityIde;
+
+impl Harness for AntigravityIde {
+    fn id(&self) -> HarnessId {
+        HarnessId::AntigravityIde
+    }
+
+    fn reader(&self) -> &'static dyn Reader {
+        &crate::reader::antigravity::AntigravityIde
+    }
+
+    fn read_file(&self, path: &Path) -> anyhow::Result<Session> {
+        crate::reader::antigravity::read_file_for(path, HarnessId::AntigravityIde)
+    }
+
+    fn user_origin(&self, raw: Option<&Value>) -> crate::reader::origin::Origin {
+        raw.map_or(crate::reader::origin::Origin::Unknown, |row| {
+            crate::reader::antigravity::user_origin(row)
+        })
+    }
+
+    fn store_root<'a>(&self, roots: &'a StoreRoots) -> Option<&'a Path> {
+        roots.agy_ide_home.as_deref()
+    }
+
+    fn store_root_mut<'a>(&self, roots: &'a mut StoreRoots) -> &'a mut Option<PathBuf> {
+        &mut roots.agy_ide_home
+    }
+
+    /// Nothing: Antigravity IDE has no variable that moves its store; `MUKADE_AGY_IDE_HOME` is
+    /// mukade's own.
+    fn apply_store_env(&self, _roots: &StoreRoots, _command: &mut std::process::Command) {}
+
+    fn store_stats(&self, roots: &StoreRoots) -> StoreStats {
+        super::listed_stats(self, roots)
+    }
+
+    fn resume_refusal(&self, _info: &crate::reader::SessionInfo) -> Option<String> {
+        Some(
+            "Antigravity IDE has no terminal resume command: open the conversation in Antigravity IDE"
+                .into(),
+        )
+    }
+
+    fn summary_command(
+        &self,
+        _session: &Session,
+        _opts: &SummarizeOpts,
+        _scratch: &Path,
+    ) -> Result<SummaryCommand, HopError> {
+        Err(HopError::Unsupported(NO_IDE_SUMMARY.into()))
+    }
+
+    fn parse_summary_reply(
+        &self,
+        _stdout: &str,
+        _output_file: Option<&str>,
+    ) -> Result<Reply, String> {
+        Err("Antigravity IDE has no summary run".into())
+    }
+}
 
 impl Harness for Antigravity {
     fn id(&self) -> HarnessId {

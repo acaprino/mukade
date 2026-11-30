@@ -532,10 +532,17 @@ mod tests {
             Some(PathBuf::from("/home/user/.gemini/config"))
         );
         assert_eq!(config_env(HarnessId::Antigravity), None);
+        assert_eq!(
+            linux(HarnessId::AntigravityIde),
+            Some(PathBuf::from("/home/user/.gemini/config"))
+        );
+        assert_eq!(config_env(HarnessId::AntigravityIde), None);
+        assert_eq!(linux(HarnessId::VsCodeCopilot), None);
+        assert_eq!(config_env(HarnessId::VsCodeCopilot), None);
     }
 
-    /// agy has no variable that moves its store: the catalog's is mukade's own, and the default
-    /// is the CLI's folder under `~/.gemini` on every platform.
+    /// agy, Antigravity IDE and VS Code Copilot have no variable that moves their stores: the
+    /// catalog's are mukade's own.
     #[test]
     fn antigravity_is_read_from_its_own_folder_under_gemini() {
         for platform in ["windows", "macos", "linux"] {
@@ -543,14 +550,43 @@ mod tests {
                 store_default_on(HarnessId::Antigravity, platform, &vars()),
                 Some(PathBuf::from("/home/user/.gemini/antigravity-cli"))
             );
+            assert_eq!(
+                store_default_on(HarnessId::AntigravityIde, platform, &vars()),
+                Some(PathBuf::from("/home/user/.gemini/antigravity"))
+            );
         }
+        assert_eq!(
+            store_default_on(HarnessId::VsCodeCopilot, "windows", &vars()),
+            Some(PathBuf::from("/app-data/Code/User"))
+        );
+        assert_eq!(
+            store_default_on(HarnessId::VsCodeCopilot, "macos", &vars()),
+            Some(PathBuf::from(
+                "/home/user/Library/Application Support/Code/User"
+            ))
+        );
+        assert_eq!(
+            store_default_on(HarnessId::VsCodeCopilot, "linux", &vars()),
+            Some(PathBuf::from("/home/user/.config/Code/User"))
+        );
         assert_eq!(store_env(HarnessId::Antigravity), "MUKADE_AGY_HOME");
         assert!(entry(HarnessId::Antigravity).store.env_is_mukades_own);
+        assert_eq!(store_env(HarnessId::AntigravityIde), "MUKADE_AGY_IDE_HOME");
+        assert!(entry(HarnessId::AntigravityIde).store.env_is_mukades_own);
+        assert_eq!(
+            store_env(HarnessId::VsCodeCopilot),
+            "MUKADE_VSCODE_COPILOT_HOME"
+        );
+        assert!(entry(HarnessId::VsCodeCopilot).store.env_is_mukades_own);
         assert!(
             HarnessId::ALL
                 .into_iter()
                 .filter(|h| entry(*h).store.env_is_mukades_own)
-                .eq([HarnessId::Antigravity])
+                .eq([
+                    HarnessId::Antigravity,
+                    HarnessId::AntigravityIde,
+                    HarnessId::VsCodeCopilot,
+                ])
         );
         assert_eq!(
             binary_candidates_with(HarnessId::Antigravity, "windows", &vars()),
@@ -563,6 +599,13 @@ mod tests {
             binary_candidates_with(HarnessId::Antigravity, "linux", &vars()),
             [PathBuf::from("/home/user/.local/bin/agy")]
         );
+        assert_eq!(
+            binary_candidates_with(HarnessId::AntigravityIde, "windows", &vars()),
+            [PathBuf::from(
+                "/local-app-data/Programs/Antigravity IDE/bin/antigravity-ide.cmd"
+            )]
+        );
+        assert!(binary_candidates_with(HarnessId::AntigravityIde, "linux", &vars()).is_empty());
     }
 
     #[test]
@@ -607,6 +650,13 @@ mod tests {
             resume(HarnessId::Antigravity, "agy", "abc", None)[1..],
             ["--conversation", "abc", "--output-format", "json", "-p"]
         );
+        assert!(resume(HarnessId::AntigravityIde, "antigravity-ide", "abc", None).is_empty());
+        assert!(
+            interactive_resume(HarnessId::AntigravityIde, "antigravity-ide", "abc", None)
+                .is_empty()
+        );
+        assert!(resume(HarnessId::VsCodeCopilot, "code", "abc", None).is_empty());
+        assert!(interactive_resume(HarnessId::VsCodeCopilot, "code", "abc", None).is_empty());
     }
 
     #[test]
@@ -628,6 +678,8 @@ mod tests {
             HarnessId::Pi,
             HarnessId::Hermes,
             HarnessId::DeepSeekHarness,
+            HarnessId::AntigravityIde,
+            HarnessId::VsCodeCopilot,
         ] {
             assert_eq!(interactive_start(other, "x", "p"), None);
         }

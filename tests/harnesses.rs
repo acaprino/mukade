@@ -45,7 +45,7 @@ fn every_id_has_its_own_adapter() {
 
 #[test]
 fn hermes_deepseek_harness_and_antigravity_are_named_as_users_type_them() {
-    assert_eq!(HarnessId::ALL.len(), 7);
+    assert_eq!(HarnessId::ALL.len(), 9);
     assert_eq!(
         "antigravity".parse::<HarnessId>().unwrap(),
         HarnessId::Antigravity
@@ -53,6 +53,22 @@ fn hermes_deepseek_harness_and_antigravity_are_named_as_users_type_them() {
     assert_eq!(
         serde_json::to_value(HarnessId::Antigravity).unwrap(),
         "antigravity"
+    );
+    assert_eq!(
+        "antigravity_ide".parse::<HarnessId>().unwrap(),
+        HarnessId::AntigravityIde
+    );
+    assert_eq!(
+        serde_json::to_value(HarnessId::AntigravityIde).unwrap(),
+        "antigravity_ide"
+    );
+    assert_eq!(
+        "vscode_copilot".parse::<HarnessId>().unwrap(),
+        HarnessId::VsCodeCopilot
+    );
+    assert_eq!(
+        serde_json::to_value(HarnessId::VsCodeCopilot).unwrap(),
+        "vscode_copilot"
     );
     assert_eq!("hermes".parse::<HarnessId>().unwrap(), HarnessId::Hermes);
     assert_eq!(
@@ -65,17 +81,17 @@ fn hermes_deepseek_harness_and_antigravity_are_named_as_users_type_them() {
     );
     let unknown = "nonesuch".parse::<HarnessId>().unwrap_err().to_string();
     assert!(
-        unknown.contains("hermes, deepseek_harness, antigravity"),
+        unknown.contains("hermes, deepseek_harness, antigravity, antigravity_ide, vscode_copilot"),
         "{unknown}"
     );
 }
 
-/// Every registered harness is a destination now (Hermes through its own import). A harness with
-/// no writer is refused before planning: `src/harnesses/mod.rs` tests that with a source-only one.
+/// Every registered harness except source-only Antigravity IDE and VS Code Copilot is a destination.
 #[test]
 fn every_registered_harness_is_a_destination() {
     for id in HarnessId::ALL {
-        assert!(mukade::harnesses::destination(id).is_ok(), "{id}");
+        let is_dest = !matches!(id, HarnessId::AntigravityIde | HarnessId::VsCodeCopilot);
+        assert_eq!(mukade::harnesses::destination(id).is_ok(), is_dest, "{id}");
     }
 }
 
@@ -89,6 +105,8 @@ fn every_root() -> StoreRoots {
         hermes_home: Some(PathBuf::from("stores/hermes")),
         dsh_home: Some(PathBuf::from("stores/dsh")),
         agy_home: Some(PathBuf::from("stores/agy")),
+        agy_ide_home: Some(PathBuf::from("stores/agy-ide")),
+        vscode_copilot_home: Some(PathBuf::from("stores/vscode-copilot")),
     }
 }
 
@@ -103,6 +121,8 @@ fn the_store_root_is_the_roots_field() {
         HarnessId::Hermes => roots.hermes_home.as_deref(),
         HarnessId::DeepSeekHarness => roots.dsh_home.as_deref(),
         HarnessId::Antigravity => roots.agy_home.as_deref(),
+        HarnessId::AntigravityIde => roots.agy_ide_home.as_deref(),
+        HarnessId::VsCodeCopilot => roots.vscode_copilot_home.as_deref(),
     };
     for id in HarnessId::ALL {
         assert_eq!(get(id).store_root(&roots), field(id), "{id}");
@@ -201,7 +221,7 @@ fn the_store_env_names_the_root_or_clears_opencode() {
         HarnessId::Pi => Some("PI_CODING_AGENT_DIR"),
         HarnessId::Hermes => Some("HERMES_HOME"),
         HarnessId::DeepSeekHarness => Some("DSH_HOME"),
-        HarnessId::Antigravity => None,
+        HarnessId::Antigravity | HarnessId::AntigravityIde | HarnessId::VsCodeCopilot => None,
     };
     let env_of = |command: &std::process::Command, name: &str| {
         command
@@ -242,10 +262,12 @@ fn the_store_env_names_the_root_or_clears_opencode() {
 
 #[test]
 fn read_file_reads_each_fixture() {
-    for id in WITH_FIXTURE
-        .into_iter()
-        .chain([HarnessId::DeepSeekHarness, HarnessId::Antigravity])
-    {
+    for id in WITH_FIXTURE.into_iter().chain([
+        HarnessId::DeepSeekHarness,
+        HarnessId::Antigravity,
+        HarnessId::AntigravityIde,
+        HarnessId::VsCodeCopilot,
+    ]) {
         let session = get(id)
             .read_file(&support::source_path(id))
             .unwrap_or_else(|error| panic!("{id}: {error:#}"));
@@ -264,6 +286,8 @@ fn names_from_the_catalog_are_the_ones_users_type() {
         "HERMES_HOME",
         "DSH_HOME",
         "MUKADE_AGY_HOME",
+        "MUKADE_AGY_IDE_HOME",
+        "MUKADE_VSCODE_COPILOT_HOME",
     ];
     let exe_env = [
         "MUKADE_CLAUDE_EXE",
@@ -273,6 +297,8 @@ fn names_from_the_catalog_are_the_ones_users_type() {
         "MUKADE_HERMES_EXE",
         "MUKADE_DSH_EXE",
         "MUKADE_AGY_EXE",
+        "MUKADE_AGY_IDE_EXE",
+        "MUKADE_VSCODE_EXE",
     ];
     let flag = [
         "--claude-exe",
@@ -282,9 +308,21 @@ fn names_from_the_catalog_are_the_ones_users_type() {
         "--hermes-exe",
         "--dsh-exe",
         "--agy-exe",
+        "--antigravity-ide-exe",
+        "--vscode-exe",
     ];
-    let binary = ["claude", "codex", "opencode", "pi", "hermes", "dsh", "agy"];
-    let lineage = [true; 7];
+    let binary = [
+        "claude",
+        "codex",
+        "opencode",
+        "pi",
+        "hermes",
+        "dsh",
+        "agy",
+        "antigravity-ide",
+        "code",
+    ];
+    let lineage = [true, true, true, true, true, true, true, true, false];
     for (n, id) in HarnessId::ALL.into_iter().enumerate() {
         assert_eq!(catalog::store_env(id), store[n], "{id}");
         assert_eq!(catalog::binary_env(id), exe_env[n], "{id}");
@@ -609,6 +647,20 @@ fn only_a_claude_subagent_and_any_deepseek_session_are_refused_a_resume() {
                         shown.id
                     )
                 );
+            }
+            continue;
+        }
+        if id == HarnessId::AntigravityIde {
+            for refused in [adapter.resume_refusal(&root), refusal] {
+                let refused = refused.expect("Antigravity IDE has no terminal resume");
+                assert!(refused.contains("Antigravity IDE"), "{refused}");
+            }
+            continue;
+        }
+        if id == HarnessId::VsCodeCopilot {
+            for refused in [adapter.resume_refusal(&root), refusal] {
+                let refused = refused.expect("VS Code Copilot has no terminal resume");
+                assert!(refused.contains("VS Code Copilot"), "{refused}");
             }
             continue;
         }

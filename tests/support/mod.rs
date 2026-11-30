@@ -39,8 +39,11 @@ pub fn source_path(harness: HarnessId) -> PathBuf {
             .join("pi/source/2026-10-27T16-00-39-689Z_01a17e17-9f07-743d-8072-8b3b13d65ab5.jsonl"),
         HarnessId::Hermes => base.join("hermes/source/export.jsonl"),
         HarnessId::DeepSeekHarness => base.join("deepseek_harness/source/session.v4.jsonl.zstd"),
-        HarnessId::Antigravity => base.join(
+        HarnessId::Antigravity | HarnessId::AntigravityIde => base.join(
             "antigravity/source/antigravity-cli/conversations/3f72cf51-666b-4a7c-a08f-1ade2eaafa0f.db",
+        ),
+        HarnessId::VsCodeCopilot => base.join(
+            "vscode_copilot/source/workspaceStorage/ws1/chatSessions/d94ed50d-af20-439a-ac2a-593b1d195439.jsonl",
         ),
     }
 }
@@ -54,7 +57,10 @@ pub fn source_id(harness: HarnessId) -> &'static str {
         HarnessId::Pi => "01a17e17-9f07-743d-8072-8b3b13d65ab5",
         HarnessId::Hermes => "20261112_120000_a1b2c3",
         HarnessId::DeepSeekHarness => "session-0e5d1a2b-0000-4000-8000-000000000001",
-        HarnessId::Antigravity => "3f72cf51-666b-4a7c-a08f-1ade2eaafa0f",
+        HarnessId::Antigravity | HarnessId::AntigravityIde => {
+            "3f72cf51-666b-4a7c-a08f-1ade2eaafa0f"
+        }
+        HarnessId::VsCodeCopilot => "d94ed50d-af20-439a-ac2a-593b1d195439",
     }
 }
 
@@ -126,6 +132,8 @@ pub fn roots(scratch: &Path) -> StoreRoots {
         hermes_home: Some(home.join("hermes")),
         dsh_home: Some(home.join("dsh")),
         agy_home: Some(home.join("agy")),
+        agy_ide_home: Some(home.join("agy-ide")),
+        vscode_copilot_home: Some(home.join("vscode-copilot")),
     }
 }
 
@@ -158,6 +166,14 @@ pub fn stage_fixture(harness: HarnessId, scratch: &Path) -> String {
             stage_antigravity(scratch);
             return source_id(harness)[..8].to_string();
         }
+        HarnessId::AntigravityIde => {
+            stage_antigravity_ide(scratch);
+            return source_id(harness)[..8].to_string();
+        }
+        HarnessId::VsCodeCopilot => {
+            stage_vscode_copilot(scratch);
+            return source_id(harness)[..8].to_string();
+        }
     };
     std::fs::create_dir_all(file.parent().expect("a store directory")).expect("create the store");
     std::fs::copy(&fixture, &file).expect("stage the fixture");
@@ -165,20 +181,55 @@ pub fn stage_fixture(harness: HarnessId, scratch: &Path) -> String {
         HarnessId::OpenCode
         | HarnessId::Hermes
         | HarnessId::DeepSeekHarness
-        | HarnessId::Antigravity => unreachable!(),
+        | HarnessId::Antigravity
+        | HarnessId::AntigravityIde
+        | HarnessId::VsCodeCopilot => unreachable!(),
         HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Pi => {
             source_id(harness)[..8].to_string()
         }
     }
 }
 
+/// Copy the VS Code Copilot fixture store (`fixtures/vscode_copilot/source`) to the scratch home.
+pub fn stage_vscode_copilot(scratch: &Path) -> PathBuf {
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).expect("create vscode store dir");
+        for entry in std::fs::read_dir(from)
+            .expect("read vscode fixture dir")
+            .flatten()
+        {
+            let target = to.join(entry.file_name());
+            if entry.file_type().expect("entry type").is_dir() {
+                copy_dir(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), &target).expect("copy vscode fixture file");
+            }
+        }
+    }
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(FIXTURES)
+        .join("vscode_copilot/source");
+    let store = scratch.join("home").join("vscode-copilot");
+    copy_dir(&fixture, &store);
+    store
+}
+
 /// Copy the Antigravity CLI store of the fixtures (`fixtures/antigravity/source/antigravity-cli`,
 /// pond's agy 1.2.0 capture) to the scratch home's `agy` folder, and answer that store.
 pub fn stage_antigravity(scratch: &Path) -> PathBuf {
+    stage_antigravity_in(scratch, "agy")
+}
+
+/// Copy the same schema-1 Antigravity fixtures to the scratch home's `agy-ide` folder.
+pub fn stage_antigravity_ide(scratch: &Path) -> PathBuf {
+    stage_antigravity_in(scratch, "agy-ide")
+}
+
+fn stage_antigravity_in(scratch: &Path, name: &str) -> PathBuf {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join(FIXTURES)
         .join("antigravity/source/antigravity-cli");
-    let store = scratch.join("home").join("agy");
+    let store = scratch.join("home").join(name);
     for folder in ["", "conversations"] {
         std::fs::create_dir_all(store.join(folder)).expect("create the store");
         for entry in std::fs::read_dir(fixture.join(folder))
@@ -405,6 +456,8 @@ pub fn cli_in(
         .env("HERMES_HOME", home.join("hermes"))
         .env("DSH_HOME", home.join("dsh"))
         .env("MUKADE_AGY_HOME", home.join("agy"))
+        .env("MUKADE_AGY_IDE_HOME", home.join("agy-ide"))
+        .env("MUKADE_VSCODE_COPILOT_HOME", home.join("vscode-copilot"))
         // The developer's own overrides must not leak into the assertions.
         .env_remove("MUKADE_CLAUDE_EXE")
         .env_remove("MUKADE_CODEX_EXE")
@@ -413,6 +466,8 @@ pub fn cli_in(
         .env_remove("MUKADE_HERMES_EXE")
         .env_remove("MUKADE_DSH_EXE")
         .env_remove("MUKADE_AGY_EXE")
+        .env_remove("MUKADE_AGY_IDE_EXE")
+        .env_remove("MUKADE_VSCODE_EXE")
         // Nor the shell the developer runs, which a destination's default shell reads.
         .env_remove("SHELL")
         .env_remove("OPENCODE_CONFIG_CONTENT")
@@ -476,6 +531,8 @@ pub fn opts(harness: HarnessId, scratch: &Path) -> WriteOpts {
         hermes_home: Some(home.join("hermes")),
         dsh_home: Some(home.join("dsh")),
         agy_home: Some(home.join("agy")),
+        agy_ide_home: Some(home.join("agy-ide")),
+        vscode_copilot_home: Some(home.join("vscode-copilot")),
     };
     WriteOpts {
         roots,
@@ -512,7 +569,8 @@ fn version(harness: HarnessId) -> &'static str {
         HarnessId::Pi => "1.2.0",
         HarnessId::Hermes => "0.23.1",
         HarnessId::DeepSeekHarness => "0.2.2-rc.1",
-        HarnessId::Antigravity => "1.2.0",
+        HarnessId::Antigravity | HarnessId::AntigravityIde => "1.2.0",
+        HarnessId::VsCodeCopilot => "v3",
     }
 }
 
@@ -523,7 +581,8 @@ pub fn protocol(harness: HarnessId) -> Protocol {
         HarnessId::ClaudeCode | HarnessId::OpenCode | HarnessId::Pi => Protocol::AnthropicMessages,
         HarnessId::Codex => Protocol::OpenaiResponses,
         HarnessId::Hermes | HarnessId::DeepSeekHarness => Protocol::OpenaiChat,
-        HarnessId::Antigravity => Protocol::Other("gemini".into()),
+        HarnessId::Antigravity | HarnessId::AntigravityIde => Protocol::Other("gemini".into()),
+        HarnessId::VsCodeCopilot => Protocol::Other("copilot".into()),
     }
 }
 

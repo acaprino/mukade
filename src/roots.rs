@@ -27,6 +27,12 @@ pub struct StoreRoots {
     /// Antigravity CLI: `MUKADE_AGY_HOME`, mukade's own variable (agy has none); the
     /// conversations live under `conversations/`.
     pub agy_home: Option<PathBuf>,
+    /// Antigravity IDE: `MUKADE_AGY_IDE_HOME`, mukade's own variable; the conversations live under
+    /// `conversations/` in the same schema-1 SQLite format as Antigravity CLI.
+    pub agy_ide_home: Option<PathBuf>,
+    /// VS Code Copilot: `MUKADE_VSCODE_COPILOT_HOME`, mukade's own variable pointing at VS Code's
+    /// `User` folder (`workspaceStorage/*/chatSessions/` and `globalStorage/emptyWindowChatSessions/`).
+    pub vscode_copilot_home: Option<PathBuf>,
 }
 
 impl StoreRoots {
@@ -80,6 +86,13 @@ impl StoreRoots {
     /// Antigravity CLI's `conversations/` directory, one SQLite database per conversation.
     pub fn agy_conversations(&self) -> Option<PathBuf> {
         self.agy_home.as_deref().map(|d| d.join("conversations"))
+    }
+
+    /// Antigravity IDE's `conversations/` directory, one SQLite database per conversation.
+    pub fn agy_ide_conversations(&self) -> Option<PathBuf> {
+        self.agy_ide_home
+            .as_deref()
+            .map(|d| d.join("conversations"))
     }
 
     /// One harness's store, as its variable names it.

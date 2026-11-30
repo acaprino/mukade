@@ -30,6 +30,7 @@ mod locate;
 mod opencode;
 mod pi;
 mod scan;
+mod vscode_copilot;
 
 pub use engine::engine_beside_store;
 pub use locate::{Located, locate_installation};

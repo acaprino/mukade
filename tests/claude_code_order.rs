@@ -1150,6 +1150,8 @@ fn reconstructed_parallel_calls_round_trip_through_each_destination_format() {
         hermes_home: None,
         dsh_home: None,
         agy_home: None,
+        agy_ide_home: None,
+        vscode_copilot_home: None,
     };
     for dest in [
         HarnessId::ClaudeCode,
@@ -1190,7 +1192,9 @@ fn reconstructed_parallel_calls_round_trip_through_each_destination_format() {
                 HarnessId::OpenCode
                 | HarnessId::Hermes
                 | HarnessId::DeepSeekHarness
-                | HarnessId::Antigravity => {
+                | HarnessId::Antigravity
+                | HarnessId::AntigravityIde
+                | HarnessId::VsCodeCopilot => {
                     unreachable!()
                 }
             }

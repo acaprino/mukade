@@ -18,10 +18,15 @@ pub enum HarnessId {
     DeepSeekHarness,
     /// Google's Antigravity CLI, launched as `agy`.
     Antigravity,
+    /// Google's Antigravity IDE (`~/.gemini/antigravity`), sharing the schema-1 database format.
+    AntigravityIde,
+    /// Visual Studio Code Copilot Chat (`workspaceStorage/*/chatSessions/`).
+    #[serde(rename = "vscode_copilot")]
+    VsCodeCopilot,
 }
 
 impl HarnessId {
-    pub const ALL: [HarnessId; 7] = [
+    pub const ALL: [HarnessId; 9] = [
         Self::ClaudeCode,
         Self::Codex,
         Self::OpenCode,
@@ -29,6 +34,8 @@ impl HarnessId {
         Self::Hermes,
         Self::DeepSeekHarness,
         Self::Antigravity,
+        Self::AntigravityIde,
+        Self::VsCodeCopilot,
     ];
 
     /// The name used on the command line, in the manifest and in paths.
@@ -41,6 +48,8 @@ impl HarnessId {
             Self::Hermes => "hermes",
             Self::DeepSeekHarness => "deepseek_harness",
             Self::Antigravity => "antigravity",
+            Self::AntigravityIde => "antigravity_ide",
+            Self::VsCodeCopilot => "vscode_copilot",
         }
     }
 }

@@ -27,6 +27,8 @@ Install, store, compaction, tools, hooks; read before touching that harness's re
 | [Hermes Agent](harnesses/hermes-agent.md) | reads `state.db`; writes through `hermes sessions import` (tools as text) |
 | [DeepSeek Harness](harnesses/deepseek-harness.md) | reads and writes its zstd session logs |
 | [Antigravity CLI](harnesses/antigravity.md) | reads and writes its conversation databases (tools as text) |
+| [Antigravity IDE](harnesses/antigravity-ide.md) | reads its conversation databases (source-only) |
+| [VS Code Copilot](harnesses/vscode-copilot.md) | reads `chatSessions` v3 `.jsonl` and legacy `.json` (source-only) |
 
 ## Technical reference
 

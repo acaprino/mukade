@@ -14,6 +14,8 @@ const installations: Installation[] = [
   { key: 'hermes', harness: 'hermes', label: 'Hermes', scanned: false, destination: true, count: 0, error: 'state.db: database is locked' },
   { key: 'deepseek_harness', harness: 'deepseek_harness', label: 'DeepSeek Harness', scanned: false, destination: true, count: 0 },
   { key: 'antigravity', harness: 'antigravity', label: 'Antigravity CLI', scanned: false, destination: true, count: 0 },
+  { key: 'antigravity_ide', harness: 'antigravity_ide', label: 'Antigravity IDE', scanned: false, destination: false, count: 0 },
+  { key: 'vscode_copilot', harness: 'vscode_copilot', label: 'VS Code Copilot', scanned: false, destination: false, count: 0 },
 ];
 const JANURA: Installation = {
   key: 'opencode@D:\\apps\\JanuraCode\\data\\share\\opencode\\opencode.db', harness: 'opencode', label: 'OpenCode · JanuraCode',
@@ -60,6 +62,16 @@ const sessions: Record<string, SessionRow[]> = {
     row('0d2c1b00-0000-4000-8000-00000000000a', '', 60 * 24 * 40, {
       title: undefined, cwd: undefined, path: 'C:\\Users\\me\\.gemini\\antigravity-cli\\conversations\\0d2c1b00-0000-4000-8000-00000000000a.pb',
       unreadable: "a legacy Antigravity conversation (.pb): it is encrypted with a key that is agy's own, and mukade cannot read it",
+    }),
+  ],
+  antigravity_ide: [
+    row('a4bd374d-4a2a-440a-8977-e67dc8bfbf57', 'Inspect Antigravity IDE schema', 60 * 5, {
+      cwd: 'C:\\work\\mukade', path: 'C:\\Users\\me\\.gemini\\antigravity\\conversations\\a4bd374d-4a2a-440a-8977-e67dc8bfbf57.db',
+    }),
+  ],
+  vscode_copilot: [
+    row('d94ed50d-af20-439a-ac2a-593b1d195439', 'Refactor parser in VS Code', 60 * 2, {
+      cwd: 'C:\\work\\mukade', path: 'C:\\Users\\me\\AppData\\Roaming\\Code\\User\\workspaceStorage\\ws1\\chatSessions\\d94ed50d-af20-439a-ac2a-593b1d195439.jsonl',
     }),
   ],
 };
@@ -337,6 +349,8 @@ export async function answer(command: string, args: Record<string, unknown> = {}
     case 'export': return delay({ path: String(args.to ?? `C:\\work\\mukade\\mukade-data\\exports\\claude_code-${args.id}.json`), messages: 42 });
     case 'resume': {
       if (installation.harness === 'deepseek_harness') return delay({ launched: false, refusal: `DeepSeek Harness has no terminal UI to open a session in; continue it with a task: dsh --profile headless --session-id ${args.id} "<task>"`, command: ['dsh', '--profile', 'headless', '--session-id', String(args.id), '<task>'] });
+      if (installation.harness === 'antigravity_ide') return delay({ launched: false, refusal: 'Antigravity IDE has no terminal resume command: open the conversation in Antigravity IDE', command: [] });
+      if (installation.harness === 'vscode_copilot') return delay({ launched: false, refusal: 'VS Code Copilot has no terminal resume command: open the chat in VS Code', command: [] });
       return delay({ launched: true, command: ['claude', '--resume', String(args.id)], cwd: project });
     }
     case 'work': return delay(workOf(sessions[key]?.find((row) => row.id === args.id)?.cwd), 350);
@@ -379,13 +393,13 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       }
       return delay(['mukade.exe', 'chat', 'launch', String(args.harness), '--room', String(args.room), '--role', String(args.role), '--listen', String(args.listen)]);
     }
-    case 'harness_inventory': return delay(installations.slice(0, 7).map((item, i) => ({
+    case 'harness_inventory': return delay(installations.filter((item) => !item.scanned).map((item, i) => ({
       id: item.harness, display: item.label, status: i === 4 ? 'missing' : 'installed', source: i === 1 ? 'the catalog\'s location' : 'PATH',
       binary: i === 4 ? undefined : `C:\\Users\\me\\AppData\\Roaming\\npm\\${item.harness}.cmd`, version: i === 4 ? undefined : `1.${i}.0`,
       store: `C:\\Users\\me\\.${item.harness}`, store_exists: i !== 4, binary_env: `MUKADE_${item.harness.toUpperCase()}_EXE`, store_env: `${item.harness.toUpperCase()}_HOME`,
-      destination: true,
-      install_command: item.harness === 'hermes' ? undefined : item.harness === 'antigravity' ? 'winget install Google.AntigravityCLI' : `npm install -g ${item.harness}`,
-      sandbox_package: item.harness === 'hermes' || item.harness === 'antigravity' ? undefined : `@example/${item.harness}`,
+      destination: item.destination,
+      install_command: item.harness === 'hermes' || item.harness === 'antigravity_ide' || item.harness === 'vscode_copilot' ? undefined : item.harness === 'antigravity' ? 'winget install Google.AntigravityCLI' : `npm install -g ${item.harness}`,
+      sandbox_package: item.harness === 'hermes' || item.harness === 'antigravity' || item.harness === 'antigravity_ide' || item.harness === 'vscode_copilot' ? undefined : `@example/${item.harness}`,
     })), 300);
     case 'system_roots': return delay(['C:\\Users\\me', 'C:\\Program Files', 'D:\\apps', 'D:\\Software']);
     case 'scan_folder': return delay({ dir: String(args.dir), visited: 120, truncated: false,
