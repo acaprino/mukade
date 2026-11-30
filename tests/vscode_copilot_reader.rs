@@ -34,12 +34,12 @@ fn vscode_copilot_reads_jsonl_delta_log_with_tools_thinking_and_splice() {
             end,
             ..
         } => {
-            assert_eq!(text, "I read README.md. It describes a small demo project.");
-            assert_eq!(reasoning.len(), 1);
             assert_eq!(
-                reasoning[0].text.as_deref(),
-                Some("First I will inspect the directory.")
+                text.as_slice(),
+                ["I read README.md. It describes a small demo project."]
             );
+            assert_eq!(reasoning.len(), 1);
+            assert_eq!(reasoning[0].text, "First I will inspect the directory.");
             assert_eq!(calls.len(), 1);
             assert_eq!(calls[0].id, "tc-1");
             assert_eq!(calls[0].source_name, "copilot_readFile");
@@ -59,7 +59,10 @@ fn vscode_copilot_reads_jsonl_delta_log_with_tools_thinking_and_splice() {
     // Turn 2: spliced response (index 0 replaced "stale") + errorDetails -> StepEnd::Error.
     match &session.entries[4].kind {
         Kind::Step { text, end, .. } => {
-            assert_eq!(text, "Attempted the check before hitting a rate limit.");
+            assert_eq!(
+                text.as_slice(),
+                ["Attempted the check before hitting a rate limit."]
+            );
             assert_eq!(*end, StepEnd::Error);
         }
         other => panic!("expected error step, got {other:?}"),

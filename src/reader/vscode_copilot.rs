@@ -598,7 +598,7 @@ fn read_file_with_cwd(path: &Path, cwd: Option<String>) -> Result<Session> {
                 id: req_id.clone().unwrap_or_else(|| format!("u-{seq}")),
                 kind: Kind::User {
                     text: prompt,
-                    images: Vec::new(),
+                    attachments: Vec::new(),
                 },
                 raw: vec![json!({
                     "role": "user",
@@ -650,7 +650,7 @@ fn read_file_with_cwd(path: &Path, cwd: Option<String>) -> Result<Session> {
                         };
                         if !thought.is_empty() {
                             reasoning.push(Reasoning {
-                                text: Some(thought),
+                                text: thought,
                                 opaque: None,
                             });
                         }
@@ -682,6 +682,7 @@ fn read_file_with_cwd(path: &Path, cwd: Option<String>) -> Result<Session> {
                             call_id,
                             content: ResultContent::Text(result_text),
                             is_error: false,
+                            truncated_by_source: false,
                         });
                     }
                     _ => {}
@@ -716,7 +717,11 @@ fn read_file_with_cwd(path: &Path, cwd: Option<String>) -> Result<Session> {
             entries.push(Entry {
                 id: step_id,
                 kind: Kind::Step {
-                    text,
+                    text: if text.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![text]
+                    },
                     reasoning,
                     calls,
                     end,
@@ -781,7 +786,7 @@ pub(crate) fn user_origin(raw: &Value) -> crate::reader::origin::Origin {
         return Origin::Unknown;
     }
     match raw.get("isSystemInitiated").and_then(Value::as_bool) {
-        Some(true) => Origin::Injected,
+        Some(true) => Origin::Injected("system_initiated"),
         _ => Origin::Typed,
     }
 }
