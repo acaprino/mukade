@@ -76,6 +76,7 @@ mod tests {
                 .join("abc123")
                 .join("chatSessions")
                 .join("sess-1.jsonl"),
+            b"",
         );
         let found = detect_store(&dir);
         assert_eq!(found.len(), 1);
