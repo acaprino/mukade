@@ -1,13 +1,14 @@
-// The chat view (spec 2026-11-16, layer A): the room in two views of the same events (feed and graph) chosen in a `ToggleGroup`, one
+// The chat view (spec 2026-11-16, layer A): the room in two views of the same events, the feed and beside it the graph, in a `SplitPane`
+// (where only one fits, the one chosen in a `ToggleGroup`); an event chosen in either is the one the other shows. One
 // filter, the replay of the room as a slider, and under it a composer through which the window writes as the room's host. The rooms are
 // the sidebar's and the members the inspector's (members.tsx). Without the service running the view says so, with the button that
 // starts it.
 import { Empty, Note, SearchField } from '@acaprino/sigrid/components';
-import { Panel } from '@acaprino/sigrid/layout';
+import { Panel, SplitPane } from '@acaprino/sigrid/layout';
 import { PromptInput } from '@acaprino/sigrid/assemblies';
 import { Badge, Button, Cell, Checkbox, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GROUPS, memberNameRefusal, mentionsIn, type Group } from '../chatmodel.ts';
 import { CHAT_VIEWS, POLL_MS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
@@ -194,20 +195,30 @@ export function ChatScreen() {
   const c = useController();
   const chat = c.chat;
   useStore(chat);
+  const [panes, setPanes] = useState<1 | 2>(2);
+  const both = panes === 2;
   if (!chat.running) return <Off chat={chat} />;
   const room = chat.current();
   if (!room) {
     return <Empty fill title="No room yet" description="Open a room, and the agents you launch into it meet there." action={<Button variant="outline" onClick={() => c.open({ kind: 'new-room' })}><Icon name="plus" />New room</Button>} />;
   }
   const shown = chat.shown();
-  let body: ReactNode;
-  if (!chat.events.length) {
-    body = <Empty fill title={chat.text ? 'No message matches the filter' : 'No events yet'} action={chat.text ? <Button variant="outline" onClick={() => chat.clearFilter()}>Clear the filter</Button> : undefined} />;
-  } else if (chat.view !== 'graph' && !shown.length) {
-    body = <Empty fill title="Nothing in this room matches the filter" action={<Button variant="outline" onClick={() => chat.clearFilter()}>Clear the filter</Button>} />;
-  } else {
-    body = chat.view === 'feed' ? <Feed chat={chat} /> : <Graph chat={chat} />;
-  }
+  const body = chat.events.length ? (
+    <SplitPane
+      start={shown.length ? <Feed chat={chat} follow={both} /> : <Empty fill title="Nothing in this room matches the filter" action={<Button variant="outline" onClick={() => chat.clearFilter()}>Clear the filter</Button>} />}
+      startLabel="Events of the room"
+      endLabel="Who wrote to whom"
+      label="Resize the events of the room"
+      storageKey="mukade.split.chat"
+      defaultSize={460}
+      minStart={320}
+      minEnd={360}
+      show={chat.view === 'graph' ? 'end' : 'start'}
+      onPanesChange={setPanes}
+    >
+      <Graph chat={chat} />
+    </SplitPane>
+  ) : <Empty fill title={chat.text ? 'No message matches the filter' : 'No events yet'} action={chat.text ? <Button variant="outline" onClick={() => chat.clearFilter()}>Clear the filter</Button> : undefined} />;
   return (
     <Panel
       title={room.name}
@@ -215,9 +226,11 @@ export function ChatScreen() {
       actions={(
         <Cluster gap="sm">
           {room.closed_at ? <Badge>closed</Badge> : null}
-          <ToggleGroup aria-label="View of the room" value={chat.view} onValueChange={(value) => chat.setView(value as ChatViewId)}>
-            {CHAT_VIEWS.map((view) => <ToggleGroupItem key={view} value={view}>{VIEW_LABEL[view]}</ToggleGroupItem>)}
-          </ToggleGroup>
+          {both ? null : (
+            <ToggleGroup aria-label="View of the room" value={chat.view} onValueChange={(value) => chat.setView(value as ChatViewId)}>
+              {CHAT_VIEWS.map((view) => <ToggleGroupItem key={view} value={view}>{VIEW_LABEL[view]}</ToggleGroupItem>)}
+            </ToggleGroup>
+          )}
           <Button variant="outline" size="sm" onClick={() => chat.setMembersOpen(true)}><Icon name="contacts" />Members</Button>
           <Button variant="outline" size="sm" disabled={!!room.closed_at} title={`Run an agent in ${room.name}, in a new terminal`} onClick={() => c.open({ kind: 'launch' })}><Icon name="code" />Launch agent</Button>
           <RoomMenu c={c} chat={chat} room={room} />
@@ -226,7 +239,7 @@ export function ChatScreen() {
       tools={(
         <Column gap="sm">
           <Filters chat={chat} />
-          {chat.view !== 'feed' ? <Replay chat={chat} /> : null}
+          {both || chat.view !== 'feed' ? <Replay chat={chat} /> : null}
           {chat.error ? <Note tone="error" title={chat.error} /> : null}
           <Text variant="muted">{chat.busy ? `${chat.busy}…` : `Checked every ${POLL_MS / 1000} s`}</Text>
         </Column>
