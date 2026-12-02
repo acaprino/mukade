@@ -7,7 +7,7 @@ import { Panel } from '@acaprino/sigrid/layout';
 import { PromptInput } from '@acaprino/sigrid/assemblies';
 import { Badge, Button, Cell, Checkbox, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { GROUPS, memberNameRefusal, mentionsIn, type Group } from '../chatmodel.ts';
 import { CHAT_VIEWS, POLL_MS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
@@ -41,9 +41,16 @@ function Off({ chat }: { chat: ChatController }) {
 
 /** The kinds of event and the members the filter keeps, and the text it asks the service for. */
 function Filters({ chat }: { chat: ChatController }) {
+  const c = useController();
+  const field = useRef<HTMLInputElement>(null);
+  // Ctrl+F in the chat comes here: the shell's search of the view.
+  useEffect(() => {
+    c.focusChatFilter = () => field.current?.focus();
+    return () => { c.focusChatFilter = () => {}; };
+  }, [c]);
   return (
     <Cluster gap="sm">
-      <Cell grow><SearchField aria-label="Filter the messages by text" placeholder="Filter messages" value={chat.textInput} onValueChange={(value) => chat.setText(value)} /></Cell>
+      <Cell grow><SearchField ref={field} aria-label="Filter the messages by text" placeholder="Filter messages" value={chat.textInput} onValueChange={(value) => chat.setText(value)} /></Cell>
       <Cluster role="group" aria-label="Kinds of events" gap="xs">
         {GROUPS.map((kind) => <Button key={kind} variant="outline" size="sm" aria-pressed={chat.kinds.includes(kind)} onClick={() => chat.toggleKind(kind)}>{KIND_LABEL[kind]}</Button>)}
       </Cluster>
