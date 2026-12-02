@@ -14,6 +14,10 @@
   `develop`. Nothing is published when the build fails.
 - Never change the version or create release tags by hand: the workflow does it (`.github/release.json` lists
   the version files, `.github/scripts/release.mjs` writes them).
+- A release of Sigrid or Imago reaches `develop` through `.github/workflows/suite.yml` (the same file in Imago, Mukade,
+  Xiox, Muro, Daodan and Chrysalis, with `.github/scripts/suite.mjs`): every day, or with `gh workflow run suite.yml`, it
+  moves the pins to their latest releases (the tarball addresses and their lockfile entries, the tag of `imago-shell` and
+  its commit), commits them to `develop` and starts the checks `.github/suite.json` names. A lockfile is never refreshed by an install on the owner's computer.
 
 ## One look for the whole suite (the owner's rule, 2026-11-23)
 

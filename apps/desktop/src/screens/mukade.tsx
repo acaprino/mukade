@@ -66,7 +66,7 @@ function Window() {
       search={view === 'sessions'
         ? () => field.current?.focus()
         : view === 'chat'
-          ? () => document.querySelector<HTMLInputElement>('input[aria-label="Filter the messages by text"]')?.focus()
+          ? () => c.focusChatFilter()
           : () => c.open({ kind: 'search' })}
       status={<Status state={s} />}
       sidebar={view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}

@@ -2,6 +2,7 @@
 // in a `SplitPane` the person resizes, the transcript of the selected session. The tree is fed by `tree.ts` (the rows, newest first,
 // each under its parent); the model is the controller's. Enter opens the transcript, Space folds a parent, j and k move.
 import { useEffect, useMemo, useState, type Ref } from 'react';
+import { focusCurrent } from '@acaprino/sigrid';
 import type { TreeNode } from '@acaprino/sigrid/assemblies';
 import { Tree } from '@acaprino/sigrid/assemblies';
 import { Empty, Note, SearchField } from '@acaprino/sigrid/components';
@@ -55,7 +56,8 @@ function SessionList({ field }: { field: Ref<HTMLInputElement> }) {
   const waiting = useAfter(s.inventoryRead.kind === 'loading' || s.sessionsRead.kind === 'loading');
   // Where the transcript had the focus, the list takes it back when the person closes it.
   useEffect(() => {
-    c.focusList = () => document.querySelector<HTMLElement>('[role="tree"][aria-label="Sessions"] [role="treeitem"][aria-selected="true"], [role="tree"][aria-label="Sessions"] [role="treeitem"]')?.focus();
+    // The tree of the sessions is the content of the view: Sigrid puts the focus on its current row.
+    c.focusList = () => { focusCurrent(); };
     return () => { c.focusList = () => {}; };
   }, [c]);
 
@@ -110,7 +112,7 @@ function SessionList({ field }: { field: Ref<HTMLInputElement> }) {
           placeholder="Filter by title, id, folder"
           value={s.query}
           onValueChange={(value) => c.setQuery(value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); (document.querySelector('[data-slot="tree-rows"] [role="treeitem"][tabindex="0"]') as HTMLElement | null)?.focus(); } }}
+          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); focusCurrent(); } }}
         />
       )}
     >

@@ -64,6 +64,8 @@ export class Controller extends Store {
   docked = true;
   /** The list of sessions takes the focus on its selected row (the list sets it). */
   focusList: () => void = () => {};
+  /** The filter of the chat takes the focus (the chat sets it while it is on the page). */
+  focusChatFilter: () => void = () => {};
   /** What the keys do to the conversation drawn (the reader sets it while it is on the page). */
   readerKeys: { top(): void; end(): void; by(pixels: number): void } | null = null;
   private startupScan: string[] = [];
