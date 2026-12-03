@@ -39,10 +39,7 @@
       "apps/desktop/tests"
     ],
     "cargo": "apps/desktop/src-tauri/Cargo.toml",
-    "agents": [
-      "AGENTS.md",
-      "CLAUDE.md"
-    ],
+    "agents": [],
     "app": "mukade",
     "icons": {
       "apps/desktop/src-tauri/icons/32x32.png": "32x32.png",
