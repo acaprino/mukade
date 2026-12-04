@@ -1,6 +1,5 @@
-// The commands of src-tauri/src/main.rs, typed. Outside Tauri (the browser at `npm run dev`, the
-// Playwright smoke test) the same calls answer from `mock.ts`, so every view can be seen and
-// tested without stores.
+// The commands of src-tauri/src/main.rs, typed. Outside Tauri (the browser at `npm run dev`) the
+// same calls answer from `mock.ts`, so every view can be seen without stores.
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';

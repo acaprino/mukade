@@ -1,5 +1,4 @@
-// What the commands answer outside Tauri: `npm run dev` in a browser and the Playwright smoke
-// test. Made-up sessions shaped like real listings; nothing here touches a store.
+// What the commands answer outside Tauri: `npm run dev` in a browser. Made-up sessions shaped like real listings; nothing here touches a store.
 
 import type { ChatEvent, HandedOff, HandoffOptions, HopArgs, Installation, Member, Receipt, Room, RowView, SessionRow, TranscriptView, Work, WriteOperation } from './types.ts';
 
@@ -146,7 +145,7 @@ const receipt = (args: { dest: string }): Receipt => ({
 });
 
 // The chat service, kept in memory: what the window writes (open, join, send…) changes it, as the
-// running service would, so every flow can be driven on `npm run dev` and in the smoke test.
+// running service would, so every flow can be driven on `npm run dev`.
 let chatRunning = true;
 const chatRooms: Room[] = [
   { room_id: 'r-hop', name: 'hop-review', opened_at: ago(40), closed_at: null, opened_by: 'claude-a', kept: true, members: 0, events: 0, last_activity: null, revision: '0' },

@@ -25,6 +25,17 @@
   moves the pins to their latest releases (the tarball addresses and their lockfile entries, the tag of `imago-shell` and
   its commit), commits them to `develop` and starts the checks `.github/suite.json` names. A lockfile is never refreshed by an install on the owner's computer.
 
+## Verify on develop is minimal (the owner's rule, 2026-12-04)
+
+"In develop i test devono essere minimi, sia in termini di tempo che di risorse che di soldi, di costo." Verify
+(`.github/verify.json`) runs two jobs. `checks`, on `ubuntu-latest`: `imago-check`, `sigrid-check`, the type check,
+`npm test`, and the Rust tests of `mukade` and `mukade-desktop`; it keeps the `mukade` it built as the artifact
+`mukade-Linux` for the live tests (`docs/live-tests.md`). `windows`: only `cargo clippy` on the workspace, for the
+code only Windows compiles (rusqlite's bundled SQLite cannot be compiled for Windows on Linux). No browser, no window,
+no build of the page or the app: the Playwright smoke test and the launch of the window under xvfb were deleted, and
+the program is built only by the release. A new heavy check goes to the release if it proves the published program,
+otherwise nowhere.
+
 ## One look for the whole suite (the owner's rule, 2026-11-23)
 
 Every app of the suite (Daodan, Xiox, Shinatama, Mukade, Muro and the others on Sigrid) has the same look and feel:

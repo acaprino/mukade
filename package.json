@@ -12,8 +12,7 @@
     "desktop": "cargo build -p mukade --bin mukade && cd apps/desktop && tauri dev",
     "desktop:build": "npm run build && cargo build -p mukade --bin mukade && cd apps/desktop && tauri build --debug --no-bundle",
     "desktop:release": "npm run build && cargo build --release -p mukade --bin mukade && cd apps/desktop && tauri build --no-bundle --features custom-protocol",
-    "test": "node --experimental-strip-types --test apps/desktop/tests/*.test.ts",
-    "smoke": "node apps/desktop/tests/smoke.mjs"
+    "test": "node --experimental-strip-types --test apps/desktop/tests/*.test.ts"
   },
   "dependencies": {
     "@acaprino/imago": "https://github.com/acaprino/imago/releases/download/v0.0.1/acaprino-imago-0.0.1.tgz",
@@ -26,7 +25,6 @@
     "@tauri-apps/cli": "2.12.4",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "playwright": "1.63.0",
     "typescript": "7.0.2",
     "vite": "8.3.5"
   },

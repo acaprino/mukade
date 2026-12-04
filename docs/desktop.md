@@ -67,9 +67,8 @@ On Linux the build needs WebKitGTK 4.1 and GTK 3 development packages (`libwebki
 | Rust, the command line's side: listing, transcript and raw pages on fixture stores, export, a real hop into every writable harness and an import, the receipt, chat replies, terminal commands, the protocol (`tests/serve.rs` runs the binary) | `cargo test -p mukade serve` and `cargo test -p mukade --test serve` |
 | No harness branch outside its adapter (the desktop crate included) | `cargo test --test architecture` |
 | TypeScript: tree and collapse, search, folders, marks, keys, transcript rows into entries, chat ledger, receipt commands, the lines of Work on disk | `npm test` |
-| Imago's design rules (the pins, the icons, the agent files, the names the package removed, the parts the shell draws) | `npx imago-check` (also the first step of the `frontend` job) |
-| Sigrid's design rules on the screens, with `own-class`: no class, style or stylesheet of the app's own, no literal colour, size or space | `npx --no sigrid-check apps/desktop/src` (the second step of the `frontend` job) |
-| Smoke: driven by roles and names (never a class) on the mocked commands, in both schemes at the widths where the frame changes (340, 620, 860, 1000, 1440: nothing overflows, the view in use is marked); the tree and its keys, the reader and its splitter, the live re-read, the hop (Enter on Cancel never hops), the hosted chat and Start in…, the chat (join, send, a new room, Close with Undo, Delete asks, the filter survives a poll, Stop the service), the members as a drawer, search everything, the harnesses (scan, Forget folder and Forget sandbox with Undo), Settings as a dialog, the palette; then the production build under the window's content security policy, with Tauri's IPC substituted (the guard, the splitter's kept size, a failed import tried again, a write that a reload does not lose). Screenshots in `apps/desktop/tests/out/` | `npm run smoke` |
+| Imago's design rules (the pins, the icons, the agent files, the names the package removed, the parts the shell draws) | `npx imago-check` (in Verify) |
+| Sigrid's design rules on the screens, with `own-class`: no class, style or stylesheet of the app's own, no literal colour, size or space | `npx --no sigrid-check apps/desktop/src` (in Verify) |
 
 ## The window
 
@@ -171,10 +170,9 @@ browser preview uses opaque surfaces.
 Still to try on Windows and macOS: the drop, the close confirmation and the terminal opened by
 Resume.
 
-The desktop verification workflow exercises the embedded frontend on macOS and Linux using the
-production custom protocol. A test-only probe waits for the first view and real startup IPC before
-exiting. The frontend job runs the bundle with simulated IPC for failure and keyboard scenarios.
-Run `npm ci` and `npx playwright install chromium` before running the browser tests locally.
+Verify on `develop` runs no browser and starts no window: one Linux job runs the checks of the table above
+(and keeps the `mukade` it built as the artifact `mukade-Linux`), and one Windows job runs `cargo clippy` on the
+code only Windows compiles.
 
 Hop and Import retain the active operation and its receipt in the native process until the result is
 dismissed. If the WebView reloads, the replacement page reconnects to that operation. Closing the

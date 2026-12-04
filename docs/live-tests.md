@@ -22,7 +22,7 @@ runner checks what that suite cannot: the harness versions out today, as install
 | Node.js 22.13 or later (24 recommended) | the runner, the mock model, and OpenCode's project id (`node:sqlite`) |
 | npm | installs Claude Code, Codex, OpenCode, Pi and DeepSeek Harness |
 | git and [uv](https://docs.astral.sh/uv/) | install Hermes Agent from its tag (PyPI carries an older Hermes, and its build refuses a wheel) |
-| `gh`, logged in | fetches the `mukade` the latest green Verify run of `develop` built; not needed with `--mukade` |
+| `gh`, logged in | fetches the `mukade` the latest green Verify run of `develop` built (on Windows, the latest release's); not needed with `--mukade` |
 | about 4 GB of disk | the six harnesses (OpenCode and DeepSeek Harness over 1 GB each) and Hermes's Python environment, all in `.live/` |
 
 Windows and Linux. On macOS pass `--mukade <path>`: CI builds no macOS binary.
@@ -33,8 +33,9 @@ Windows and Linux. On macOS pass `--mukade <path>`: CI builds no macOS binary.
    `.live/harnesses/<harness>/<version>/`: the npm harnesses with `npm install --prefix`, Hermes with
    `git clone --branch <tag>` and `uv sync --frozen` into a virtual environment of its own. An install that is
    there already is used again.
-2. **Fetches mukade**: the `mukade-Windows` or `mukade-Linux` artifact of the latest green Verify run of
-   `develop` (`gh run download`), kept in `.live/mukade/run-<id>/`.
+2. **Fetches mukade**: on Linux the `mukade-Linux` artifact of the latest green Verify run of `develop`
+   (`gh run download`), kept in `.live/mukade/run-<id>/`; on Windows, where Verify builds nothing, the
+   portable zip of the latest release (`--release latest`).
 3. **Makes a run folder** `.live/runs/<time>/`: a home for every process (`HOME`, `USERPROFILE`, the `XDG_*`
    folders), a `work` folder (a git repository of its own) where every session is filed, and one home per
    harness and role (`src/`, `dst/`, `chat/`). Each harness gets the variables mukade itself sets for a sandbox
@@ -102,8 +103,8 @@ itself could not run (an install, the mukade download, a Node older than 22.13),
 | option | what |
 |---|---|
 | `--mukade <path>` | test this binary (a local build, a downloaded one) |
-| `--release <tag>` | test the `mukade.exe` of a GitHub Release (Windows; `latest` too) |
-| `--run-id <id>` | take the mukade of this Verify run instead of the latest green one |
+| `--release <tag>` | test the `mukade.exe` of a GitHub Release, a `dev-<commit>` pre-release too (Windows; `latest`, the default there) |
+| `--run-id <id>` | take the mukade of this Verify run instead of the latest green one (Linux) |
 | `--latest` | install the newest version of each harness instead of the pinned one; the report lists both |
 | `--models` | also resume with real models, with the keys set in your shell (`real_models` in the table) |
 | `--from <ids>`, `--to <ids>` | only these sources, only these destinations (comma-separated harness ids) |
