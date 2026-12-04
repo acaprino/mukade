@@ -28,14 +28,14 @@ jobs:
     permissions:
       contents: write
     # The commit of acaprino/suite-ci this app uses.
-    uses: acaprino/suite-ci/.github/workflows/release.yml@8b21d5474f73ff4e0e926de2747619ac0c49a132
+    uses: acaprino/suite-ci/.github/workflows/release.yml@c3f12f43f111cae30ea308a6fd00127a96a93d59
     with:
       mode: ${{ github.ref_name }}
     secrets: inherit
 
   pull-request:
     if: github.event_name == 'pull_request'
-    uses: acaprino/suite-ci/.github/workflows/release.yml@8b21d5474f73ff4e0e926de2747619ac0c49a132
+    uses: acaprino/suite-ci/.github/workflows/release.yml@c3f12f43f111cae30ea308a6fd00127a96a93d59
     with:
       mode: pull-request
     secrets: inherit

@@ -4,4 +4,4 @@
 
 ## Verification
 
-<!-- The runs that prove it: Verify and the develop build (dev-<commit>) of the last commit. -->
+<!-- The runs that prove it: Verify on the last commit and, where the program was tried, its pre-release dev-<commit>. -->
