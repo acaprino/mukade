@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Message } from '@acaprino/sigrid/components';
 import { GraphCanvas, GraphLegend, type GraphEdge, type GraphLegendEntry, type GraphNode } from '@acaprino/sigrid/graph';
 import { VirtualConversation, type VirtualConversationHandle } from '@acaprino/sigrid/virtual';
-import { Badge, Cluster, Column, Text } from '@acaprino/sigrid/primitives';
+import { Badge, Button, Cluster, Column, Icon, Text } from '@acaprino/sigrid/primitives';
 import type { ChatController } from '../chatcontroller.ts';
 import {
   actorOf, eventLine, instructions, linesUpTo, presentAt, recipientsOf, segments, type Segment,
@@ -48,6 +48,7 @@ function FeedItem({ event, chat }: { event: ChatEvent; chat: ChatController }) {
   const states = instructions(chat.events, members).filter((one) => one.event.event_id === event.event_id);
   const host = event.actor.type === 'member' && (event.actor.host || member?.host);
   const own = actorOf(event) === mine || Boolean(host);
+  const chosen = chat.selected()?.event_id === event.event_id;
   return (
     <Message
       from={own ? 'user' : 'assistant'}
@@ -55,6 +56,7 @@ function FeedItem({ event, chat }: { event: ChatEvent; chat: ChatController }) {
       avatar={own ? undefined : <HarnessMark harness={member?.harness ?? 'other'} />}
       time={`${event.actor.type === 'member' ? `${event.actor.role ?? ''} · ` : ''}${clock(event)} · #${event.event_id}`}
       copyText={String(event.payload.text ?? '')}
+      actions={<Button variant="ghost" size="icon-sm" aria-label="Show in the graph" title="Show in the graph" aria-pressed={chosen} onClick={() => chat.choose(event.event_id)}><Icon name="graph" /></Button>}
     >
       <Column gap="xs">
         <Words text={String(event.payload.text ?? '')} members={members} />
@@ -67,7 +69,8 @@ function FeedItem({ event, chat }: { event: ChatEvent; chat: ChatController }) {
   );
 }
 
-export function Feed({ chat }: { chat: ChatController }) {
+/** `follow`: the graph is beside the feed, so the feed goes to the event chosen there (the replay, a member's instruction). */
+export function Feed({ chat, follow = false }: { chat: ChatController; follow?: boolean }) {
   const shown = chat.shown();
   const handle = useRef<VirtualConversationHandle>(null);
   // A search result opens the feed at its event, once.
@@ -78,6 +81,12 @@ export function Feed({ chat }: { chat: ChatController }) {
     if (at >= 0) handle.current?.scrollToIndex(at, 'center');
     chat.scrollTo = null;
   }, [chat, target, shown]);
+  // The newest event is where the thread already is: only an earlier one moves it.
+  const picked = chat.selected();
+  const pickedAt = follow && picked && picked !== shown.at(-1) ? shown.indexOf(picked) : -1;
+  useEffect(() => {
+    if (pickedAt >= 0) handle.current?.scrollToIndex(pickedAt, 'center');
+  }, [pickedAt]);
   return (
     <Column fill>
       <VirtualConversation label="Events of the room" ref={handle} count={shown.length} rowKey={(index) => shown[index]!.event_id} estimateSize={88}>
