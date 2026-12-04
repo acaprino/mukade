@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -24,15 +24,18 @@ concurrency:
 jobs:
   build:
     if: github.event_name != 'pull_request'
+    # Only the job that publishes a release writes; the check of the pull request reads.
+    permissions:
+      contents: write
     # The commit of acaprino/suite-ci this app uses.
-    uses: acaprino/suite-ci/.github/workflows/release.yml@8940aa2d575416c5263e6dca7fd21ce112663bbb
+    uses: acaprino/suite-ci/.github/workflows/release.yml@283e0f5f8b563d74b477a2f2584c8c9b3b5592af
     with:
       mode: ${{ github.ref_name }}
     secrets: inherit
 
   pull-request:
     if: github.event_name == 'pull_request'
-    uses: acaprino/suite-ci/.github/workflows/release.yml@8940aa2d575416c5263e6dca7fd21ce112663bbb
+    uses: acaprino/suite-ci/.github/workflows/release.yml@283e0f5f8b563d74b477a2f2584c8c9b3b5592af
     with:
       mode: pull-request
     secrets: inherit
