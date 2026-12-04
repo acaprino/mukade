@@ -1,13 +1,13 @@
 name: Release
 
-# The suite's release flow (acaprino/suite-ci, .github/workflows/release.yml): the pre-release dev-<commit> at every
-# push to develop, the check of the pull request into main, and at its merge the release <tagPrefix><version>. What is
-# this app's own is in .github/release.json; how a version is raised and noted in CHANGELOG.md is in AGENTS.md.
-# suite.yml runs it by hand (workflow_dispatch) after its own commits to develop, which start no workflow by themselves.
+# The suite's release flow (acaprino/suite-ci, .github/workflows/release.yml): the check of the pull request into main
+# and, at its merge, the release <tagPrefix><version>. A push to develop builds nothing: started by hand on develop
+# (gh workflow run release.yml --ref develop, or "Run workflow" on GitHub) it publishes the pre-release dev-<commit>.
+# What is this app's own is in .github/release.json; how a version is raised and noted in CHANGELOG.md is in AGENTS.md.
 
 on:
   push:
-    branches: [develop, main]
+    branches: [main]
   pull_request:
     branches: [main]
     types: [opened, edited, reopened, synchronize]
@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  # A newer push to develop replaces the build of the one before; a release on main always finishes.
+  # A build of develop started again replaces the one before; a release on main always finishes.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -28,14 +28,14 @@ jobs:
     permissions:
       contents: write
     # The commit of acaprino/suite-ci this app uses.
-    uses: acaprino/suite-ci/.github/workflows/release.yml@699b9895f8834920b0c691644637b6c8391f3ab0
+    uses: acaprino/suite-ci/.github/workflows/release.yml@8b21d5474f73ff4e0e926de2747619ac0c49a132
     with:
       mode: ${{ github.ref_name }}
     secrets: inherit
 
   pull-request:
     if: github.event_name == 'pull_request'
-    uses: acaprino/suite-ci/.github/workflows/release.yml@699b9895f8834920b0c691644637b6c8391f3ab0
+    uses: acaprino/suite-ci/.github/workflows/release.yml@8b21d5474f73ff4e0e926de2747619ac0c49a132
     with:
       mode: pull-request
     secrets: inherit
