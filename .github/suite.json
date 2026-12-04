@@ -1,3 +1,6 @@
 {
-  "verify": ["verify.yml"]
+  "verify": [
+    "verify.yml",
+    "release.yml"
+  ]
 }

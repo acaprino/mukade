@@ -1,19 +1,22 @@
 # Mukade: rules for agents
 
-- Two branches, and only two: `main` (what is released) and `develop` (where work is integrated).
-- Work always on `develop`, or on a short branch from `develop` that is merged back into `develop` and then
-  deleted. Never merge or push into `main`, and leave no other branch, locally or on GitHub.
-- A release is the pull request develop → main, merged only when the Verify run on develop's tip is green: the release workflow builds and publishes, it does not run the tests again.
-  The owner opens and merges it: every merge into `main`
-  is a release (`.github/workflows/release.yml`, the same in Shinatama, Mukade, Xiox, Muro, Ethel and
-  artcraft-web).
-  The version goes up by a patch, or by a minor or major step when the pull request has the label
-  `release:minor` or `release:major`; `build-release.bat` builds on Windows; the tag `v<version>` and the GitHub
-  Release (the installer of `release\installer\` and one portable zip with all of `release\` in a folder; no loose
-  program) are published, and `main` is merged back into
-  `develop`. Nothing is published when the build fails.
-- Never change the version or create release tags by hand: the workflow does it (`.github/release.json` lists
-  the version files, `.github/scripts/release.mjs` writes them).
+- Two branches, and only two: `main` (what is released) and `develop` (where work is integrated). Work always on
+  `develop`, or on a short branch from `develop` that is merged back into `develop` and then deleted. Leave no other
+  branch, locally or on GitHub.
+- `main` is changed only by the pull request `develop` → `main`, opened and merged by the owner with a merge commit:
+  no push, no squash, no rebase (the ruleset `rulesets/main.json` of acaprino/suite-ci).
+- Every push to `develop` builds the program as a release does (`build-release.bat` on Windows: the installer of
+  `release\installer\` and one portable zip with all of `release\` in a folder, no program loose), with the version
+  the files hold, and publishes it as the pre-release `dev-<commit>`; the ten newest are kept
+  (`.github/workflows/release.yml`, which runs the shared workflow of acaprino/suite-ci).
+- Before the pull request, on `develop`: `node .github/scripts/release.mjs bump <patch|minor|major>` writes the next
+  version in every file `.github/release.json` lists, and `CHANGELOG.md` gets its section `## <version>`: what changed
+  for whoever uses the app. The pull request has a body. Its check "version and changelog" refuses it without them; it
+  is merged when that check, the develop build of its last commit and Verify are green.
+- The merge publishes the tag `v<version>` and its GitHub Release, with the program of the pre-release built from the
+  same files (built again only when there is none) and the `CHANGELOG.md` section as its notes. Nothing is committed to
+  `main`. A published version is never replaced and its tag never moves; nothing is published when the build fails.
+- Never create a tag or a release by hand, and never change a version except with `release.mjs bump` on `develop`.
 - A release of Sigrid or Imago reaches `develop` through `.github/workflows/suite.yml` (the same file in Imago, Mukade,
   Xiox, Muro, Daodan and Chrysalis, with `.github/scripts/suite.mjs`): every day, or with `gh workflow run suite.yml`, it
   moves the pins to their latest releases (the tarball addresses and their lockfile entries, the tag of `imago-shell` and
