@@ -2020,7 +2020,7 @@ dependencies = [
 
 [[package]]
 name = "mukade"
-version = "1.0.1"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2047,7 +2047,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-desktop"
-version = "1.0.1"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "chrono",
