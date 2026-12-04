@@ -259,18 +259,22 @@ mod tests {
         assert!(parse_args(&args(&["mukade", "--scan"])).scan.is_empty());
     }
 
-    /// The `mukade` the workspace built beside this test (`cargo build -p mukade`, which the
-    /// Verify run does before these tests).
+    /// The `mukade` the workspace built (`cargo build -p mukade`, which the Verify run does before
+    /// these tests): in the profile folder above this test, `target/debug/deps/` or, with Cargo's
+    /// newer build folder, `target/debug/build/<package>/<hash>/`.
     fn built_cli() -> PathBuf {
         let exe = std::env::current_exe().unwrap();
-        let folder = exe.parent().and_then(Path::parent).unwrap();
-        let cli = folder.join(executable_name());
-        assert!(
-            cli.is_file(),
-            "{} is not built: run `cargo build -p mukade --bin mukade` first",
-            cli.display()
-        );
-        cli
+        exe.ancestors()
+            .skip(1)
+            .take(5)
+            .map(|folder| folder.join(executable_name()))
+            .find(|cli| cli.is_file())
+            .unwrap_or_else(|| {
+                panic!(
+                    "no mukade above {}: run `cargo build -p mukade --bin mukade` first",
+                    exe.display()
+                )
+            })
     }
 
     /// A scratch folder for one test, removed at its end.
