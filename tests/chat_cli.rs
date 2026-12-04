@@ -40,8 +40,34 @@ fn status_and_bad_arguments_create_nothing() {
         .is_err()
     );
 }
+/// Set in the process `private_storage_lock_and_root_guards` runs its checks in.
+const LOCK_PROBE: &str = "MUKADE_TEST_LOCK_PROBE";
+
+/// The instance lock is a lock of an open file, and the process's table of open files is shared by
+/// every test of this binary: a process another test starts (they start `mukade` many times) while
+/// the lock is held keeps a copy of that file until it runs its program, so the lock may still be
+/// held for a moment after `drop(owner)`. The checks run in a process of their own, where no other
+/// test starts one.
 #[test]
 fn private_storage_lock_and_root_guards() {
+    if std::env::var_os(LOCK_PROBE).is_none() {
+        let probe = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "private_storage_lock_and_root_guards",
+                "--exact",
+                "--test-threads=1",
+            ])
+            .env(LOCK_PROBE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&probe.stdout);
+        assert!(
+            probe.status.success() && said.contains("1 passed"),
+            "{said}{}",
+            String::from_utf8_lossy(&probe.stderr)
+        );
+        return;
+    }
     let root = scratch();
     let paths = lifecycle::Paths::resolve(&root.join("data"), &StoreRoots::default()).unwrap();
     let owner = lifecycle::Owner::acquire(&paths).unwrap();
@@ -179,12 +205,15 @@ fn a_hook_outside_a_room_prints_nothing_and_writes_nothing() {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    child
+    // It need not read what the harness sends: it may have exited before the write.
+    if let Err(error) = child
         .stdin
         .take()
         .unwrap()
         .write_all(br#"{"session_id":"s1"}"#)
-        .unwrap();
+    {
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe, "{error}");
+    }
     let out = child.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(0));
     assert!(out.stdout.is_empty() && out.stderr.is_empty());
