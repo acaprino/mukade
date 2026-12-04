@@ -1,9 +1,16 @@
 name: Release
 
-# The suite's release flow (acaprino/suite-ci, .github/workflows/release.yml): the check of the pull request into main
-# and, at its merge, the release <tagPrefix><version>. A push to develop builds nothing: started by hand on develop
-# (gh workflow run release.yml --ref develop, or "Run workflow" on GitHub) it publishes the pre-release dev-<commit>.
+# The suite's release flow (acaprino/suite-ci): plan says what this run is, the builds below run side by side, and
+# publish makes one release with the files of them all; nothing is published when one of them fails.
+#   the pull request into main   plan is the check "version and changelog"; nothing is built
+#   the merge into main          the release <tagPrefix><version>, built with the release profile of Cargo.toml
+#   started by hand on develop   the pre-release dev-<commit>, built with a quick profile (gh workflow run
+#                                release.yml --ref develop, or "Run workflow" on GitHub); a push to develop builds
+#                                nothing
+# A build of this app's own (Android, a web page, a server) is one more job like desktop: it needs plan, has the same
+# if, hands its files over as an artifact named release-<what it built>, and is added to the needs of publish.
 # What is this app's own is in .github/release.json; how a version is raised and noted in CHANGELOG.md is in AGENTS.md.
+# The pin is the commit of acaprino/suite-ci this app uses, the same in the three jobs.
 
 on:
   push:
@@ -22,20 +29,22 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  build:
-    if: github.event_name != 'pull_request'
-    # Only the job that publishes a release writes; the check of the pull request reads.
-    permissions:
-      contents: write
-    # The commit of acaprino/suite-ci this app uses.
-    uses: acaprino/suite-ci/.github/workflows/release.yml@c3f12f43f111cae30ea308a6fd00127a96a93d59
-    with:
-      mode: ${{ github.ref_name }}
+  plan:
+    uses: acaprino/suite-ci/.github/workflows/plan.yml@9502be1a4362e0571cb71776ecfd7f787166cd29
+
+  desktop:
+    needs: plan
+    if: needs.plan.outputs.mode != 'pull-request'
+    uses: acaprino/suite-ci/.github/workflows/build-desktop.yml@9502be1a4362e0571cb71776ecfd7f787166cd29
     secrets: inherit
 
-  pull-request:
-    if: github.event_name == 'pull_request'
-    uses: acaprino/suite-ci/.github/workflows/release.yml@c3f12f43f111cae30ea308a6fd00127a96a93d59
+  publish:
+    needs: [plan, desktop]
+    # Also when a build of this app that some runs skip was skipped; never when one failed.
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.mode != 'pull-request' }}
+    # The only job that writes.
+    permissions:
+      contents: write
+    uses: acaprino/suite-ci/.github/workflows/publish.yml@9502be1a4362e0571cb71776ecfd7f787166cd29
     with:
-      mode: pull-request
-    secrets: inherit
+      release: ${{ needs.plan.outputs.release }}
