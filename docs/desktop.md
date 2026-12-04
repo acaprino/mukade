@@ -25,14 +25,16 @@ npm run desktop
 (`target/debug/mukade-ui`, no installer). `npm run dev` serves the same page in a browser with
 made-up sessions (`apps/desktop/src/mock.ts`): every view can be seen without stores.
 
-The portable package: `build-release.bat` (Windows) builds the release command line and the app
-with the UI embedded into `release\` (made again on every build), installs it
-into `D:\Software\Mukade` and removes what the build staged (cargo's `target\` stays as the build
-cache). There `mukade-ui.exe` (the app) and `mukade.exe` sit side by side, sharing
-`mukade-data` beside them (exports, manifests, the chat service). An install copies over the
-programs and leaves `mukade-data` alone; it waits while a program runs from that folder. Options:
-`--no-install` (stop at `release\`), `--target <folder>` (another install folder), `--jobs N`. Both release scripts run `npm ci` before building. Windows also accepts
-`--ci` for compatibility. Shinatama, Xiox and Muro have the same script.
+The portable package: `build-release.bat` (Windows) runs `.github\scripts\build.mjs`, the build the
+release runs, from what `.github\release.json` says: the release command line and the app with the UI
+embedded into `release\` (made again on every build), with the installer in `release\installer\`
+where Inno Setup 6 is installed; cargo's `target\` stays as the build cache. Then it installs
+`release\` into `D:\Software\Mukade`. There `mukade-ui.exe` (the app) and `mukade.exe` sit side by
+side, sharing `mukade-data` beside them (exports, manifests, the chat service). An install copies over
+the programs and leaves `mukade-data` alone; it waits while a program runs from that folder. Options:
+`--no-install` (stop at `release\`), `--target <folder>` (another install folder), `--jobs N`. `npm ci`
+runs when `node_modules` is missing (`build-release.sh` always runs it). Every app of the suite has the
+same script.
 `build-release.sh` builds `release\` only. Chat refuses a data folder inside the clone: use the
 installed copy, or set `MUKADE_DATA_DIR` for every new process
 ([how](usage.md#local-chat-between-harness-instances)). The app needs the WebView2 runtime (part of
