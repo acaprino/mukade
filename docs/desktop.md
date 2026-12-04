@@ -38,6 +38,19 @@ installed copy, or set `MUKADE_DATA_DIR` for every new process
 ([how](usage.md#local-chat-between-harness-instances)). The app needs the WebView2 runtime (part of
 Windows 11).
 
+**The window and the command line.** `mukade-ui` links nothing of Mukade. It starts the `mukade` beside it
+once, as [`mukade serve`](usage.md#mukade-serve), and every command of the page that reads a store, writes a
+session, asks a harness, opens a terminal or talks to the chat service is a request to that process, its
+answer JSON (`apps/desktop/src-tauri/src/cli.rs`). The window keeps only its own: the command line it was
+started with, the native dialogs, the hop or import it waits for, and quitting. One process for the
+window's life: it keeps the installations it listed and the session the reader has open, and answers
+several requests at once, so the chat is polled while a hop writes. When it ends, the requests that wait
+are answered with why, and the next request starts it again. A hop or an import is the command line's
+write: the window waits for it before it closes, and if the window is gone the command line finishes it
+before it exits. Without `mukade` beside it every command answers that it is missing: put the two programs
+of the release in one folder again. In development `MUKADE_CLI` names another `mukade` (one built from the
+same sources); `npm run desktop` builds `target/debug/mukade` first, beside `target/debug/mukade-ui`.
+
 Command line: `--turns N` (the turns a transcript opens with; `0` all; default 50) and
 `--scan <dir>` (any number of times: folders scanned for installations at start).
 
@@ -48,7 +61,8 @@ On Linux the build needs WebKitGTK 4.1 and GTK 3 development packages (`libwebki
 
 | what | command |
 |---|---|
-| Rust: listing, transcript and raw pages on fixture stores, export, a real hop into every writable harness, the receipt, chat replies, terminal commands | `cargo test -p mukade-desktop` |
+| Rust, the window: the client of `mukade serve` (a request, an error answer, several at once, a process that ends and starts again, another protocol, a missing `mukade`), every command held to an operation of the real command line with its arguments, a session listed and read through it, the hop or import it waits for | `cargo build -p mukade --bin mukade`, then `cargo test -p mukade-desktop` |
+| Rust, the command line's side: listing, transcript and raw pages on fixture stores, export, a real hop into every writable harness and an import, the receipt, chat replies, terminal commands, the protocol (`tests/serve.rs` runs the binary) | `cargo test -p mukade serve` and `cargo test -p mukade --test serve` |
 | No harness branch outside its adapter (the desktop crate included) | `cargo test --test architecture` |
 | TypeScript: tree and collapse, search, folders, marks, keys, transcript rows into entries, chat ledger, receipt commands, the lines of Work on disk | `npm test` |
 | Imago's design rules (the pins, the icons, the agent files, the names the package removed, the parts the shell draws) | `npx imago-check` (also the first step of the `frontend` job) |

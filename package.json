@@ -9,9 +9,9 @@
   "scripts": {
     "dev": "vite --config apps/desktop/vite.config.ts",
     "build": "tsc --noEmit && vite build --config apps/desktop/vite.config.ts",
-    "desktop": "cd apps/desktop && tauri dev",
-    "desktop:build": "npm run build && cd apps/desktop && tauri build --debug --no-bundle",
-    "desktop:release": "npm run build && cd apps/desktop && tauri build --no-bundle --features custom-protocol",
+    "desktop": "cargo build -p mukade --bin mukade && cd apps/desktop && tauri dev",
+    "desktop:build": "npm run build && cargo build -p mukade --bin mukade && cd apps/desktop && tauri build --debug --no-bundle",
+    "desktop:release": "npm run build && cargo build --release -p mukade --bin mukade && cd apps/desktop && tauri build --no-bundle --features custom-protocol",
     "test": "node --experimental-strip-types --test apps/desktop/tests/*.test.ts",
     "smoke": "node apps/desktop/tests/smoke.mjs"
   },

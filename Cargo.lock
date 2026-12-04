@@ -2049,16 +2049,12 @@ dependencies = [
 name = "mukade-desktop"
 version = "0.0.1"
 dependencies = [
- "anyhow",
- "chrono",
  "imago-shell",
- "mukade",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
- "tokio",
 ]
 
 [[package]]

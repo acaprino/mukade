@@ -1,4 +1,4 @@
-// The records the Rust commands send (src-tauri/src/view.rs, commands.rs, chat.rs), mirrored by
+// The records `mukade serve` answers with (src/serve/receipt.rs, mod.rs, chat.rs), mirrored by
 // hand: this file is their one home on this side.
 
 export interface CmdError { kind: 'refused' | 'not_found' | 'failed' | 'unreachable'; message: string; exit_code?: number }
@@ -23,7 +23,7 @@ export interface SessionRow {
   unreadable?: string; path: string; parent?: string; parent_kind?: ParentKind;
 }
 
-// The transcript as the backend sends it (src-tauri/src/sessions.rs): one row per block.
+// The transcript as the backend sends it (`mukade serve`: src/serve/sessions.rs): one row per block.
 export interface ToolView { name: string; call_id: string; input: string; input_truncated: boolean }
 export interface RowView {
   index: number; entry_id: string; role: 'user' | 'file' | 'reasoning' | 'assistant' | 'tool' | 'result' | 'compaction';
@@ -106,7 +106,7 @@ export interface FolderScan { dir: string; found: Found[]; visited: number; trun
 export interface Sandbox { harness: string; name: string; root: string; store: string; exe: string; package: string; created: string }
 export interface Page<T> { items: T[]; next_cursor: string | null; high_water?: string }
 
-// The work a session left on disk, and handing it to another harness (src-tauri/src/actions.rs).
+// The work a session left on disk, and handing it to another harness (`mukade serve`: src/serve/actions.rs).
 export interface Branch { name: string; upstream: string | null; ahead: number | null; unpushed: number }
 export interface Worktree { path: string; branch: string | null; head: string; uncommitted: number; error: string | null }
 export interface Repository { path: string; worktrees: Worktree[]; branches: Branch[]; error: string | null }

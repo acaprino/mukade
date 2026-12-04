@@ -1,31 +1,21 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 //! The Mukade window: browse every installation's sessions, read them, hop, export, import,
-//! resume, and read the chat rooms. The commands' work is in `sessions`, `actions` and `chat`;
-//! `commands` only moves it off the window's thread (spec §4.2).
+//! resume, and read the chat rooms. The window links nothing of Mukade: every piece of that work is
+//! a request to the `mukade` command line beside it (`cli`, `mukade serve`), and `commands` passes
+//! the answers to the page.
 
-mod actions;
-mod chat;
+mod cli;
 mod commands;
 mod error;
-mod harnesses;
-mod locations;
-mod sandbox;
-mod sessions;
 mod state;
-mod terminal;
-mod view;
-
-#[cfg(test)]
-mod scratch;
-#[cfg(test)]
-mod testing;
 
 use imago_shell::{DARK_GROUND, LIGHT_GROUND, Material, Options, on_run_event, open_main, plugin};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 /// Whether a reload of the page may go ahead. A reload the person asked for (the item of the window menu) waits while a hop or an
 /// import writes, so that the page that comes back finds the write in progress and not a half of it; a reload after the page was
-/// lost has nothing to wait for: the write belongs to Rust, and the page asks for it again (`write_status`) when it is back.
+/// lost has nothing to wait for: the write belongs to the command line, and the page asks for it again (`write_status`) when it is
+/// back.
 fn reload_allowed(writes_running: usize, asked_by_the_person: bool) -> bool {
     !asked_by_the_person || writes_running == 0
 }
@@ -48,7 +38,7 @@ fn run_event(app: &AppHandle, event: RunEvent) {
 }
 
 fn main() {
-    let state = state::AppState::new(locations::standard_roots());
+    let state = state::AppState::new(cli::Cli::beside_this_program());
     tauri::Builder::default()
         .plugin(plugin())
         .plugin(tauri_plugin_dialog::init())

@@ -23,6 +23,7 @@
         "node apps/desktop/tests/ci-probe.mjs"
       ],
       "checks": [
+        "cargo build --locked -p mukade --bin mukade",
         "cargo test --locked -p mukade-desktop",
         "cargo test --locked --no-fail-fast -p mukade",
         "cargo build --locked -p mukade-desktop --features custom-protocol",
@@ -35,6 +36,7 @@
       "env": { "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0" },
       "prepare": ["npm ci", "npm run build", "node apps/desktop/tests/ci-probe.mjs"],
       "checks": [
+        "cargo build --locked -p mukade --bin mukade",
         "cargo test --locked -p mukade-desktop",
         "cargo test --locked --no-fail-fast -p mukade",
         "cargo build --locked -p mukade-desktop --features custom-protocol"
