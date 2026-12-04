@@ -37,10 +37,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # npm's downloads are kept between runs where the app commits a lockfile; without one there is no key for them.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          cache: ${{ hashFiles('**/package-lock.json') != '' && 'npm' || '' }}
           cache-dependency-path: '**/package-lock.json'
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

@@ -6,17 +6,19 @@
 - `main` is changed only by the pull request `develop` → `main`, opened and merged by the owner with a merge commit:
   no push, no squash, no rebase (the ruleset on `main`).
 - A push to `develop` builds no program. Started by hand on `develop` (`gh workflow run release.yml --ref develop`, or
-  "Run workflow" on GitHub), `.github/workflows/release.yml` (with `release-plan.yml`, `release-desktop.yml` and `release-publish.yml` beside it)
-  builds it with the release build (`build-release.bat` on Windows: the installer of `release\installer\` and one
-  portable zip with all of `release\` in a folder, no program loose), the version the files hold and a quick profile
-  (`lto = false`, `codegen-units = 16`: only Mukade's own crates are compiled and linked), and publishes it as the
-  pre-release `dev-<commit>`; the ten newest are kept. It is a program to try, not the optimized one.
+  "Run workflow" on GitHub), `.github/workflows/release.yml` (with `release-plan.yml`, `release-desktop.yml` and
+  `release-publish.yml` beside it) builds it with the release build (`build-release.bat` on Windows: the installer
+  of `release\installer\` and one portable zip with all of `release\` in a folder, no program loose), the version
+  the files hold and a quick profile (`lto = false`, `codegen-units = 16`: only Mukade's own crates are compiled and
+  linked), and publishes it as the pre-release `dev-<commit>`; the ten newest are kept. It is a program to try, not
+  the optimized one.
 - Before the pull request, on `develop`: `node .github/scripts/release.mjs bump <patch|minor|major>` writes the next
   version in every file `.github/release.json` lists, and `CHANGELOG.md` gets its section `## <version>`: what changed
   for whoever uses the app. The pull request has a body. Its check "version and changelog" refuses it without them; it
   is merged when that check and Verify are green.
 - The merge builds the program with the release profile of `Cargo.toml` and publishes the tag `v<version>` and its
-  GitHub Release, with the `CHANGELOG.md` section as its notes. Nothing is committed to `main`. A published version is never replaced and its tag never moves; nothing is published when the build fails.
+  GitHub Release, with the `CHANGELOG.md` section as its notes. Nothing is committed to `main`. A published version
+  is never replaced and its tag never moves; nothing is published when the build fails.
 - Never create a tag or a release by hand, and never change a version except with `release.mjs bump` on `develop`.
 - A release of Sigrid or Imago reaches `develop` through `.github/workflows/suite.yml` (the same file in Imago, Mukade,
   Xiox, Muro, Daodan and Chrysalis, with `.github/scripts/suite.mjs`): every day, or with `gh workflow run suite.yml`, it
