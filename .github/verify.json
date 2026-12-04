@@ -1,0 +1,45 @@
+{
+  "jobs": {
+    "page": {
+      "runner": "ubuntu-latest",
+      "cache": ["~/.cache/ms-playwright"],
+      "prepare": ["npm ci", "npx playwright install --with-deps chromium"],
+      "checks": [
+        "npx imago-check",
+        "npx --no sigrid-check apps/desktop/src",
+        "npm run build",
+        "npm test",
+        "npm run smoke"
+      ]
+    },
+    "native-linux": {
+      "runner": "ubuntu-24.04",
+      "cargo-workspace": ".",
+      "env": { "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0" },
+      "prepare": [
+        "sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth",
+        "npm ci",
+        "npm run build",
+        "node apps/desktop/tests/ci-probe.mjs"
+      ],
+      "checks": [
+        "cargo test --locked -p mukade-desktop",
+        "cargo test --locked --no-fail-fast -p mukade",
+        "cargo build --locked -p mukade-desktop --features custom-protocol",
+        "xvfb-run -a python3 .github/scripts/native-launch.py target/debug/mukade-ui"
+      ],
+      "artifact": { "name": "mukade-Linux", "path": "target/debug/mukade" }
+    },
+    "native-windows": {
+      "cargo-workspace": ".",
+      "env": { "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0" },
+      "prepare": ["npm ci", "npm run build", "node apps/desktop/tests/ci-probe.mjs"],
+      "checks": [
+        "cargo test --locked -p mukade-desktop",
+        "cargo test --locked --no-fail-fast -p mukade",
+        "cargo build --locked -p mukade-desktop --features custom-protocol"
+      ],
+      "artifact": { "name": "mukade-Windows", "path": "target/debug/mukade.exe" }
+    }
+  }
+}
