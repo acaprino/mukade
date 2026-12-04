@@ -36,6 +36,7 @@ pub mod registry;
 pub mod roots;
 #[cfg(test)]
 mod scratch;
+pub mod serve;
 pub mod sha256;
 pub mod strict;
 pub mod summary;
