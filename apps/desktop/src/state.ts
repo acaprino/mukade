@@ -47,6 +47,8 @@ export interface State {
   statusError: boolean;
   counts: string;
   lastExport: string | null;
+  /** Why the command line the window asks (`mukade serve`) cannot be used; null while it answers. */
+  commandLine: string | null;
 }
 
 export function createState(): State {
@@ -70,6 +72,7 @@ export function createState(): State {
     statusError: false,
     counts: '',
     lastExport: null,
+    commandLine: null,
   };
 }
 

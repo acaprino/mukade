@@ -47,6 +47,11 @@ fn main() {
             // The window is the shell's: hidden until the page has drawn, where it was last time, in the theme and the glass it had. Glass
             // is the person's choice (Settings, or the palette): off at the first start.
             let handle = app.handle().clone();
+            // `mukade serve` starts with the window, while the page loads; the page's `startup` waits for it.
+            let starting = app.state::<state::AppState>().inner().clone();
+            std::thread::spawn(move || {
+                let _ = starting.start_cli();
+            });
             let options = Options {
                 material: Material::Opaque {
                     dark: DARK_GROUND,

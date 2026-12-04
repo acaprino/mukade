@@ -312,7 +312,11 @@ export async function answer(command: string, args: Record<string, unknown> = {}
   const key = String(args.installation ?? args.source ?? 'claude_code');
   const installation = installations.find((item) => item.key === key) ?? installations[0];
   switch (command) {
-    case 'startup': return delay({ turns: 50, scan: [], version: '0.1.0 · preview' }, 0);
+    // `?mock=no-cli`: the window without its command line.
+    case 'startup': return delay({ turns: 50, scan: [], version: '0.1.0 · preview',
+      ...(new URLSearchParams(location.search).get('mock') === 'no-cli'
+        ? { cli: { kind: 'not_found', message: 'There is no mukade beside mukade-ui: put the two programs of a release in one folder.', exit_code: 2 } }
+        : {}) }, 0);
     case 'installations': {
       const scan = (args.scan as string[] | undefined) ?? [];
       if (scan.length && !installations.includes(JANURA)) { installations.push(JANURA); sessions[JANURA.key] = []; }

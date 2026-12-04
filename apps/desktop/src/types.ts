@@ -3,7 +3,8 @@
 
 export interface CmdError { kind: 'refused' | 'not_found' | 'failed' | 'unreachable'; message: string; exit_code?: number }
 
-export interface Startup { turns: number; scan: string[]; version: string }
+/** `cli`: why `mukade serve` cannot be used (missing, of another release, ended at once); absent when it answers. */
+export interface Startup { turns: number; scan: string[]; version: string; cli?: CmdError }
 
 /** `key` is `<harness>` for a standard store, `<harness>@<store>` for a scanned one: stable. */
 export interface Installation {

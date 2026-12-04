@@ -1,6 +1,8 @@
 //! The window's one way to Mukade: the `mukade` command line beside it, started once with `serve`,
 //! asked one JSON line at a time (`docs/usage.md`, "mukade serve"). The window links nothing of
-//! Mukade: what it shows and does is an answer of that process.
+//! Mukade: what it shows and does is an answer of that process. It is started with the window
+//! (`Cli::start`), so a missing program, or one of another release, is said once when the page
+//! opens; each request still says it too.
 //!
 //! One process for the window's life, not one per request: it keeps the installations it listed
 //! and the session the reader has open, so a large session is read once for its transcript, its
@@ -19,13 +21,17 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
+use std::time::Duration;
 
 /// The form of the protocol this window speaks: the first line `mukade serve` prints names it.
 pub const SCHEMA: &str = "mukade.serve/1";
 
 /// The variable that names another `mukade` (one built from the same sources) for development.
 pub const VARIABLE: &str = "MUKADE_CLI";
+
+/// How long the window waits, at its start, for the first line of `mukade serve`.
+pub const START_WAIT: Duration = Duration::from_secs(10);
 
 /// How many of the last lines `mukade` wrote on its error stream are kept, to say why it ended.
 const STDERR_LINES: usize = 8;
@@ -137,6 +143,8 @@ impl Launcher {
 #[derive(Default)]
 struct Shared {
     waiting: Mutex<Waiting>,
+    /// Told when the process names its protocol or ends.
+    changed: Condvar,
     stderr: Mutex<VecDeque<String>>,
 }
 
@@ -146,6 +154,8 @@ struct Waiting {
     senders: HashMap<u64, mpsc::Sender<CmdResult<Value>>>,
     /// Why no more answers come: the process ended, or it speaks another protocol.
     closed: Option<CmdError>,
+    /// The process named this window's protocol.
+    ready: bool,
 }
 
 impl Shared {
@@ -156,6 +166,12 @@ impl Shared {
             let _ = sender.send(Err(why.clone()));
         }
         waiting.closed.get_or_insert(why);
+        self.changed.notify_all();
+    }
+
+    fn ready(&self) {
+        locked(&self.waiting).ready = true;
+        self.changed.notify_all();
     }
 
     fn stderr_tail(&self) -> String {
@@ -182,6 +198,7 @@ fn read_answers(
         };
         if let Some(schema) = frame.get("schema") {
             if schema.as_str() == Some(SCHEMA) {
+                shared.ready();
                 continue;
             }
             let _ = child.kill();
@@ -242,6 +259,28 @@ impl Connection {
         locked(&self.shared.waiting).closed.is_some()
     }
 
+    /// Wait until the process has named this window's protocol: why it cannot be used, otherwise.
+    fn started(&self, within: Duration) -> CmdResult<()> {
+        let waiting = locked(&self.shared.waiting);
+        let (waiting, _) = self
+            .shared
+            .changed
+            .wait_timeout_while(waiting, within, |waiting| {
+                !waiting.ready && waiting.closed.is_none()
+            })
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(why) = &waiting.closed {
+            return Err(why.clone());
+        }
+        if !waiting.ready {
+            return Err(CmdError::failed(format!(
+                "the command line did not name its protocol within {} s",
+                within.as_secs()
+            )));
+        }
+        Ok(())
+    }
+
     fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
         let id = self.sequence.fetch_add(1, Ordering::Relaxed);
         let (send, receive) = mpsc::channel();
@@ -272,7 +311,8 @@ impl Connection {
     }
 }
 
-/// The command line as the window uses it: started at the first request, again after it ended.
+/// The command line as the window uses it: started with the window (`start`) or at the first
+/// request, and again at the next request after it ended.
 pub struct Cli {
     launcher: Box<dyn Fn() -> CmdResult<Launcher> + Send + Sync>,
     connection: Mutex<Option<Arc<Connection>>>,
@@ -300,6 +340,12 @@ impl Cli {
         let connection = Arc::new((self.launcher)()?.spawn()?);
         *current = Some(connection.clone());
         Ok(connection)
+    }
+
+    /// Start the process now, if it is not running, and wait until it names its protocol: the
+    /// window does it as it opens, and the page says what this answers. It blocks.
+    pub fn start(&self, within: Duration) -> CmdResult<()> {
+        self.connection()?.started(within)
     }
 
     /// Ask for `op` with `args` and wait for the answer. It blocks: the commands call it off the
@@ -334,7 +380,7 @@ pub(crate) mod tests {
     }
 
     /// Not a test: the stand-in. `echo` answers each request with its op and arguments, `fail`
-    /// with a refusal, `exit` ends the process; `old` speaks another protocol.
+    /// with a refusal, `exit` ends the process; `old` speaks another protocol, `silent` none.
     #[test]
     fn fake_server() {
         let Ok(mode) = std::env::var("MUKADE_FAKE_SERVE") else {
@@ -346,8 +392,10 @@ pub(crate) mod tests {
         } else {
             SCHEMA
         };
-        writeln!(out, "\n{}", json!({ "schema": schema })).unwrap();
-        out.flush().unwrap();
+        if mode != "silent" {
+            writeln!(out, "\n{}", json!({ "schema": schema })).unwrap();
+            out.flush().unwrap();
+        }
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             let request: Value = serde_json::from_str(&line).unwrap();
             let id = request["id"].clone();
@@ -410,6 +458,37 @@ pub(crate) mod tests {
             error.message
         );
         assert!(error.message.contains(SCHEMA), "{}", error.message);
+    }
+
+    #[test]
+    fn the_window_starts_the_command_line_and_waits_for_its_protocol() {
+        let cli = fake("echo");
+        cli.start(START_WAIT).unwrap();
+        let first = locked(&cli.connection)
+            .clone()
+            .expect("started before any request");
+        cli.request("echo", json!({})).unwrap();
+        let used = locked(&cli.connection).clone().unwrap();
+        assert!(
+            Arc::ptr_eq(&first, &used),
+            "the request used the started process"
+        );
+
+        let old = fake("old").start(START_WAIT).unwrap_err();
+        assert!(old.message.contains("mukade.serve/0"), "{}", old.message);
+        let silent = fake("silent")
+            .start(Duration::from_millis(300))
+            .unwrap_err();
+        assert!(
+            silent.message.contains("did not name its protocol"),
+            "{}",
+            silent.message
+        );
+        let folder = std::env::temp_dir().join(format!("mukade-ui-none-{}", std::process::id()));
+        let missing = Cli::new(move || Launcher::serve(None, &folder.join("mukade-ui")))
+            .start(START_WAIT)
+            .unwrap_err();
+        assert_eq!(missing.kind, "not_found");
     }
 
     #[test]

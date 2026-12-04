@@ -91,12 +91,15 @@ requests! {
     fn sandbox_run(root: String);
 }
 
-/// What the command line asked for: `--turns N` and each `--scan <dir>`.
+/// What the command line asked for: `--turns N` and each `--scan <dir>`; and, when `mukade serve`
+/// cannot be used (missing, of another release, ended at once), why: the page says it once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Startup {
     pub turns: usize,
     pub scan: Vec<String>,
     pub version: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cli: Option<CmdError>,
 }
 
 /// The user turns a transcript opens with.
@@ -129,12 +132,18 @@ pub fn parse_args(args: &[String]) -> Startup {
         turns,
         scan,
         version: env!("CARGO_PKG_VERSION"),
+        cli: None,
     }
 }
 
+/// The page's first call. The window started `mukade serve` as it opened; this waits until it has
+/// named its protocol, or says why it cannot be used, and asks again when the page retries.
 #[tauri::command]
-pub fn startup() -> Startup {
-    parse_args(&std::env::args().collect::<Vec<_>>())
+pub async fn startup(state: State<'_, AppState>) -> CmdResult<Startup> {
+    let mut startup = parse_args(&std::env::args().collect::<Vec<_>>());
+    let state = state.inner().clone();
+    startup.cli = blocking(move || Ok(state.start_cli().err())).await?;
+    Ok(startup)
 }
 
 /// The chat service's state for the status bar. It never fails: when the command line cannot be

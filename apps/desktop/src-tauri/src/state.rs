@@ -26,6 +26,11 @@ impl AppState {
         }))
     }
 
+    /// Start the command line, if it is not running, and wait until it names its protocol (`Cli::start`).
+    pub fn start_cli(&self) -> CmdResult<()> {
+        self.0.cli.start(crate::cli::START_WAIT)
+    }
+
     /// Ask the command line; it blocks until the answer.
     pub fn ask(&self, op: &str, args: Value) -> CmdResult<Value> {
         self.0.cli.request(op, args)
@@ -66,16 +71,17 @@ impl AppState {
     /// The receipt of the write (`mukade serve`'s answer to `hop` or `import`), or its error.
     pub fn finish_write(&self, id: u64, result: CmdResult<Value>) {
         let mut writes = Self::locked(&self.0.writes);
-        if let Some(operation) = &mut writes.current {
-            if operation.id == id && matches!(operation.outcome, WriteOutcome::Running) {
-                operation.outcome = match result {
-                    Ok(receipt) => WriteOutcome::Completed {
-                        receipt: Box::new(receipt),
-                    },
-                    Err(error) => WriteOutcome::Failed { error },
-                };
-                self.0.write_finished.notify_all();
-            }
+        if let Some(operation) = &mut writes.current
+            && operation.id == id
+            && matches!(operation.outcome, WriteOutcome::Running)
+        {
+            operation.outcome = match result {
+                Ok(receipt) => WriteOutcome::Completed {
+                    receipt: Box::new(receipt),
+                },
+                Err(error) => WriteOutcome::Failed { error },
+            };
+            self.0.write_finished.notify_all();
         }
     }
 

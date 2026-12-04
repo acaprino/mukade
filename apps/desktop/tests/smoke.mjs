@@ -384,6 +384,25 @@ try {
     await page.close();
   }
 
+  // --- without its command line the window says why once, in place of the view, and reads nothing --------------------------
+  {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    pages.add(page);
+    page.on('close', () => pages.delete(page));
+    page.on('pageerror', (error) => failures.push(`no-cli: ${error}`));
+    await page.goto(`${url}?mock=no-cli`);
+    const note = page.getByRole('alert').filter({ hasText: "Mukade's command line is not available" });
+    await note.waitFor();
+    check(await note.getByText('There is no mukade beside mukade-ui').count() === 1, 'no-cli: the note does not say why');
+    check(await page.getByRole('tree', { name: 'Sessions' }).count() === 0, 'no-cli: the sessions are drawn');
+    check(await page.getByRole('status', { name: 'Notices' }).getByText('There is no mukade').count() === 0, 'no-cli: a notice repeats the note');
+    await note.getByRole('button', { name: 'Retry' }).click();
+    await note.waitFor();
+    check(await page.getByRole('alert').filter({ hasText: "Mukade's command line is not available" }).count() === 1, 'no-cli: Retry drew a second note');
+    await page.screenshot({ path: `${out}no-cli.png` });
+    await page.close();
+  }
+
   // --- the look is the suite's one: no look to choose, the palette has light, dark and the system's ----------------------
   {
     const page = await open('look', { scheme: 'dark' });

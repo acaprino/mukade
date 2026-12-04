@@ -44,11 +44,13 @@ session, asks a harness, opens a terminal or talks to the chat service is a requ
 answer JSON (`apps/desktop/src-tauri/src/cli.rs`). The window keeps only its own: the command line it was
 started with, the native dialogs, the hop or import it waits for, and quitting. One process for the
 window's life: it keeps the installations it listed and the session the reader has open, and answers
-several requests at once, so the chat is polled while a hop writes. When it ends, the requests that wait
+several requests at once, so the chat is polled while a hop writes. It starts with the window, which
+waits for its first line before the page reads anything. When it ends, the requests that wait
 are answered with why, and the next request starts it again. A hop or an import is the command line's
 write: the window waits for it before it closes, and if the window is gone the command line finishes it
-before it exits. Without `mukade` beside it every command answers that it is missing: put the two programs
-of the release in one folder again. In development `MUKADE_CLI` names another `mukade` (one built from the
+before it exits. When `mukade` is missing, is of another release or ends at once, the view gives its place
+to one note that says why, with «Retry», and nothing is read; each command still answers with the same
+reason. Put the two programs of the release in one folder again. In development `MUKADE_CLI` names another `mukade` (one built from the
 same sources); `npm run desktop` builds `target/debug/mukade` first, beside `target/debug/mukade-ui`.
 
 Command line: `--turns N` (the turns a transcript opens with; `0` all; default 50) and
