@@ -4,9 +4,9 @@
   `develop`, or on a short branch from `develop` that is merged back into `develop` and then deleted. Leave no other
   branch, locally or on GitHub.
 - `main` is changed only by the pull request `develop` → `main`, opened and merged by the owner with a merge commit:
-  no push, no squash, no rebase (the ruleset `rulesets/main.json` of acaprino/suite-ci).
+  no push, no squash, no rebase (the ruleset on `main`).
 - A push to `develop` builds no program. Started by hand on `develop` (`gh workflow run release.yml --ref develop`, or
-  "Run workflow" on GitHub), `.github/workflows/release.yml`, made of the shared workflows of acaprino/suite-ci,
+  "Run workflow" on GitHub), `.github/workflows/release.yml` (with `release-plan.yml`, `release-desktop.yml` and `release-publish.yml` beside it)
   builds it with the release build (`build-release.bat` on Windows: the installer of `release\installer\` and one
   portable zip with all of `release\` in a folder, no program loose), the version the files hold and a quick profile
   (`lto = false`, `codegen-units = 16`: only Mukade's own crates are compiled and linked), and publishes it as the
