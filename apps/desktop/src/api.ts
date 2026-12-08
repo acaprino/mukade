@@ -44,7 +44,7 @@ export const api = {
   /** Native records of the session's entries `offset` to `offset + limit` (at most 200). */
   raw: (installation: string, id: string, offset: number, limit: number) => invoke<RawPage>('raw', { installation, id, offset, limit }),
   writeStatus: () => invoke<WriteOperation | null>('write_status'),
-  acknowledgeWrite: (id: number) => invoke<void>('acknowledge_write', { id }),
+  acknowledgeWrite: (id: number, checkedDestination = false) => invoke<void>('acknowledge_write', { id, checkedDestination }),
   hopOptions: (source: string, id: string) => invoke<HopOptions>('hop_options', { source, id }),
   hop: (args: HopArgs) => invoke<WriteOperation>('hop', { args }),
   export: (installation: string, id: string, to?: string) => invoke<Exported>('export', { installation, id, to }),

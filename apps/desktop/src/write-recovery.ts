@@ -52,7 +52,8 @@ export class WriteWatch {
       if (!current || current.id !== operation.id) throw new Error('The write is no longer available in this window.');
       operation = current;
     }
-    this.terminalId = operation.id;
+    // Unknown writes require explicit confirmation that the destination was checked.
+    if (operation.status !== 'unknown') this.terminalId = operation.id;
     return operation;
   }
 }

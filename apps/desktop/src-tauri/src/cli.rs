@@ -13,7 +13,7 @@
 //! A write belongs to that process: when the window goes, the end of its input lets it finish what
 //! it was asked before it exits.
 
-use crate::error::{CmdError, CmdResult};
+use crate::error::{CmdError, CmdResult, RequestError};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
@@ -118,6 +118,7 @@ impl Launcher {
             ));
         };
         let connection = Connection {
+            child: Arc::new(Mutex::new(child)),
             input: Mutex::new(input),
             shared: Arc::new(Shared::default()),
             sequence: AtomicU64::new(1),
@@ -132,6 +133,7 @@ impl Launcher {
                 tail.push_back(line);
             }
         });
+        let child = connection.child.clone();
         let shared = connection.shared.clone();
         let program = self.program.clone();
         std::thread::spawn(move || read_answers(output, child, &shared, &program));
@@ -151,7 +153,7 @@ struct Shared {
 #[derive(Default)]
 struct Waiting {
     /// Each request waiting for its answer, by id.
-    senders: HashMap<u64, mpsc::Sender<CmdResult<Value>>>,
+    senders: HashMap<u64, mpsc::Sender<Result<Value, RequestError>>>,
     /// Why no more answers come: the process ended, or it speaks another protocol.
     closed: Option<CmdError>,
     /// The process named this window's protocol.
@@ -162,10 +164,10 @@ impl Shared {
     /// No more answers: every request still waiting gets `why`, and so does every later one.
     fn close(&self, why: CmdError) {
         let mut waiting = locked(&self.waiting);
+        let why = waiting.closed.get_or_insert(why).clone();
         for (_, sender) in waiting.senders.drain() {
-            let _ = sender.send(Err(why.clone()));
+            let _ = sender.send(Err(RequestError::Unknown(why.clone())));
         }
-        waiting.closed.get_or_insert(why);
         self.changed.notify_all();
     }
 
@@ -186,7 +188,7 @@ impl Shared {
 /// Read the process's answers until it ends, each to the request that waits for it.
 fn read_answers(
     output: std::process::ChildStdout,
-    mut child: Child,
+    child: Arc<Mutex<Child>>,
     shared: &Shared,
     program: &Path,
 ) {
@@ -201,13 +203,13 @@ fn read_answers(
                 shared.ready();
                 continue;
             }
-            let _ = child.kill();
+            let _ = locked(&child).kill();
             shared.close(CmdError::failed(format!(
                 "{} speaks {schema}, and this window speaks {SCHEMA}: use the two programs of one \
                  release together",
                 program.display()
             )));
-            let _ = child.wait();
+            let _ = locked(&child).wait();
             return;
         }
         let Some(id) = frame.get("id").and_then(Value::as_u64) else {
@@ -216,26 +218,38 @@ fn read_answers(
         let Some(sender) = locked(&shared.waiting).senders.remove(&id) else {
             continue;
         };
-        let answer = if frame.get("ok") == Some(&Value::Bool(true)) {
-            Ok(frame.get("result").cloned().unwrap_or(Value::Null))
-        } else {
-            Err(frame
+        let answer = match frame.get("ok").and_then(Value::as_bool) {
+            Some(true) => frame.get("result").cloned().map(Ok),
+            Some(false) => frame
                 .get("error")
                 .cloned()
-                .and_then(|error| serde_json::from_value(error).ok())
-                .unwrap_or_else(|| CmdError::failed("the command line answered with no error")))
+                .and_then(|error| serde_json::from_value::<CmdError>(error).ok())
+                .map(|error| {
+                    if error.kind == "outcome_unknown" {
+                        Err(RequestError::Unknown(error))
+                    } else {
+                        Err(RequestError::Rejected(error))
+                    }
+                }),
+            None => None,
         };
-        let _ = sender.send(answer);
+        let _ = sender.send(answer.unwrap_or_else(|| {
+            Err(RequestError::Unknown(CmdError::failed(
+                "the command line returned an incomplete answer",
+            )))
+        }));
     }
-    let status = child
-        .wait()
-        .map(|status| match status.code() {
-            Some(code) => format!("exit code {code}"),
-            None => "stopped".to_string(),
-        })
-        .unwrap_or_else(|error| error.to_string());
-    // The error stream ends with the process: what it said last is the reason.
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    // Let the process publish its exit status and the stderr reader collect its last lines.
+    // A child can close stdout while it is still running. In that case release callers before
+    // waiting for its work to finish.
+    std::thread::sleep(Duration::from_millis(50));
+    let status = match locked(&child).try_wait() {
+        Ok(Some(status)) => status
+            .code()
+            .map_or_else(|| "stopped".to_string(), |code| format!("exit code {code}")),
+        Ok(None) => "closed its output".to_string(),
+        Err(error) => error.to_string(),
+    };
     let said = shared.stderr_tail();
     shared.close(CmdError::failed(format!(
         "{} ended ({status}){}; the next request starts it again",
@@ -246,9 +260,14 @@ fn read_answers(
             format!(": {said}")
         }
     )));
+    if !locked(&shared.waiting).ready {
+        let _ = locked(&child).kill();
+    }
+    let _ = locked(&child).wait();
 }
 
 struct Connection {
+    child: Arc<Mutex<Child>>,
     input: Mutex<ChildStdin>,
     shared: Arc<Shared>,
     sequence: AtomicU64,
@@ -256,13 +275,20 @@ struct Connection {
 
 impl Connection {
     fn closed(&self) -> bool {
-        locked(&self.shared.waiting).closed.is_some()
+        if locked(&self.shared.waiting).closed.is_some() {
+            return true;
+        }
+        // The helper may have exited before the reader sees EOF, especially if a descendant
+        // still holds its output. Never wait here for a child whose reader is reaping it.
+        self.child
+            .try_lock()
+            .is_ok_and(|mut child| child.try_wait().is_ok_and(|status| status.is_some()))
     }
 
     /// Wait until the process has named this window's protocol: why it cannot be used, otherwise.
     fn started(&self, within: Duration) -> CmdResult<()> {
         let waiting = locked(&self.shared.waiting);
-        let (waiting, _) = self
+        let (mut waiting, _) = self
             .shared
             .changed
             .wait_timeout_while(waiting, within, |waiting| {
@@ -273,41 +299,55 @@ impl Connection {
             return Err(why.clone());
         }
         if !waiting.ready {
-            return Err(CmdError::failed(format!(
+            let why = CmdError::failed(format!(
                 "the command line did not name its protocol within {} s",
                 within.as_secs()
-            )));
+            ));
+            waiting.closed = Some(why.clone());
+            self.shared.changed.notify_all();
+            drop(waiting);
+            let mut child = locked(&self.child);
+            if child.kill().is_ok() {
+                let _ = child.wait();
+            } else {
+                let _ = child.try_wait();
+            }
+            return Err(why);
         }
         Ok(())
     }
 
-    fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
+    fn request(&self, op: &str, args: Value) -> Result<Value, RequestError> {
         let id = self.sequence.fetch_add(1, Ordering::Relaxed);
         let (send, receive) = mpsc::channel();
         {
             let mut waiting = locked(&self.shared.waiting);
             if let Some(why) = &waiting.closed {
-                return Err(why.clone());
+                return Err(RequestError::BeforeSend(why.clone()));
             }
             waiting.senders.insert(id, send);
         }
         let line = json!({ "id": id, "op": op, "args": args });
         let written = {
             let mut input = locked(&self.input);
+            if let Some(why) = &locked(&self.shared.waiting).closed {
+                return Err(RequestError::BeforeSend(why.clone()));
+            }
             serde_json::to_writer(&mut *input, &line)
                 .map_err(std::io::Error::from)
                 .and_then(|()| input.write_all(b"\n"))
                 .and_then(|()| input.flush())
         };
         if let Err(error) = written {
-            locked(&self.shared.waiting).senders.remove(&id);
-            return Err(CmdError::failed(format!(
+            self.shared.close(CmdError::failed(format!(
                 "the command line did not take the request: {error}"
             )));
         }
-        receive
-            .recv()
-            .unwrap_or_else(|_| Err(CmdError::failed("the command line stopped answering")))
+        receive.recv().unwrap_or_else(|_| {
+            Err(RequestError::Unknown(CmdError::failed(
+                "the command line stopped answering",
+            )))
+        })
     }
 }
 
@@ -315,7 +355,14 @@ impl Connection {
 /// request, and again at the next request after it ended.
 pub struct Cli {
     launcher: Box<dyn Fn() -> CmdResult<Launcher> + Send + Sync>,
-    connection: Mutex<Option<Arc<Connection>>>,
+    current: Mutex<Current>,
+    inventory_request: Mutex<()>,
+}
+
+#[derive(Default)]
+struct Current {
+    connection: Option<Arc<Connection>>,
+    inventory: Option<Value>,
 }
 
 impl Cli {
@@ -328,30 +375,66 @@ impl Cli {
     pub fn new(launcher: impl Fn() -> CmdResult<Launcher> + Send + Sync + 'static) -> Self {
         Self {
             launcher: Box::new(launcher),
-            connection: Mutex::new(None),
+            current: Mutex::new(Current::default()),
+            inventory_request: Mutex::new(()),
         }
     }
 
-    fn connection(&self) -> CmdResult<Arc<Connection>> {
-        let mut current = locked(&self.connection);
-        if let Some(connection) = current.as_ref().filter(|connection| !connection.closed()) {
+    fn connection(
+        &self,
+        current: &mut Current,
+        within: Duration,
+        restore_inventory: bool,
+    ) -> CmdResult<Arc<Connection>> {
+        if let Some(connection) = current.connection.as_ref().filter(|conn| !conn.closed()) {
             return Ok(connection.clone());
         }
+        current.connection = None;
         let connection = Arc::new((self.launcher)()?.spawn()?);
-        *current = Some(connection.clone());
+        connection.started(within)?;
+        if restore_inventory && let Some(inventory) = &current.inventory {
+            connection.request("installations", inventory.clone())?;
+        }
+        current.connection = Some(connection.clone());
         Ok(connection)
     }
 
     /// Start the process now, if it is not running, and wait until it names its protocol: the
     /// window does it as it opens, and the page says what this answers. It blocks.
     pub fn start(&self, within: Duration) -> CmdResult<()> {
-        self.connection()?.started(within)
+        self.connection(&mut locked(&self.current), within, true)?;
+        Ok(())
     }
 
     /// Ask for `op` with `args` and wait for the answer. It blocks: the commands call it off the
     /// window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
-        self.connection()?.request(op, args)
+        self.exchange(op, args).map_err(CmdError::from)
+    }
+
+    /// Ask without collapsing a lost reply into a CLI refusal.
+    pub fn exchange(&self, op: &str, args: Value) -> Result<Value, RequestError> {
+        if op != "installations" {
+            let connection = self.connection(&mut locked(&self.current), START_WAIT, true)?;
+            return connection.request(op, args);
+        }
+
+        // Keep consecutive scans ordered, while letting ordinary calls use an already-ready
+        // helper. A new helper must finish its first scan before any other operation uses it.
+        let _listing = locked(&self.inventory_request);
+        let mut current = locked(&self.current);
+        current.inventory = Some(args.clone());
+        if let Some(connection) = current
+            .connection
+            .as_ref()
+            .filter(|conn| !conn.closed())
+            .cloned()
+        {
+            drop(current);
+            return connection.request(op, args);
+        }
+        let connection = self.connection(&mut current, START_WAIT, false)?;
+        connection.request(op, args)
     }
 }
 
@@ -362,21 +445,23 @@ pub(crate) mod tests {
     /// This test binary run again as a stand-in for `mukade serve`, in `mode`.
     fn fake(mode: &str) -> Cli {
         let mode = mode.to_string();
-        Cli::new(move || {
-            Ok(Launcher {
-                program: std::env::current_exe().unwrap(),
-                args: [
-                    "cli::tests::fake_server",
-                    "--exact",
-                    "--quiet",
-                    "--nocapture",
-                    "--test-threads=1",
-                ]
-                .map(OsString::from)
-                .to_vec(),
-                env: vec![("MUKADE_FAKE_SERVE".into(), mode.clone().into())],
-            })
-        })
+        Cli::new(move || Ok(fake_launcher(&mode)))
+    }
+
+    fn fake_launcher(mode: &str) -> Launcher {
+        Launcher {
+            program: std::env::current_exe().unwrap(),
+            args: [
+                "cli::tests::fake_server",
+                "--exact",
+                "--quiet",
+                "--nocapture",
+                "--test-threads=1",
+            ]
+            .map(OsString::from)
+            .to_vec(),
+            env: vec![("MUKADE_FAKE_SERVE".into(), mode.into())],
+        }
     }
 
     /// Not a test: the stand-in. `echo` answers each request with its op and arguments, `fail`
@@ -396,16 +481,24 @@ pub(crate) mod tests {
             writeln!(out, "\n{}", json!({ "schema": schema })).unwrap();
             out.flush().unwrap();
         }
+        let mut inventory = Value::Null;
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             let request: Value = serde_json::from_str(&line).unwrap();
             let id = request["id"].clone();
             let answer = match request["op"].as_str().unwrap() {
                 "fail" => json!({"id": id, "ok": false,
                     "error": {"kind": "refused", "message": "no", "exit_code": 2}}),
+                "uncertain" => json!({"id": id, "ok": false,
+                    "error": {"kind": "outcome_unknown", "message": "check the store", "exit_code": 4}}),
                 "exit" => {
                     eprintln!("the stand-in gave up");
                     std::process::exit(3);
                 }
+                "installations" => {
+                    inventory = request["args"].clone();
+                    json!({"id": id, "ok": true, "result": inventory})
+                }
+                "installed" => json!({"id": id, "ok": true, "result": inventory}),
                 op => json!({"id": id, "ok": true, "result": {"op": op, "args": request["args"]}}),
             };
             writeln!(out, "{answer}").unwrap();
@@ -419,8 +512,14 @@ pub(crate) mod tests {
         let cli = fake("echo");
         let answer = cli.request("transcript", json!({"id": "s1"})).unwrap();
         assert_eq!(answer, json!({"op": "transcript", "args": {"id": "s1"}}));
-        let refused = cli.request("fail", json!({})).unwrap_err();
+        let Err(RequestError::Rejected(refused)) = cli.exchange("fail", json!({})) else {
+            panic!("an explicit CLI refusal must have a known outcome");
+        };
         assert_eq!(refused, CmdError::refused("no"));
+        let Err(RequestError::Unknown(uncertain)) = cli.exchange("uncertain", json!({})) else {
+            panic!("a CLI reply can explicitly say that the outcome is unknown");
+        };
+        assert_eq!(uncertain.kind, "outcome_unknown");
         // Several requests at once, each answered with its own.
         let cli = Arc::new(cli);
         let threads: Vec<_> = (0..8)
@@ -438,7 +537,9 @@ pub(crate) mod tests {
     fn a_process_that_ends_says_why_and_the_next_request_starts_it_again() {
         let cli = fake("echo");
         cli.request("echo", json!({})).unwrap();
-        let gone = cli.request("exit", json!({})).unwrap_err();
+        let Err(RequestError::Unknown(gone)) = cli.exchange("exit", json!({})) else {
+            panic!("a lost reply must preserve the unknown outcome");
+        };
         assert_eq!(gone.kind, "failed");
         assert!(gone.message.contains("exit code 3"), "{}", gone.message);
         assert!(
@@ -464,11 +565,12 @@ pub(crate) mod tests {
     fn the_window_starts_the_command_line_and_waits_for_its_protocol() {
         let cli = fake("echo");
         cli.start(START_WAIT).unwrap();
-        let first = locked(&cli.connection)
+        let first = locked(&cli.current)
+            .connection
             .clone()
             .expect("started before any request");
         cli.request("echo", json!({})).unwrap();
-        let used = locked(&cli.connection).clone().unwrap();
+        let used = locked(&cli.current).connection.clone().unwrap();
         assert!(
             Arc::ptr_eq(&first, &used),
             "the request used the started process"
@@ -489,6 +591,33 @@ pub(crate) mod tests {
             .start(START_WAIT)
             .unwrap_err();
         assert_eq!(missing.kind, "not_found");
+    }
+
+    #[test]
+    fn retry_replaces_the_child_that_never_handshakes() {
+        let starts = AtomicU64::new(0);
+        let cli = Cli::new(move || {
+            let mode = if starts.fetch_add(1, Ordering::Relaxed) == 0 {
+                "silent"
+            } else {
+                "echo"
+            };
+            Ok(fake_launcher(mode))
+        });
+        assert!(cli.start(Duration::from_millis(300)).is_err());
+        cli.start(START_WAIT).unwrap();
+        assert!(cli.request("echo", json!({})).is_ok());
+    }
+
+    #[test]
+    fn the_replacement_restores_the_latest_scan_before_asking_for_sessions() {
+        let cli = fake("echo");
+        cli.request("installations", json!({"scan": ["old"]}))
+            .unwrap();
+        let scan = json!({"scan": ["current"]});
+        cli.request("installations", scan.clone()).unwrap();
+        assert!(cli.request("exit", json!({})).is_err());
+        assert_eq!(cli.request("installed", json!({})).unwrap(), scan);
     }
 
     #[test]

@@ -19,6 +19,7 @@
 //
 // Node only: no package beyond Node itself. npm installs the npm harnesses; Hermes needs git and uv.
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -107,14 +108,14 @@ const DRAIN_MS = 5_000;
 
 /**
  * Run a command with stdin closed (or fed `input`), its output captured, and a deadline that stops
- * its whole process tree. Never throws: a command that cannot start answers code -1. It resolves at
- * the latest DRAIN_MS after the child exits, even when a process it started keeps the output open.
+ * its whole process tree. A file descriptor can receive stdout directly. A command that cannot start
+ * answers code -1. It resolves within DRAIN_MS of the child's exit, even if a descendant holds a pipe open.
  */
-function run(cmd, args, { env = process.env, cwd = REPO, timeout = 120_000, input = null } = {}) {
+function run(cmd, args, { env = process.env, cwd = REPO, timeout = 120_000, input = null, output = 'pipe' } = {}) {
   return new Promise((resolve) => {
     let file = cmd;
     let argv = args;
-    const opts = { env, cwd, stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true };
+    const opts = { env, cwd, stdio: [input == null ? 'ignore' : 'pipe', output, 'pipe'], windowsHide: true };
     if (IS_WIN && /\.(cmd|bat)$/i.test(cmd)) {
       // A .cmd launcher runs only through cmd.exe.
       file = process.env.ComSpec || 'cmd.exe';
@@ -133,7 +134,7 @@ function run(cmd, args, { env = process.env, cwd = REPO, timeout = 120_000, inpu
     RUNNING.add(child);
     const out = [];
     const err = [];
-    child.stdout.on('data', (c) => out.push(c));
+    child.stdout?.on('data', (c) => out.push(c));
     child.stderr.on('data', (c) => err.push(c));
     if (input != null) child.stdin.end(input);
     let timedOut = false;
@@ -148,7 +149,7 @@ function run(cmd, args, { env = process.env, cwd = REPO, timeout = 120_000, inpu
       clearTimeout(timer);
       clearTimeout(drain);
       RUNNING.delete(child);
-      child.stdout.destroy();
+      child.stdout?.destroy();
       child.stderr.destroy();
       resolve({
         code: spawnError ? -1 : (exitCode ?? (exitSignal ? 128 : -1)),
@@ -440,8 +441,8 @@ async function install(h, version) {
 
 // ------------------------------------------------------------------------------------- mukade
 
-async function gh(args, timeout = 10 * 60_000) {
-  const res = await run(IS_WIN ? 'gh.exe' : 'gh', args, { timeout });
+async function gh(args, timeout = 10 * 60_000, output = 'pipe') {
+  const res = await run(IS_WIN ? 'gh.exe' : 'gh', args, { timeout, output });
   if (res.code === -1) throw new Error('gh (GitHub CLI) is needed to fetch the mukade CI built; or pass --mukade <path>');
   if (res.code !== 0) throw new Error(`gh ${args.slice(0, 2).join(' ')} failed: ${short(res.stderr || res.stdout, 300)}`);
   return res.stdout;
@@ -453,6 +454,60 @@ function findFile(dir, name) {
     if (entry.isDirectory()) { const f = findFile(p, name); if (f) return f; } else if (entry.name.toLowerCase() === name) return p;
   }
   return null;
+}
+
+async function releaseMukade(repo, requestedTag, exe) {
+  const parts = repo.split('/');
+  const [host, owner, project] = parts.length === 2 ? ['github.com', ...parts] : parts;
+  if (!host || !owner || !project || parts.length > 3) throw new Error(`invalid GitHub repository: ${repo}`);
+  const releases = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(project)}/releases`;
+  const endpoint = requestedTag === 'latest' ? 'latest' : `tags/${encodeURIComponent(requestedTag)}`;
+  const release = JSON.parse(await gh(['api', `${releases}/${endpoint}`, '--hostname', host]));
+  const archives = release.assets.filter((asset) => asset.state === 'uploaded' && /\.zip$/i.test(asset.name));
+  const portable = archives.filter((asset) => /-windows-x64\.zip$/i.test(asset.name));
+  const candidates = portable.length ? portable : archives;
+  if (candidates.length !== 1) throw new Error(`release ${release.tag_name} of ${repo} must have one Windows portable zip`);
+  const [asset] = candidates;
+  const identity = [host.toLowerCase(), owner.toLowerCase(), project.toLowerCase(), release.tag_name, asset.id];
+  const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  const cache = path.join(LIVE, 'mukade');
+  const dir = path.join(cache, `release-${key}`);
+  const source = `release ${release.tag_name} of ${repo} (asset ${asset.id})`;
+  const cached = exists(dir) && findFile(dir, exe);
+  if (cached) return { path: cached, source };
+
+  mkdir(cache);
+  const stage = fs.mkdtempSync(path.join(cache, '.release-'));
+  try {
+    const zip = path.join(stage, 'portable.zip');
+    const output = fs.openSync(zip, 'wx');
+    try {
+      await gh(['api', `${releases}/assets/${asset.id}`, '--hostname', host, '-H', 'Accept: application/octet-stream'], 10 * 60_000, output);
+    } finally {
+      fs.closeSync(output);
+    }
+    if (fs.statSync(zip).size !== asset.size) throw new Error(`incomplete download of ${asset.name}`);
+    if (asset.digest?.startsWith('sha256:')) {
+      const digest = createHash('sha256');
+      for await (const chunk of fs.createReadStream(zip)) digest.update(chunk);
+      if (`sha256:${digest.digest('hex')}` !== asset.digest) throw new Error(`downloaded ${asset.name} failed its SHA-256 check`);
+    }
+    const extract = await run('tar', ['-xf', zip], { cwd: stage, timeout: 5 * 60_000 });
+    if (extract.code !== 0) throw new Error(`cannot extract ${asset.name}: ${short(extract.stderr)}`);
+    const bin = findFile(stage, exe);
+    if (!bin) throw new Error(`${source} holds no ${exe}`);
+    try {
+      fs.renameSync(stage, dir);
+    } catch (error) {
+      // Another live run may have cached the same asset while this one downloaded it.
+      const concurrent = exists(dir) && findFile(dir, exe);
+      if (concurrent) return { path: concurrent, source };
+      throw error;
+    }
+    return { path: path.join(dir, path.relative(stage, bin)), source };
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
 }
 
 /** The mukade binary under test, and where it came from. */
@@ -468,21 +523,7 @@ async function resolveMukade(opts) {
   if (IS_WIN && !opts['run-id']) opts.release ??= 'latest';
   if (opts.release) {
     if (!IS_WIN) throw new Error('releases carry Windows binaries only: pass --mukade <path> or use the CI artifact');
-    const tagArgs = opts.release === 'latest' ? [] : [opts.release];
-    const dir = path.join(LIVE, 'mukade', `release-${opts.release}`);
-    let bin = exists(dir) ? findFile(dir, exe) : null;
-    if (!bin) {
-      fs.rmSync(dir, { recursive: true, force: true });
-      mkdir(dir);
-      await gh(['release', 'download', ...tagArgs, '--repo', repo, '--pattern', '*.zip', '--dir', dir]);
-      for (const zip of fs.readdirSync(dir).filter((f) => f.endsWith('.zip'))) {
-        const res = await run('tar', ['-xf', zip], { cwd: dir, timeout: 5 * 60_000 });
-        if (res.code !== 0) throw new Error(`cannot extract ${zip}: ${short(res.stderr)}`);
-      }
-      bin = findFile(dir, exe);
-      if (!bin) throw new Error(`the release ${opts.release} holds no ${exe}`);
-    }
-    return { path: bin, source: `release ${opts.release} of ${repo}` };
+    return releaseMukade(repo, opts.release, exe);
   }
   const osName = process.platform === 'linux' ? 'Linux' : null;
   if (!osName) throw new Error(`Verify builds mukade for Linux only: pass --release <tag> or --mukade <path> on ${process.platform}`);

@@ -3,7 +3,7 @@
 //! request to `mukade serve` (`cli`) with the command's name and its arguments by their names, and
 //! its answer is what the page gets: the work is the command line's.
 
-use crate::error::{CmdError, CmdResult};
+use crate::error::{CmdError, CmdResult, RequestError};
 use crate::state::{AppState, WriteKind, WriteOperation};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -160,13 +160,17 @@ pub async fn chat_status(state: State<'_, AppState>) -> CmdResult<Value> {
 fn start_write(
     state: &AppState,
     kind: WriteKind,
+    destination: Option<String>,
     op: &'static str,
     args: Value,
 ) -> CmdResult<WriteOperation> {
-    state.start_write(kind, |id| {
+    state.start_write(kind, destination, |id| {
         let owner = state.clone();
         tauri::async_runtime::spawn(async move {
-            let result = ask(&owner, op, args).await;
+            let worker = owner.clone();
+            let result = blocking(move || Ok(worker.ask_for_write(op, args)))
+                .await
+                .unwrap_or_else(|error| Err(RequestError::Unknown(error)));
             owner.finish_write(id, result);
         });
     })
@@ -178,13 +182,24 @@ pub fn write_status(state: State<'_, AppState>) -> Option<WriteOperation> {
 }
 
 #[tauri::command]
-pub fn acknowledge_write(state: State<'_, AppState>, id: u64) {
-    state.acknowledge_write(id);
+pub fn acknowledge_write(
+    state: State<'_, AppState>,
+    id: u64,
+    checked_destination: Option<bool>,
+) -> CmdResult<()> {
+    state.acknowledge_write(id, checked_destination.unwrap_or(false))
 }
 
 #[tauri::command]
 pub fn hop(state: State<'_, AppState>, args: Value) -> CmdResult<WriteOperation> {
-    start_write(&state, WriteKind::Hop, "hop", json!({ "args": args }))
+    let destination = args.get("dest").and_then(Value::as_str).map(str::to_owned);
+    start_write(
+        &state,
+        WriteKind::Hop,
+        destination,
+        "hop",
+        json!({ "args": args }),
+    )
 }
 
 #[tauri::command]
@@ -197,6 +212,7 @@ pub fn import(
     start_write(
         &state,
         WriteKind::Import,
+        Some(into.clone()),
         "import",
         json!({ "document": document, "into": into, "prompt": prompt }),
     )

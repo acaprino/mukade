@@ -25,17 +25,18 @@ npm run desktop
 (`target/debug/mukade-ui`, no installer). `npm run dev` serves the same page in a browser with
 made-up sessions (`apps/desktop/src/mock.ts`): every view can be seen without stores.
 
-The portable package: `build-release.bat` (Windows) runs `.github\scripts\build.mjs`, the build the
-release runs, from what `.github\release.json` says: the release command line and the app with the UI
-embedded into `release\` (made again on every build), with the installer in `release\installer\`
-where Inno Setup 6 is installed; cargo's `target\` stays as the build cache. Then it installs
-`release\` into `D:\Software\Mukade`. There `mukade-ui.exe` (the app) and `mukade.exe` sit side by
-side, sharing `mukade-data` beside them (exports, manifests, the chat service). An install copies over
-the programs and leaves `mukade-data` alone; it waits while a program runs from that folder. Options:
-`--no-install` (stop at `release\`), `--target <folder>` (another install folder), `--jobs N`. `npm ci`
-runs when `node_modules` is missing (`build-release.sh` always runs it). Every app of the suite has the
-same script.
-`build-release.sh` builds `release\` only. Chat refuses a data folder inside the clone: use the
+The portable package: `build-release.bat` (Windows) runs `.github\scripts\build.mjs` with
+`.github\release.json`. It installs the locked frontend dependencies with `npm ci` and assembles
+both programs in a staging folder. It puts the finished package in `release\` and the installer in
+`release\installer\` when Inno Setup 6 is installed. A failed build leaves the previous package in
+place. Local builds preserve `mukade-data` in `release\`. Cargo keeps its cache in `target\`.
+
+The batch file also installs both programs into `D:\Software\Mukade` by default. It waits for programs
+running from that folder to exit and preserves the installation's `mukade-data`. Use `--no-install`
+to stop at the portable package, `--target <folder>` to install elsewhere, or `--jobs N` to set the
+number of parallel Rust jobs.
+
+`build-release.sh` builds `release/` only. Chat refuses a data folder inside the clone: use the
 installed copy, or set `MUKADE_DATA_DIR` for every new process
 ([how](usage.md#local-chat-between-harness-instances)). The app needs the WebView2 runtime (part of
 Windows 11).

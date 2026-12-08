@@ -6,8 +6,7 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CmdError {
-    /// `refused` (the library declined, nothing changed), `not_found`, `failed`, `unreachable` (the
-    /// chat service).
+    /// `refused`, `not_found`, `failed`, `outcome_unknown` (a write), or `unreachable` (chat).
     pub kind: &'static str,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,6 +50,7 @@ impl From<HopError> for CmdError {
         let kind = match &error {
             HopError::NotFound(_) => "not_found",
             HopError::Unsupported(_) | HopError::SourceChanged { .. } => "refused",
+            HopError::WriteUncertain { .. } => "outcome_unknown",
             _ => "failed",
         };
         Self::new(kind, error.to_string(), Some(error.exit_code()))
@@ -78,6 +78,16 @@ mod tests {
         let failed = CmdError::from(HopError::WriteFailed("disk full".into()));
         assert_eq!((failed.kind, failed.exit_code), ("failed", Some(4)));
         assert!(failed.message.contains("disk full"));
+        let unknown = CmdError::from(HopError::WriteUncertain {
+            reason: "destination exited during import".into(),
+            dest_id: "written-id".into(),
+            location: None,
+        });
+        assert_eq!(
+            (unknown.kind, unknown.exit_code),
+            ("outcome_unknown", Some(5))
+        );
+        assert!(unknown.message.contains("written-id"));
     }
 
     #[test]

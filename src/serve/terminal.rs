@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// The variables `apply` sets (or removes, `None`) on a command, collected so they can be put on
 /// whatever process actually starts the harness.
@@ -43,41 +43,251 @@ pub fn launch(
     let Some((program, args)) = argv.split_first() else {
         return Err("no command to run".to_string());
     };
+    launch_in_terminal(program, args, cwd, env)
+}
+
+#[cfg(unix)]
+fn launch_in_terminal(
+    program: &str,
+    args: &[String],
+    cwd: Option<&Path>,
+    env: &[(OsString, Option<OsString>)],
+) -> Result<(), String> {
     let mut command = terminal_command(program, args, cwd, env)?;
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
     with_env(&mut command, env);
-    command
+    spawn_terminal_client(command)
+}
+
+/// A terminal client opens or attaches to its own terminal. It never uses the serve pipes.
+fn spawn_terminal_client(mut command: Command) -> Result<(), String> {
+    detached_stdio(&mut command)
         .spawn()
         .map(|_| ())
         .map_err(|error| format!("{}: {error}", command.get_program().to_string_lossy()))
+}
+
+fn detached_stdio(command: &mut Command) -> &mut Command {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
 }
 
 /// Windows Terminal when it is installed and nothing has to be set in the environment (a
 /// running `wt` opens the tab in its own process, which never sees this one's variables); else a
 /// new console window of its own, which inherits them.
 #[cfg(windows)]
-fn terminal_command(
+fn launch_in_terminal(
     program: &str,
     args: &[String],
     cwd: Option<&Path>,
     env: &[(OsString, Option<OsString>)],
-) -> Result<Command, String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+) -> Result<(), String> {
     if env.is_empty() && on_path("wt.exe") {
         let mut command = Command::new("wt");
         command.arg("new-tab");
         if let Some(cwd) = cwd {
+            command.current_dir(cwd);
             command.arg("-d").arg(cwd);
         }
         command.arg("--").arg(program).args(args);
-        return Ok(command);
+        return spawn_terminal_client(command);
     }
-    let mut command = Command::new(program);
-    command.args(args).creation_flags(CREATE_NEW_CONSOLE);
-    Ok(command)
+    ConsoleLaunch::new(program, args, cwd, env)
+        .start()
+        .map_err(|error| format!("{program}: {error:#}"))
+}
+
+#[cfg(windows)]
+type ConsoleEnv = Vec<(Vec<u16>, Option<Vec<u16>>)>;
+
+#[cfg(windows)]
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ConsoleLaunch {
+    program: String,
+    args: Vec<String>,
+    cwd: Option<Vec<u16>>,
+    env: ConsoleEnv,
+    ready_id: String,
+}
+
+#[cfg(windows)]
+impl ConsoleLaunch {
+    fn new(
+        program: &str,
+        args: &[String],
+        cwd: Option<&Path>,
+        env: &[(OsString, Option<OsString>)],
+    ) -> Self {
+        use std::os::windows::ffi::OsStrExt;
+
+        Self {
+            program: program.to_string(),
+            args: args.to_vec(),
+            cwd: cwd.map(|path| path.as_os_str().encode_wide().collect()),
+            env: env
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        key.encode_wide().collect(),
+                        value.as_ref().map(|value| value.encode_wide().collect()),
+                    )
+                })
+                .collect(),
+            ready_id: uuid::Uuid::new_v4().simple().to_string(),
+        }
+    }
+
+    fn ready_event_name(&self) -> anyhow::Result<Vec<u16>> {
+        let id = uuid::Uuid::parse_str(&self.ready_id)?;
+        Ok(format!(r"Local\mukade-terminal-{}", id.simple())
+            .encode_utf16()
+            .chain([0])
+            .collect())
+    }
+
+    fn payload(&self) -> anyhow::Result<String> {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        Ok(serde_json::to_vec(self)?
+            .into_iter()
+            .flat_map(|byte| [HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 15)]])
+            .map(char::from)
+            .collect())
+    }
+
+    fn from_payload(payload: &str) -> anyhow::Result<Self> {
+        use anyhow::Context;
+
+        let pairs = payload.as_bytes().chunks_exact(2);
+        anyhow::ensure!(pairs.remainder().is_empty(), "invalid terminal request");
+        let digit = |byte: u8| char::from(byte).to_digit(16).map(|value| value as u8);
+        let bytes: Vec<u8> = pairs
+            .map(|pair| Some(digit(pair[0])? * 16 + digit(pair[1])?))
+            .collect::<Option<_>>()
+            .context("invalid terminal request")?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    fn start(&self) -> anyhow::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{
+            CREATE_NEW_CONSOLE, CreateEventW, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW,
+            WaitForMultipleObjects,
+        };
+
+        let ready_name = self.ready_event_name()?;
+        // SAFETY: The event name is a NUL-terminated UUID-derived name and is live for the call.
+        let ready = unsafe { CreateEventW(null(), 0, 0, ready_name.as_ptr()) };
+        if ready.is_null() {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // SAFETY: CreateEventW returned a new owned handle.
+        let ready = unsafe { OwnedHandle::from_raw_handle(ready) };
+        let exe: Vec<u16> = std::env::current_exe()?
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect();
+        let mut command_line: Vec<u16> = format!("mukade --internal-console {}", self.payload()?)
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let startup = STARTUPINFOW {
+            cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+            ..Default::default()
+        };
+        let mut child = PROCESS_INFORMATION::default();
+        // SAFETY: Both strings are NUL-terminated and the command line buffer is mutable. All
+        // structures live through the call. Handle inheritance is disabled and STARTF_USESTDHANDLES
+        // is clear, so Windows sets the child's standard handles to the new console.
+        let started = unsafe {
+            CreateProcessW(
+                exe.as_ptr(),
+                command_line.as_mut_ptr(),
+                null(),
+                null(),
+                0,
+                CREATE_NEW_CONSOLE,
+                null(),
+                null(),
+                &startup,
+                &mut child,
+            )
+        };
+        if started == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // SAFETY: CreateProcessW succeeded and returned two distinct owned handles.
+        let (process, _thread) = unsafe {
+            (
+                OwnedHandle::from_raw_handle(child.hProcess),
+                OwnedHandle::from_raw_handle(child.hThread),
+            )
+        };
+        let waiting = [ready.as_raw_handle(), process.as_raw_handle()];
+        // SAFETY: The array contains two live waitable handles and is valid for this call.
+        let outcome = unsafe { WaitForMultipleObjects(2, waiting.as_ptr(), 0, 10_000) };
+        match outcome {
+            WAIT_OBJECT_0 => Ok(()),
+            WAIT_TIMEOUT => anyhow::bail!("could not confirm terminal startup within 10 seconds"),
+            WAIT_FAILED => Err(std::io::Error::last_os_error().into()),
+            _ => anyhow::bail!("the harness could not start in its terminal"),
+        }
+    }
+}
+
+/// Runs the requested harness from the fresh console created for this invocation.
+#[cfg(windows)]
+pub fn run_console_child(payload: &str) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use std::io::IsTerminal;
+    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
+
+    anyhow::ensure!(
+        std::io::stdin().is_terminal()
+            && std::io::stdout().is_terminal()
+            && std::io::stderr().is_terminal(),
+        "no interactive terminal for this launch"
+    );
+    let launch = ConsoleLaunch::from_payload(payload)?;
+    let ready_name = launch.ready_event_name()?;
+    // SAFETY: The event name is NUL-terminated and the buffer is live through the call.
+    let ready = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, ready_name.as_ptr()) };
+    if ready.is_null() {
+        return Err(std::io::Error::last_os_error()).context("terminal request expired");
+    }
+    // SAFETY: OpenEventW returned a new owned handle, closed by OwnedHandle on drop.
+    let ready = unsafe { OwnedHandle::from_raw_handle(ready) };
+    let mut command = Command::new(&launch.program);
+    command.args(&launch.args);
+    if let Some(cwd) = launch.cwd {
+        command.current_dir(OsString::from_wide(&cwd));
+    }
+    let env = launch.env.into_iter().map(|(key, value)| {
+        (
+            OsString::from_wide(&key),
+            value.map(|value| OsString::from_wide(&value)),
+        )
+    });
+    with_env(&mut command, &env.collect::<Vec<_>>());
+    // Rust preserves the actual console handles and handles .cmd launchers with its own quoting.
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("{} did not start", launch.program))?;
+    // SAFETY: The event handle is live and was opened with EVENT_MODIFY_STATE.
+    if unsafe { SetEvent(ready.as_raw_handle()) } == 0 {
+        return Err(std::io::Error::last_os_error()).context("report terminal startup");
+    }
+    child.wait()?;
+    Ok(())
 }
 
 /// Terminal.app runs a `.command` script: the only way to hand it a folder and variables.
@@ -229,5 +439,46 @@ mod tests {
     #[test]
     fn nothing_to_run_is_refused() {
         assert!(launch(&[], None, &[]).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn terminal_clients_are_detached_from_all_three_streams() {
+        let mut command = Command::new("sh");
+        command.args([
+            "-c",
+            "test /proc/self/fd/0 -ef /dev/null && \
+             test /proc/self/fd/1 -ef /dev/null && \
+             test /proc/self/fd/2 -ef /dev/null",
+        ]);
+        assert!(detached_stdio(&mut command).status().unwrap().success());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn console_payload_keeps_windows_paths_arguments_and_store_overrides() {
+        let program = r"C:\Código CLI\harness.cmd";
+        let args = vec![
+            "--resume".to_string(),
+            r#"the user's "session""#.to_string(),
+        ];
+        let cwd = Some(Path::new(r"D:\work folders\session"));
+        let env = vec![
+            (
+                "CLAUDE_CONFIG_DIR".into(),
+                Some(r"D:\sesión\.claude".into()),
+            ),
+            ("CODEX_HOME".into(), None),
+        ];
+        let launch = ConsoleLaunch::new(program, &args, cwd, &env);
+        let restored = ConsoleLaunch::from_payload(&launch.payload().unwrap()).unwrap();
+        assert_eq!(restored.program, launch.program);
+        assert_eq!(restored.args, launch.args);
+        assert_eq!(restored.cwd, launch.cwd);
+        assert_eq!(restored.env, launch.env);
+        assert_eq!(
+            restored.ready_event_name().unwrap(),
+            launch.ready_event_name().unwrap()
+        );
     }
 }

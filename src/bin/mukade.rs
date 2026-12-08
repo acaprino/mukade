@@ -3,6 +3,14 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let started = std::time::Instant::now();
+    #[cfg(windows)]
+    let result = match args.as_slice() {
+        [mode, payload] if mode == "--internal-console" => {
+            mukade::serve::run_console_child(payload)
+        }
+        _ => mukade::cli::run(&args),
+    };
+    #[cfg(not(windows))]
     let result = mukade::cli::run(&args);
     let phases = mukade::timing::report();
     if !phases.is_empty() {

@@ -796,6 +796,17 @@ pub fn read_document(doc: &Value) -> Result<Session, HopError> {
     crate::wire::from_document(doc).map_err(|error| HopError::Unsupported(format!("{error:#}")))
 }
 
+/// A clipped document is a preview and cannot restore the complete session.
+pub(crate) fn validate_import_document(doc: &Value) -> Result<(), HopError> {
+    if doc.get("clipped").is_some() {
+        return Err(HopError::Unsupported(
+            "this is a clipped document (dump --clip): use a full export to import the session"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Write a document [`document`] made as a new session of `dest`. `session` is
 /// [`read_document`]'s result for `doc`; `opts` are the destination's details. What only the
 /// document knows is filled in here: who wrote its summary, if it carries one, and its fingerprint,
@@ -806,6 +817,7 @@ pub fn import_document(
     session: &Session,
     opts: &ImportOpts,
 ) -> Result<Receipt, HopError> {
+    validate_import_document(doc)?;
     import(dest, session, &document_opts(doc, opts))
 }
 

@@ -12,7 +12,7 @@ use crate::hop::{
     Compaction, HopError, HopRequest, ImportOpts, KeepFrom, ResumePrompt, SessionRef, SourceFacts,
     SummarySource, WriteDetails,
 };
-use crate::model::{ParentKind, Session};
+use crate::model::ParentKind;
 use crate::native_compaction::NativeBudget;
 use crate::policy::ReasoningPolicy;
 use crate::reader::SessionInfo;
@@ -26,6 +26,7 @@ use crate::work::{Work, work_in};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The listing's title, else the id.
 fn label(info: &SessionInfo) -> String {
@@ -39,10 +40,15 @@ fn label(info: &SessionInfo) -> String {
 fn readable(state: &AppState, key: &str, id: &str) -> CmdResult<(Location, SessionInfo)> {
     let location = state.location(key)?;
     let info = state.listed_session(key, id)?;
+    check_readable(&info, id)?;
+    Ok((location, info))
+}
+
+fn check_readable(info: &SessionInfo, id: &str) -> CmdResult<()> {
     if let Some(why) = &info.unreadable {
         return Err(CmdError::refused(format!("{id} cannot be read: {why}")));
     }
-    Ok((location, info))
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -142,6 +148,7 @@ fn intents() -> Vec<String> {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HopArgs {
     pub source: String,
     pub id: String,
@@ -409,16 +416,7 @@ pub fn export_name(harness: &str, id: &str) -> String {
 
 /// F7: the session's interchange document, at `to` or in `mukade-data/exports/`.
 pub fn export(state: &AppState, key: &str, id: &str, to: Option<&str>) -> CmdResult<Exported> {
-    let (location, _) = readable(state, key, id)?;
-    let session: Session = match state.cached_session(key, id) {
-        Some(session) => (*session).clone(),
-        None => crate::serve::sessions::read(&location, id)?,
-    };
-    let doc = crate::hop::document(&session, None);
-    let messages = doc
-        .get("messages")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
+    let (location, info) = readable(state, key, id)?;
     let path = match to.filter(|to| !to.trim().is_empty()) {
         Some(to) => PathBuf::from(to),
         None => data_dir()
@@ -426,6 +424,30 @@ pub fn export(state: &AppState, key: &str, id: &str, to: Option<&str>) -> CmdRes
             .join("exports")
             .join(export_name(location.harness.as_str(), id)),
     };
+    let source = Path::new(&info.path);
+    if !info.path.is_empty() {
+        crate::portable::protect_export_source(&path, source)
+            .map_err(|error| CmdError::refused(error.to_string()))?;
+    }
+    let session = match state.cached_session(key, id) {
+        Some(session) => session,
+        None => Arc::new(crate::serve::sessions::read(&location, id)?),
+    };
+    if let Some(actual) = session
+        .meta
+        .source_path
+        .as_deref()
+        .map(Path::new)
+        .filter(|p| *p != source)
+    {
+        crate::portable::protect_export_source(&path, actual)
+            .map_err(|error| CmdError::refused(error.to_string()))?;
+    }
+    let doc = crate::hop::document(&session, None);
+    let messages = doc
+        .get("messages")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -433,9 +455,10 @@ pub fn export(state: &AppState, key: &str, id: &str, to: Option<&str>) -> CmdRes
         std::fs::create_dir_all(parent)
             .map_err(|error| CmdError::failed(format!("{}: {error}", parent.display())))?;
     }
-    let text = serde_json::to_string_pretty(&doc).map_err(|e| CmdError::failed(e.to_string()))?;
-    std::fs::write(&path, text)
-        .map_err(|error| CmdError::failed(format!("{}: {error}", path.display())))?;
+    crate::portable::atomic_replace(&path, |file| {
+        serde_json::to_writer_pretty(file, &doc)?;
+        Ok(())
+    })?;
     Ok(Exported {
         path: path.display().to_string(),
         messages,
@@ -458,6 +481,7 @@ pub fn import(
         serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|error| {
             CmdError::refused(format!("{}: not a JSON document: {error}", path.display()))
         })?;
+    crate::hop::validate_import_document(&doc)?;
     let session = crate::hop::read_document(&doc)?;
     let opts = ImportOpts {
         cwd: session.meta.cwd.clone(),
@@ -490,7 +514,15 @@ pub struct Resumed {
 /// What a resume would run: the refusal and the command that continues it instead, or the
 /// interactive command and its folder.
 pub fn resume_plan(state: &AppState, key: &str, id: &str) -> CmdResult<(Resumed, Location)> {
-    let (location, info) = readable(state, key, id)?;
+    let location = state.location(key)?;
+    // The receipt can resume a newly written session before the next inventory refresh.
+    let info = match state.listed_session(key, id) {
+        Ok(info) => info,
+        Err(_) => crate::reader::for_harness(location.harness)?
+            .overview(id, &location.roots)
+            .map_err(crate::hop::classify_read)?,
+    };
+    check_readable(&info, id)?;
     if let Some(refusal) = crate::harnesses::get(location.harness).resume_refusal(&info) {
         let command = crate::catalog::resume(
             location.harness,
@@ -853,6 +885,18 @@ mod tests {
             plan.command.iter().any(|part| part.contains("s1")),
             "{:?}",
             plan.command
+        );
+    }
+
+    #[test]
+    fn a_session_can_be_resumed_before_it_is_listed() {
+        let scratch = Scratch::new("unlisted-resume");
+        let state = AppState::new(claude_store(&scratch));
+        state.set_listed("claude_code", Vec::new());
+        let (plan, _) = resume_plan(&state, "claude_code", CLAUDE_FIXTURE).unwrap();
+        assert!(
+            plan.command.iter().any(|part| part == CLAUDE_FIXTURE),
+            "{plan:?}"
         );
     }
 

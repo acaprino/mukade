@@ -726,17 +726,27 @@ pub fn run(args: &[String]) -> Result<()> {
             no_more(operands, 1)?;
             let id = operands.first().context("dump needs a session id")?;
             let reader = crate::reader::for_harness(harness)?;
-            let mut out = open_output(flags.output.as_deref())?;
-            let meta = reader
-                .read_streamed(id, &roots, &mut |entry| {
-                    serde_json::to_writer(&mut out, &entry)?;
-                    out.write_all(b"\n")?;
-                    Ok(())
-                })
-                .map_err(crate::hop::classify_read)?;
-            serde_json::to_writer(&mut out, &json!({ "meta": meta }))?;
-            out.write_all(b"\n")?;
-            out.flush()?;
+            let output = flags.output.as_deref().map(std::path::Path::new);
+            let write = |out: &mut dyn std::io::Write| -> Result<()> {
+                let meta = reader
+                    .read_streamed(id, &roots, &mut |entry| {
+                        serde_json::to_writer(&mut *out, &entry)?;
+                        out.write_all(b"\n")?;
+                        Ok(())
+                    })
+                    .map_err(crate::hop::classify_read)?;
+                protect_dump_output(output, meta.source_path.as_deref(), roots.root(harness))?;
+                serde_json::to_writer(&mut *out, &json!({ "meta": meta }))?;
+                out.write_all(b"\n")?;
+                out.flush()?;
+                Ok(())
+            };
+            match output {
+                Some(path) => crate::portable::atomic_replace(path, |file| {
+                    write(&mut std::io::BufWriter::new(file))
+                })?,
+                None => write(&mut std::io::BufWriter::new(std::io::stdout().lock()))?,
+            }
         }
         "dump" if clip.is_some() => {
             no_more(operands, 1)?;
@@ -745,6 +755,12 @@ pub fn run(args: &[String]) -> Result<()> {
             let clipped = reader
                 .read_clipped(id, &roots, clip.unwrap_or_default())
                 .map_err(crate::hop::classify_read)?;
+            let output = flags.output.as_deref().map(std::path::Path::new);
+            protect_dump_output(
+                output,
+                clipped.session.meta.source_path.as_deref(),
+                roots.root(harness),
+            )?;
             let mut doc = crate::hop::document(&clipped.session, None);
             doc["clipped"] = json!({
                 "max_string_bytes": clipped.clipping.max_string_bytes,
@@ -753,8 +769,8 @@ pub fn run(args: &[String]) -> Result<()> {
                 "streamed": clipped.clipping.streamed,
             });
             let doc = serde_json::to_string_pretty(&doc)?;
-            match flags.output.as_deref() {
-                Some(path) => std::fs::write(path, doc).with_context(|| format!("write {path}"))?,
+            match output {
+                Some(path) => write_dump(path, &doc)?,
                 None => println!("{doc}"),
             }
         }
@@ -764,6 +780,8 @@ pub fn run(args: &[String]) -> Result<()> {
             } else {
                 no_more(operands, 1)?;
             }
+            let output = flags.output.as_deref().map(std::path::Path::new);
+            protect_dump_output(output, flags.from_file.as_deref(), roots.root(harness))?;
             let compaction = flags.compaction(harness)?;
             let session = match (flags.from_file.as_deref(), flags.all_branches) {
                 (Some(path), false) => crate::hop::export_path(harness, std::path::Path::new(path)),
@@ -781,6 +799,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 }
             }
             .map_err(anyhow::Error::new)?;
+            protect_dump_output(output, session.meta.source_path.as_deref(), None)?;
             // What `dump` exports is what `hop` would write: `write` imports it later.
             let (selection, summary) =
                 crate::hop::compact(&session, &compaction, &roots).map_err(anyhow::Error::new)?;
@@ -798,10 +817,10 @@ pub fn run(args: &[String]) -> Result<()> {
                 crate::hop::document(&selection, summary.as_ref())
             };
             let doc = serde_json::to_string_pretty(&doc)?;
-            match flags.output.as_deref() {
+            match output {
                 // Written as UTF-8 by the program itself: a shell pipe re-encodes the text with
                 // the console's code page.
-                Some(path) => std::fs::write(path, doc).with_context(|| format!("write {path}"))?,
+                Some(path) => write_dump(path, &doc)?,
                 None => println!("{doc}"),
             }
         }
@@ -812,11 +831,9 @@ pub fn run(args: &[String]) -> Result<()> {
             let text = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
             let doc: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
                 .with_context(|| format!("parse {path}"))?;
-            anyhow::ensure!(
-                doc.get("clipped").is_none(),
-                "{path} is a clipped document (dump --clip): its strings are cut, so it is not \
-                 written to a harness"
-            );
+            crate::hop::validate_import_document(&doc)
+                .map_err(anyhow::Error::msg)
+                .with_context(|| format!("read {path}"))?;
             let session = crate::wire::from_document(&doc)?;
             if !flags.children
                 && let Some(children) = doc["children"].as_array().filter(|c| !c.is_empty())
@@ -1341,13 +1358,28 @@ fn listing_row(info: crate::reader::SessionInfo) -> serde_json::Value {
     row
 }
 
-/// Where a streamed dump goes: the file `--output` names, else stdout, buffered.
-fn open_output(path: Option<&str>) -> Result<Box<dyn std::io::Write>> {
-    Ok(match path {
-        Some(path) => Box::new(std::io::BufWriter::new(
-            std::fs::File::create(path).with_context(|| format!("write {path}"))?,
-        )),
-        None => Box::new(std::io::BufWriter::new(std::io::stdout().lock())),
+/// A dump can read a transcript file or an entire database used by the source harness.
+fn protect_dump_output(
+    output: Option<&std::path::Path>,
+    source: Option<&str>,
+    store: Option<&std::path::Path>,
+) -> Result<()> {
+    if let Some(output) = output {
+        for source in source
+            .map(std::path::Path::new)
+            .into_iter()
+            .chain(store.filter(|path| path.is_file()))
+        {
+            crate::portable::protect_export_source(output, source)?;
+        }
+    }
+    Ok(())
+}
+
+fn write_dump(path: &std::path::Path, document: &str) -> Result<()> {
+    crate::portable::atomic_replace(path, |file| {
+        file.write_all(document.as_bytes())?;
+        Ok(())
     })
 }
 

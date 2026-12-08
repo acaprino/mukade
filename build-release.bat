@@ -8,9 +8,9 @@ rem   build-release.bat --target <dir>    install folder (default D:\Software\<a
 rem   build-release.bat --jobs N          parallel Rust compilations (CARGO_BUILD_JOBS)
 rem   build-release.bat --ci              accepted, and the same as without it
 rem
-rem The install copies .\release over the install folder, made if missing. What only the install holds (data,
-rem mukade-data, webview ...) stays as it is; nothing is backed up. release\installer\ holds installers to hand out:
-rem it is not installed. While a program of the install folder is running, it waits for it to close.
+rem The install copies the generated programs and files to the install folder, made if missing. Data beside either
+rem copy stays in its own folder. release\installer\ holds installers to hand out. While a program of the install
+rem folder is running, it waits for it to close.
 rem Errors always leave through a label: with setlocal on, "exit /b 1" inside a parenthesized block returns 0.
 
 setlocal EnableExtensions
@@ -59,8 +59,16 @@ set "SHOWN=1"
 ping -n 4 127.0.0.1 >nul
 goto :install_wait
 :install_copy
-robocopy "%ROOT%release" "%INSTALL%" /E /XD "%ROOT%release\installer" /R:10 /W:2 /NFL /NDL /NJH /NP
-if errorlevel 8 (echo [ERROR] copy into %INSTALL% failed: a file may still be in use. & goto :fail)
+if not exist "%ROOT%target\release-files.txt" goto :fail
+for /f "usebackq delims=" %%F in ("%ROOT%target\release-files.txt") do (
+  if not exist "%ROOT%release\%%F" goto :fail
+  if exist "%ROOT%release\%%F\" (
+    robocopy "%ROOT%release\%%F" "%INSTALL%\%%F" /E /R:10 /W:2 /NFL /NDL /NJH /NP
+  ) else (
+    robocopy "%ROOT%release" "%INSTALL%" "%%F" /R:10 /W:2 /NFL /NDL /NJH /NP
+  )
+  if errorlevel 8 (echo [ERROR] copy into "%INSTALL%" failed: a file may still be in use. & goto :fail)
+)
 echo     installed  %INSTALL%\%EXE%
 
 :done

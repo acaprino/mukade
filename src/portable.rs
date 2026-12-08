@@ -56,6 +56,160 @@ pub fn cache_dir_in(data: Option<&Path>) -> Option<PathBuf> {
     data.map(|dir| dir.join("cache"))
 }
 
+/// Publish a complete file beside its destination, leaving an existing file in place on error.
+pub(crate) fn atomic_replace(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use std::fs::{File, OpenOptions};
+    use std::io::ErrorKind;
+
+    let target = resolve_write_path(path).with_context(|| format!("resolve {}", path.display()))?;
+    let previous = match target.metadata() {
+        Ok(metadata) if metadata.is_file() => Some(metadata.permissions()),
+        Ok(_) => anyhow::bail!("{} is not a regular file", path.display()),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error).with_context(|| format!("read {}", path.display())),
+    };
+    anyhow::ensure!(
+        !previous
+            .as_ref()
+            .is_some_and(std::fs::Permissions::readonly),
+        "{} is read-only",
+        path.display()
+    );
+    let temp = target.with_file_name(format!(".mukade-{}.tmp", uuid::Uuid::new_v4().simple()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file: File = options
+        .open(&temp)
+        .with_context(|| format!("stage {}", path.display()))?;
+    let result = (|| {
+        let mut file = file;
+        write(&mut file)?;
+        if let Some(permissions) = previous {
+            file.set_permissions(permissions)
+                .with_context(|| format!("preserve permissions of {}", path.display()))?;
+        }
+        file.sync_all()
+            .with_context(|| format!("flush {}", path.display()))?;
+        drop(file);
+        std::fs::rename(&temp, target).with_context(|| format!("write {}", path.display()))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp);
+    }
+    result
+}
+
+/// Refuse an export that would replace a selected session or one of its database sidecars.
+pub(crate) fn protect_export_source(path: &Path, source: &Path) -> anyhow::Result<()> {
+    use std::io::ErrorKind;
+
+    let path = resolve_write_path(path)?;
+    let source = resolve_write_path(source)?;
+    let output = match file_identity(&path) {
+        Ok(output) => Some(output),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut candidate = source.as_os_str().to_os_string();
+        candidate.push(suffix);
+        let candidate = Path::new(&candidate);
+        let aliases = if let Some(output) = output {
+            match file_identity(candidate) {
+                Ok(identity) => identity == output,
+                Err(error) if error.kind() == ErrorKind::NotFound => false,
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            false
+        };
+        let same_path = if cfg!(windows) {
+            candidate.as_os_str().eq_ignore_ascii_case(path.as_os_str())
+        } else {
+            candidate == path.as_path()
+        };
+        anyhow::ensure!(
+            !aliases && !same_path,
+            "export would replace the session source {}",
+            candidate.display()
+        );
+    }
+    Ok(())
+}
+
+fn resolve_write_path(path: &Path) -> std::io::Result<PathBuf> {
+    use std::io::ErrorKind;
+    match path.canonicalize() {
+        Ok(path) => Ok(path),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let Some(name) = path.file_name() else {
+                return Ok(path.to_path_buf());
+            };
+            let parent = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            match parent.canonicalize() {
+                Ok(parent) => Ok(parent.join(name)),
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(path.to_path_buf()),
+                Err(error) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(unix)]
+fn file_identity(path: &Path) -> std::io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = path.metadata()?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(windows)]
+fn file_identity(path: &Path) -> std::io::Result<(u32, u32, u32)> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
+        GetFileInformationByHandle,
+    };
+    let file = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the File owns a valid handle and Win32 initializes the output on success.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok((
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    ))
+}
+
+/// Hold an exclusive lock on a persistent file until its handle is dropped.
+pub(crate) fn lock_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    file.lock()?;
+    Ok(file)
+}
+
 /// Where mukade's temporary files go: `mukade-data/tmp`, made now. An error, naming the folder,
 /// when it cannot be made.
 pub fn temp_dir() -> std::io::Result<PathBuf> {
@@ -110,6 +264,17 @@ pub fn sweep_stale(dir: &Path, prefix: &str, suffix: &str, older_than: Duration)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_export_cannot_create_a_sidecar_for_its_source() {
+        let scratch = crate::scratch::Scratch::new("export-sidecar");
+        let source = scratch.join("store.db");
+        let sidecar = scratch.join("store.db-wal");
+        std::fs::write(&source, "database").unwrap();
+        assert!(protect_export_source(&sidecar, &source).is_err());
+        assert!(!sidecar.exists());
+        assert!(protect_export_source(&scratch.join("export.json"), &source).is_ok());
+    }
     use crate::scratch::Scratch;
 
     fn scratch(tag: &str) -> Scratch {

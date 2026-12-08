@@ -43,6 +43,30 @@ impl std::fmt::Display for CmdError {
 
 pub type CmdResult<T> = Result<T, CmdError>;
 
+/// Whether a request failed before submission, returned an error, or has an unknown outcome.
+#[derive(Debug)]
+pub enum RequestError {
+    BeforeSend(CmdError),
+    Rejected(CmdError),
+    Unknown(CmdError),
+}
+
+impl From<CmdError> for RequestError {
+    fn from(error: CmdError) -> Self {
+        Self::BeforeSend(error)
+    }
+}
+
+impl From<RequestError> for CmdError {
+    fn from(error: RequestError) -> Self {
+        match error {
+            RequestError::BeforeSend(error)
+            | RequestError::Rejected(error)
+            | RequestError::Unknown(error) => error,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

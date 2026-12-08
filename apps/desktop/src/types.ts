@@ -1,7 +1,7 @@
 // The records `mukade serve` answers with (src/serve/receipt.rs, mod.rs, chat.rs), mirrored by
 // hand: this file is their one home on this side.
 
-export interface CmdError { kind: 'refused' | 'not_found' | 'failed' | 'unreachable'; message: string; exit_code?: number }
+export interface CmdError { kind: 'refused' | 'not_found' | 'failed' | 'unreachable' | 'outcome_unknown'; message: string; exit_code?: number }
 
 /** `cli`: why `mukade serve` cannot be used (missing, of another release, ended at once); absent when it answers. */
 export interface Startup { turns: number; scan: string[]; version: string; cli?: CmdError }
@@ -68,10 +68,11 @@ export interface Receipt {
   reply?: string; warning?: string;
 }
 
-export type WriteOperation = { id: number; kind: 'hop' | 'import' } & (
+export type WriteOperation = { id: number; kind: 'hop' | 'import'; destination?: string } & (
   | { status: 'running' }
   | { status: 'completed'; receipt: Receipt }
   | { status: 'failed'; error: CmdError }
+  | { status: 'unknown'; error: CmdError }
 );
 
 export interface Exported { path: string; messages: number }

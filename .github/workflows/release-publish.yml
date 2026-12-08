@@ -4,8 +4,7 @@ name: Release publish
 # over as an artifact named release-<what it built> (release-desktop, release-android ...); two builds never give a
 # file of the same name. Nothing is published when a build failed: release.yml does not start this job then. The
 # release is the one release-plan.yml described: a release of main is published once; a pre-release of develop
-# replaces the files of the one of the same commit, and the ten newest are kept, with their tags. This file is the same in every
-# app of the suite.
+# replaces the files of the one of the same commit, and the ten newest are kept, with their tags.
 
 on:
   workflow_call:
@@ -45,16 +44,73 @@ jobs:
             exit $LASTEXITCODE
           }
 
-          # A run again on the same commit replaces the files of its pre-release in place: the old ones stay until the
-          # new ones are there, and a file this run did not make goes.
-          $assets = gh release view $release.tag --repo $repo --json assets --jq '.assets[].name' 2>$null
+          # Upload and verify a full replacement before changing the published asset names.
+          $tagEndpoint = "repos/$repo/releases/tags/$([Uri]::EscapeDataString($release.tag))"
+          $previous = gh api $tagEndpoint 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $release.tag @($files.FullName) --repo $repo --clobber
-            if ($LASTEXITCODE) { exit 1 }
+            $previous = $previous | ConvertFrom-Json
+            if (-not $previous.prerelease) { throw "Refusing to replace assets of the full release $($release.tag)" }
+            $generation = "${env:GITHUB_RUN_ID}-${env:GITHUB_RUN_ATTEMPT}"
+            $stage = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/uploads-$generation"
+            $number = 0
+            $uploads = foreach ($file in $files) {
+              $number++
+              $stagedName = "suite-upload-$generation-$number.pending"
+              $stagedPath = Join-Path $stage.FullName $stagedName
+              Copy-Item -LiteralPath $file.FullName -Destination $stagedPath
+              [pscustomobject]@{
+                Number = $number; Name = $file.Name; StagedName = $stagedName
+                Path = $stagedPath; Size = $file.Length
+                Digest = 'sha256:' + (Get-FileHash -LiteralPath $stagedPath -Algorithm SHA256).Hash.ToLowerInvariant()
+              }
+            }
+            gh release upload $release.tag @($uploads.Path) --repo $repo
+            if ($LASTEXITCODE) { throw 'Replacement upload failed. Published asset names are intact.' }
+            $uploaded = gh api $tagEndpoint
+            if ($LASTEXITCODE) { throw 'Could not verify the replacement release assets.' }
+            $uploaded = ($uploaded | ConvertFrom-Json).assets
+            $replacements = foreach ($file in $uploads) {
+              $asset = $uploaded | Where-Object name -CEQ $file.StagedName
+              if (-not $asset -or $asset.state -ne 'uploaded' -or $asset.size -ne $file.Size -or
+                  ($asset.digest -and $asset.digest -ne $file.Digest)) {
+                throw "Replacement was not verified for $($file.Name). Published asset names are intact."
+              }
+              [pscustomobject]@{ File = $file; Asset = $asset }
+            }
+
             gh release edit $release.tag --repo $repo --title $release.title --notes-file "$env:RUNNER_TEMP/notes.md" --prerelease
             if ($LASTEXITCODE) { exit 1 }
-            foreach ($name in @($assets | Where-Object { $_ -and $_ -notin $files.Name })) {
-              gh release delete-asset $release.tag $name --repo $repo --yes
+
+            function Set-AssetName($assetId, $name) {
+              gh api "repos/$repo/releases/assets/$assetId" --method PATCH --raw-field "name=$name" --silent
+              if ($LASTEXITCODE) { throw "Could not name asset $assetId $name" }
+            }
+            $saved = @()
+            $promoted = @()
+            try {
+              foreach ($replacement in $replacements) {
+                $file = $replacement.File
+                $oldAsset = $previous.assets | Where-Object name -CEQ $file.Name
+                if ($oldAsset) {
+                  $saved += $oldAsset
+                  Set-AssetName $oldAsset.id "suite-backup-$generation-$($file.Number).pending"
+                }
+                $promoted += $replacement
+                Set-AssetName $replacement.Asset.id $file.Name
+              }
+            } catch {
+              $problem = $_
+              foreach ($item in $promoted) {
+                try { Set-AssetName $item.Asset.id $item.File.StagedName } catch { Write-Warning $_ }
+              }
+              foreach ($item in $saved) {
+                try { Set-AssetName $item.id $item.name } catch { Write-Warning $_ }
+              }
+              throw $problem
+            }
+            # Only remove older assets once every new file is available under its final name.
+            foreach ($asset in $previous.assets) {
+              gh api "repos/$repo/releases/assets/$($asset.id)" --method DELETE --silent
               if ($LASTEXITCODE) { exit 1 }
             }
           } else {
