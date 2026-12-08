@@ -207,7 +207,9 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     let prompt = read_prompt(prompt, prompt_file.as_deref())?;
     let (roots, exe) = shared.roots(harness)?;
     opts.exe = exe;
-    let result = crate::ask::ask(harness, &prompt, &roots, &opts);
+    // A program that stops mukade at its own deadline stops the harness too, and the run cleans up.
+    crate::exe::stop_on_signals();
+    let result = prompt.and_then(|prompt| crate::ask::ask(harness, &prompt, &roots, &opts));
     let mut out = std::io::stdout().lock();
     match result {
         Ok(reply) => {
@@ -249,23 +251,35 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     }
 }
 
-/// The prompt: the argument, a file, or stdin (`-`, or piped in with neither given).
-fn read_prompt(argument: Option<&str>, file: Option<&str>) -> Result<String> {
-    let from_stdin = || -> Result<String> {
+/// The prompt: the argument, a file, or stdin (`-`, or piped in with neither given). A prompt that
+/// is not UTF-8 (a file PowerShell wrote in UTF-16) is refused like any value a harness cannot
+/// take: the inner error, which `--json` prints. A file that cannot be read is a mistake on the
+/// command line, said with its cause.
+fn read_prompt(
+    argument: Option<&str>,
+    file: Option<&str>,
+) -> Result<std::result::Result<String, AskError>> {
+    let read = |from: &str, read: std::io::Result<String>| match read {
+        Ok(text) => Ok(Ok(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => Ok(Err(
+            AskError::invalid(format!("the prompt from {from} is not UTF-8 text")),
+        )),
+        Err(error) => Err(anyhow::anyhow!(
+            "could not read the prompt from {from}: {error}"
+        )),
+    };
+    let from_stdin = || {
         let mut text = String::new();
-        std::io::stdin()
-            .read_to_string(&mut text)
-            .context("could not read the prompt from stdin")?;
-        Ok(text)
+        let done = std::io::stdin().read_to_string(&mut text).map(|_| text);
+        read("stdin", done)
     };
     match (argument, file) {
         (Some(_), Some(_)) => {
             anyhow::bail!("give the prompt as an argument or with --prompt-file, not both")
         }
         (Some("-"), None) | (None, Some("-")) => from_stdin(),
-        (Some(text), None) => Ok(text.to_string()),
-        (None, Some(path)) => std::fs::read_to_string(path)
-            .with_context(|| format!("could not read the prompt from {path}")),
+        (Some(text), None) => Ok(Ok(text.to_string())),
+        (None, Some(path)) => read(path, std::fs::read_to_string(path)),
         (None, None) if !std::io::stdin().is_terminal() => from_stdin(),
         (None, None) => anyhow::bail!(
             "no prompt: give it as an argument, with --prompt-file, or on stdin\n\n{ASK_USAGE}"

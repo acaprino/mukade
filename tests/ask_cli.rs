@@ -265,6 +265,69 @@ fn harnesses_json_says_which_can_be_asked_and_how_their_models_are_listed() {
 
 // ----------------------------------------------------------------------------------------- runs
 
+/// agy keeps its conversations where it always does: a store named elsewhere, by `--root` or by
+/// its variable, is refused before anything starts.
+#[test]
+fn antigravity_with_its_store_elsewhere_is_refused() {
+    let dir = scratch("cli-agy-elsewhere");
+    let elsewhere = dir.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let root = elsewhere.display().to_string();
+    for args in [
+        &["ask", "antigravity", "--json", "hi"][..],
+        &["ask", "antigravity", "--json", "--root", &root, "hi"],
+    ] {
+        let (code, stdout, stderr) = cli(&dir, args);
+        assert_eq!(code, Some(2), "{args:?}: {stderr}");
+        let reply = json(&stdout);
+        assert_eq!(reply["error"]["kind"], "unsupported");
+        let message = reply["error"]["message"].as_str().unwrap();
+        assert!(message.contains("no variable moves it"), "{message}");
+    }
+}
+
+/// A prompt file that is not UTF-8 is a refusal the caller can read (exit 2, JSON too); one that
+/// cannot be read at all is a usage error (exit 1).
+#[test]
+fn a_prompt_file_that_is_not_text_is_refused() {
+    let dir = scratch("cli-prompt-file");
+    let utf16 = dir.join("prompt-utf16.txt");
+    std::fs::write(&utf16, b"\xff\xfeh\x00i\x00").unwrap();
+    let (code, stdout, stderr) = cli(
+        &dir,
+        &[
+            "ask",
+            "pi",
+            "--json",
+            "--prompt-file",
+            &utf16.display().to_string(),
+        ],
+    );
+    assert_eq!(code, Some(2), "{stderr}");
+    let reply = json(&stdout);
+    assert_eq!(reply["error"]["kind"], "invalid");
+    let message = reply["error"]["message"].as_str().unwrap();
+    assert!(message.contains("is not UTF-8 text"), "{message}");
+
+    let missing = dir.join("no-such-prompt.txt");
+    let (code, stdout, stderr) = cli(
+        &dir,
+        &[
+            "ask",
+            "pi",
+            "--json",
+            "--prompt-file",
+            &missing.display().to_string(),
+        ],
+    );
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains("could not read the prompt from"),
+        "{stderr}"
+    );
+}
+
 #[cfg(unix)]
 mod run {
     use super::*;
@@ -501,6 +564,156 @@ mod run {
     }
 
     #[test]
+    fn relative_paths_are_the_callers_even_when_the_harness_runs_elsewhere() {
+        let dir = scratch("cli-run-relative");
+        pi(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::create_dir_all(dir.join("pi-store")).unwrap();
+        let (code, _, stderr) = cli(
+            &dir,
+            &[
+                "ask", "pi", "hi", "--pi-exe", "bin/pi", "--cwd", "sub", "--root", "pi-store",
+            ],
+        );
+        assert_eq!(code, Some(0), "{stderr}");
+        let env = recorded(&dir, "env", 1);
+        let store = std::path::absolute(dir.join("pi-store")).unwrap();
+        assert!(
+            env.lines()
+                .any(|line| line == format!("PI_CODING_AGENT_DIR={}", store.display())),
+            "{env}"
+        );
+    }
+
+    /// Whether process `pid` is gone (a zombie no one reaped counts as gone), waiting up to 10 s.
+    fn gone(pid: &str) -> bool {
+        (0..200).any(|_| {
+            let alive = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()))
+                .is_ok_and(|stat| !stat.contains(") Z "));
+            if alive {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            !alive
+        })
+    }
+
+    /// Wait up to 10 s for the fake to write `<record>/<what>`.
+    fn written(dir: &Path, what: &str) -> String {
+        let file = dir.join("record").join(what);
+        for _ in 0..200 {
+            if let Ok(text) = std::fs::read_to_string(&file)
+                && !text.trim().is_empty()
+            {
+                return text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("{} was never written", file.display());
+    }
+
+    /// Wait up to 20 s for `child` to finish, then read what it printed.
+    fn finish(mut child: std::process::Child) -> (Option<i32>, String) {
+        use std::io::Read;
+        for _ in 0..400 {
+            if let Some(status) = child.try_wait().unwrap() {
+                let mut stdout = String::new();
+                child
+                    .stdout
+                    .take()
+                    .unwrap()
+                    .read_to_string(&mut stdout)
+                    .unwrap();
+                return (status.code(), stdout);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        panic!("mukade did not stop");
+    }
+
+    /// Stopped by a signal, mukade stops the harness and what it started, cleans up after the run
+    /// as it would after any other, and says so: exit 4, kind `interrupted`.
+    #[test]
+    fn a_stopped_mukade_stops_the_harness_and_cleans_up() {
+        let dir = scratch("cli-run-signal");
+        let events = dir.join("events.jsonl");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &events,
+            "{\"type\":\"step_start\",\"sessionID\":\"ses_sig\",\"part\":{}}\n",
+        )
+        .unwrap();
+        let exe = fake(
+            &dir,
+            "opencode",
+            &format!(
+                "if [ \"$1\" = session ]; then exit 0; fi\ncat > /dev/null\ncat '{}'\n\
+                 echo $$ > \"$R/pid\"\nsleep 30 &\necho $! > \"$R/child\"\nwait",
+                events.display()
+            ),
+        );
+        let exe = exe.display().to_string();
+        let mukade = support::cli_command(
+            &dir,
+            &dir,
+            &[
+                "ask",
+                "opencode",
+                "hi",
+                "--json",
+                "--ephemeral",
+                "--opencode-exe",
+                &exe,
+            ],
+            &[],
+        )
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+        let child = written(&dir, "child");
+        let launcher = written(&dir, "pid");
+        let pid = libc::pid_t::try_from(mukade.id()).unwrap();
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+        let (code, stdout) = finish(mukade);
+        assert_eq!(code, Some(4), "{stdout}");
+        let reply = json(&stdout);
+        assert_eq!(reply["error"]["kind"], "interrupted", "{stdout}");
+        assert_eq!(reply["error"]["leftover"], Value::Null, "{stdout}");
+        for pid in [&launcher, &child] {
+            assert!(gone(pid), "{} still runs", pid.trim());
+        }
+        // The session the run made is deleted, as after any ephemeral run.
+        assert_eq!(
+            args(&dir, 2),
+            ["session", "delete", "ses_sig", "--standalone"]
+        );
+    }
+
+    /// Killed outright, mukade can do nothing: the kernel stops the harness it started.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_killed_mukade_takes_its_harness_with_it() {
+        let dir = scratch("cli-run-killed");
+        let exe = fake(
+            &dir,
+            "pi",
+            "cat > /dev/null\necho $$ > \"$R/pid\"\nexec sleep 30",
+        );
+        let exe = exe.display().to_string();
+        let mut mukade =
+            support::cli_command(&dir, &dir, &["ask", "pi", "hi", "--pi-exe", &exe], &[])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+        let harness = written(&dir, "pid");
+        mukade.kill().unwrap();
+        mukade.wait().unwrap();
+        assert!(gone(&harness), "the harness {} still runs", harness.trim());
+    }
+
+    #[test]
     fn a_failed_run_exits_4_and_a_leftover_5() {
         let dir = scratch("cli-run-failed");
         let failing = fake(
@@ -681,6 +894,16 @@ mod run {
         assert_eq!(code, Some(0), "{stderr}");
         assert_eq!(stdout, "mock/mock-model\nmock/mock-two\n");
         assert_eq!(args(&dir, 1), ["--list-models", "--offline"]);
+        // `efforts` is always there: empty when the harness names none.
+        let (_, stdout, _) = cli(
+            &dir,
+            &["models", "pi", "--offline", "--json", "--pi-exe", &exe],
+        );
+        let models = json(&stdout)["harnesses"][0]["models"].clone();
+        assert_eq!(models.as_array().map(Vec::len), Some(2), "{stdout}");
+        for model in models.as_array().unwrap() {
+            assert_eq!(model["efforts"], serde_json::json!([]), "{model}");
+        }
 
         let oc = scratch("cli-models-opencode");
         let exe = listing(&oc, "opencode", "opencode", "models.txt");

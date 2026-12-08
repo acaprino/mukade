@@ -825,7 +825,7 @@ on stderr says where the list came from.
 mukade models pi                 # mock/mock-model, openrouter/anthropic/claude-haiku-5.5, ...
 mukade models codex --offline    # Codex's bundled catalog, no network
 mukade models                    # every installed harness: <harness><TAB><model> per line
-mukade models opencode --json    # provider, name, efforts, context window of each
+mukade models codex --json       # name, efforts, context window of each
 ```
 
 | harness | asked with | the list | `--offline` |
@@ -838,8 +838,9 @@ mukade models opencode --json    # provider, name, efforts, context window of ea
 
 - `--json` prints `{"schema": "mukade.models/1", "harnesses": [...]}`: per harness `ok`, `harness_version`,
   `source` (`harness` or `catalog`), `command`, `note` and `models`, each with `spec`, `id`, `provider`, `name`,
-  `description`, `efforts`, `default_effort`, `context_window`, `max_output_tokens`, `reasoning`, `images`,
-  `alias` and `hidden`; or `ok: false` and an `error` (`kind`, `message`).
+  `description`, `efforts` (always there: `[]` when the harness names none), `default_effort`, `context_window`,
+  `max_output_tokens`, `reasoning`, `images`, `alias` and `hidden`; or `ok: false` and an `error` (`kind`,
+  `message`).
 - Without a harness, every installed harness is listed at the same time; one without a list, or whose listing
   failed, is named on stderr (in JSON, an entry with `ok: false`), and the command still exits 0.
 - `--root <store>` and `--<harness>-exe` go with one harness; `--timeout <seconds>` (default 120, `0` none)
@@ -859,38 +860,47 @@ mukade ask opencode --session ses_1a2b --ephemeral "And the tests?"      # conti
 mukade ask hermes --provider custom --model my-model "hi" -- --base-url http://127.0.0.1:8080/v1
 ```
 
-The prompt is the argument, else `--prompt-file <path>`, else what is piped in (`-` reads stdin too). It
-reaches the harness on stdin, whatever its length, lines or characters, and is never shown in an error or a
-process list; Antigravity CLI alone takes it as an argument (then it may not start with `-`, and a `.cmd`
-launcher takes only one plain line). A prompt that starts with `-` goes through stdin or a file.
+The prompt is the argument, else `--prompt-file <path>`, else what is piped in (`-` reads stdin too). It must be
+UTF-8 text: a file or a pipe that is not (a UTF-16 file saved by an editor) is refused with exit 2 and
+`kind: invalid`; a file that cannot be read is exit 1. It reaches the harness on stdin, whatever its length, lines or
+characters, and is never shown in an error or a process list; Antigravity CLI alone takes it as an argument (then
+it may not start with `-`, and a `.cmd` launcher takes only one plain line). A prompt that starts with `-` goes
+through stdin or a file.
 
 | option | what |
 |---|---|
 | `--model <id>` | the model, as the harness names it ([`mukade models`](#mukade-models)) |
 | `--provider <id>` | the provider, for a harness that takes it apart from the model |
 | `--effort <level>` | the reasoning effort or thinking level, in the harness's own words (`low`, `high`, `xhigh`) |
-| `--session <id>` | continue this session instead of starting one |
+| `--session <id>` | continue this session instead of starting one, from any folder (Pi: its id or its file) |
 | `--ephemeral` | keep nothing in the harness's store, a continued session included |
-| `--no-tools` | offer the model no tools: it can only answer |
+| `--no-tools` | offer the model no tools, MCP servers' included: it can only answer |
 | `--cwd <dir>` | the folder the harness runs in (a relative path is resolved against where the command runs) |
 | `--timeout <seconds>` | stop the run, and every process it started, after this long (default 600; `0` none) |
 | `--json` | print one JSON object (below), a failure too |
-| `--root <store>`, `--<harness>-exe <path>` | the harness's store (its variable is set for the run) and executable |
+| `--root <store>`, `--<harness>-exe <path>` | the harness's store (its variable is set for the run) and executable; relative, both are resolved against where the command runs, not `--cwd` |
 | `-- <args>...` | handed to the harness as they are, after mukade's own: any setting mukade has no option for |
 
 An option the harness cannot honour is refused before it starts (exit 2), never dropped:
 
 | harness | `--provider` | `--effort` | `--ephemeral` | `--no-tools` |
 |---|---|---|---|---|
-| Claude Code | refused: its environment chooses (`CLAUDE_CODE_USE_BEDROCK`, `ANTHROPIC_BASE_URL`, ...) | `--effort` | `--no-session-persistence` | `--tools ""` |
+| Claude Code | refused: its environment chooses (`CLAUDE_CODE_USE_BEDROCK`, `ANTHROPIC_BASE_URL`, ...) | `--effort` | `--no-session-persistence` | `--tools "" --strict-mcp-config`: no built-in tool, no MCP server |
 | Codex CLI | `-c model_provider=…` | `-c model_reasoning_effort=…` | `--ephemeral`; a continued session is forked (`exec fork --ephemeral`) | refused: limit them with `-- -c sandbox_mode="read-only"` |
-| OpenCode | with `--model`, as `provider/model` | with `--model`, as its `#variant` | the session the run made, or its fork, is deleted after | every tool denied (`OPENCODE_CONFIG_CONTENT`) |
+| OpenCode | with `--model`, as `provider/model` | with `--model`, as its `#variant` | the session the run made, or its fork, is deleted after; `-c`, `-s`, `--session` or `--continue` after `--` is refused | every tool denied, MCP tools included, in an agent of mukade's (`OPENCODE_CONFIG_CONTENT`, merged into the caller's own); `--agent` after `--` is refused |
 | Pi | with `--model` | `--thinking` | `--no-session`; a continued session is forked into the run's folder | `--no-tools` |
 | Hermes Agent | `--provider` | `--reasoning` | refused: every run is kept | refused: `-- -t <toolsets>` |
 | DeepSeek Harness | with `--model`: both go in a patch of the run's own | refused | refused: every run is kept | refused: `-- --permission-mode <preset>` |
 | Antigravity CLI | refused (with `--model`): mukade knows no switch for them **[U]** | refused | refused | refused |
 
-Antigravity IDE and VS Code Copilot have no headless run: they cannot be asked (exit 2).
+Antigravity IDE and VS Code Copilot have no headless run: they cannot be asked (exit 2). Antigravity CLI keeps its
+conversations in its own store and no variable moves it: `--root` or `MUKADE_AGY_HOME` naming another store is
+refused (exit 2) rather than ignored.
+
+`--session` is checked where the harness would not say: OpenCode makes a new session for an id its store lacks, so
+an id that is in none of its databases is refused (exit 2) instead of answered in a new conversation; Pi is given
+the session's file, so it continues it from any folder instead of asking on stdin whether to fork it. DeepSeek
+Harness refuses a session recorded in another folder: run it with the session's `--cwd`.
 
 `--json` prints one object, `schema` and `ok` first:
 
@@ -908,7 +918,7 @@ Antigravity IDE and VS Code Copilot have no headless run: they cannot be asked (
 | `session_id` | the session the answer was kept in, for `--session` next time; `null` with `--ephemeral` |
 | `model`, `provider` | what was asked for; `null` for the harness's default |
 | `reported_model`, `reported_provider` | what the harness says answered, where it says (Claude Code: the model; Pi: both; Hermes: the model) |
-| `usage` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `reasoning_tokens`, `cost_usd`: only those the harness counted, summed over the run's model calls; `null` when it counted none |
+| `usage` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `cost_usd`: only those the harness counted, for this run alone; `null` when it counted none. `input_tokens` is the input read neither from nor into the cache, for every harness (Codex counts both in its input: mukade takes them off) |
 | `leftover` | the command that removes what an ephemeral run could not (OpenCode's session); also said on stderr |
 
 A failure is `{"schema": "mukade.ask/1", "ok": false, "harness": ..., "error": {"kind", "message", "leftover"}}`,
@@ -916,11 +926,12 @@ the message on stderr too:
 
 | `kind` | exit | when |
 |---|---|---|
-| `unsupported`, `invalid` | 2 | an option the harness cannot honour, an empty prompt, a value that would be read as an option, a `--cwd` that is not a folder; nothing was started |
+| `unsupported`, `invalid` | 2 | an option the harness cannot honour, an empty prompt or one that is not UTF-8, a value that would be read as an option, a `--cwd` that is not a folder, a session the store lacks; nothing was started |
 | `spawn` | 4 | the executable could not be started (not installed: `mukade harnesses`) |
 | `timeout` | 4 | no answer by the deadline; the harness and what it started were stopped |
+| `interrupted` | 4 | mukade was stopped (Ctrl+C, `SIGTERM`, `SIGHUP`) while the harness ran; it and what it started were stopped |
 | `failed` | 4 | the harness exited with an error: the message is what it said, then its stderr |
-| `answer` | 4 | it exited cleanly but reported a failure (Pi's `stopReason: error`) or gave no answer |
+| `answer` | 4 | it exited cleanly but reported a failure (Pi's `stopReason: error`) or gave no answer; what it said on stderr follows, in brackets |
 | any of the above, with `leftover` | 5 | and the run left a session to remove: the command is in `leftover` |
 
 - Without `--json` the answer is printed as it is, nothing else on stdout.
@@ -929,6 +940,17 @@ the message on stderr too:
 - Every run uses a folder of its own under `mukade-data/tmp` ([section 10](#10-where-its-files-go)), removed when
   it ends.
 - A harness may retry an unreachable provider for minutes (Codex without end): `--timeout` bounds it.
+- **Continued sessions count the run alone.** Codex and Hermes report what the whole session has used; mukade
+  reads what the session had counted before the run (Codex's rollout, Hermes's `state.db`) and takes it off. When
+  it cannot read it, `usage` is `null` rather than the session's total. Claude Code counts the run's tokens but
+  the session's cost and models: a continued session has no `cost_usd`, and `reported_model` only when the
+  session has used one model.
+- **Stopping mukade stops the harness.** On Linux and macOS, `SIGINT`, `SIGTERM` or `SIGHUP` stops the harness
+  and every process it started, cleans up as after any run (an ephemeral OpenCode session is deleted) and ends
+  with `kind: interrupted`; a second signal ends mukade at once. On Linux a harness also dies with mukade killed
+  outright (`SIGKILL`). On Windows Ctrl+C reaches the harness's console as it reaches mukade, but a caller that
+  ends mukade some other way stops the process tree itself (`taskkill /T /PID <pid>`) or relies on `--timeout`
+  **[U]**.
 - What each harness prints, and how it was checked live: [the record](verification/ask-and-models-live.md); the
   design: [ask and models](superpowers/specs/2026-12-08-ask-and-models-design.md).
 
@@ -2009,8 +2031,8 @@ Every `hop` and `write` remembers what it wrote, under the session it came from,
 | 5 | recovery is needed: the source could not be read, an external import has an uncertain outcome, the session was written but the resume failed, or `--children` wrote the session but not all its subagent sessions. A failed resume or child still prints its receipt and saves `--manifest`; an uncertain import names its destination ID |
 
 [`mukade ask`](#mukade-ask) and [`mukade models`](#mukade-models) use the same codes: 2 an option the harness
-cannot honour or a harness without a list, nothing started; 4 the run or the listing failed or ran out of time;
-5 (`ask`) failed and left a session in the harness's store, the command that removes it named.
+cannot honour or a harness without a list, nothing started; 4 the run or the listing failed, ran out of time or
+was interrupted; 5 (`ask`) failed and left a session in the harness's store, the command that removes it named.
 
 ## 12. Troubleshooting
 

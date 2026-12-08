@@ -270,7 +270,14 @@ impl Harness for OpenCode {
                 None => Vec::new(),
             },
         ));
-        let env = vec![("OPENCODE_CONFIG_CONTENT".into(), DENY_ALL.into())];
+        // The agent of mukade's that may use no tool: rules of the caller's own agents cannot
+        // allow one back.
+        args.extend(["--agent".into(), NO_TOOLS_AGENT.into()]);
+        let env = vec![(
+            "OPENCODE_CONFIG_CONTENT".into(),
+            deny_all(std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref())
+                .map_err(HopError::Unsupported)?,
+        )];
         summary::finish_command(session, opts, args, None, env)
     }
 
@@ -344,13 +351,45 @@ impl Harness for OpenCode {
         &self,
         prompt: &str,
         opts: &AskOpts,
-        _roots: &StoreRoots,
+        roots: &StoreRoots,
         _scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         if opts.model.is_none() && opts.provider.is_some() {
             return Err(AskError::invalid(
                 "OpenCode names a provider with its model (provider/model): pass --model too",
             ));
+        }
+        // The session an ephemeral run deletes is the one it made: an argument that picks one the
+        // store already holds would have it deleted.
+        if opts.ephemeral
+            && let Some(arg) = opts.extra_args.iter().find(|arg| picks_session(arg))
+        {
+            return Err(AskError::invalid(format!(
+                "--ephemeral deletes the session the run makes, and {arg} would make the run \
+                 continue one of the store's: name it with --session, which forks it"
+            )));
+        }
+        if opts.no_tools
+            && let Some(arg) = opts
+                .extra_args
+                .iter()
+                .find(|arg| *arg == "--agent" || arg.starts_with("--agent="))
+        {
+            return Err(AskError::invalid(format!(
+                "--no-tools runs OpenCode with an agent of mukade's that may use no tool: leave \
+                 {arg} out"
+            )));
+        }
+        // `run --session` makes the session when the store has none by that id: a mistyped id
+        // would answer in a new conversation as if it went on with the old one.
+        if let Some(session) = opts.session.as_deref().filter(|_| !opts.ephemeral)
+            && crate::reader::opencode::store_holds(roots, session) == Some(false)
+        {
+            return Err(AskError::invalid(format!(
+                "no OpenCode session {session} in {}",
+                crate::reader::opencode::store_database(roots)
+                    .map_or_else(|| "its store".to_string(), |db| db.display().to_string())
+            )));
         }
         if opts.model.is_none() && opts.effort.is_some() {
             return Err(AskError::invalid(
@@ -382,12 +421,17 @@ impl Harness for OpenCode {
             }
             args.extend(["-m".into(), spec]);
         }
-        args.extend(opts.extra_args.iter().cloned());
         let env = if opts.no_tools {
-            vec![("OPENCODE_CONFIG_CONTENT".into(), DENY_ALL.into())]
+            args.extend(["--agent".into(), NO_TOOLS_AGENT.into()]);
+            vec![(
+                "OPENCODE_CONFIG_CONTENT".into(),
+                deny_all(std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref())
+                    .map_err(AskError::invalid)?,
+            )]
         } else {
             Vec::new()
         };
+        args.extend(opts.extra_args.iter().cloned());
         Ok(AskCommand {
             program: ask::program(HarnessId::OpenCode, opts),
             args,
@@ -395,6 +439,7 @@ impl Harness for OpenCode {
             env,
             output_file: None,
             files: Vec::new(),
+            counted: ask::Counted::Run,
         })
     }
 
@@ -438,6 +483,7 @@ impl Harness for OpenCode {
                         input_tokens: field("/input"),
                         output_tokens: field("/output"),
                         cache_read_tokens: field("/cache/read"),
+                        cache_write_tokens: field("/cache/write"),
                         reasoning_tokens: field("/reasoning"),
                         cost_usd: ask::cost(event.pointer("/part/cost")),
                     });
@@ -463,19 +509,48 @@ impl Harness for OpenCode {
     }
 
     /// An ephemeral run's session, or its fork of the session continued, is deleted whatever came
-    /// of the run. The session the caller asked to continue is never the one deleted.
+    /// of the run: the session its first event names, when the store does not say it was there
+    /// before the run. The session the caller asked to continue is never the one deleted. A run
+    /// stopped before its first event names none: a session the store says it made then is not
+    /// deleted on a guess, but named for the caller to remove.
     fn after_ask(
         &self,
         command: &AskCommand,
         opts: &AskOpts,
         roots: &StoreRoots,
         stdout: &str,
+        started: std::time::SystemTime,
     ) -> Option<String> {
         if !opts.ephemeral {
             return None;
         }
-        let made = fork_of(stdout)?;
-        if opts.session.as_deref() == Some(made.as_str()) {
+        // Milliseconds, as OpenCode records a session's making; rounded down, so a session made
+        // in the run's first millisecond counts as the run's.
+        let since = started
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|since| i64::try_from(since.as_millis()).ok())?;
+        let Some(made) = fork_of(stdout) else {
+            let cwd = opts.cwd.clone().or_else(|| std::env::current_dir().ok())?;
+            let mut directories = vec![cwd.to_string_lossy().into_owned()];
+            if let Ok(real) = cwd.canonicalize() {
+                directories.push(real.to_string_lossy().into_owned());
+            }
+            let made = crate::reader::opencode::made_since(
+                roots,
+                since,
+                &directories,
+                opts.session.as_deref(),
+            )?;
+            return match made.as_slice() {
+                [] => None,
+                [one] => Some(delete_command(&command.program, one)),
+                _ => Some(format!("{} session list --standalone", command.program)),
+            };
+        };
+        if opts.session.as_deref() == Some(made.as_str())
+            || crate::reader::opencode::created_at(roots, &made).is_some_and(|made| made < since)
+        {
             return None;
         }
         delete_session(&command.program, opts.cwd.as_deref(), roots, &made)
@@ -705,7 +780,51 @@ impl Destination for OpenCode {
 
 /// OpenCode's `run` has no switch for tools: its inline configuration denies every permission, so
 /// the summarizing run cannot edit a file or run a command (live record, "Ephemeral runs").
-const DENY_ALL: &str = r#"{"permission":{"*":"deny"}}"#;
+/// The agent a run that may use no tool is given ([`deny_all`]).
+const NO_TOOLS_AGENT: &str = "mukade-no-tools";
+
+/// The inline configuration (`OPENCODE_CONFIG_CONTENT`) of a run that may use no tool: every
+/// permission denied, and an agent of mukade's own with every permission denied, for the run to
+/// use. OpenCode reads an agent's rules after the global ones, and the last rule that matches
+/// wins: a rule of the caller's own agent (`"build": {"permission": {"bash": "allow"}}`) would
+/// allow a tool back if the run used that agent. An inline configuration the caller set already
+/// is kept, with the two added.
+fn deny_all(caller: Option<&str>) -> Result<String, String> {
+    let deny = || serde_json::json!({"*": "deny"});
+    let mut config = match caller.map(str::trim).filter(|text| !text.is_empty()) {
+        None => serde_json::Map::new(),
+        Some(text) => match serde_json::from_str::<Value>(text) {
+            Ok(Value::Object(config)) => config,
+            _ => {
+                return Err(
+                    "OPENCODE_CONFIG_CONTENT is set, and it is not a JSON object mukade can add \
+                     its rule that denies every tool to"
+                        .into(),
+                );
+            }
+        },
+    };
+    config.insert("permission".into(), deny());
+    let agents = config
+        .entry("agent")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    if !agents.is_object() {
+        *agents = Value::Object(serde_json::Map::new());
+    }
+    agents.as_object_mut().expect("an object").insert(
+        NO_TOOLS_AGENT.into(),
+        serde_json::json!({"mode": "primary", "permission": deny()}),
+    );
+    Ok(Value::Object(config).to_string())
+}
+
+/// Whether an argument of `opencode run` picks a session of the store for the run to continue.
+fn picks_session(arg: &str) -> bool {
+    matches!(arg, "-c" | "--continue" | "-s" | "--session")
+        || arg.starts_with("--session=")
+        || arg.starts_with("-s=")
+        || arg.starts_with("--continue=")
+}
 
 /// How long deleting OpenCode's fork may take.
 const DELETE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -713,15 +832,11 @@ const DELETE_TIMEOUT: Duration = Duration::from_secs(30);
 /// The session OpenCode forked for a run: the `sessionID` of the first event it printed, there as
 /// soon as the fork exists, before any text.
 pub(crate) fn fork_of(stdout: &str) -> Option<String> {
+    // An error OpenCode prints before any session exists names the session "".
     stdout
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok())
-        .find_map(|event| {
-            event
-                .get("sessionID")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
+        .find_map(|event| ask::text_of(&event, "/sessionID").map(str::to_owned))
 }
 
 /// Delete the session OpenCode forked for the summary: `None` once it is gone, else the command
@@ -749,7 +864,12 @@ fn delete_session(
         .ok()
         .and_then(|finished| finished.status)
         .is_some_and(|status| status.success());
-    (!deleted).then(|| format!("{program} {}", args.join(" ")))
+    (!deleted).then(|| delete_command(program, session))
+}
+
+/// The command that deletes one session of OpenCode's store.
+fn delete_command(program: &str, session: &str) -> String {
+    format!("{program} session delete {session} --standalone")
 }
 
 /// The configuration an OpenCode database in an XDG data layout has beside it:
@@ -1390,5 +1510,43 @@ mod tests {
             ),
             Some(Shell::PowerShell)
         );
+    }
+
+    /// Without tools, OpenCode is given the caller's own configuration with every tool denied,
+    /// globally and in mukade's agent: the caller's settings stay, its permissions do not.
+    #[test]
+    fn deny_all_keeps_the_callers_configuration_and_denies_every_tool() {
+        use serde_json::{Value, json};
+        let denied = |caller: Option<&str>| -> Value {
+            serde_json::from_str(&super::deny_all(caller).unwrap()).unwrap()
+        };
+        let deny = json!({"*": "deny"});
+        let agent = json!({"mode": "primary", "permission": deny});
+        for nothing in [None, Some(""), Some("  \n")] {
+            assert_eq!(
+                denied(nothing),
+                json!({"permission": deny, "agent": {"mukade-no-tools": agent}})
+            );
+        }
+        let caller = r#"{"model":"mock/mock-model","permission":{"bash":"allow"},
+            "agent":{"build":{"permission":{"*":"allow"}},"mukade-no-tools":{"permission":{"*":"allow"}}}}"#;
+        let merged = denied(Some(caller));
+        assert_eq!(merged["model"], "mock/mock-model");
+        assert_eq!(merged["permission"], deny);
+        assert_eq!(
+            merged["agent"]["build"],
+            json!({"permission": {"*": "allow"}})
+        );
+        assert_eq!(merged["agent"]["mukade-no-tools"], agent);
+        // An `agent` that is not an object is replaced; a configuration that is not an object is
+        // refused rather than dropped.
+        assert_eq!(
+            denied(Some(r#"{"agent":3}"#))["agent"],
+            json!({"mukade-no-tools": agent})
+        );
+        for wrong in ["[1]", "not json", "\"text\""] {
+            let error = super::deny_all(Some(wrong)).unwrap_err();
+            assert!(error.contains("OPENCODE_CONFIG_CONTENT"), "{error}");
+        }
     }
 }

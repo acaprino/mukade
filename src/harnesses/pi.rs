@@ -15,6 +15,23 @@ use std::path::{Path, PathBuf};
 
 pub(super) struct Pi;
 
+/// The file of the Pi session to continue, absolute: `session` itself when it is a session file
+/// (a relative path is this process's, not the folder Pi runs in), else the file of the session
+/// with that id in the store `roots` names, or in Pi's own.
+fn session_file(session: &str, roots: &StoreRoots) -> Result<PathBuf, AskError> {
+    let file = if Path::new(session).is_file() {
+        PathBuf::from(session)
+    } else {
+        let mut lookup = roots.clone();
+        if lookup.pi_agent_dir.is_none() {
+            lookup.pi_agent_dir = crate::catalog::config_root(HarnessId::Pi).map(|(path, _)| path);
+        }
+        crate::reader::pi::locate(session, &lookup)
+            .map_err(|error| AskError::invalid(format!("the session to continue: {error}")))?
+    };
+    Ok(std::path::absolute(&file).unwrap_or(file))
+}
+
 impl Harness for Pi {
     fn id(&self) -> HarnessId {
         HarnessId::Pi
@@ -237,10 +254,11 @@ impl Harness for Pi {
         true
     }
 
-    // Print mode reads the prompt on stdin; `--mode json` prints its events. An ephemeral run is
-    // `--no-session`, or a fork of the session continued into this run's folder, which goes with
-    // it: Pi looks a session up by id only in the session folder it is given, so the fork is named
-    // by its file.
+    // Print mode reads the prompt on stdin; `--mode json` prints its events. The session continued
+    // is named by its file, absolute: given an id, Pi asks on stdin whether to fork a session of
+    // another project folder, and would read the prompt as the answer; and it would read a relative
+    // path in the folder it runs in. An ephemeral run is `--no-session`, or a fork of the session
+    // continued into this run's folder, which goes with it.
     fn ask_command(
         &self,
         prompt: &str,
@@ -267,27 +285,16 @@ impl Harness for Pi {
             args.push("--no-tools".into());
         }
         match (&opts.session, opts.ephemeral) {
-            (Some(session), true) => {
-                let file = if Path::new(session).is_file() {
-                    PathBuf::from(session)
-                } else {
-                    let mut lookup = roots.clone();
-                    if lookup.pi_agent_dir.is_none() {
-                        lookup.pi_agent_dir =
-                            crate::catalog::config_root(HarnessId::Pi).map(|(path, _)| path);
-                    }
-                    crate::reader::pi::locate(session, &lookup).map_err(|error| {
-                        AskError::invalid(format!("the session to continue: {error}"))
-                    })?
-                };
-                args.extend([
-                    "--fork".into(),
-                    file.display().to_string(),
-                    "--session-dir".into(),
-                    scratch.join("sessions").display().to_string(),
-                ]);
-            }
-            (Some(session), false) => args.extend(["--session".into(), session.clone()]),
+            (Some(session), true) => args.extend([
+                "--fork".into(),
+                session_file(session, roots)?.display().to_string(),
+                "--session-dir".into(),
+                scratch.join("sessions").display().to_string(),
+            ]),
+            (Some(session), false) => args.extend([
+                "--session".into(),
+                session_file(session, roots)?.display().to_string(),
+            ]),
             (None, true) => args.push("--no-session".into()),
             (None, false) => {}
         }
@@ -299,6 +306,7 @@ impl Harness for Pi {
             env: Vec::new(),
             output_file: None,
             files: Vec::new(),
+            counted: ask::Counted::Run,
         })
     }
 
@@ -328,6 +336,7 @@ impl Harness for Pi {
                         input_tokens: field("input"),
                         output_tokens: field("output"),
                         cache_read_tokens: field("cacheRead"),
+                        cache_write_tokens: field("cacheWrite"),
                         reasoning_tokens: None,
                         cost_usd: ask::cost(usage.and_then(|usage| usage.pointer("/cost/total"))),
                     });

@@ -469,6 +469,16 @@ pub fn cli_input(
     )
 }
 
+/// [`cli_in`] not yet started: for a test that drives the process itself (signals, timing).
+pub fn cli_command(
+    cwd: &Path,
+    scratch: &Path,
+    args: &[&str],
+    overrides: &[(&str, &str)],
+) -> Command {
+    isolated(cwd, scratch, args, overrides)
+}
+
 /// The binary with every harness root pointed at a scratch home, run from `cwd`.
 fn isolated(cwd: &Path, scratch: &Path, args: &[&str], overrides: &[(&str, &str)]) -> Command {
     let home = scratch.join("home");

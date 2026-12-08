@@ -27,20 +27,25 @@ fn scratch(tag: &str) -> PathBuf {
     support::scratch(HarnessId::Pi, tag)
 }
 
+/// Stores that hold nothing, under the test's own folder: a command is built without a look at the
+/// stores of the machine the tests run on. Antigravity's is its own (agy has no variable that
+/// moves it).
+fn no_stores(scratch: &Path) -> StoreRoots {
+    StoreRoots {
+        agy_home: None,
+        agy_ide_home: None,
+        ..support::roots(&scratch.join("no-stores"))
+    }
+}
+
 fn command(harness: HarnessId, opts: &AskOpts, scratch: &Path) -> AskCommand {
-    ask::ask_command(harness, "the prompt", opts, &StoreRoots::default(), scratch)
+    ask::ask_command(harness, "the prompt", opts, &no_stores(scratch), scratch)
         .unwrap_or_else(|error| panic!("{harness}: {error}"))
 }
 
 fn refusal(harness: HarnessId, opts: &AskOpts) -> ask::AskError {
-    ask::ask_command(
-        harness,
-        "the prompt",
-        opts,
-        &StoreRoots::default(),
-        Path::new("unused"),
-    )
-    .expect_err("refused")
+    let unused = Path::new("unused");
+    ask::ask_command(harness, "the prompt", opts, &no_stores(unused), unused).expect_err("refused")
 }
 
 fn strings(list: &[&str]) -> Vec<String> {
@@ -51,11 +56,21 @@ fn opts() -> AskOpts {
     AskOpts::default()
 }
 
+/// What a harness's output says, read as for a run that starts no session of its own.
+fn parse(
+    harness: HarnessId,
+    stdout: &str,
+    output_file: Option<&str>,
+    opts: &AskOpts,
+) -> Result<ask::Answer, String> {
+    ask::parse_answer(harness, &AskCommand::default(), stdout, output_file, opts)
+}
+
 // ------------------------------------------------------------------------------- reading answers
 
 #[test]
 fn claude_code_answer_is_read_from_its_json_result() {
-    let answer = ask::parse_answer(
+    let answer = parse(
         HarnessId::ClaudeCode,
         &fixture(HarnessId::ClaudeCode, "reply.json"),
         None,
@@ -80,7 +95,7 @@ fn claude_code_answer_is_read_from_its_json_result() {
 #[test]
 fn claude_code_error_result_is_a_failure_with_its_message() {
     // `is_error` with `subtype: success`: the API could not be reached.
-    let error = ask::parse_answer(
+    let error = parse(
         HarnessId::ClaudeCode,
         &fixture(HarnessId::ClaudeCode, "error.json"),
         None,
@@ -101,19 +116,19 @@ fn claude_code_reads_the_result_line_among_stream_events_and_lists_errors() {
         "{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"is_error\":true,",
         "\"errors\":[\"too many turns\",{\"code\":7}]}\n"
     );
-    let error = ask::parse_answer(HarnessId::ClaudeCode, stdout, None, &opts()).unwrap_err();
+    let error = parse(HarnessId::ClaudeCode, stdout, None, &opts()).unwrap_err();
     assert_eq!(
         error,
         "Claude Code answered with an error (error_max_turns): too many turns; {\"code\":7}"
     );
-    let none = ask::parse_answer(HarnessId::ClaudeCode, "not json", None, &opts()).unwrap_err();
+    let none = parse(HarnessId::ClaudeCode, "not json", None, &opts()).unwrap_err();
     assert_eq!(none, "Claude Code printed no JSON result");
 }
 
 #[test]
 fn codex_answer_is_read_from_its_events_and_its_output_file() {
     let stdout = fixture(HarnessId::Codex, "reply.jsonl");
-    let answer = ask::parse_answer(HarnessId::Codex, &stdout, None, &opts()).unwrap();
+    let answer = parse(HarnessId::Codex, &stdout, None, &opts()).unwrap();
     // The `error` item is a warning Codex goes on after: the run answered.
     assert_eq!(answer.text, "MOCK-REPLY 6 messages");
     assert_eq!(
@@ -126,7 +141,7 @@ fn codex_answer_is_read_from_its_events_and_its_output_file() {
     assert_eq!(answer.usage.reasoning_tokens, Some(0));
     assert_eq!(answer.usage.cost_usd, None);
     // What `-o` wrote is the answer: the whole last message, even when the events cut it.
-    let from_file = ask::parse_answer(
+    let from_file = parse(
         HarnessId::Codex,
         &stdout,
         Some("  the file's text\n"),
@@ -134,14 +149,14 @@ fn codex_answer_is_read_from_its_events_and_its_output_file() {
     )
     .unwrap();
     assert_eq!(from_file.text, "the file's text");
-    let blank = ask::parse_answer(HarnessId::Codex, &stdout, Some(" \n"), &opts()).unwrap();
+    let blank = parse(HarnessId::Codex, &stdout, Some(" \n"), &opts()).unwrap();
     assert_eq!(blank.text, "MOCK-REPLY 6 messages");
 }
 
 #[test]
 fn codex_failures_are_errors() {
     // The provider could not be reached: reconnect errors and no message.
-    let error = ask::parse_answer(
+    let error = parse(
         HarnessId::Codex,
         &fixture(HarnessId::Codex, "error.jsonl"),
         None,
@@ -158,22 +173,29 @@ fn codex_failures_are_errors() {
         "{\"type\":\"turn.failed\",\"error\":{\"message\":\"quota exceeded\"}}\n"
     );
     assert_eq!(
-        ask::parse_answer(HarnessId::Codex, failed, Some("partial"), &opts()).unwrap_err(),
+        parse(HarnessId::Codex, failed, Some("partial"), &opts()).unwrap_err(),
         "Codex reported an error: quota exceeded"
     );
 }
 
+/// `turn.completed` counts the thread so far, and its input the OpenAI way, with what the cache
+/// served or took in: the last one is the run, and the input is what is left of it.
 #[test]
-fn codex_usage_is_summed_over_its_turns() {
+fn codex_usage_is_the_threads_last_count_without_the_cached_input() {
     let stdout = concat!(
         "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}\n",
-        "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":4,\"cached_input_tokens\":2,\"output_tokens\":5}}\n",
+        "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":12,\"cached_input_tokens\":5,\"cache_write_input_tokens\":2,\"output_tokens\":6}}\n",
         "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n"
     );
-    let answer = ask::parse_answer(HarnessId::Codex, stdout, None, &opts()).unwrap();
-    assert_eq!(answer.usage.input_tokens, Some(7));
+    let answer = parse(HarnessId::Codex, stdout, None, &opts()).unwrap();
+    assert_eq!(
+        answer.usage.input_tokens,
+        Some(5),
+        "12 less 5 read, 2 written"
+    );
     assert_eq!(answer.usage.output_tokens, Some(6));
-    assert_eq!(answer.usage.cache_read_tokens, Some(2));
+    assert_eq!(answer.usage.cache_read_tokens, Some(5));
+    assert_eq!(answer.usage.cache_write_tokens, Some(2));
     assert_eq!(
         answer.usage.reasoning_tokens, None,
         "never reported: absent, not zero"
@@ -182,7 +204,7 @@ fn codex_usage_is_summed_over_its_turns() {
 
 #[test]
 fn opencode_answer_is_the_text_of_its_last_step() {
-    let answer = ask::parse_answer(
+    let answer = parse(
         HarnessId::OpenCode,
         &fixture(HarnessId::OpenCode, "reply.jsonl"),
         None,
@@ -229,7 +251,7 @@ fn opencode_keeps_to_its_own_session_and_its_last_step() {
         event("step_finish", "ses_a", "{\"tokens\":{\"input\":1}}"),
     ]
     .concat();
-    let answer = ask::parse_answer(HarnessId::OpenCode, &stdout, None, &opts()).unwrap();
+    let answer = parse(HarnessId::OpenCode, &stdout, None, &opts()).unwrap();
     assert_eq!(answer.text, "First part.\n\nSecond part.");
     assert_eq!(answer.session_id.as_deref(), Some("ses_a"));
     assert_eq!(answer.usage.input_tokens, Some(5));
@@ -239,7 +261,7 @@ fn opencode_keeps_to_its_own_session_and_its_last_step() {
 
 #[test]
 fn opencode_error_event_is_a_failure() {
-    let error = ask::parse_answer(
+    let error = parse(
         HarnessId::OpenCode,
         &fixture(HarnessId::OpenCode, "error.jsonl"),
         None,
@@ -252,14 +274,14 @@ fn opencode_error_event_is_a_failure() {
     );
     let nested = "{\"type\":\"error\",\"sessionID\":\"s\",\"error\":{\"name\":\"APIError\",\"data\":{\"message\":\"bad key\"}}}\n";
     assert_eq!(
-        ask::parse_answer(HarnessId::OpenCode, nested, None, &opts()).unwrap_err(),
+        parse(HarnessId::OpenCode, nested, None, &opts()).unwrap_err(),
         "OpenCode reported an error: bad key"
     );
 }
 
 #[test]
 fn pi_answer_is_its_last_assistant_message() {
-    let answer = ask::parse_answer(
+    let answer = parse(
         HarnessId::Pi,
         &fixture(HarnessId::Pi, "reply.jsonl"),
         None,
@@ -281,7 +303,7 @@ fn pi_answer_is_its_last_assistant_message() {
 
 #[test]
 fn pi_error_stop_is_a_failure_with_its_message() {
-    let error = ask::parse_answer(
+    let error = parse(
         HarnessId::Pi,
         &fixture(HarnessId::Pi, "error.jsonl"),
         None,
@@ -294,7 +316,7 @@ fn pi_error_stop_is_a_failure_with_its_message() {
     );
     let aborted = "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"stopReason\":\"aborted\"}}\n";
     assert_eq!(
-        ask::parse_answer(HarnessId::Pi, aborted, None, &opts()).unwrap_err(),
+        parse(HarnessId::Pi, aborted, None, &opts()).unwrap_err(),
         "Pi's run was aborted"
     );
 }
@@ -313,7 +335,7 @@ fn pi_usage_counts_every_call_and_the_text_joins_its_parts() {
         message("done", 20, 0.25),
     ]
     .concat();
-    let answer = ask::parse_answer(HarnessId::Pi, &stdout, None, &opts()).unwrap();
+    let answer = parse(HarnessId::Pi, &stdout, None, &opts()).unwrap();
     assert_eq!(answer.text, "done!");
     assert_eq!(answer.session_id.as_deref(), Some("s1"));
     assert_eq!(answer.usage.input_tokens, Some(30));
@@ -326,7 +348,7 @@ fn hermes_answer_is_read_from_its_result() {
     let mut stdout = fixture(HarnessId::Hermes, "reply.jsonl");
     // What Hermes prints besides its events is not JSON, and is skipped.
     stdout.push_str("\nSession: local-4b82\n");
-    let answer = ask::parse_answer(HarnessId::Hermes, &stdout, None, &opts()).unwrap();
+    let answer = parse(HarnessId::Hermes, &stdout, None, &opts()).unwrap();
     assert_eq!(answer.text, "MOCK-REPLY 4 messages");
     assert_eq!(
         answer.session_id.as_deref(),
@@ -343,34 +365,32 @@ fn hermes_failures_are_errors() {
     // The provider could not be reached: Hermes printed its model and no result.
     let init = "{\"type\": \"system\", \"subtype\": \"init\", \"model\": \"mock-model\"}\n";
     assert_eq!(
-        ask::parse_answer(HarnessId::Hermes, init, None, &opts()).unwrap_err(),
+        parse(HarnessId::Hermes, init, None, &opts()).unwrap_err(),
         "Hermes printed no result"
     );
     let failed =
         "{\"type\":\"result\",\"session_id\":\"s\",\"exit_code\":0,\"error\":\"rate limited\"}\n";
     assert_eq!(
-        ask::parse_answer(HarnessId::Hermes, failed, None, &opts()).unwrap_err(),
+        parse(HarnessId::Hermes, failed, None, &opts()).unwrap_err(),
         "Hermes reported an error: rate limited"
     );
     let code =
         "{\"type\":\"result\",\"session_id\":\"s\",\"exit_code\":3,\"error\":null,\"text\":\"\"}\n";
     assert_eq!(
-        ask::parse_answer(HarnessId::Hermes, code, None, &opts()).unwrap_err(),
+        parse(HarnessId::Hermes, code, None, &opts()).unwrap_err(),
         "Hermes ended the run with exit code 3"
     );
     // An empty or null error is no error.
     let fine = "{\"type\":\"text\",\"text\":\"hi\"}\n{\"type\":\"result\",\"session_id\":\"s\",\"exit_code\":0,\"error\":\"\"}\n";
     assert_eq!(
-        ask::parse_answer(HarnessId::Hermes, fine, None, &opts())
-            .unwrap()
-            .text,
+        parse(HarnessId::Hermes, fine, None, &opts()).unwrap().text,
         "hi"
     );
 }
 
 #[test]
 fn deepseek_answer_is_read_from_its_final_event() {
-    let answer = ask::parse_answer(
+    let answer = parse(
         HarnessId::DeepSeekHarness,
         &fixture(HarnessId::DeepSeekHarness, "reply.jsonl"),
         None,
@@ -388,7 +408,7 @@ fn deepseek_answer_is_read_from_its_final_event() {
 
 #[test]
 fn deepseek_failures_are_errors() {
-    let error = ask::parse_answer(
+    let error = parse(
         HarnessId::DeepSeekHarness,
         &fixture(HarnessId::DeepSeekHarness, "error.jsonl"),
         None,
@@ -401,11 +421,11 @@ fn deepseek_failures_are_errors() {
     );
     let early = "{\"type\":\"error\",\"message\":\"unknown option '--patch'\"}\n";
     assert_eq!(
-        ask::parse_answer(HarnessId::DeepSeekHarness, early, None, &opts()).unwrap_err(),
+        parse(HarnessId::DeepSeekHarness, early, None, &opts()).unwrap_err(),
         "DeepSeek Harness reported an error: unknown option '--patch'"
     );
     assert_eq!(
-        ask::parse_answer(
+        parse(
             HarnessId::DeepSeekHarness,
             "{\"type\":\"text\",\"text\":\"x\"}",
             None,
@@ -419,27 +439,27 @@ fn deepseek_failures_are_errors() {
 #[test]
 fn antigravity_answer_is_its_json_reply_in_the_conversation_asked_for() {
     let reply = "{\"conversation_id\":\"c1\",\"status\":\"SUCCESS\",\"response\":\"hello\"}";
-    let answer = ask::parse_answer(HarnessId::Antigravity, reply, None, &opts()).unwrap();
+    let answer = parse(HarnessId::Antigravity, reply, None, &opts()).unwrap();
     assert_eq!(answer.text, "hello");
     assert_eq!(answer.session_id.as_deref(), Some("c1"));
     let continued = AskOpts {
         session: Some("c1".into()),
         ..opts()
     };
-    assert!(ask::parse_answer(HarnessId::Antigravity, reply, None, &continued).is_ok());
+    assert!(parse(HarnessId::Antigravity, reply, None, &continued).is_ok());
     // agy starts a new conversation for an id it does not find: that is not the one asked for.
     let elsewhere = AskOpts {
         session: Some("c0".into()),
         ..opts()
     };
-    let error = ask::parse_answer(HarnessId::Antigravity, reply, None, &elsewhere).unwrap_err();
+    let error = parse(HarnessId::Antigravity, reply, None, &elsewhere).unwrap_err();
     assert!(error.contains("not c0"), "{error}");
     let failed = "{\"conversation_id\":\"c1\",\"status\":\"ERROR\",\"response\":\"quota\"}";
     assert_eq!(
-        ask::parse_answer(HarnessId::Antigravity, failed, None, &opts()).unwrap_err(),
+        parse(HarnessId::Antigravity, failed, None, &opts()).unwrap_err(),
         "agy answered with status ERROR: quota"
     );
-    assert!(ask::parse_answer(HarnessId::Antigravity, "plain words", None, &opts()).is_err());
+    assert!(parse(HarnessId::Antigravity, "plain words", None, &opts()).is_err());
 }
 
 // ------------------------------------------------------------------------------ building commands
@@ -464,6 +484,8 @@ fn claude_code_command_reads_the_prompt_on_stdin() {
         command(HarnessId::ClaudeCode, &all, &dir).args,
         strings(&[
             "-p",
+            // The tools of MCP servers go too: only `--mcp-config`'s would load, and none is given.
+            "--strict-mcp-config",
             // First: `--tools` takes several values, and would swallow an option after it.
             "--tools",
             "",
@@ -595,7 +617,7 @@ fn opencode_command_names_a_model_with_its_provider_and_variant() {
         session: Some("ses_1".into()),
         ephemeral: true,
         no_tools: true,
-        extra_args: strings(&["--agent", "plan"]),
+        extra_args: strings(&["--title", "probe"]),
         ..opts()
     };
     let built = command(HarnessId::OpenCode, &all, &dir);
@@ -611,16 +633,24 @@ fn opencode_command_names_a_model_with_its_provider_and_variant() {
             "--fork",
             "-m",
             "anthropic/claude-haiku-5-5#high",
+            // The agent of mukade's that may use no tool, before what the caller added.
             "--agent",
-            "plan",
+            "mukade-no-tools",
+            "--title",
+            "probe",
         ])
     );
+    let (name, config) = &built.env[0];
     assert_eq!(
-        built.env,
-        [(
-            "OPENCODE_CONFIG_CONTENT".to_string(),
-            "{\"permission\":{\"*\":\"deny\"}}".to_string()
-        )]
+        (built.env.len(), name.as_str()),
+        (1, "OPENCODE_CONFIG_CONTENT")
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(config).unwrap(),
+        serde_json::json!({
+            "permission": {"*": "deny"},
+            "agent": {"mukade-no-tools": {"mode": "primary", "permission": {"*": "deny"}}}
+        })
     );
     // A model that names its own variant takes no effort; a provider or an effort needs a model.
     let variant = AskOpts {
@@ -676,14 +706,6 @@ fn pi_command_chooses_a_model_thinking_and_no_session() {
             "--no-session",
             "--verbose",
         ])
-    );
-    let continued = AskOpts {
-        session: Some("01a25647".into()),
-        ..opts()
-    };
-    assert_eq!(
-        command(HarnessId::Pi, &continued, &dir).args,
-        strings(&["-p", "--mode", "json", "--session", "01a25647"])
     );
     let provider = AskOpts {
         provider: Some("mock".into()),
@@ -1123,6 +1145,366 @@ fn malformed_options_are_refused_before_anything_starts() {
 /// Runs against fake launchers that record what they were given. Shell scripts: the Windows
 /// launchers (`.cmd`) cannot read stdin intact, which is why the real harnesses' own binaries are
 /// what the live record proves there.
+/// Claude Code lists every model that worked in `modelUsage`: a side model (a small one for a
+/// background step) can come first, and can read more input; the answer's model wrote the most.
+#[test]
+fn claude_code_reports_the_model_that_wrote_the_most() {
+    let stdout =
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"hi","session_id":"s",
+        "modelUsage":{"claude-haiku-5-5":{"inputTokens":900,"outputTokens":20},
+                      "claude-opus-5-5":{"inputTokens":40,"outputTokens":300}}}"#
+            .replace('\n', "");
+    let answer = parse(HarnessId::ClaudeCode, &stdout, None, &opts()).unwrap();
+    assert_eq!(answer.model.as_deref(), Some("claude-opus-5-5"));
+}
+
+/// Resuming a session, Claude Code restores what the session had counted: `total_cost_usd` and
+/// `modelUsage` are the session's (seen live: 0.00014, 0.00028, 0.00042 over three runs of one
+/// call each), `usage` the run's. The cost is left out, and the model named only when the session
+/// knew one.
+#[test]
+fn a_continued_claude_code_session_reports_no_cost_of_the_whole_session() {
+    let result = |models: &str| {
+        format!(
+            r#"{{"type":"result","subtype":"success","is_error":false,"result":"hi","session_id":"s","total_cost_usd":0.00042,"usage":{{"input_tokens":10,"output_tokens":5}},"modelUsage":{{{models}}}}}"#
+        )
+    };
+    let one = result(r#""claude-opus-5-5":{"inputTokens":30,"outputTokens":15,"costUSD":0.00042}"#);
+    let two = result(
+        r#""claude-opus-5-5":{"inputTokens":30,"outputTokens":900},"claude-haiku-5-5":{"inputTokens":10,"outputTokens":5}"#,
+    );
+    let continued = AskOpts {
+        session: Some("s".into()),
+        ..opts()
+    };
+    let fresh = parse(HarnessId::ClaudeCode, &one, None, &opts()).unwrap();
+    assert_eq!(fresh.usage.cost_usd, Some(0.00042));
+    let answer = parse(HarnessId::ClaudeCode, &one, None, &continued).unwrap();
+    assert_eq!(answer.usage.cost_usd, None);
+    assert_eq!(
+        (answer.usage.input_tokens, answer.usage.output_tokens),
+        (Some(10), Some(5))
+    );
+    assert_eq!(answer.model.as_deref(), Some("claude-opus-5-5"));
+    // Two models over the session: which answered this run is not said.
+    let answer = parse(HarnessId::ClaudeCode, &two, None, &continued).unwrap();
+    assert_eq!(answer.model, None);
+}
+
+/// Pi is given the session's file, never its id: from another project folder Pi would ask on
+/// stdin whether to fork it, and read the prompt as the answer. A relative path is this process's,
+/// made absolute: Pi runs in its own folder.
+#[test]
+fn pi_continuation_names_the_session_file_absolutely_kept_or_not() {
+    let dir = scratch("ask-pi-session-file");
+    let id = support::stage_fixture(HarnessId::Pi, &dir);
+    let roots = support::roots(&dir);
+    let run = dir.join("run");
+    let kept = AskOpts {
+        session: Some(id.clone()),
+        ..opts()
+    };
+    let built = ask::ask_command(HarnessId::Pi, "q", &kept, &roots, &run).unwrap();
+    let at = built
+        .args
+        .iter()
+        .position(|arg| arg == "--session")
+        .unwrap();
+    let file = PathBuf::from(&built.args[at + 1]);
+    assert!(file.is_absolute() && file.is_file(), "{}", file.display());
+    assert!(file.starts_with(dir.join("home")), "{}", file.display());
+    assert!(
+        !built
+            .args
+            .iter()
+            .any(|arg| arg == "--fork" || arg == "--no-session"),
+        "{:?}",
+        built.args
+    );
+    if let Ok(relative) = file.strip_prefix(std::env::current_dir().unwrap()) {
+        for (ephemeral, flag) in [(false, "--session"), (true, "--fork")] {
+            let by_path = AskOpts {
+                session: Some(relative.display().to_string()),
+                ephemeral,
+                cwd: Some(dir.clone()),
+                ..opts()
+            };
+            let built =
+                ask::ask_command(HarnessId::Pi, "q", &by_path, &StoreRoots::default(), &run)
+                    .unwrap();
+            let at = built.args.iter().position(|arg| arg == flag).unwrap();
+            assert_eq!(PathBuf::from(&built.args[at + 1]), file, "{flag}");
+        }
+    }
+    for ephemeral in [false, true] {
+        let missing = AskOpts {
+            session: Some("no-such-session".into()),
+            ephemeral,
+            ..opts()
+        };
+        let error = ask::ask_command(HarnessId::Pi, "q", &missing, &roots, &run).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Invalid, "ephemeral: {ephemeral}");
+    }
+}
+
+/// An ephemeral OpenCode run deletes the session it made; an argument that would have it continue
+/// one of the store's is refused, so that one is never deleted. Kept, the run may.
+#[test]
+fn opencode_ephemeral_run_refuses_an_argument_that_picks_a_stored_session() {
+    let dir = scratch("ask-opencode-picks");
+    let picks: [&[&str]; 6] = [
+        &["-c"],
+        &["--continue"],
+        &["-s", "ses_1"],
+        &["--session", "ses_1"],
+        &["--session=ses_1"],
+        &["-s=ses_1"],
+    ];
+    for picked in picks {
+        let ephemeral = AskOpts {
+            ephemeral: true,
+            extra_args: strings(picked),
+            ..opts()
+        };
+        let error = refusal(HarnessId::OpenCode, &ephemeral);
+        assert_eq!(error.kind, ErrorKind::Invalid, "{picked:?}");
+        assert!(error.message.contains("--session"), "{}", error.message);
+        let kept = AskOpts {
+            extra_args: strings(picked),
+            ..opts()
+        };
+        command(HarnessId::OpenCode, &kept, &dir);
+    }
+}
+
+#[test]
+fn opencode_without_tools_refuses_an_agent_of_the_callers() {
+    for agent in [&["--agent", "build"][..], &["--agent=build"]] {
+        let no_tools = AskOpts {
+            no_tools: true,
+            extra_args: strings(agent),
+            ..opts()
+        };
+        let error = refusal(HarnessId::OpenCode, &no_tools);
+        assert_eq!(error.kind, ErrorKind::Invalid, "{agent:?}");
+    }
+}
+
+/// OpenCode's store with these sessions: `(id, directory, made at, fork of)`.
+fn opencode_store(db: &Path, sessions: &[(&str, &str, i64, Option<&str>)]) {
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    let store = rusqlite::Connection::open(db).unwrap();
+    store
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, directory TEXT NOT NULL, \
+             time_created INTEGER NOT NULL, parent_id TEXT, fork_session_id TEXT, \
+             fork_boundary TEXT)",
+        )
+        .unwrap();
+    for (id, directory, made, fork) in sessions {
+        store
+            .execute(
+                "INSERT INTO session_v2 (id, directory, time_created, fork_session_id) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![id, directory, made, fork],
+            )
+            .unwrap();
+    }
+}
+
+/// `run --session` makes the session when the store has none by that id: a mistyped id is refused
+/// instead of answered in a new conversation. A store mukade cannot read refuses nothing.
+#[test]
+fn opencode_continuation_of_a_session_the_store_lacks_is_refused() {
+    let dir = scratch("ask-opencode-missing");
+    let roots = no_stores(&dir);
+    let db = roots.opencode_db.clone().unwrap();
+    opencode_store(&db, &[("ses_kept", "/w", 1, None)]);
+    // OpenCode leaves the database of another channel beside it: its sessions count too.
+    opencode_store(
+        &db.with_file_name("opencode-beta.db"),
+        &[("ses_beta", "/w", 1, None)],
+    );
+    let asking = |session: &str, ephemeral: bool, roots: &StoreRoots| {
+        let opts = AskOpts {
+            session: Some(session.into()),
+            ephemeral,
+            ..opts()
+        };
+        ask::ask_command(HarnessId::OpenCode, "q", &opts, roots, &dir)
+    };
+    let error = asking("ses_typo", false, &roots).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Invalid);
+    assert!(
+        error.message.contains("no OpenCode session ses_typo"),
+        "{}",
+        error.message
+    );
+    assert!(asking("ses_kept", false, &roots).is_ok());
+    assert!(asking("ses_beta", false, &roots).is_ok());
+    // A fork of a missing session fails in OpenCode itself, before it makes anything.
+    assert!(asking("ses_typo", true, &roots).is_ok());
+    assert!(asking("ses_typo", false, &no_stores(&dir.join("elsewhere"))).is_ok());
+}
+
+/// agy keeps its conversations in its own store, and no variable moves it: a store named
+/// elsewhere is refused rather than passed over.
+#[test]
+fn antigravity_refuses_a_store_it_cannot_be_pointed_at() {
+    let dir = scratch("ask-agy-store");
+    let elsewhere = StoreRoots {
+        agy_home: Some(dir.join("agy")),
+        ..StoreRoots::default()
+    };
+    let error =
+        ask::ask_command(HarnessId::Antigravity, "q", &opts(), &elsewhere, &dir).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(
+        error.message.contains("no variable moves it"),
+        "{}",
+        error.message
+    );
+    if let Some(own) = mukade::catalog::store_default(HarnessId::Antigravity) {
+        let named = StoreRoots {
+            agy_home: Some(own),
+            ..StoreRoots::default()
+        };
+        assert!(ask::ask_command(HarnessId::Antigravity, "q", &opts(), &named, &dir).is_ok());
+    }
+}
+
+/// A rollout of thread `id` under `codex_home`, with these `token_count` lines.
+fn codex_rollout(codex_home: &Path, id: &str, counts: &[&str]) {
+    let folder = codex_home
+        .join("sessions")
+        .join("2026")
+        .join("12")
+        .join("08");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut lines = vec![format!(
+        "{{\"timestamp\":\"2026-12-08T10:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"timestamp\":\"2026-12-08T10:00:00.000Z\",\"cwd\":\"/w\",\"originator\":\"codex_exec\",\"cli_version\":\"0.172.0\"}}}}"
+    )];
+    lines.extend(counts.iter().map(|count| {
+        format!(
+            "{{\"timestamp\":\"2026-12-08T10:00:01.000Z\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":{count}}}}}"
+        )
+    }));
+    std::fs::write(
+        folder.join(format!("rollout-2026-12-08T10-00-00-{id}.jsonl")),
+        lines.join("\n") + "\n",
+    )
+    .unwrap();
+}
+
+/// Codex counts the whole thread in `turn.completed`, a fork's too: what the thread had counted
+/// before the run is taken off, and a thread mukade cannot read reports no count rather than the
+/// thread's.
+#[test]
+fn a_continued_codex_thread_counts_only_the_run() {
+    let dir = scratch("ask-codex-counted");
+    let roots = no_stores(&dir);
+    let id = "01a25647-3c81-7461-9a55-9ffea5444703";
+    codex_rollout(
+        roots.codex_home.as_deref().unwrap(),
+        id,
+        &[
+            r#"{"total_token_usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5}}"#,
+            "null",
+            r#"{"total_token_usage":{"input_tokens":30,"cached_input_tokens":8,"output_tokens":9,"reasoning_output_tokens":2}}"#,
+        ],
+    );
+    let before = ask::Usage {
+        input_tokens: Some(22),
+        output_tokens: Some(9),
+        cache_read_tokens: Some(8),
+        reasoning_tokens: Some(2),
+        ..ask::Usage::default()
+    };
+    let stdout = concat!(
+        "{\"type\":\"thread.started\",\"thread_id\":\"01a25647-3c81-7461-9a55-9ffea5444703\"}\n",
+        "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n",
+        "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":45,\"cached_input_tokens\":16,\"output_tokens\":14,\"reasoning_output_tokens\":2}}\n"
+    );
+    for ephemeral in [false, true] {
+        let continued = AskOpts {
+            session: Some(id.into()),
+            ephemeral,
+            ..opts()
+        };
+        let built = ask::ask_command(HarnessId::Codex, "q", &continued, &roots, &dir).unwrap();
+        assert_eq!(
+            built.counted,
+            ask::Counted::Since(before.clone()),
+            "ephemeral: {ephemeral}"
+        );
+        let answer = ask::parse_answer(HarnessId::Codex, &built, stdout, None, &continued).unwrap();
+        assert_eq!(
+            answer.usage,
+            ask::Usage {
+                input_tokens: Some(7),
+                output_tokens: Some(5),
+                cache_read_tokens: Some(8),
+                reasoning_tokens: Some(0),
+                ..ask::Usage::default()
+            }
+        );
+    }
+    let lost = AskOpts {
+        session: Some("no-such-thread".into()),
+        ..opts()
+    };
+    let built = ask::ask_command(HarnessId::Codex, "q", &lost, &roots, &dir).unwrap();
+    assert_eq!(built.counted, ask::Counted::Unknown);
+    let answer = ask::parse_answer(HarnessId::Codex, &built, stdout, None, &lost).unwrap();
+    assert!(answer.usage.is_empty(), "{:?}", answer.usage);
+    assert_eq!(
+        command(HarnessId::Codex, &opts(), &dir).counted,
+        ask::Counted::Run
+    );
+}
+
+/// Hermes's `result.tokens` counts the whole session it resumed: what `state.db` held before the
+/// run is taken off.
+#[test]
+fn a_resumed_hermes_session_counts_only_the_run() {
+    let dir = scratch("ask-hermes-counted");
+    let roots = no_stores(&dir);
+    let home = roots.hermes_home.clone().unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let db = rusqlite::Connection::open(home.join("state.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE sessions (id TEXT PRIMARY KEY, input_tokens INTEGER DEFAULT 0, \
+         output_tokens INTEGER DEFAULT 0, cache_read_tokens INTEGER DEFAULT 0, \
+         cache_write_tokens INTEGER DEFAULT 0); \
+         INSERT INTO sessions VALUES ('local-1', 10, 5, 0, 0);",
+    )
+    .unwrap();
+    let resumed = AskOpts {
+        session: Some("local-1".into()),
+        ..opts()
+    };
+    let built = ask::ask_command(HarnessId::Hermes, "q", &resumed, &roots, &dir).unwrap();
+    // The live fixture: a resumed session that had counted 10 and 5, one more call of 10 and 5.
+    let answer = ask::parse_answer(
+        HarnessId::Hermes,
+        &built,
+        &fixture(HarnessId::Hermes, "reply.jsonl"),
+        None,
+        &resumed,
+    )
+    .unwrap();
+    assert_eq!(
+        (answer.usage.input_tokens, answer.usage.output_tokens),
+        (Some(10), Some(5))
+    );
+    let lost = AskOpts {
+        session: Some("local-2".into()),
+        ..opts()
+    };
+    let built = ask::ask_command(HarnessId::Hermes, "q", &lost, &roots, &dir).unwrap();
+    assert_eq!(built.counted, ask::Counted::Unknown);
+}
+
 #[cfg(unix)]
 mod run {
     use super::*;
@@ -1307,16 +1689,21 @@ mod run {
         let _one = RUNS.lock().unwrap_or_else(|e| e.into_inner());
         let dir = scratch("ask-run-reported");
         let exe = fake(&dir, "pi", &answering(&dir, HarnessId::Pi, "reply.jsonl"));
+        // Asked for one model; the fixture reports another: each field keeps its own.
         let opts = AskOpts {
-            model: Some("mock-model".into()),
-            provider: Some("mock".into()),
+            model: Some("mock-two".into()),
+            provider: Some("other".into()),
             ..with_exe(&exe)
         };
         let reply = ask_with(HarnessId::Pi, "hi", &opts).unwrap();
-        assert_eq!(reply.model.as_deref(), Some("mock-model"));
-        assert_eq!(reply.provider.as_deref(), Some("mock"));
+        assert_eq!(reply.model.as_deref(), Some("mock-two"));
+        assert_eq!(reply.provider.as_deref(), Some("other"));
         assert_eq!(reply.reported_model.as_deref(), Some("mock-model"));
         assert_eq!(reply.reported_provider.as_deref(), Some("mock"));
+        // Asked for none: the harness's default, which it reports.
+        let default = ask_with(HarnessId::Pi, "hi", &with_exe(&exe)).unwrap();
+        assert_eq!((default.model, default.provider), (None, None));
+        assert_eq!(default.reported_model.as_deref(), Some("mock-model"));
         let json = serde_json::to_value(&reply).unwrap();
         assert_eq!(json["harness"], "pi");
         assert_eq!(json["usage"]["input_tokens"], 10);
@@ -1375,10 +1762,15 @@ mod run {
             work.canonicalize().unwrap()
         );
         let env = recorded(&dir, "env", 1);
-        assert!(
-            env.lines()
-                .any(|line| line == "OPENCODE_CONFIG_CONTENT={\"permission\":{\"*\":\"deny\"}}"),
-            "{env}"
+        let config = env
+            .lines()
+            .find_map(|line| line.strip_prefix("OPENCODE_CONFIG_CONTENT="))
+            .unwrap_or_else(|| panic!("{env}"));
+        let config: serde_json::Value = serde_json::from_str(config).unwrap();
+        assert_eq!(config["permission"], serde_json::json!({"*": "deny"}));
+        assert_eq!(
+            config["agent"]["mukade-no-tools"]["permission"],
+            serde_json::json!({"*": "deny"})
         );
         assert!(
             env.lines().any(|line| line
@@ -1449,7 +1841,8 @@ mod run {
                 error_file.display()
             ),
         );
-        let error = ask_with(HarnessId::OpenCode, "hi", &with_exe(&exe)).unwrap_err();
+        let error =
+            ask_with(HarnessId::OpenCode, "SECRET-PROMPT-1234", &with_exe(&exe)).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Failed);
         assert_eq!(error.exit_code(), 4);
         assert!(
@@ -1472,8 +1865,9 @@ mod run {
             error.message
         );
         assert!(
-            !error.message.contains("hi\n"),
-            "the prompt is not repeated"
+            !error.message.contains("SECRET-PROMPT-1234"),
+            "the prompt is not repeated: {}",
+            error.message
         );
 
         let silent = fake(
@@ -1571,6 +1965,8 @@ mod run {
 
     #[test]
     fn a_harness_that_is_not_there_is_a_spawn_error() {
+        // It makes a run folder too, which the other runs' checks would see.
+        let _one = RUNS.lock().unwrap_or_else(|e| e.into_inner());
         let dir = scratch("ask-run-missing");
         let opts = AskOpts {
             exe: Some(dir.join("no-such-harness").display().to_string()),
@@ -1692,6 +2088,223 @@ mod run {
                 .contains("session delete ses_left --standalone"),
             "{error}"
         );
+    }
+
+    fn ask_in_store(
+        harness: HarnessId,
+        roots: &StoreRoots,
+        opts: &AskOpts,
+    ) -> Result<AskReply, ask::AskError> {
+        ask::ask(harness, "hi", roots, opts)
+    }
+
+    /// A day from now, in milliseconds, as OpenCode records a session's making.
+    fn later() -> i64 {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        i64::try_from(now.as_millis()).unwrap() + 24 * 60 * 60 * 1000
+    }
+
+    /// An error OpenCode prints before it names a session: `sessionID` is "".
+    const UNNAMED_ERROR: &str =
+        "{\"type\":\"error\",\"sessionID\":\"\",\"error\":{\"message\":\"down\"}}\n";
+
+    #[test]
+    fn opencode_run_that_names_no_session_points_at_what_it_made_and_deletes_nothing() {
+        let _one = RUNS.lock().unwrap_or_else(|e| e.into_inner());
+        let unnamed =
+            |dir: &Path, sessions: &[(&str, &str, i64, Option<&str>)], from: Option<&str>| {
+                let work = dir.join("w");
+                std::fs::create_dir_all(&work).unwrap();
+                let roots = no_stores(dir);
+                if !sessions.is_empty() {
+                    let at = work.to_string_lossy().into_owned();
+                    let sessions: Vec<_> = sessions
+                        .iter()
+                        .map(|&(id, folder, made, fork)| {
+                            (
+                                id,
+                                if folder == "WORK" {
+                                    at.as_str()
+                                } else {
+                                    folder
+                                },
+                                made,
+                                fork,
+                            )
+                        })
+                        .collect();
+                    opencode_store(roots.opencode_db.as_deref().unwrap(), &sessions);
+                }
+                let exe = opencode(dir, UNNAMED_ERROR, 0);
+                let opts = AskOpts {
+                    ephemeral: true,
+                    session: from.map(str::to_owned),
+                    cwd: Some(work),
+                    ..with_exe(&exe)
+                };
+                let error = ask_in_store(HarnessId::OpenCode, &roots, &opts).unwrap_err();
+                assert_eq!(calls(dir), 1, "nothing named, nothing deleted");
+                error
+            };
+
+        // The one session made in the run's folder since it started: named, not deleted (another
+        // run there may have made it).
+        let dir = scratch("ask-run-oc-unnamed-one");
+        let error = unnamed(
+            &dir,
+            &[
+                ("ses_before", "WORK", 1, None),
+                ("ses_made", "WORK", later(), None),
+                ("ses_away", "/elsewhere", later(), None),
+            ],
+            None,
+        );
+        assert_eq!(error.exit_code(), 5);
+        let leftover = error.leftover.expect("a leftover");
+        assert!(
+            leftover.ends_with("session delete ses_made --standalone"),
+            "{leftover}"
+        );
+
+        // Two such sessions: the list to choose from.
+        let dir = scratch("ask-run-oc-unnamed-two");
+        let error = unnamed(
+            &dir,
+            &[
+                ("ses_made", "WORK", later(), None),
+                ("ses_made_too", "WORK", later(), None),
+            ],
+            None,
+        );
+        let leftover = error.leftover.expect("a leftover");
+        assert!(
+            leftover.ends_with("session list --standalone"),
+            "{leftover}"
+        );
+
+        // A continuation: the fork of the session asked for, wherever it was made.
+        let dir = scratch("ask-run-oc-unnamed-fork");
+        let error = unnamed(
+            &dir,
+            &[
+                ("ses_src", "WORK", 1, None),
+                ("ses_fork", "/x", later(), Some("ses_src")),
+                ("ses_other", "/x", later(), Some("ses_elsewhere")),
+            ],
+            Some("ses_src"),
+        );
+        let leftover = error.leftover.expect("a leftover");
+        assert!(
+            leftover.ends_with("session delete ses_fork --standalone"),
+            "{leftover}"
+        );
+
+        // Nothing made since the run started, or no store to look in: nothing left.
+        for (name, sessions) in [
+            (
+                "ask-run-oc-unnamed-none",
+                &[("ses_before", "WORK", 1, None)][..],
+            ),
+            ("ask-run-oc-unnamed-nostore", &[]),
+        ] {
+            let error = unnamed(&scratch(name), sessions, None);
+            assert_eq!((error.exit_code(), error.leftover), (4, None), "{name}");
+        }
+    }
+
+    #[test]
+    fn opencode_ephemeral_run_never_deletes_a_session_the_store_held_before() {
+        let _one = RUNS.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = scratch("ask-run-oc-held");
+        let roots = no_stores(&dir);
+        opencode_store(
+            roots.opencode_db.as_deref().unwrap(),
+            &[
+                ("ses_held", "/w", 1, None),
+                ("ses_new", "/w", later(), None),
+            ],
+        );
+        let exe = opencode(&dir, &events("ses_held"), 0);
+        let opts = AskOpts {
+            ephemeral: true,
+            ..with_exe(&exe)
+        };
+        let reply = ask_in_store(HarnessId::OpenCode, &roots, &opts).unwrap();
+        assert_eq!((reply.leftover, calls(&dir)), (None, 1));
+
+        // A session made during the run goes.
+        let made = dir.join("made");
+        let exe = opencode(&made, &events("ses_new"), 0);
+        let opts = AskOpts {
+            ephemeral: true,
+            ..with_exe(&exe)
+        };
+        ask_in_store(HarnessId::OpenCode, &roots, &opts).unwrap();
+        assert_eq!(
+            args(&made, 2),
+            strings(&["session", "delete", "ses_new", "--standalone"])
+        );
+    }
+
+    #[test]
+    fn a_continued_codex_run_reports_what_the_run_used() {
+        let _one = RUNS.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = scratch("ask-run-codex-counted");
+        let roots = no_stores(&dir);
+        let id = "01a25647-3c81-7461-9a55-9ffea5444704";
+        codex_rollout(
+            roots.codex_home.as_deref().unwrap(),
+            id,
+            &[
+                r#"{"total_token_usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":20}}"#,
+            ],
+        );
+        let printed = dir.join("printed.jsonl");
+        std::fs::write(
+            &printed,
+            format!(
+                "{{\"type\":\"thread.started\",\"thread_id\":\"{id}\"}}\n\
+                 {{\"type\":\"turn.completed\",\"usage\":{{\"input_tokens\":250,\"cached_input_tokens\":150,\"output_tokens\":35}}}}\n"
+            ),
+        )
+        .unwrap();
+        let exe = fake(
+            &dir,
+            "codex",
+            &format!(
+                "cat > /dev/null\ncat '{}'\nprev=\nfor a in \"$@\"; do if [ \"$prev\" = -o ]; then printf 'next' > \"$a\"; fi; prev=$a; done",
+                printed.display()
+            ),
+        );
+        let opts = AskOpts {
+            session: Some(id.into()),
+            ..with_exe(&exe)
+        };
+        let reply = ask_in_store(HarnessId::Codex, &roots, &opts).unwrap();
+        assert_eq!(reply.text, "next");
+        assert_eq!(reply.session_id.as_deref(), Some(id));
+        let usage = reply.usage.expect("counted");
+        assert_eq!(
+            (
+                usage.input_tokens,
+                usage.cache_read_tokens,
+                usage.output_tokens
+            ),
+            (Some(60), Some(90), Some(15))
+        );
+    }
+
+    #[test]
+    fn a_run_that_gives_up_without_an_answer_says_what_it_printed() {
+        let _one = RUNS.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = scratch("ask-run-aborted");
+        let exe = fake(&dir, "pi", "cat > /dev/null\necho 'Aborted.' >&2");
+        let error = ask_with(HarnessId::Pi, "hi", &with_exe(&exe)).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Answer);
+        assert_eq!(error.exit_code(), 4);
+        assert!(error.message.ends_with("(Aborted.)"), "{}", error.message);
     }
 
     #[test]

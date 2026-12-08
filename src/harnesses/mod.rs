@@ -275,13 +275,15 @@ pub trait Harness: Send + Sync {
     }
 
     /// What an ask leaves in this harness's store that `opts` said to keep out of it, cleaned up
-    /// once the run has finished, whatever came of it. The command that removes what could not be.
+    /// once the run has finished, whatever came of it. `started` is when the harness was started:
+    /// what the store held before is never the run's. The command that removes what could not be.
     fn after_ask(
         &self,
         _command: &AskCommand,
         _opts: &AskOpts,
         _roots: &StoreRoots,
         _stdout: &str,
+        _started: std::time::SystemTime,
     ) -> Option<String> {
         None
     }

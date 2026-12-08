@@ -253,8 +253,15 @@ impl Harness for ClaudeCode {
             ));
         }
         let mut args = vec!["-p".to_string()];
+        // `--tools ""` takes the built-in tools away; the tools of MCP servers (the user's, a
+        // project's, a plugin's) go with `--strict-mcp-config` and no `--mcp-config`. Before
+        // `--tools`, which takes every word after it.
         if opts.no_tools {
-            args.extend(["--tools".into(), String::new()]);
+            args.extend([
+                "--strict-mcp-config".into(),
+                "--tools".into(),
+                String::new(),
+            ]);
         }
         args.extend(["--output-format".into(), "json".into()]);
         if let Some(model) = &opts.model {
@@ -278,6 +285,7 @@ impl Harness for ClaudeCode {
             env: Vec::new(),
             output_file: None,
             files: Vec::new(),
+            counted: ask::Counted::Run,
         })
     }
 
@@ -287,7 +295,7 @@ impl Harness for ClaudeCode {
         &self,
         stdout: &str,
         _output_file: Option<&str>,
-        _opts: &AskOpts,
+        opts: &AskOpts,
     ) -> Result<Answer, String> {
         let result = stdout
             .lines()
@@ -326,10 +334,16 @@ impl Harness for ClaudeCode {
         }
         let usage = result.get("usage");
         let field = |name: &str| ask::count(usage.and_then(|usage| usage.get(name)));
-        let model = result
-            .get("modelUsage")
-            .and_then(Value::as_object)
+        // `usage` is the run's; `total_cost_usd` and `modelUsage` count the whole session when
+        // Claude Code resumes one (it restores them, seen live on 2.1.332): for a continued session
+        // the cost is left out, and the model is named only when the session has known one.
+        let continued = opts.session.is_some();
+        let models = result.get("modelUsage").and_then(Value::as_object);
+        let model = models
+            .filter(|models| !continued || models.len() == 1)
             .and_then(|models| {
+                // A side model (a small one for a background step) can read more; the answer's
+                // model wrote the most.
                 models
                     .iter()
                     .max_by_key(|(_, counts)| {
@@ -349,10 +363,11 @@ impl Harness for ClaudeCode {
                 input_tokens: field("input_tokens"),
                 output_tokens: field("output_tokens"),
                 cache_read_tokens: field("cache_read_input_tokens"),
+                cache_write_tokens: field("cache_creation_input_tokens"),
                 reasoning_tokens: ask::count(
                     usage.and_then(|usage| usage.pointer("/output_tokens_details/thinking_tokens")),
                 ),
-                cost_usd: ask::cost(result.get("total_cost_usd")),
+                cost_usd: ask::cost(result.get("total_cost_usd")).filter(|_| !continued),
             },
         })
     }

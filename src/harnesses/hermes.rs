@@ -18,6 +18,41 @@ const NO_SUMMARY: &str = "--compaction summary is not available from a Hermes Ag
 
 pub(super) struct Hermes;
 
+/// What session `session` had counted so far, as Hermes keeps it in `state.db` (the counts its
+/// `result.tokens` goes on from when the session is resumed). `None` when the row cannot be read.
+fn session_usage(session: &str, roots: &StoreRoots) -> Option<ask::Usage> {
+    let home = roots
+        .hermes_home
+        .clone()
+        .or_else(|| crate::catalog::store_default(HarnessId::Hermes))?;
+    let db = rusqlite::Connection::open_with_flags(
+        home.join("state.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    db.busy_timeout(std::time::Duration::from_secs(2)).ok()?;
+    db.query_row(
+        "SELECT input_tokens, output_tokens, cache_read_tokens, cache_write_tokens \
+         FROM sessions WHERE id = ?1",
+        [session],
+        |row| {
+            let count = |at: usize| -> rusqlite::Result<Option<u64>> {
+                Ok(row
+                    .get::<_, Option<i64>>(at)?
+                    .and_then(|count| u64::try_from(count).ok()))
+            };
+            Ok(ask::Usage {
+                input_tokens: count(0)?,
+                output_tokens: count(1)?,
+                cache_read_tokens: count(2)?,
+                cache_write_tokens: count(3)?,
+                ..ask::Usage::default()
+            })
+        },
+    )
+    .ok()
+}
+
 impl Harness for Hermes {
     fn id(&self) -> HarnessId {
         HarnessId::Hermes
@@ -111,7 +146,7 @@ impl Harness for Hermes {
         &self,
         prompt: &str,
         opts: &AskOpts,
-        _roots: &StoreRoots,
+        roots: &StoreRoots,
         _scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         if opts.ephemeral {
@@ -149,6 +184,14 @@ impl Harness for Hermes {
             args.extend(["--resume".into(), session.clone()]);
         }
         args.extend(opts.extra_args.iter().cloned());
+        // A resumed session's `result.tokens` counts the whole session: what it counted before
+        // the run is taken off.
+        let counted = match &opts.session {
+            None => ask::Counted::Run,
+            Some(session) => {
+                session_usage(session, roots).map_or(ask::Counted::Unknown, ask::Counted::Since)
+            }
+        };
         Ok(AskCommand {
             program: ask::program(HarnessId::Hermes, opts),
             args,
@@ -156,6 +199,7 @@ impl Harness for Hermes {
             env: Vec::new(),
             output_file: None,
             files: Vec::new(),
+            counted,
         })
     }
 
@@ -211,6 +255,7 @@ impl Harness for Hermes {
             input_tokens: field("input"),
             output_tokens: field("output"),
             cache_read_tokens: field("cache_read"),
+            cache_write_tokens: field("cache_write"),
             reasoning_tokens: None,
             cost_usd: None,
         };

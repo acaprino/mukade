@@ -9,6 +9,7 @@ use crate::model::HarnessId;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -264,10 +265,52 @@ const DRAIN_AFTER_EXIT: Duration = Duration::from_secs(1);
 /// What a harness command did within its deadline.
 #[derive(Debug)]
 pub struct Finished {
-    /// `None` when the deadline passed and the command was stopped.
+    /// `None` when the command was stopped: the deadline passed, or this process was asked to
+    /// stop ([`Finished::stopped`]).
     pub status: Option<std::process::ExitStatus>,
+    /// Whether the command was stopped because this process was asked to stop
+    /// ([`stop_on_signals`]), not because its deadline passed.
+    pub stopped: bool,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+}
+
+/// Set once this process has been asked to stop (see [`stop_on_signals`]).
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process has been asked to stop: a run started with [`run_stoppable`] is then
+/// stopped with everything it started.
+pub fn stop_requested() -> bool {
+    STOP.load(Ordering::SeqCst)
+}
+
+/// Make SIGINT, SIGTERM and SIGHUP ask this process to stop instead of ending it: the run under
+/// way with [`run_stoppable`] is stopped with everything it started, and the caller cleans up after
+/// it and exits. A second signal ends the process at once. A program that runs `mukade ask` and
+/// stops it at its own deadline thus stops the harness too, not only mukade. Nothing on Windows,
+/// where Ctrl-C reaches every process of the console, the harness included.
+pub fn stop_on_signals() {
+    #[cfg(unix)]
+    {
+        extern "C" fn on_signal(signal: libc::c_int) {
+            if STOP.swap(true, Ordering::SeqCst) {
+                // Asked twice: the signal's own action, now. Both calls are async-signal-safe.
+                unsafe {
+                    libc::signal(signal, libc::SIG_DFL);
+                    libc::raise(signal);
+                }
+            }
+        }
+        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            // The store of an atomic is all the handler does: it is async-signal-safe.
+            unsafe {
+                libc::signal(
+                    signal,
+                    on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+                );
+            }
+        }
+    }
 }
 
 /// Run a command with stdin closed, its output collected, and a deadline. Past the deadline the
@@ -290,6 +333,28 @@ pub fn run_with_input(
     input: Option<&[u8]>,
     timeout: Duration,
 ) -> std::io::Result<Finished> {
+    run(command, input, timeout, false)
+}
+
+/// [`run_with_input`] for the run a person or a program may stop by signalling mukade
+/// ([`stop_on_signals`]): once this process is asked to stop, the command is stopped with
+/// everything it started, and [`Finished::stopped`] says so. The commands that clean up after it
+/// run with [`run_within`], which a stop does not cut short.
+pub fn run_stoppable(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    timeout: Duration,
+) -> std::io::Result<Finished> {
+    run(command, input, timeout, true)
+}
+
+fn run(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    timeout: Duration,
+    stoppable: bool,
+) -> std::io::Result<Finished> {
+    die_with_this_process(command);
     let mut child = command
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -312,11 +377,13 @@ pub fn run_with_input(
     let stdout = child.stdout.take().map(drain);
     let stderr = child.stderr.take().map(drain);
     let deadline = Instant::now().checked_add(timeout);
+    let mut stopped = false;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break Some(status);
         }
-        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        stopped = stoppable && stop_requested();
+        if stopped || deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             kill_tree(&mut child);
             let _ = child.wait();
             break None;
@@ -326,10 +393,37 @@ pub fn run_with_input(
     let drained_by = Instant::now() + DRAIN_AFTER_EXIT;
     Ok(Finished {
         status,
+        stopped,
         stdout: stdout.map(|pipe| pipe.take(drained_by)).unwrap_or_default(),
         stderr: stderr.map(|pipe| pipe.take(drained_by)).unwrap_or_default(),
     })
 }
+
+/// On Linux the command is sent SIGTERM when the thread that started it ends, so a harness does
+/// not outlive a mukade that was killed outright (SIGKILL), with nobody left to wait for it or to
+/// stop it at its deadline. SIGTERM rather than SIGKILL: an npm launcher passes it on to the
+/// harness it started. The thread that starts a command waits for it, so its end is mukade's.
+#[cfg(target_os = "linux")]
+fn die_with_this_process(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    let parent = std::process::id();
+    // Runs in the child between fork and exec: only async-signal-safe calls.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // mukade may have ended before the line above took effect: then nobody waits.
+            if u32::try_from(libc::getppid()).ok() != Some(parent) {
+                return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn die_with_this_process(_command: &mut Command) {}
 
 /// One output pipe, read on its own thread into a buffer that can be taken whether or not the
 /// pipe has closed.
@@ -389,7 +483,7 @@ fn kill_tree(child: &mut std::process::Child) {
 fn kill_tree(child: &mut std::process::Child) {
     let root = child.id();
     let first = descendants(root);
-    signal("-STOP", &first);
+    signal(libc::SIGSTOP, &first);
     let mut all = descendants(root);
     for pid in first {
         if !all.contains(&pid) {
@@ -397,22 +491,21 @@ fn kill_tree(child: &mut std::process::Child) {
         }
     }
     let _ = child.kill();
-    signal("-KILL", &all);
+    signal(libc::SIGKILL, &all);
 }
 
-/// Send `signal` to `pids` with the system's `kill` (no new dependency, no FFI).
+/// Send `signal` to `pids` directly: no `kill` program is looked up, so a mukade started with an
+/// empty or bare PATH (a test, a launcher with a minimal environment) still stops them.
 #[cfg(not(windows))]
-fn signal(signal: &str, pids: &[u32]) {
-    if pids.is_empty() {
-        return;
+fn signal(signal: libc::c_int, pids: &[u32]) {
+    for pid in pids {
+        if let Ok(pid) = libc::pid_t::try_from(*pid) {
+            // A process that has ended since it was read is no error.
+            unsafe {
+                libc::kill(pid, signal);
+            }
+        }
     }
-    let _ = Command::new("kill")
-        .arg(signal)
-        .args(pids.iter().map(u32::to_string))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
 }
 
 /// Every process below `root`, children first.
@@ -454,7 +547,12 @@ fn parent_ids() -> Vec<(u32, u32)> {
             return pairs;
         }
     }
-    let Ok(out) = Command::new("ps")
+    // Named by its path, like `kill` above: PATH may not hold it.
+    let ps = ["/bin/ps", "/usr/bin/ps"]
+        .into_iter()
+        .find(|ps| Path::new(ps).is_file())
+        .unwrap_or("ps");
+    let Ok(out) = Command::new(ps)
         .args(["-A", "-o", "pid=,ppid="])
         .stdin(Stdio::null())
         .stderr(Stdio::null())

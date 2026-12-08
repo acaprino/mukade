@@ -100,7 +100,7 @@ mukade ask pi --model anthropic/claude-haiku-5.5 --provider openrouter "Summariz
 echo "Review the last commit" | mukade ask codex --effort high --ephemeral --json
 ```
 
-The prompt reaches the harness on stdin, intact. `--json` prints the answer with its session ID (continue it with `--session`), the model the harness reports, the tokens and cost it counted. `--ephemeral` keeps nothing in the harness's store; an option a harness cannot honour is refused, never dropped. Claude Code, Codex, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI can be asked; the model lists come from Codex, OpenCode and Pi themselves, and Claude Code's documented aliases from Mukade's catalog. [`mukade ask`](docs/usage.md#mukade-ask) · [`mukade models`](docs/usage.md#mukade-models) · [Live record](docs/verification/ask-and-models-live.md)
+The prompt reaches the harness on stdin, intact. `--json` prints the answer with its session ID (continue it with `--session`), the model the harness reports, the tokens and cost it counted. `--ephemeral` keeps nothing in the harness's store; an option a harness cannot honour is refused, never dropped; stopping Mukade stops the harness and what it started. Claude Code, Codex, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI can be asked; the model lists come from Codex, OpenCode and Pi themselves, and Claude Code's documented aliases from Mukade's catalog. [`mukade ask`](docs/usage.md#mukade-ask) · [`mukade models`](docs/usage.md#mukade-models) · [Live record](docs/verification/ask-and-models-live.md)
 
 ## Desktop app
 

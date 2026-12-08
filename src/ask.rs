@@ -71,7 +71,7 @@ impl Default for AskOpts {
 }
 
 /// One run of a harness: what to start, what it reads on stdin, and where its answer lands.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct AskCommand {
     pub program: String,
     pub args: Vec<String>,
@@ -84,6 +84,22 @@ pub struct AskCommand {
     /// Files written into the run's folder before the harness starts, with their content
     /// (DeepSeek Harness's model patch).
     pub files: Vec<(PathBuf, String)>,
+    /// What the tokens the harness reports count: [`parse_answer`] turns them into the run's own.
+    pub counted: Counted,
+}
+
+/// What the tokens a harness reports count.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Counted {
+    /// The run's own model calls.
+    #[default]
+    Run,
+    /// The running total of the session the run continues, which stood at this before the run:
+    /// the difference is the run's (Codex, Hermes).
+    Since(Usage),
+    /// The running total of the session the run continues, whose count before the run could not
+    /// be read: the run's own is not known, and none is reported.
+    Unknown,
 }
 
 /// What a harness's output says about its answer.
@@ -102,7 +118,9 @@ pub struct Answer {
 }
 
 /// Tokens and cost, summed over the run's model calls, in the same words for every harness. A
-/// count the harness does not report is absent, never zero.
+/// count the harness does not report is absent, never zero. `input_tokens` leaves out the input
+/// the prompt cache served (`cache_read_tokens`) and the input written to it
+/// (`cache_write_tokens`): the prompt is the three together.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Usage {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -112,6 +130,9 @@ pub struct Usage {
     /// Input tokens served from the provider's prompt cache.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_read_tokens: Option<u64>,
+    /// Input tokens written to the provider's prompt cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
     /// Output tokens spent on reasoning, where the harness counts them apart.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_tokens: Option<u64>,
@@ -138,8 +159,27 @@ impl Usage {
         self.input_tokens = sum(self.input_tokens, other.input_tokens);
         self.output_tokens = sum(self.output_tokens, other.output_tokens);
         self.cache_read_tokens = sum(self.cache_read_tokens, other.cache_read_tokens);
+        self.cache_write_tokens = sum(self.cache_write_tokens, other.cache_write_tokens);
         self.reasoning_tokens = sum(self.reasoning_tokens, other.reasoning_tokens);
         self.cost_usd = sum(self.cost_usd, other.cost_usd);
+    }
+
+    /// What was counted after `before`: each count less the one before it (a count `before` does
+    /// not report is taken as zero), never below zero; one this side does not report stays absent.
+    pub fn since(&self, before: &Usage) -> Usage {
+        let less = |now: Option<u64>, then: Option<u64>| {
+            now.map(|now| now.saturating_sub(then.unwrap_or(0)))
+        };
+        Usage {
+            input_tokens: less(self.input_tokens, before.input_tokens),
+            output_tokens: less(self.output_tokens, before.output_tokens),
+            cache_read_tokens: less(self.cache_read_tokens, before.cache_read_tokens),
+            cache_write_tokens: less(self.cache_write_tokens, before.cache_write_tokens),
+            reasoning_tokens: less(self.reasoning_tokens, before.reasoning_tokens),
+            cost_usd: self
+                .cost_usd
+                .map(|now| (now - before.cost_usd.unwrap_or(0.0)).max(0.0)),
+        }
     }
 }
 
@@ -212,6 +252,9 @@ pub enum ErrorKind {
     Spawn,
     /// The run did not finish within the deadline, and was stopped.
     Timeout,
+    /// mukade was asked to stop (SIGINT, SIGTERM, SIGHUP) while the harness ran: the harness was
+    /// stopped with everything it started, and the run cleaned up after.
+    Interrupted,
     /// The harness exited with an error.
     Failed,
     /// The harness finished, but its output holds an error or no answer.
@@ -225,6 +268,7 @@ impl ErrorKind {
             ErrorKind::Invalid => "invalid",
             ErrorKind::Spawn => "spawn",
             ErrorKind::Timeout => "timeout",
+            ErrorKind::Interrupted => "interrupted",
             ErrorKind::Failed => "failed",
             ErrorKind::Answer => "answer",
         }
@@ -386,15 +430,26 @@ pub(crate) fn prompt_argument(program: &str, prompt: &str) -> Result<String, Ask
     Ok(prompt.to_string())
 }
 
-/// Read the answer `harness` printed: `stdout`, and the content of the file the command was told
-/// to write.
+/// Read the answer `harness` printed when it ran `command`: `stdout`, and the content of the file
+/// the command was told to write. The tokens are the run's own ([`AskCommand::counted`]), and an
+/// ephemeral run names no session: the one the harness printed was not kept.
 pub fn parse_answer(
     harness: HarnessId,
+    command: &AskCommand,
     stdout: &str,
     output_file: Option<&str>,
     opts: &AskOpts,
 ) -> Result<Answer, String> {
-    crate::harnesses::get(harness).parse_ask_reply(stdout, output_file, opts)
+    let mut answer = crate::harnesses::get(harness).parse_ask_reply(stdout, output_file, opts)?;
+    answer.usage = match &command.counted {
+        Counted::Run => answer.usage,
+        Counted::Since(before) => answer.usage.since(before),
+        Counted::Unknown => Usage::default(),
+    };
+    if opts.ephemeral {
+        answer.session_id = None;
+    }
+    Ok(answer)
 }
 
 /// Send `prompt` to `harness`'s own binary, headless, and read its answer. `roots` points the
@@ -407,6 +462,8 @@ pub fn ask(
     opts: &AskOpts,
 ) -> Result<AskReply, AskError> {
     check(prompt, opts)?;
+    // The harness may run in another folder (`opts.cwd`): a relative store is this process's.
+    let roots = &roots.absolute();
     let adapter = crate::harnesses::get(harness);
     if !adapter.can_ask() {
         // The adapter's refusal says why; it touches no folder.
@@ -467,7 +524,16 @@ fn ask_in(
             )
         })?;
     }
-    let mut process = Command::new(crate::exe::spawnable(&command.program));
+    // A relative path to the program is this process's too, not the folder the harness runs in.
+    let program = crate::exe::spawnable(&command.program);
+    let program = if Path::new(&program).components().count() > 1 {
+        std::path::absolute(&program)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or(program)
+    } else {
+        program
+    };
+    let mut process = Command::new(program);
     process.args(&command.args);
     if let Some(cwd) = &opts.cwd {
         process.current_dir(cwd);
@@ -475,7 +541,8 @@ fn ask_in(
     roots.apply_to(harness, &mut process);
     process.envs(command.env.iter().map(|(key, value)| (key, value)));
     let started = Instant::now();
-    let finished = crate::exe::run_with_input(
+    let began = std::time::SystemTime::now();
+    let finished = crate::exe::run_stoppable(
         &mut process,
         command.stdin.as_deref().map(str::as_bytes),
         opts.timeout,
@@ -488,9 +555,9 @@ fn ask_in(
         .as_deref()
         .and_then(|file| std::fs::read(file).ok())
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    let parsed = adapter.parse_ask_reply(&stdout, written.as_deref(), opts);
+    let parsed = parse_answer(harness, &command, &stdout, written.as_deref(), opts);
     // What the run left in the store goes whatever came of it.
-    let leftover = adapter.after_ask(&command, opts, roots, &stdout);
+    let leftover = adapter.after_ask(&command, opts, roots, &stdout, began);
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let failed = |kind: ErrorKind, message: String| AskError {
         kind,
@@ -498,6 +565,12 @@ fn ask_in(
         leftover: leftover.clone(),
     };
     let answer = match (finished.status, parsed) {
+        (None, _) if finished.stopped => {
+            return Err(failed(
+                ErrorKind::Interrupted,
+                format!("{shown} was stopped: mukade was asked to stop"),
+            ));
+        }
         (None, _) => {
             return Err(failed(
                 ErrorKind::Timeout,
@@ -532,16 +605,22 @@ fn ask_in(
     };
     let text = answer.text.trim().to_string();
     if text.is_empty() {
+        // A harness that gives up without an error event says why on stderr, if anywhere.
+        let said = tail(&stderr);
         return Err(failed(
             ErrorKind::Answer,
-            format!("{shown}: the harness returned no answer"),
+            if said.is_empty() {
+                format!("{shown}: the harness returned no answer")
+            } else {
+                format!("{shown}: the harness returned no answer ({said})")
+            },
         ));
     }
     Ok(AskReply {
         harness,
         harness_version: crate::exe::version_of(&command.program),
         text,
-        session_id: answer.session_id.filter(|_| !opts.ephemeral),
+        session_id: answer.session_id,
         ephemeral: opts.ephemeral,
         model: opts.model.clone(),
         provider: opts.provider.clone(),
@@ -623,10 +702,79 @@ mod tests {
                 input_tokens: Some(13),
                 output_tokens: Some(5),
                 cache_read_tokens: Some(7),
+                cache_write_tokens: None,
                 reasoning_tokens: None,
                 cost_usd: Some(0.75),
             }
         );
+    }
+
+    #[test]
+    fn usage_since_a_running_total_is_the_difference_never_below_zero() {
+        let now = Usage {
+            input_tokens: Some(30),
+            output_tokens: Some(12),
+            cache_read_tokens: Some(16),
+            cache_write_tokens: None,
+            reasoning_tokens: Some(4),
+            cost_usd: Some(0.5),
+        };
+        let before = Usage {
+            input_tokens: Some(20),
+            output_tokens: Some(15),
+            cache_read_tokens: None,
+            cache_write_tokens: Some(9),
+            reasoning_tokens: Some(1),
+            cost_usd: Some(0.75),
+        };
+        assert_eq!(
+            now.since(&before),
+            Usage {
+                input_tokens: Some(10),
+                // More than now: a count is never negative.
+                output_tokens: Some(0),
+                // Not counted before: all of it is the run's.
+                cache_read_tokens: Some(16),
+                // Not counted now: still absent.
+                cache_write_tokens: None,
+                reasoning_tokens: Some(3),
+                cost_usd: Some(0.0),
+            }
+        );
+        assert_eq!(now.since(&Usage::default()), now);
+    }
+
+    #[test]
+    fn parse_answer_counts_the_run_and_names_no_session_of_an_ephemeral_run() {
+        let stdout = r#"{"type":"result","subtype":"success","is_error":false,"result":"hi","session_id":"s-1","usage":{"input_tokens":30,"output_tokens":12}}"#;
+        let opts = AskOpts::default();
+        let mut command = AskCommand::default();
+        let read = |command: &AskCommand, opts: &AskOpts| {
+            parse_answer(HarnessId::ClaudeCode, command, stdout, None, opts).unwrap()
+        };
+        let run = read(&command, &opts);
+        assert_eq!(run.session_id.as_deref(), Some("s-1"));
+        assert_eq!(run.usage.input_tokens, Some(30));
+        command.counted = Counted::Since(Usage {
+            input_tokens: Some(20),
+            output_tokens: Some(10),
+            ..Usage::default()
+        });
+        let since = read(&command, &opts);
+        assert_eq!(
+            (since.usage.input_tokens, since.usage.output_tokens),
+            (Some(10), Some(2))
+        );
+        command.counted = Counted::Unknown;
+        assert!(
+            read(&command, &opts).usage.is_empty(),
+            "an unknown base reports no count"
+        );
+        let ephemeral = AskOpts {
+            ephemeral: true,
+            ..AskOpts::default()
+        };
+        assert_eq!(read(&AskCommand::default(), &ephemeral).session_id, None);
     }
 
     #[test]
@@ -701,7 +849,7 @@ mod tests {
             stdin: Some("secret prompt".into()),
             env: Vec::new(),
             output_file: None,
-            files: Vec::new(),
+            ..AskCommand::default()
         };
         let shown = shown(&command, "secret prompt");
         assert_eq!(shown, r#"claude -p --tools "" "a b""#);
@@ -718,7 +866,7 @@ mod tests {
             stdin: None,
             env: Vec::new(),
             output_file: None,
-            files: Vec::new(),
+            ..AskCommand::default()
         };
         assert_eq!(
             shown(&command, "json"),

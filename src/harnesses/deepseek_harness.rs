@@ -197,6 +197,7 @@ impl Harness for DeepSeekHarness {
             env: Vec::new(),
             output_file: None,
             files,
+            counted: ask::Counted::Run,
         })
     }
 
@@ -230,6 +231,7 @@ impl Harness for DeepSeekHarness {
                         input_tokens: field("inputTokens"),
                         output_tokens: field("outputTokens"),
                         cache_read_tokens: field("cacheReadTokens"),
+                        cache_write_tokens: field("cacheWriteTokens"),
                         reasoning_tokens: field("reasoningTokens"),
                         cost_usd: None,
                     });

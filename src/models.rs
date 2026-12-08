@@ -32,8 +32,8 @@ pub struct ModelInfo {
     /// The display name the harness gives it.
     pub name: Option<String>,
     pub description: Option<String>,
-    /// The reasoning efforts or thinking levels the harness offers for it.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// The reasoning efforts or thinking levels the harness offers for it; empty when it names
+    /// none (the key is always there, like every other field).
     pub efforts: Vec<String>,
     pub default_effort: Option<String>,
     pub context_window: Option<u64>,

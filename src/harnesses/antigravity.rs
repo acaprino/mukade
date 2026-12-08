@@ -240,7 +240,7 @@ impl Harness for Antigravity {
         &self,
         prompt: &str,
         opts: &AskOpts,
-        _roots: &StoreRoots,
+        roots: &StoreRoots,
         _scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         if opts.model.is_some() || opts.provider.is_some() || opts.effort.is_some() {
@@ -259,6 +259,25 @@ impl Harness for Antigravity {
                 "Antigravity CLI has no switch that removes every tool",
             ));
         }
+        // agy keeps its conversations in its own store and has no variable that moves it: a store
+        // named elsewhere would be passed over, and the run written to agy's own.
+        if let Some(named) = roots.agy_home.as_deref() {
+            let same = |path: &Path| {
+                path.canonicalize()
+                    .or_else(|_| std::path::absolute(path))
+                    .ok()
+            };
+            let own = crate::catalog::store_default(HarnessId::Antigravity);
+            if own.is_none() || own.as_deref().and_then(same) != same(named) {
+                return Err(AskError::unsupported(format!(
+                    "agy keeps its conversations in its own store{} and no variable moves it: \
+                     --root or MUKADE_AGY_HOME cannot point it at {}",
+                    own.map(|own| format!(" ({})", own.display()))
+                        .unwrap_or_default(),
+                    named.display()
+                )));
+            }
+        }
         let program = ask::program(HarnessId::Antigravity, opts);
         let mut args = Vec::new();
         if let Some(session) = &opts.session {
@@ -274,6 +293,7 @@ impl Harness for Antigravity {
             env: Vec::new(),
             output_file: None,
             files: Vec::new(),
+            counted: ask::Counted::Run,
         })
     }
 

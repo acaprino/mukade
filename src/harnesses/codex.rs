@@ -280,7 +280,7 @@ impl Harness for Codex {
         &self,
         prompt: &str,
         opts: &AskOpts,
-        _roots: &StoreRoots,
+        roots: &StoreRoots,
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         if opts.no_tools {
@@ -325,6 +325,14 @@ impl Harness for Codex {
             args.push(session.clone());
         }
         args.push("-".into());
+        // A continued thread's `turn.completed` counts the whole thread, the fork's too: what it
+        // counted before the run is taken off.
+        let counted = match &opts.session {
+            None => ask::Counted::Run,
+            Some(session) => {
+                thread_usage(session, roots).map_or(ask::Counted::Unknown, ask::Counted::Since)
+            }
+        };
         Ok(AskCommand {
             program: ask::program(HarnessId::Codex, opts),
             args,
@@ -332,6 +340,7 @@ impl Harness for Codex {
             env: Vec::new(),
             output_file: Some(file),
             files: Vec::new(),
+            counted,
         })
     }
 
@@ -360,17 +369,8 @@ impl Harness for Codex {
                 {
                     last_message = ask::text_of(&event, "/item/text").map(str::to_owned);
                 }
-                Some("turn.completed") => {
-                    let usage = event.get("usage");
-                    let field = |name: &str| ask::count(usage.and_then(|usage| usage.get(name)));
-                    answer.usage.add(&ask::Usage {
-                        input_tokens: field("input_tokens"),
-                        output_tokens: field("output_tokens"),
-                        cache_read_tokens: field("cached_input_tokens"),
-                        reasoning_tokens: field("reasoning_output_tokens"),
-                        cost_usd: None,
-                    });
-                }
+                // The thread's running total: the last one counts the run.
+                Some("turn.completed") => answer.usage = codex_usage(event.get("usage")),
                 Some("turn.failed") => {
                     turn_failed = Some(
                         ask::text_of(&event, "/error/message")
@@ -680,6 +680,55 @@ mod tests {
         let dotted = "model_providers.azure.name = \"Azure\"\n";
         assert_eq!(top_level_string(dotted, "model_provider"), None);
     }
+}
+
+/// Codex's counts (`turn.completed`'s `usage`, a rollout's `total_token_usage`) in mukade's words.
+/// Codex counts the input as OpenAI does, the cached part and the part written to the cache
+/// included: `input_tokens` is what is left of it, as every other harness reports it.
+fn codex_usage(usage: Option<&Value>) -> ask::Usage {
+    let field = |name: &str| ask::count(usage.and_then(|usage| usage.get(name)));
+    let read = field("cached_input_tokens");
+    let written = field("cache_write_input_tokens");
+    ask::Usage {
+        input_tokens: field("input_tokens").map(|input| {
+            input
+                .saturating_sub(read.unwrap_or(0))
+                .saturating_sub(written.unwrap_or(0))
+        }),
+        output_tokens: field("output_tokens"),
+        cache_read_tokens: read,
+        cache_write_tokens: written,
+        reasoning_tokens: field("reasoning_output_tokens"),
+        cost_usd: None,
+    }
+}
+
+/// What thread `session` had counted so far: the `total_token_usage` of the last `token_count` its
+/// rollout holds (nothing counted when it holds none). `None` when the rollout cannot be read.
+fn thread_usage(session: &str, roots: &StoreRoots) -> Option<ask::Usage> {
+    let mut lookup = roots.clone();
+    if lookup.codex_home.is_none() {
+        lookup.codex_home = crate::catalog::store_default(HarnessId::Codex);
+    }
+    let rollout = crate::reader::codex::locate(session, &lookup).ok()?;
+    let file = std::fs::File::open(rollout).ok()?;
+    let mut total = ask::Usage::default();
+    for line in std::io::BufRead::lines(std::io::BufReader::new(file)) {
+        let line = line.ok()?;
+        if !line.contains("\"token_count\"") {
+            continue;
+        }
+        let Ok(row) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if let Some(usage) = row
+            .pointer("/payload/info/total_token_usage")
+            .filter(|_| row.pointer("/payload/type").and_then(Value::as_str) == Some("token_count"))
+        {
+            total = codex_usage(Some(usage));
+        }
+    }
+    Some(total)
 }
 
 /// A TOML string, quoted and escaped, for a `-c key=value` override.
