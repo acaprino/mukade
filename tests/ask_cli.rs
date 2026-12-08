@@ -130,6 +130,29 @@ fn a_refusal_exits_2_and_says_why_in_json_too() {
     assert_eq!(stdout, "", "no JSON was asked for");
 }
 
+/// A reader that closes the output early has what it wanted: `models` and the help end quietly,
+/// exit 0. A refusal is still a refusal: its message and its exit code are not hidden by the
+/// closed output its JSON could not reach.
+#[test]
+fn a_closed_output_ends_quietly_and_hides_no_refusal() {
+    let dir = scratch("cli-closed-output");
+    for args in [
+        &["ask", "--help"][..],
+        &["models", "--help"],
+        &["models", "claude_code"],
+        &["models", "claude_code", "--json"],
+        &["models", "--json"],
+    ] {
+        let (code, stderr) = support::cli_closed_output(&dir, args, &[]);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert_eq!(stderr, "", "{args:?}");
+    }
+    let (code, stderr) =
+        support::cli_closed_output(&dir, &["ask", "vscode_copilot", "--json", "hi"], &[]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("cannot be asked"), "{stderr}");
+}
+
 /// With no prompt argument, no file and nothing piped in, there is nothing to ask.
 #[test]
 fn an_empty_prompt_is_refused() {

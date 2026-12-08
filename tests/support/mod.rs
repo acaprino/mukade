@@ -469,6 +469,28 @@ pub fn cli_input(
     )
 }
 
+/// [`cli_in`] with a standard output its reader has already closed, as `mukade … | head -0`
+/// leaves it: every write to it fails. The exit code and stderr.
+pub fn cli_closed_output(
+    scratch: &Path,
+    args: &[&str],
+    overrides: &[(&str, &str)],
+) -> (Option<i32>, String) {
+    use std::process::Stdio;
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    let output = isolated(scratch, scratch, args, overrides)
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .output()
+        .expect("the binary must run");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
 /// [`cli_in`] not yet started: for a test that drives the process itself (signals, timing).
 pub fn cli_command(
     cwd: &Path,

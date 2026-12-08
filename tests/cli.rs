@@ -688,8 +688,124 @@ fn bad_arguments_fail_loudly() {
     assert!(stderr.contains("no Claude Code session"), "{stderr}");
 }
 
+/// A reader that closes the output early (`mukade list … | head -1`) has what it wanted: the
+/// command ends there, with no message and exit 0, whatever it was printing and however.
+#[test]
+fn a_closed_output_ends_every_command_quietly() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-closed-output");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let home = scratch.join("home");
+    let home = home.to_str().unwrap();
+    let cases: &[&[&str]] = &[
+        &["list", "claude_code"],
+        &[
+            "overview",
+            "claude_code",
+            support::source_id(HarnessId::ClaudeCode),
+        ],
+        &["dump", "claude_code", &id],
+        // Over 400 KB: the stream fails while an entry is written, not only at the last flush.
+        &["dump", "claude_code", &id, "--stream"],
+        &["dump", "claude_code", &id, "--clip", "1024"],
+        &["harnesses"],
+        &["harnesses", "--json"],
+        &["detect", home],
+        &["scan", home],
+        &["intents"],
+        &["--identity"],
+        &["--help"],
+        &["list", "--help"],
+    ];
+    for args in cases {
+        let (code, stderr) = support::cli_closed_output(&scratch, args, &[]);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert_eq!(stderr, "", "{args:?}");
+    }
+}
+
+/// The manifest is saved before the receipt is printed: a reader that closed the output early
+/// loses neither the session nor its manifest, and the command ends quietly.
+#[test]
+fn a_closed_output_keeps_the_manifest_of_a_written_session() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::Pi, "cli-write-closed-output");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let file = scratch.join("document.json");
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+    let written = scratch.join("written.json");
+    let hopped = scratch.join("hopped.json");
+    let runs: [&[&str]; 2] = [
+        &[
+            "write",
+            "pi",
+            file.to_str().unwrap(),
+            "--dest-version",
+            "1.2.0",
+            "--manifest",
+            written.to_str().unwrap(),
+        ],
+        &[
+            "hop",
+            "claude_code",
+            &id,
+            "pi",
+            "--dest-version",
+            "1.2.0",
+            "--manifest",
+            hopped.to_str().unwrap(),
+        ],
+    ];
+    for args in runs {
+        let (code, stderr) = support::cli_closed_output(&scratch, args, &[]);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert_eq!(stderr, "", "{args:?}");
+    }
+    for manifest in [written, hopped] {
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(&manifest).expect("the manifest is saved"),
+        )
+        .unwrap();
+        let session = saved["dest"]["location"]
+            .as_str()
+            .unwrap_or_else(|| panic!("the manifest names the written session: {saved}"));
+        assert!(Path::new(session).exists(), "{saved}");
+    }
+}
+
+/// A manifest that cannot be saved once the session was written needs recovery (exit 5), and a
+/// closed output does not hide it.
+#[test]
+fn a_manifest_that_cannot_be_saved_needs_recovery_even_with_a_closed_output() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::Pi, "cli-write-manifest-unsaved-closed");
+    let file = scratch.join("document.json");
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+    let manifest = scratch.join("no-such-dir").join("manifest.json");
+    let (code, stderr) = support::cli_closed_output(
+        &scratch,
+        &[
+            "write",
+            "pi",
+            file.to_str().unwrap(),
+            "--dest-version",
+            "1.2.0",
+            "--manifest",
+            manifest.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert_eq!(code, Some(5), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "but its manifest could not be saved to {}",
+            manifest.display()
+        )),
+        "{stderr}"
+    );
+}
+
 /// Once the session is written, its receipt reaches stdout whatever fails after: a caller that
-/// sees no receipt writes the session again.
+/// sees no receipt writes the session again. The unsaved manifest needs recovery: exit 5.
 #[test]
 fn a_manifest_that_cannot_be_saved_still_prints_the_written_session() {
     let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
@@ -709,12 +825,19 @@ fn a_manifest_that_cannot_be_saved_still_prints_the_written_session() {
             manifest.to_str().unwrap(),
         ],
     );
-    assert_ne!(code, Some(0), "the manifest was not saved");
+    assert_eq!(code, Some(5), "the manifest was not saved: {stderr}");
     let printed: Value =
         serde_json::from_str(stdout.lines().last().expect("the receipt is printed"))
             .expect("the receipt is one JSON line");
-    assert!(Path::new(printed["location"].as_str().unwrap()).exists());
-    assert!(stderr.contains("was written"), "{stderr}");
+    let location = printed["location"].as_str().unwrap();
+    assert!(Path::new(location).exists());
+    assert_eq!(
+        stderr.trim_end(),
+        format!(
+            "the session was written ({location}), but its manifest could not be saved to {}",
+            manifest.display()
+        ),
+    );
 }
 
 /// §5: a resume that fails after the write still hands back the receipt and the manifest.

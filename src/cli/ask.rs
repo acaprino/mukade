@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::ask::{AskError, AskOpts, ErrorKind};
 use crate::model::HarnessId;
 use crate::models::{ModelList, ModelsOpts};
+use crate::output::out;
 use crate::roots::StoreRoots;
 
 pub const ASK_USAGE: &str = "\
@@ -147,7 +148,7 @@ fn installed(harness: HarnessId, exe: Option<&str>) -> bool {
 
 pub fn run_ask(rest: &[String]) -> Result<()> {
     if rest.is_empty() || matches!(rest[0].as_str(), "-h" | "--help") {
-        print!("{ASK_USAGE}");
+        out!("{ASK_USAGE}")?;
         return Ok(());
     }
     let mut shared = Common::default();
@@ -174,7 +175,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
                 opts.cwd = Some(std::path::absolute(&cwd).unwrap_or_else(|_| PathBuf::from(cwd)));
             }
             "-h" | "--help" => {
-                print!("{ASK_USAGE}");
+                out!("{ASK_USAGE}")?;
                 return Ok(());
             }
             "-" => positional.push(arg),
@@ -210,10 +211,10 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     // A program that stops mukade at its own deadline stops the harness too, and the run cleans up.
     crate::exe::stop_on_signals();
     let result = prompt.and_then(|prompt| crate::ask::ask(harness, &prompt, &roots, &opts));
-    let mut out = std::io::stdout().lock();
+    let mut out = crate::output::Stdout;
     match result {
         Ok(reply) => {
-            if shared.json {
+            let printed = if shared.json {
                 let mut value = serde_json::to_value(&reply)?;
                 if let Value::Object(fields) = &mut value {
                     let mut head = serde_json::Map::new();
@@ -222,20 +223,24 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
                     head.extend(std::mem::take(fields));
                     *fields = head;
                 }
-                writeln!(out, "{value}")?;
+                writeln!(out, "{value}")
             } else {
-                writeln!(out, "{}", reply.text)?;
-            }
+                writeln!(out, "{}", reply.text)
+            };
+            // What the run left behind is said even when the answer found the output closed.
             if let Some(leftover) = &reply.leftover {
                 eprintln!(
                     "mukade: the run left a session in {harness}'s store; remove it with: {leftover}"
                 );
             }
+            printed?;
             Ok(())
         }
         Err(error) => {
             if shared.json {
-                writeln!(
+                // The failure is reported with its own code whether or not its line was printed:
+                // a closed output does not hide it.
+                let _ = writeln!(
                     out,
                     "{}",
                     json!({
@@ -244,7 +249,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
                         "harness": harness,
                         "error": error_json(&error),
                     })
-                )?;
+                );
             }
             Err(error.into())
         }
@@ -307,7 +312,7 @@ pub fn run_models(rest: &[String]) -> Result<()> {
         match arg {
             "--offline" => offline = true,
             "-h" | "--help" => {
-                print!("{MODELS_USAGE}");
+                out!("{MODELS_USAGE}")?;
                 return Ok(());
             }
             other if common(&mut shared, other, rest, &mut i)? => {}
@@ -331,7 +336,7 @@ pub fn run_models(rest: &[String]) -> Result<()> {
         timeout: shared.timeout.unwrap_or(crate::models::DEFAULT_TIMEOUT),
         exe,
     };
-    let mut out = std::io::stdout().lock();
+    let mut out = crate::output::Stdout;
     if let Some(harness) = only {
         let (roots, exe) = shared.roots(harness)?;
         let result = crate::models::list_models(harness, &roots, &opts_for(exe));
@@ -340,11 +345,15 @@ pub fn run_models(rest: &[String]) -> Result<()> {
                 Ok(list) => list_json(list)?,
                 Err(error) => failed_json(harness, error),
             };
-            writeln!(
+            let printed = writeln!(
                 out,
                 "{}",
                 json!({ "schema": "mukade.models/1", "harnesses": [entry] })
-            )?;
+            );
+            // A failure keeps its own code: a closed output does not hide it.
+            if result.is_ok() {
+                printed?;
+            }
         }
         let list = result?;
         if !shared.json {

@@ -22,17 +22,8 @@ fn main() {
         );
     }
     if let Err(error) = result {
-        eprintln!("{error}");
-        // 5.5.2: 2 refused with a reason, 4 failed and nothing changed, 5 failed and recovery needed.
-        let code = error
-            .downcast_ref::<mukade::HopError>()
-            .map(mukade::HopError::exit_code)
-            .or_else(|| {
-                error
-                    .downcast_ref::<mukade::ask::AskError>()
-                    .map(mukade::ask::AskError::exit_code)
-            })
-            .unwrap_or(1);
-        std::process::exit(code);
+        // A closed standard output ends the program quietly, exit 0; any other failure is said,
+        // with its code (`mukade::cli::exit_code`).
+        mukade::output::fail(&error, mukade::cli::exit_code(&error));
     }
 }

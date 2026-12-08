@@ -92,10 +92,12 @@ pub fn hello() -> Value {
     json!({ "schema": SCHEMA, "version": env!("CARGO_PKG_VERSION") })
 }
 
-/// Serve the requests on standard input until it ends, the answers on standard output.
+/// Serve the requests on standard input until it ends, the answers on standard output. Once the
+/// output is found closed nobody can read an answer: a request read after that is not started,
+/// and `serve` ends quietly ([`crate::output`]).
 pub fn run() -> anyhow::Result<()> {
     let state = AppState::new(locations::standard_roots());
-    let output = Arc::new(Mutex::new(std::io::stdout()));
+    let output = Arc::new(Mutex::new(crate::output::Stdout));
     emit(&output, &hello());
     let mut workers = Vec::new();
     let mut records = std::io::stdin().lock().split(b'\n');
@@ -103,6 +105,9 @@ pub fn run() -> anyhow::Result<()> {
         let Some(record) = records.next() else {
             break Ok(());
         };
+        if crate::output::closed() {
+            break Ok(());
+        }
         let bytes = match record {
             Ok(bytes) => bytes,
             Err(error) => break Err(error),
@@ -137,7 +142,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 /// One line on standard output, whole: the lock is held for the line, never for the work.
-fn emit(output: &Mutex<std::io::Stdout>, value: &Value) {
+fn emit(output: &Mutex<crate::output::Stdout>, value: &Value) {
     let mut out = output
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());

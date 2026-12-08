@@ -419,6 +419,47 @@ fn the_service_explicitly_refuses_chat_when_disabled() {
     );
 }
 
+/// With its output closed, nobody can read an answer: `serve` starts no request it reads after
+/// that, and ends quietly, exit 0, although its input is still open.
+#[test]
+fn a_closed_output_ends_serve_at_the_next_request() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-closed-output");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut child = Command::new(support::BIN)
+        .arg("serve")
+        .envs(stores(&scratch))
+        .stdin(Stdio::piped())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    writeln!(
+        input,
+        "{}",
+        json!({"id": 1, "op": "system_roots", "args": {}})
+    )
+    .unwrap();
+    input.flush().unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("serve went on with its output closed");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    drop(input);
+    let mut stderr = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert_eq!(stderr, "");
+}
+
 #[test]
 fn serve_takes_no_arguments() {
     let output = Command::new(support::BIN)

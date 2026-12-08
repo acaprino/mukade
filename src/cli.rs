@@ -20,6 +20,7 @@ use crate::hop::{
 };
 use crate::model::{HarnessId, ParentKind, Protocol};
 use crate::native_compaction::NativeBudget;
+use crate::output::{out, outln};
 use crate::policy::ReasoningPolicy;
 use crate::roots::StoreRoots;
 use crate::summary::SummarizeOpts;
@@ -89,7 +90,12 @@ not held whole. Both read a session of the store by id; they cannot go with --fr
 {\"schema\": \"mukade.serve/1\", \"version\"}, then for each {\"id\", \"op\", \"args\"} its
 {\"id\", \"ok\": true, \"result\"} or {\"id\", \"ok\": false, \"error\": {\"kind\", \"message\", \"exit_code\"}},
 in the order the work ends. It is how the desktop window does all its work (docs/usage/automation.md,
-mukade serve, lists the operations). At the end of its input it finishes what it was asked and exits.
+mukade serve, lists the operations). At the end of its input it finishes what it was asked and exits;
+once its output is closed, it starts no request it reads after that and exits the same way.
+
+A reader that closes the output early (`mukade list <harness> | head -1`) ends any command there,
+quietly, with exit 0. A failure of the command itself is still reported with its code: a --manifest
+that could not be saved after the session was written exits 5.
 
 `intents` lists the editable summary prompts (name, path, builtin/custom) as JSON, without reading a
 session or starting a harness.
@@ -220,15 +226,15 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     if command == "--identity" {
         anyhow::ensure!(rest.is_empty(), "--identity takes no arguments");
-        println!(
+        outln!(
             "{}",
             json!({ "name":"mukade", "version":env!("CARGO_PKG_VERSION"),
             "commit":option_env!("MUKADE_SOURCE_COMMIT"), "target": if cfg!(all(windows, target_arch="x86_64", target_env="msvc")) { "x86_64-pc-windows-msvc" } else { "other" } })
-        );
+        )?;
         return Ok(());
     }
     if matches!(command.as_str(), "-h" | "--help" | "help") {
-        print!("{USAGE}");
+        out!("{USAGE}")?;
         return Ok(());
     }
     if std::env::var_os("MUKADE_DATA_DIR")
@@ -312,7 +318,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 *flags.exe_slot(harness) = Some(value);
             }
             "-h" | "--help" => {
-                print!("{USAGE}");
+                out!("{USAGE}")?;
                 return Ok(());
             }
             other if other.starts_with("--") => anyhow::bail!("unknown option {other}\n\n{USAGE}"),
@@ -479,7 +485,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 .first()
                 .map(|name| name.parse::<HarnessId>())
                 .transpose()?;
-            println!("{}", serde_json::to_string_pretty(&harnesses_json(only))?);
+            outln!("{}", serde_json::to_string_pretty(&harnesses_json(only))?)?;
         } else {
             no_more(&positional, 0)?;
             print_harnesses()?;
@@ -509,7 +515,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let scan = crate::detect::scan_installations(std::path::Path::new(path), depth);
         let installations: Vec<serde_json::Value> =
             scan.installations.iter().map(installation_json).collect();
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "path": path,
@@ -518,7 +524,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 "truncated": scan.truncated,
                 "installations": installations,
             }))?
-        );
+        )?;
         return Ok(());
     }
     if flags.dest_root.is_some() && command != "hop" {
@@ -540,10 +546,10 @@ pub fn run(args: &[String]) -> Result<()> {
             .iter()
             .map(|d| json!({"harness": d.harness.as_str(), "evidence": d.evidence}))
             .collect();
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&json!({"path": path, "candidates": candidates}))?
-        );
+        )?;
         return Ok(());
     }
     if command == "intents" {
@@ -562,14 +568,14 @@ pub fn run(args: &[String]) -> Result<()> {
                 })
             })
             .collect();
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "directory": directory.display().to_string(),
                 "default": crate::intent::DEFAULT_INTENT,
                 "prompts": prompts,
             }))?
-        );
+        )?;
         return Ok(());
     }
 
@@ -638,7 +644,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 .into_iter()
                 .filter(|info| with_archived || !info.archived)
             {
-                println!("{}", listing_row(info));
+                outln!("{}", listing_row(info))?;
             }
         }
         "overview" => {
@@ -649,14 +655,14 @@ pub fn run(args: &[String]) -> Result<()> {
             );
             let id = operands.first().context("overview needs a session id")?;
             let reader = crate::reader::for_harness(harness)?;
-            println!(
+            outln!(
                 "{}",
                 listing_row(
                     reader
                         .overview(id, &roots)
                         .map_err(crate::hop::classify_read)?
                 )
-            );
+            )?;
         }
         "work" => {
             no_more(operands, 1)?;
@@ -672,10 +678,10 @@ pub fn run(args: &[String]) -> Result<()> {
             let folder = session_folder(&info)?;
             let work = crate::work::work_in(&folder);
             if flags.json {
-                println!("{}", serde_json::to_string(&work)?);
+                outln!("{}", serde_json::to_string(&work)?)?;
             } else {
                 for line in crate::work::lines(&work) {
-                    println!("{line}");
+                    outln!("{line}")?;
                 }
             }
         }
@@ -728,12 +734,12 @@ pub fn run(args: &[String]) -> Result<()> {
             let prompt = crate::handoff::first_prompt(&note_file);
             let command = crate::catalog::interactive_start(dest, &exe, &prompt)
                 .with_context(|| format!("no start command for {}", dest.as_str()))?;
-            println!("{}", text.trim_end());
-            println!();
-            println!("note: {}", note_file.display());
-            println!("{}", serde_json::to_string(&command)?);
+            outln!("{}", text.trim_end())?;
+            outln!()?;
+            outln!("note: {}", note_file.display())?;
+            outln!("{}", serde_json::to_string(&command)?)?;
             if flags.run {
-                std::io::stdout().flush()?;
+                crate::output::Stdout.flush()?;
                 run_in(&folder, &command)?;
             }
         }
@@ -743,15 +749,26 @@ pub fn run(args: &[String]) -> Result<()> {
             let reader = crate::reader::for_harness(harness)?;
             let output = flags.output.as_deref().map(std::path::Path::new);
             let write = |out: &mut dyn std::io::Write| -> Result<()> {
-                let meta = reader
-                    .read_streamed(id, &roots, &mut |entry| {
-                        serde_json::to_writer(&mut *out, &entry)?;
-                        out.write_all(b"\n")?;
-                        Ok(())
-                    })
-                    .map_err(crate::hop::classify_read)?;
+                // An entry that cannot be written is the output's failure, never the source's: it
+                // is returned as it is, not read as a source that could not be read (exit 5).
+                let mut unwritten: Option<std::io::Error> = None;
+                let read = reader.read_streamed(id, &roots, &mut |entry| {
+                    serde_json::to_writer(&mut *out, &entry)
+                        .map_err(std::io::Error::from)
+                        .and_then(|()| out.write_all(b"\n"))
+                        .map_err(|error| {
+                            let said = anyhow::anyhow!("{error}");
+                            unwritten = Some(error);
+                            said
+                        })
+                });
+                if let Some(error) = unwritten {
+                    return Err(error.into());
+                }
+                let meta = read.map_err(crate::hop::classify_read)?;
                 protect_dump_output(output, meta.source_path.as_deref(), roots.root(harness))?;
-                serde_json::to_writer(&mut *out, &json!({ "meta": meta }))?;
+                serde_json::to_writer(&mut *out, &json!({ "meta": meta }))
+                    .map_err(std::io::Error::from)?;
                 out.write_all(b"\n")?;
                 out.flush()?;
                 Ok(())
@@ -760,7 +777,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(path) => crate::portable::atomic_replace(path, |file| {
                     write(&mut std::io::BufWriter::new(file))
                 })?,
-                None => write(&mut std::io::BufWriter::new(std::io::stdout().lock()))?,
+                None => write(&mut std::io::BufWriter::new(crate::output::Stdout))?,
             }
         }
         "dump" if clip.is_some() => {
@@ -786,7 +803,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let doc = serde_json::to_string_pretty(&doc)?;
             match output {
                 Some(path) => write_dump(path, &doc)?,
-                None => println!("{doc}"),
+                None => outln!("{doc}")?,
             }
         }
         "dump" => {
@@ -836,7 +853,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 // Written as UTF-8 by the program itself: a shell pipe re-encodes the text with
                 // the console's code page.
                 Some(path) => write_dump(path, &doc)?,
-                None => println!("{doc}"),
+                None => outln!("{doc}")?,
             }
         }
         "write" => {
@@ -926,7 +943,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 &opts,
                 &mut clock,
             )?;
-            println!(
+            outln!(
                 "{}",
                 json!({
                     "document": document,
@@ -952,7 +969,7 @@ pub fn run(args: &[String]) -> Result<()> {
                     },
                     "losses": crate::manifest::Manifest::losses_for(&plan.counts, source.interrupted_last_turn(), false),
                 })
-            );
+            )?;
         }
         "hop" => {
             no_more(operands, 2)?;
@@ -1154,11 +1171,11 @@ fn inspect_store(harness: HarnessId, roots: &StoreRoots) -> HarnessStoreInfo {
 fn print_harnesses() -> Result<()> {
     use crate::exe::Source;
     let roots = inventory_roots();
-    println!(
+    outln!(
         "mukade harnesses - local inventory; store reads are read-only (catalog {}, {} supported)",
         crate::catalog::catalog().schema,
         HarnessId::ALL.len()
-    );
+    )?;
     for harness in HarnessId::ALL {
         let entry = crate::catalog::entry(harness);
         let (binary, source) = crate::exe::resolve_source(harness, None);
@@ -1180,10 +1197,10 @@ fn print_harnesses() -> Result<()> {
             Source::Name => "not on PATH, no catalog location",
         };
         let store = inspect_store(harness, &roots);
-        println!("\n{} ({}) - {}", harness.as_str(), entry.display, status);
-        println!("  binary:   {} [{}]", binary, source);
-        println!("  version:  {}", version);
-        println!(
+        outln!("\n{} ({}) - {}", harness.as_str(), entry.display, status)?;
+        outln!("  binary:   {} [{}]", binary, source)?;
+        outln!("  version:  {}", version)?;
+        outln!(
             "  store:    {} [{}; {}]",
             store
                 .path
@@ -1192,9 +1209,9 @@ fn print_harnesses() -> Result<()> {
                 .unwrap_or_else(|| "unknown".into()),
             store_env_name(harness),
             store.origin
-        );
+        )?;
         let config = crate::catalog::config_root(harness);
-        println!(
+        outln!(
             "  config:   {}",
             match (&config, crate::catalog::config_env(harness)) {
                 (Some((path, origin)), Some(env)) =>
@@ -1202,15 +1219,15 @@ fn print_harnesses() -> Result<()> {
                 (Some((path, origin)), None) => format!("{} [{origin}]", path.display()),
                 (None, _) => "unknown".into(),
             }
-        );
-        println!("  status:   {}", store.state);
-        println!("  sessions: {}", store.sessions);
-        println!("  forks:    {}", store.forks);
-        println!("  lineage:  {}", lineage_info(harness));
-        println!(
+        )?;
+        outln!("  status:   {}", store.state)?;
+        outln!("  sessions: {}", store.sessions)?;
+        outln!("  forks:    {}", store.forks)?;
+        outln!("  lineage:  {}", lineage_info(harness))?;
+        outln!(
             "  layout:   {}",
             crate::catalog::layout(harness).join(" | ")
-        );
+        )?;
     }
     Ok(())
 }
@@ -1260,9 +1277,12 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
     })
 }
 
-/// Hand back a written session: its receipt on stdout first, so a caller always learns what was
-/// written, then the manifest file when one was asked for. A resume that failed after the write
-/// still has both (Â§5), and keeps its own exit code.
+/// Hand back a written session: the manifest file first, when one was asked for, then the receipt
+/// on stdout, so a reader that closes the output early loses neither. The receipt is printed
+/// whatever failed after the write, so a caller always learns what was written, and the failure
+/// keeps its own exit code: a resume that failed after the write (§5), a subagent session that
+/// was not written, a manifest that could not be saved ([`ManifestUnsaved`], exit 5). A closed
+/// output hides none of them.
 fn deliver(result: Result<Receipt, HopError>, manifest: Option<&str>) -> Result<()> {
     let (receipt, failure) = match result {
         Ok(receipt) => (receipt, None),
@@ -1309,7 +1329,18 @@ fn deliver(result: Result<Receipt, HopError>, manifest: Option<&str>) -> Result<
             crate::registry::ENV
         );
     }
-    println!(
+    let unsaved = manifest.and_then(|path| {
+        serde_json::to_string_pretty(&receipt.manifest)
+            .map_err(std::io::Error::from)
+            .and_then(|text| std::fs::write(path, text))
+            .err()
+            .map(|cause| ManifestUnsaved {
+                location: receipt.location.clone(),
+                path: path.to_string(),
+                cause,
+            })
+    });
+    let printed = outln!(
         "{}",
         json!({
             "id": receipt.dest_id,
@@ -1319,25 +1350,57 @@ fn deliver(result: Result<Receipt, HopError>, manifest: Option<&str>) -> Result<
             "resume_output": receipt.resume_output,
         })
     );
-    let saved = match manifest {
-        Some(path) => std::fs::write(path, serde_json::to_string_pretty(&receipt.manifest)?)
-            .with_context(|| {
-                format!(
-                    "the session was written ({}), but its manifest could not be saved to {path}",
-                    receipt.location
-                )
-            }),
-        None => Ok(()),
-    };
-    match failure {
-        Some(error) => {
-            if let Err(unsaved) = saved {
-                eprintln!("{unsaved:#}");
+    match (failure, unsaved) {
+        (Some(error), unsaved) => {
+            if let Some(unsaved) = unsaved {
+                eprintln!("{:#}", anyhow::Error::new(unsaved));
             }
             Err(anyhow::Error::new(error))
         }
-        None => saved,
+        (None, Some(unsaved)) => Err(anyhow::Error::new(unsaved)),
+        (None, None) => printed.map_err(Into::into),
     }
+}
+
+/// A manifest that could not be saved once its session was written: the session is there and the
+/// caller has to recover its record, so the command exits 5, as after a failed resume.
+#[derive(Debug)]
+struct ManifestUnsaved {
+    location: String,
+    path: String,
+    cause: std::io::Error,
+}
+
+impl std::fmt::Display for ManifestUnsaved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the session was written ({}), but its manifest could not be saved to {}",
+            self.location, self.path
+        )
+    }
+}
+
+impl std::error::Error for ManifestUnsaved {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+
+/// The exit code of a command that failed with `error` (§5.5.2): 2 refused with a reason, 4 failed
+/// and nothing changed, 5 failed and recovery needed, 1 a mistake on the command line or any other
+/// failure.
+pub fn exit_code(error: &anyhow::Error) -> i32 {
+    if let Some(error) = error.downcast_ref::<HopError>() {
+        return error.exit_code();
+    }
+    if let Some(error) = error.downcast_ref::<crate::ask::AskError>() {
+        return error.exit_code();
+    }
+    if error.is::<ManifestUnsaved>() {
+        return 5;
+    }
+    1
 }
 
 /// The value of the flag at `i`. A value that is itself an option means the flag was given none.

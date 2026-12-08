@@ -849,10 +849,10 @@ async fn export_to(
 /// `mukade chat …` from the command line.
 pub fn run(args: &[String]) -> anyhow::Result<()> {
     let command = parse(args)?;
-    let stdout = &mut io::stdout();
+    let stdout = &mut crate::output::Stdout;
     match &command {
         Command::Help => {
-            print!("{USAGE}");
+            crate::output::out!("{USAGE}")?;
             return Ok(());
         }
         Command::Tools => {
@@ -868,17 +868,13 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         Command::Trust { harness, dry_run } => {
             match run_trust(*harness, *dry_run) {
                 Ok(report) => write_value(stdout, &report, true)?,
-                Err(error) => {
-                    eprintln!("{}: {}", error.code, error.message);
-                    std::process::exit(error.exit_code());
-                }
+                Err(error) => std::process::exit(report(&error)),
             }
             return Ok(());
         }
         Command::Endpoints(endpoints) => {
             if let Err(error) = run_endpoints(endpoints, stdout) {
-                eprintln!("{}: {}", error.code, error.message);
-                std::process::exit(error.exit_code());
+                std::process::exit(report(&error));
             }
             return Ok(());
         }
@@ -949,12 +945,23 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     // A service past its shutdown deadline may still hold blocking database work: the process
     // that owns it ends here, with the failure reported, rather than waiting for ever.
     if let Err(error) = &result {
-        let _ = io::stdout().flush();
-        eprintln!("{}: {}", error.code, error.message);
+        let _ = crate::output::Stdout.flush();
+        let code = report(error);
         runtime.shutdown_timeout(std::time::Duration::from_secs(1));
-        std::process::exit(error.exit_code());
+        std::process::exit(code);
     }
     Ok(())
+}
+
+/// Say `error` on stderr and give its exit code. A result that could not be written because its
+/// reader closed the output (`mukade chat endpoints | head -1`) is said by nothing and exits 0,
+/// as with every command ([`crate::output`]).
+fn report(error: &ChatError) -> i32 {
+    if error.code == "output_failure" && crate::output::closed() {
+        return 0;
+    }
+    eprintln!("{}: {}", error.code, error.message);
+    error.exit_code()
 }
 
 fn print_value(out: &mut dyn Write, value: &Value) -> Result<(), ChatError> {
@@ -1433,7 +1440,7 @@ async fn serve_remote(
     let room = settings.room.clone();
     // A join is never cut short: a stop that comes meanwhile is counted, and the member leaves.
     let mut member = Member::join(client, endpoint, model, settings).await?;
-    let stdout = &mut io::stdout();
+    let stdout = &mut crate::output::Stdout;
     // From here the member is in the room: whatever happens, it leaves, and the report ends with
     // a line that counts what was spent.
     let outcome = match print_value(stdout, &member.joined_line()) {

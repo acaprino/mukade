@@ -359,6 +359,30 @@ fn trust_is_answered_without_a_service_for_a_harness_that_needs_none() {
     }
 }
 
+/// A reader that closes the output early (`mukade chat endpoints | head -1`) has what it wanted:
+/// the command ends there, with no message and exit 0, on the commands that need no service and
+/// on those that reach the service's folder.
+#[test]
+fn a_closed_output_ends_a_chat_command_quietly() {
+    let root = scratch().join("data");
+    let isolated = support::scratch(mukade::HarnessId::Pi, "chat-closed-output");
+    let data = root.to_str().unwrap();
+    for args in [
+        &["chat", "--help"][..],
+        &["chat", "tools"],
+        &["chat", "trust", "claude_code"],
+        &["chat", "status"],
+        #[cfg(feature = "remote")]
+        &["chat", "endpoints"],
+    ] {
+        let (code, stderr) =
+            support::cli_closed_output(&isolated, args, &[("MUKADE_DATA_DIR", data)]);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert_eq!(stderr, "", "{args:?}");
+    }
+    assert!(!root.join("bus").join("instance.json").exists());
+}
+
 /// Run mukade and collect its output, failing (not hanging) when the output never closes.
 fn run_capturing(root: &std::path::Path, args: &[&str]) -> std::process::Output {
     let child = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))

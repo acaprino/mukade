@@ -144,6 +144,78 @@ fn no_harness_branch_outside_its_adapter() {
     );
 }
 
+/// The macros that write to standard output and panic when its reader closed it early
+/// (`mukade list … | head -1`).
+const PANICKING_PRINTS: [&str; 2] = ["print!", "println!"];
+
+/// Standard output is written through `mukade::output` (`out!`, `outln!`, `output::Stdout`),
+/// whose failure on a closed output ends the program quietly; `print!` and `println!` would panic.
+#[test]
+fn standard_output_is_written_only_through_the_output_module() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    rust_files(&root.join("src"), &mut files);
+    assert!(files.len() > 50, "only {} files walked", files.len());
+    let mut found = Vec::new();
+    for file in &files {
+        let relative = file
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = std::fs::read_to_string(file).unwrap();
+        let mut lexer = Lexer::default();
+        for (index, line) in text.lines().enumerate() {
+            lexer.read_line(line);
+            if prints(&lexer.code) {
+                found.push(format!("{relative}:{}: {}", index + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "print! or println! panics on a closed output; write with outln! or out!:\n{}",
+        found.join("\n")
+    );
+}
+
+/// Whether `code` calls `print!` or `println!`, not `eprint!`, `eprintln!` or another macro whose
+/// name ends the same.
+fn prints(code: &str) -> bool {
+    PANICKING_PRINTS.iter().any(|name| {
+        code.match_indices(name).any(|(at, _)| {
+            !code[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
+    })
+}
+
+#[test]
+fn only_the_panicking_prints_are_found_and_never_in_a_string() {
+    let found = |text: &str| {
+        let mut lexer = Lexer::default();
+        text.lines()
+            .filter(|line| {
+                lexer.read_line(line);
+                prints(&lexer.code)
+            })
+            .count()
+    };
+    assert_eq!(found("println!(\"x\");"), 1);
+    assert_eq!(found("    print!(\"{USAGE}\");"), 1);
+    assert_eq!(found("std::println!(\"x\");"), 1);
+    assert_eq!(found("eprintln!(\"x\"); eprint!(\"y\");"), 0);
+    assert_eq!(
+        found("writeln!(out, \"x\")?; outln!(\"x\")?; out!(\"x\")?;"),
+        0
+    );
+    assert_eq!(found("let s = \"fn main() { println!(\\\"x\\\"); }\";"), 0);
+    assert_eq!(found("// println!(\"x\")"), 0);
+    assert_eq!(found("/* println!(\"x\")\n println!(\"y\") */"), 0);
+}
+
 /// The harness names `found` outside the adapters (each file with its numbered lines), held
 /// against `allowed`: the `file:line` sites no entry allows, and each entry whose file names a
 /// harness another number of times than it declares.
@@ -269,6 +341,8 @@ enum State {
 struct Lexer {
     depth: i64,
     state: State,
+    /// The last line read, without its strings, characters and comments.
+    code: String,
 }
 
 impl Lexer {
@@ -276,6 +350,7 @@ impl Lexer {
     fn read_line(&mut self, line: &str) -> Option<char> {
         let chars: Vec<char> = line.chars().collect();
         let mut last = None;
+        self.code.clear();
         let mut i = 0;
         while i < chars.len() {
             let c = chars[i];
@@ -337,6 +412,7 @@ impl Lexer {
                         last = Some('\'');
                     }
                     _ => {
+                        self.code.push(c);
                         match c {
                             '{' | '[' | '(' => self.depth += 1,
                             '}' | ']' | ')' => self.depth -= 1,
