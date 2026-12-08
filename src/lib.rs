@@ -10,6 +10,7 @@
 //! reader and writer here was built against that bench's fixtures, which the tests under
 //! `fixtures/` carry.
 
+pub mod ask;
 pub mod bus;
 pub mod cache;
 pub mod catalog;
@@ -26,6 +27,7 @@ pub mod hop;
 pub mod intent;
 pub mod manifest;
 pub mod model;
+pub mod models;
 pub mod native_compaction;
 pub mod policy;
 pub mod portable;

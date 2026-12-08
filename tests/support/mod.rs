@@ -429,6 +429,58 @@ pub fn cli_in(
     args: &[&str],
     overrides: &[(&str, &str)],
 ) -> (Option<i32>, String, String) {
+    let output = isolated(cwd, scratch, args, overrides)
+        .output()
+        .expect("the binary must run");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// [`cli_in`] with `input` piped to the binary's stdin; `None` gives it an empty stdin that is not
+/// a terminal.
+pub fn cli_input(
+    scratch: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    overrides: &[(&str, &str)],
+) -> (Option<i32>, String, String) {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = isolated(scratch, scratch, args, overrides)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary must run");
+    let mut stdin = child.stdin.take().expect("a stdin pipe");
+    let input = input.unwrap_or_default().to_vec();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+    let output = child.wait_with_output().expect("the binary must finish");
+    writer.join().expect("the writer does not panic");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// [`cli_in`] not yet started: for a test that drives the process itself (signals, timing).
+pub fn cli_command(
+    cwd: &Path,
+    scratch: &Path,
+    args: &[&str],
+    overrides: &[(&str, &str)],
+) -> Command {
+    isolated(cwd, scratch, args, overrides)
+}
+
+/// The binary with every harness root pointed at a scratch home, run from `cwd`.
+fn isolated(cwd: &Path, scratch: &Path, args: &[&str], overrides: &[(&str, &str)]) -> Command {
     let home = scratch.join("home");
     // No real harness can be reached: PATH holds an empty directory, and the homes the
     // well-known install locations hang from point inside the scratch.
@@ -475,12 +527,7 @@ pub fn cli_in(
     for (name, value) in overrides {
         command.env(name, value);
     }
-    let output = command.output().expect("the binary must run");
-    (
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
+    command
 }
 
 /// A launcher standing in for a harness binary: `<name>.cmd` on Windows, an executable shell

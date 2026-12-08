@@ -234,6 +234,8 @@ fn each_harness_gets_its_non_saving_command() {
             "json",
             "-m",
             "anthropic/m1",
+            "--agent",
+            "mukade-no-tools",
             prompt.as_str(),
         ]
     );
@@ -575,21 +577,29 @@ fn the_model_of_the_conversation_wins_over_a_subagents() {
 }
 
 /// OpenCode's `run` has no switch for tools: every permission is denied through its inline
-/// configuration, so the summarizing run cannot edit a file or run a command.
+/// configuration, globally and in mukade's own agent (a configured agent's permissions would win
+/// over the global ones, MCP tools' included), so the summarizing run cannot edit a file or run a
+/// command.
 #[test]
 fn opencode_summarizes_with_every_tool_denied() {
     let session = support::read_source(HarnessId::OpenCode);
     let command =
         summary::summary_command(&session, &SummarizeOpts::default(), &scratch("oc-deny")).unwrap();
-    assert!(
-        command
-            .env
-            .iter()
-            .any(|(key, value)| key == "OPENCODE_CONFIG_CONTENT"
-                && value == r#"{"permission":{"*":"deny"}}"#),
-        "{:?}",
-        command.env
-    );
+    let config = command
+        .env
+        .iter()
+        .find(|(key, _)| key == "OPENCODE_CONFIG_CONTENT")
+        .map(|(_, value)| serde_json::from_str::<serde_json::Value>(value).unwrap())
+        .unwrap_or_else(|| panic!("{:?}", command.env));
+    let deny = serde_json::json!({"*": "deny"});
+    assert_eq!(config["permission"], deny);
+    assert_eq!(config["agent"]["mukade-no-tools"]["permission"], deny);
+    let agent = command
+        .args
+        .iter()
+        .position(|arg| arg == "--agent")
+        .unwrap();
+    assert_eq!(command.args[agent + 1], "mukade-no-tools");
 }
 
 /// A run that worked instead of summarizing, or that broke off with an error, is no summary.

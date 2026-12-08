@@ -27,6 +27,9 @@ mod sandbox;
 mod sessions;
 mod state;
 mod terminal;
+#[cfg(windows)]
+#[doc(hidden)]
+pub use terminal::run_console_child;
 #[cfg(test)]
 mod testing;
 
@@ -95,22 +98,41 @@ pub fn run() -> anyhow::Result<()> {
     let output = Arc::new(Mutex::new(std::io::stdout()));
     emit(&output, &hello());
     let mut workers = Vec::new();
-    for line in std::io::stdin().lock().lines() {
-        let line = line?;
+    let mut records = std::io::stdin().lock().split(b'\n');
+    let result = loop {
+        let Some(record) = records.next() else {
+            break Ok(());
+        };
+        let bytes = match record {
+            Ok(bytes) => bytes,
+            Err(error) => break Err(error),
+        };
+        let line = match String::from_utf8(bytes) {
+            Ok(line) => line,
+            Err(error) => {
+                emit(&output, &invalid_request(error.utf8_error()));
+                continue;
+            }
+        };
         if line.trim().is_empty() {
             continue;
         }
         let state = state.clone();
         let output = output.clone();
-        workers.push(std::thread::spawn(move || {
+        let worker = std::thread::Builder::new().spawn(move || {
             emit(&output, &answer(&state, &line));
-        }));
+        });
+        match worker {
+            Ok(worker) => workers.push(worker),
+            Err(error) => break Err(error),
+        }
         workers.retain(|worker| !worker.is_finished());
-    }
+    };
     // The window is gone or done: what it asked for is finished before the process ends.
     for worker in workers {
         let _ = worker.join();
     }
+    result?;
     Ok(())
 }
 
@@ -132,16 +154,18 @@ struct Request {
     args: Option<Value>,
 }
 
+fn invalid_request(error: impl std::fmt::Display) -> Value {
+    let error = CmdError::refused(format!(
+        "not a request ({error}): {{\"id\": <number>, \"op\": <name>, \"args\": {{…}}}}"
+    ));
+    json!({ "id": null, "ok": false, "error": error })
+}
+
 /// The answer to one request line. A line that is not a request is answered with the id `null`.
 pub fn answer(state: &AppState, line: &str) -> Value {
     let request: Request = match serde_json::from_str(line) {
         Ok(request) => request,
-        Err(error) => {
-            let error = CmdError::refused(format!(
-                "not a request ({error}): {{\"id\": <number>, \"op\": <name>, \"args\": {{…}}}}"
-            ));
-            return json!({ "id": null, "ok": false, "error": error });
-        }
+        Err(error) => return invalid_request(error),
     };
     let args = request.args.unwrap_or_else(|| json!({}));
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -372,7 +396,7 @@ pub fn handle(state: &AppState, op: &str, args: Value) -> CmdResult<Value> {
         }
         "sandboxes" => {
             parse::<Nothing>(op, args)?;
-            value(sandbox::list())
+            value(sandbox::list()?)
         }
         "sandbox_install" => {
             #[derive(Deserialize)]
@@ -586,6 +610,7 @@ pub fn installations_for(state: &AppState, scan: &[String]) -> InstallationList 
         })
         .collect();
     state.set_locations(found);
+    state.invalidate_transcript();
     InstallationList {
         installations,
         scans,
@@ -614,6 +639,7 @@ fn open(
     id: &str,
     fresh: bool,
 ) -> CmdResult<Arc<crate::model::Session>> {
+    let generation = state.cache_generation();
     let location = state.location(installation)?;
     let cached = if fresh {
         None
@@ -622,7 +648,9 @@ fn open(
     };
     match cached {
         Some(session) => Ok(session),
-        None => Ok(state.cache_session(installation, id, sessions::read(&location, id)?)),
+        None => {
+            Ok(state.cache_session(installation, id, generation, sessions::read(&location, id)?))
+        }
     }
 }
 
@@ -846,6 +874,14 @@ mod tests {
             // none is unknown.
             let error = handle(&state, op, json!({"__": 1})).unwrap_err();
             assert_eq!(error.kind, "refused", "{op}");
+            if !cfg!(feature = "chat") && op.starts_with("chat_") {
+                assert!(
+                    error.message.contains("built without the chat service"),
+                    "{op}: {}",
+                    error.message
+                );
+                continue;
+            }
             assert!(
                 error.message.starts_with(&format!("{op}: ")),
                 "{op}: {}",

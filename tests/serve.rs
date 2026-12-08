@@ -239,6 +239,15 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
     let scratch = support::scratch(HarnessId::ClaudeCode, "serve-hop");
     let (mut serve, _) = Serve::start(&scratch);
     serve.ask("installations", json!({"scan": []}));
+    let typo = serve.refusal(
+        "hop",
+        json!({"args": {"source": "claude_code", "id": CLAUDE_FIXTURE, "dest": "pi",
+            "compaction": "none", "without_tool": true}}),
+    );
+    assert!(
+        typo["message"].as_str().unwrap().contains("without_tool"),
+        "{typo}"
+    );
     let options = serve.ask(
         "hop_options",
         json!({"source": "claude_code", "id": CLAUDE_FIXTURE}),
@@ -288,6 +297,18 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
     // The hops wrote into Pi too: its listing is read again first.
     serve.ask("installations", json!({"scan": []}));
     let before = serve.ask("sessions", json!({"installation": "pi"}));
+    let preview = scratch.join("preview.json");
+    let mut clipped: Value = serde_json::from_slice(&std::fs::read(&document).unwrap()).unwrap();
+    clipped["clipped"] = json!({"strings": 1});
+    std::fs::write(&preview, serde_json::to_vec(&clipped).unwrap()).unwrap();
+    let refused = serve.refusal("import", json!({"document": preview, "into": "pi"}));
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("clipped document"),
+        "{refused}"
+    );
     let receipt = serve.ask(
         "import",
         json!({"document": document, "into": "pi", "prompt": null}),
@@ -317,6 +338,54 @@ fn at_the_end_of_its_input_serve_finishes_what_it_was_asked_and_exits() {
 }
 
 #[test]
+fn malformed_utf8_does_not_interrupt_an_accepted_import() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-invalid-utf8");
+    let (mut serve, _) = Serve::start(&scratch);
+    serve.ask("installations", json!({}));
+    let document = scratch.join("import.json");
+    serve.ask(
+        "export",
+        json!({"installation": "claude_code", "id": CLAUDE_FIXTURE, "to": document}),
+    );
+    let id = serve.send("import", json!({"document": document, "into": "pi"}));
+    let mut input = serve.input.take().unwrap();
+    input.write_all(&[0xC3, b'\n']).unwrap();
+    drop(input);
+
+    let replies = [serve.line(), serve.line()];
+    assert!(
+        replies
+            .iter()
+            .any(|r| r["id"].is_null() && r["ok"] == false),
+        "{replies:?}"
+    );
+    let written = replies.iter().find(|r| r["id"] == id).unwrap();
+    assert_eq!(written["ok"], true, "{written}");
+    assert!(Path::new(written["result"]["location"].as_str().unwrap()).is_file());
+    assert!(serve.child.wait().unwrap().success());
+}
+
+#[test]
+fn reloading_a_listing_refreshes_the_open_transcript() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-reload-transcript");
+    let (mut serve, _) = Serve::start(&scratch);
+    serve.ask("installations", json!({}));
+    let args = json!({"installation": "claude_code", "id": CLAUDE_FIXTURE, "turns": 0});
+    let before = serve.ask("transcript", args.clone());
+    assert!(before.to_string().contains("H27-TOOLS"));
+
+    let source = scratch.join(format!("claude/projects/p/{CLAUDE_FIXTURE}.jsonl"));
+    let changed = std::fs::read_to_string(&source)
+        .unwrap()
+        .replace("H27-TOOLS", "UPDATED-TOOLS");
+    std::fs::write(source, changed).unwrap();
+    serve.ask("installations", json!({}));
+    let after = serve.ask("transcript", args);
+    assert!(after.to_string().contains("UPDATED-TOOLS"), "{after}");
+}
+
+#[cfg(feature = "chat")]
+#[test]
 fn the_chat_status_says_what_the_service_is_doing() {
     let scratch = support::scratch(HarnessId::ClaudeCode, "serve-chat");
     let (mut serve, _) = Serve::start(&scratch);
@@ -332,6 +401,21 @@ fn the_chat_status_says_what_the_service_is_doing() {
             .unwrap()
             .contains("not a write the window makes"),
         "{refused}"
+    );
+}
+
+#[cfg(not(feature = "chat"))]
+#[test]
+fn the_service_explicitly_refuses_chat_when_disabled() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-no-chat");
+    let (mut serve, _) = Serve::start(&scratch);
+    let refused = serve.refusal("chat_status", json!({}));
+    assert_eq!(refused["kind"], "refused");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("built without the chat service")
     );
 }
 

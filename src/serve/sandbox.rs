@@ -8,6 +8,7 @@ use crate::harnesses::{self, SandboxInstall};
 use crate::model::HarnessId;
 use crate::serve::error::{CmdError, CmdResult};
 use serde::{Deserialize, Serialize};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -69,25 +70,36 @@ fn registry() -> CmdResult<PathBuf> {
         .join("sandboxes.json"))
 }
 
-/// The sandboxes recorded, oldest first; none when there is no record.
-pub fn list() -> Vec<Sandbox> {
-    registry()
-        .ok()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+/// The sandboxes recorded, oldest first; none when the registry has never been written.
+pub fn list() -> CmdResult<Vec<Sandbox>> {
+    read_registry(&registry()?)
 }
 
-fn save(all: &[Sandbox]) -> CmdResult<()> {
-    let path = registry()?;
+fn read_registry(path: &Path) -> CmdResult<Vec<Sandbox>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(CmdError::failed(format!("{}: {error}", path.display()))),
+    };
+    serde_json::from_str(&text)
+        .map_err(|error| CmdError::failed(format!("{}: {error}", path.display())))
+}
+
+fn update_registry(
+    path: &Path,
+    update: impl FnOnce(&mut Vec<Sandbox>) -> CmdResult<()>,
+) -> CmdResult<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| CmdError::failed(format!("{}: {error}", parent.display())))?;
     }
-    let text =
-        serde_json::to_string_pretty(all).map_err(|error| CmdError::failed(error.to_string()))?;
-    std::fs::write(&path, text)
-        .map_err(|error| CmdError::failed(format!("{}: {error}", path.display())))
+    let lock = path.with_extension("lock");
+    let _locked = crate::portable::lock_file(&lock)
+        .map_err(|error| CmdError::failed(format!("{}: {error}", lock.display())))?;
+    let mut all = read_registry(path)?;
+    update(&mut all)?;
+    crate::portable::atomic_replace(path, |out| Ok(serde_json::to_writer_pretty(out, &all)?))
+        .map_err(|error| CmdError::failed(format!("{}: {error:#}", path.display())))
 }
 
 /// A sandbox's name: what its folder is called.
@@ -141,7 +153,6 @@ pub fn install(harness: HarnessId, name: &str) -> CmdResult<Sandbox> {
             harness.as_str()
         ))
     })?;
-    let package = spec.package;
     if !valid_name(name) {
         return Err(CmdError::refused(
             "a sandbox's name: lowercase letters, digits, - and _ (up to 32)",
@@ -149,20 +160,41 @@ pub fn install(harness: HarnessId, name: &str) -> CmdResult<Sandbox> {
     }
     let data = crate::portable::data_dir()
         .ok_or_else(|| CmdError::failed("no mukade-data folder beside the executable"))?;
-    let root = data
-        .join("sandboxes")
-        .join(format!("{}-{name}", harness.as_str()));
-    if root.exists() {
-        return Err(CmdError::refused(format!(
+    let parent = data.join("sandboxes");
+    let root = parent.join(format!("{}-{name}", harness.as_str()));
+    reserve_installation(&parent, &root)?;
+    install_into(harness, name, &spec, &root, &data.join("sandboxes.json")).map_err(|mut error| {
+        if let Err(cleanup) = std::fs::remove_dir_all(&root)
+            && cleanup.kind() != ErrorKind::NotFound
+        {
+            error.message.push_str(&format!(
+                "; the incomplete sandbox at {} could not be removed: {cleanup}",
+                root.display()
+            ));
+        }
+        error
+    })
+}
+
+fn reserve_installation(parent: &Path, root: &Path) -> CmdResult<()> {
+    std::fs::create_dir_all(parent)
+        .map_err(|error| CmdError::failed(format!("{}: {error}", parent.display())))?;
+    match std::fs::create_dir(root) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(CmdError::refused(format!(
             "{} exists already",
             root.display()
-        )));
+        ))),
+        Err(error) => Err(CmdError::failed(format!("{}: {error}", root.display()))),
     }
-    let npm = crate::exe::spawnable("npm");
+}
+
+fn npm_install(spec: &SandboxInstall, root: &Path) -> CmdResult<()> {
+    let package = spec.package;
     let app = root.join("app");
-    std::fs::create_dir_all(&app)
+    std::fs::create_dir(&app)
         .map_err(|error| CmdError::failed(format!("{}: {error}", app.display())))?;
-    let mut command = Command::new(&npm);
+    let mut command = Command::new(crate::exe::spawnable("npm"));
     command.args(["install", "--prefix"]).arg(&app).args([
         "--no-fund",
         "--no-audit",
@@ -179,13 +211,11 @@ pub fn install(harness: HarnessId, name: &str) -> CmdResult<Sandbox> {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     let finished = crate::exe::run_within(&mut command, NPM_DEADLINE).map_err(|error| {
-        let _ = std::fs::remove_dir_all(&root);
         CmdError::failed(format!(
             "npm could not start ({error}): install Node.js 22 or later"
         ))
     })?;
     if !finished.status.is_some_and(|status| status.success()) {
-        let _ = std::fs::remove_dir_all(&root);
         let said = String::from_utf8_lossy(&finished.stderr);
         let tail: Vec<&str> = said
             .lines()
@@ -196,13 +226,21 @@ pub fn install(harness: HarnessId, name: &str) -> CmdResult<Sandbox> {
             .rev()
             .collect();
         return Err(CmdError::failed(match finished.status {
-            None => "npm did not finish within 15 minutes; nothing was kept".to_string(),
-            Some(_) => format!(
-                "npm install {package} failed; nothing was kept: {}",
-                tail.join(" · ")
-            ),
+            None => "npm did not finish within 15 minutes".to_string(),
+            Some(_) => format!("npm install {package} failed: {}", tail.join(" · ")),
         }));
     }
+    Ok(())
+}
+
+fn install_into(
+    harness: HarnessId,
+    name: &str,
+    spec: &SandboxInstall,
+    root: &Path,
+    registry_path: &Path,
+) -> CmdResult<Sandbox> {
+    npm_install(spec, root)?;
     let binary = crate::exe::binary_name(harness);
     let store = spec
         .store
@@ -226,13 +264,14 @@ pub fn install(harness: HarnessId, name: &str) -> CmdResult<Sandbox> {
     } else {
         binary.to_string()
     });
-    let script = launcher(&spec, &crate::catalog::entry(harness).display, binary);
+    let script = launcher(spec, &crate::catalog::entry(harness).display, binary);
     std::fs::write(&exe, script)
         .map_err(|error| CmdError::failed(format!("{}: {error}", exe.display())))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755));
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755))
+            .map_err(|error| CmdError::failed(format!("{}: {error}", exe.display())))?;
     }
     let sandbox = Sandbox {
         harness: harness.as_str().to_string(),
@@ -240,7 +279,7 @@ pub fn install(harness: HarnessId, name: &str) -> CmdResult<Sandbox> {
         root: root.display().to_string(),
         store: store.display().to_string(),
         exe: exe.display().to_string(),
-        package: package.to_string(),
+        package: spec.package.to_string(),
         created: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
@@ -248,21 +287,24 @@ pub fn install(harness: HarnessId, name: &str) -> CmdResult<Sandbox> {
             .map(|time| time.to_rfc3339())
             .unwrap_or_default(),
     };
-    let mut all = list();
-    all.push(sandbox.clone());
-    save(&all)?;
+    update_registry(registry_path, |all| {
+        all.retain(|one| one.root != sandbox.root);
+        all.push(sandbox.clone());
+        Ok(())
+    })?;
     Ok(sandbox)
 }
 
 /// Forget a sandbox: it is no longer listed. Its folder, and the sessions in it, stay.
 pub fn forget(root: &str) -> CmdResult<()> {
-    let mut all = list();
-    let before = all.len();
-    all.retain(|sandbox| sandbox.root != root);
-    if all.len() == before {
-        return Err(CmdError::not_found(format!("no sandbox at {root}")));
-    }
-    save(&all)
+    update_registry(&registry()?, |all| {
+        let before = all.len();
+        all.retain(|sandbox| sandbox.root != root);
+        if all.len() == before {
+            return Err(CmdError::not_found(format!("no sandbox at {root}")));
+        }
+        Ok(())
+    })
 }
 
 /// List a forgotten sandbox again (the Undo of forgetting it). Its folder must still be there; a sandbox already listed at that
@@ -280,15 +322,16 @@ pub fn restore(sandbox: Sandbox) -> CmdResult<()> {
             sandbox.harness
         )));
     }
-    let mut all = list();
-    all.retain(|one| one.root != sandbox.root);
-    all.push(sandbox);
-    save(&all)
+    update_registry(&registry()?, |all| {
+        all.retain(|one| one.root != sandbox.root);
+        all.push(sandbox);
+        Ok(())
+    })
 }
 
 /// Open a sandbox's harness in a new terminal, in its folder.
 pub fn run(root: &str) -> CmdResult<Vec<String>> {
-    let sandbox = list()
+    let sandbox = list()?
         .into_iter()
         .find(|sandbox| sandbox.root == root)
         .ok_or_else(|| CmdError::not_found(format!("no sandbox at {root}")))?;
@@ -301,7 +344,14 @@ pub fn run(root: &str) -> CmdResult<Vec<String>> {
 /// The sandboxes whose store exists, as installations the window lists (an OpenCode database
 /// appears at the first run).
 pub fn installations() -> Vec<crate::detect::Installation> {
-    list()
+    let sandboxes = match list() {
+        Ok(sandboxes) => sandboxes,
+        Err(error) => {
+            eprintln!("mukade: {error}");
+            return Vec::new();
+        }
+    };
+    sandboxes
         .into_iter()
         .filter_map(|sandbox| {
             let harness: HarnessId = sandbox.harness.parse().ok()?;
@@ -355,6 +405,59 @@ mod tests {
             package: "x".into(),
             created: "2026-11-25".into(),
         }
+    }
+
+    #[test]
+    fn simultaneous_registry_updates_keep_every_sandbox() {
+        let scratch = crate::scratch::Scratch::new("sandbox-concurrent");
+        let registry = scratch.join("sandboxes.json");
+        let writers = 8;
+        let ready = std::sync::Barrier::new(writers);
+        std::thread::scope(|scope| {
+            for index in 0..writers {
+                let ready = &ready;
+                let registry = &registry;
+                scope.spawn(move || {
+                    ready.wait();
+                    update_registry(registry, |all| {
+                        all.push(record("codex", &format!("sandbox-{index}")));
+                        Ok(())
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        assert_eq!(read_registry(&registry).unwrap().len(), writers);
+    }
+
+    #[test]
+    fn a_damaged_registry_is_not_replaced() {
+        let scratch = crate::scratch::Scratch::new("sandbox-damaged");
+        let registry = scratch.join("sandboxes.json");
+        std::fs::write(&registry, "[partial").unwrap();
+        let result = update_registry(&registry, |_| panic!("the registry could not be read"));
+        assert_eq!(result.unwrap_err().kind, "failed");
+        assert_eq!(std::fs::read_to_string(registry).unwrap(), "[partial");
+    }
+
+    #[test]
+    fn only_one_installation_can_reserve_the_same_folder() {
+        let scratch = crate::scratch::Scratch::new("sandbox-reservation");
+        let root = scratch.join("codex-try");
+        let ready = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let reserve = || {
+                ready.wait();
+                reserve_installation(&scratch, &root)
+            };
+            let first = scope.spawn(reserve);
+            let second = scope.spawn(reserve);
+            let first = first.join().unwrap();
+            let second = second.join().unwrap();
+            assert_ne!(first.is_ok(), second.is_ok());
+            assert_eq!(first.and(second).unwrap_err().kind, "refused");
+        });
+        assert!(root.is_dir());
     }
 
     #[test]

@@ -142,7 +142,10 @@ export class Controller extends Store {
       this.startupScan = [...startup.scan];
       this.state.scan = [...new Set([...startup.scan, ...keptFolders()])];
       this.programVersion = startup.version;
-      if (this.commandLineFailed(startup.cli)) return;
+      if (this.commandLineFailed(startup.cli)) {
+        await this.recoverWrite();
+        return;
+      }
     } catch (error) {
       this.report(errorText(error), true);
     }
@@ -164,6 +167,7 @@ export class Controller extends Store {
 
   /** «Retry» of that note: the window asks for the command line again, and reads the stores once it answers. */
   async retryCommandLine(): Promise<void> {
+    this.writeChecked = false;
     try {
       if (this.commandLineFailed((await api.startup()).cli)) return;
     } catch (error) {
@@ -183,7 +187,7 @@ export class Controller extends Store {
     try {
       const current = await api.writeStatus();
       if (current) {
-        this.setJob(`${current.kind === 'import' ? 'Import' : 'Hop'} in progress…`);
+        if (current.status === 'running') this.setJob(`${current.kind === 'import' ? 'Import' : 'Hop'} in progress…`);
         this.open({ kind: 'recover' });
       }
     } catch (error) {
@@ -195,7 +199,7 @@ export class Controller extends Store {
   }
 
   /** Whether a hop or import may start. */
-  get canWrite(): boolean { return this.writeChecked; }
+  get canWrite(): boolean { return this.writeChecked && this.state.commandLine === null; }
 
   /** A document dropped on the window opens the import dialog with it. */
   private dropped(paths: string[]): void {
@@ -503,7 +507,7 @@ export class Controller extends Store {
     const row = selectedRow(state);
     if (!row || state.installation === null) { this.report('No session selected', true); return; }
     if (row.unreadable) { this.report(`${row.id} cannot be read: ${row.unreadable}`, true); return; }
-    if (!this.writeChecked) return;
+    if (!this.canWrite) return;
     this.open({ kind: 'hop', key: state.installation, id: row.id });
   }
 
@@ -532,7 +536,7 @@ export class Controller extends Store {
   }
 
   importDocument(document: string | null = this.state.lastExport): void {
-    if (!this.writeChecked) return;
+    if (!this.canWrite) return;
     this.open({ kind: 'import', document, into: this.state.installation });
   }
 

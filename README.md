@@ -7,6 +7,7 @@
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
   <a href="#supported-harnesses">Harnesses</a> ·
+  <a href="#ask-a-harness-from-a-script">Ask a harness</a> ·
   <a href="#desktop-app">Desktop app</a> ·
   <a href="#local-mcp-chat">MCP chat</a> ·
   <a href="#ecosystem">Ecosystem</a> ·
@@ -24,6 +25,7 @@ Start a task in Claude Code, then pick it up in Pi, Codex, or another supported 
 
 - **Browse and resume** sessions from multiple harnesses in one desktop window.
 - **Export and import** sessions as JSON for backups or handoffs to another machine.
+- **Ask any installed harness from a script.** `mukade models` lists the models each one can use; `mukade ask` sends it a prompt, with the model, effort or session you choose, and prints its answer as text or JSON.
 - **Connect running agents** in a local MCP room so they can exchange messages and follow each other's work.
 - **Find the work of a chat you cannot read.** A chat the Codex desktop app hosts on ChatGPT is listed when its project has a local folder. `mukade work` shows what git holds there, and `mukade handoff` prepares a note on it and the command that starts Claude Code or Codex CLI there (with `--run` it starts it). The conversation's text is not read yet.
 - **Embed the handoff** in your own tool through the Rust library.
@@ -87,6 +89,19 @@ Use `--children` to include supported subagent sessions, `--interrupted drop` to
 
 [History and compaction](docs/usage.md#5-choose-what-travels) · [Tool conversion tables](docs/tool-conversion-tables.md) · [Interchange specification](docs/session-interchange-spec.md)
 
+## Ask a harness from a script
+
+Another program can use every harness on the machine through one command line: which harnesses there are, which models each can use, and one prompt with its answer. The harness answers with its own credentials, configuration and tools, as its print mode would; Mukade holds no key.
+
+```sh
+mukade harnesses --json                     # each harness: executable, version, "ask", "models"
+mukade models codex                         # the models `ask --model` takes, one per line
+mukade ask pi --model anthropic/claude-haiku-5.5 --provider openrouter "Summarize README.md"
+echo "Review the last commit" | mukade ask codex --effort high --ephemeral --json
+```
+
+The prompt reaches the harness on stdin, intact. `--json` prints the answer with its session ID (continue it with `--session`), the model the harness reports, the tokens and cost it counted. `--ephemeral` keeps nothing in the harness's store; an option a harness cannot honour is refused, never dropped; stopping Mukade stops the harness and what it started. Claude Code, Codex, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI can be asked; the model lists come from Codex, OpenCode and Pi themselves, and Claude Code's documented aliases from Mukade's catalog. [`mukade ask`](docs/usage.md#mukade-ask) · [`mukade models`](docs/usage.md#mukade-models) · [Live record](docs/verification/ask-and-models-live.md)
+
 ## Desktop app
 
 `mukade-ui.exe` browses every installation's sessions and reads them, then hops, exports, imports or resumes them in a terminal, and runs the chat rooms: who wrote to whom, writing as you, launching agents. Use `--scan <directory>` to discover additional installations. Everything the window does is a request to the `mukade.exe` beside it ([`mukade serve`](docs/usage.md#mukade-serve)): the command line is the one implementation, and the window is a client of it. [Desktop guide](docs/desktop.md)
@@ -131,6 +146,25 @@ fn main() -> Result<(), mukade::HopError> {
 ```
 
 The example reads the source and destination store paths from the harnesses' environment variables. The crate also exposes `export`, `import`, and `hop_into` for hosts that manage their own stores. [Host options](docs/usage.md#6-host-and-automation-options) · [Rust API specification](docs/session-interchange-spec.md#12-rust-surface)
+
+### Asking a harness
+
+What `mukade ask` and `mukade models` do is two calls, with no `chat` feature needed:
+
+```rust
+use mukade::ask::{ask, AskOpts};
+use mukade::models::{list_models, ModelsOpts};
+use mukade::{HarnessId, roots::StoreRoots};
+
+let roots = StoreRoots::from_env();
+let models = list_models(HarnessId::Codex, &roots, &ModelsOpts::default())?;
+let opts = AskOpts { model: Some(models.models[0].spec.clone()), ephemeral: true, ..AskOpts::default() };
+let reply = ask(HarnessId::Codex, "Which test is the slowest?", &roots, &opts)?;
+println!("{} ({:?})", reply.text, reply.usage);
+```
+
+`ask_command` and `parse_answer` build a harness's command and read its output without running anything.
+[Design](docs/superpowers/specs/2026-12-08-ask-and-models-design.md)
 
 ### Reading a session of any size
 

@@ -1,8 +1,10 @@
 //! DeepSeek Harness (`dsh`): session logs under `DSH_HOME/sessions/`.
 
 use super::{Destination, Harness, InterchangeDocument, SandboxInstall, StoreStats};
+use crate::ask::{self, Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
+use crate::models::Listing;
 use crate::reader::Reader;
 use crate::roots::StoreRoots;
 use crate::summary::{Reply, SummarizeOpts, SummaryCommand};
@@ -117,6 +119,162 @@ impl Harness for DeepSeekHarness {
         _output_file: Option<&str>,
     ) -> Result<Reply, String> {
         Err("DeepSeek Harness has no summary run".into())
+    }
+
+    fn can_ask(&self) -> bool {
+        true
+    }
+
+    // The headless profile answers one task, read from stdin when it is `-`; `--json` prints its
+    // events. dsh has no model switch: a model and its provider go in a patch of this run's own
+    // (`agent-default-model`), applied after the profile. Every run is kept as a session.
+    fn ask_command(
+        &self,
+        prompt: &str,
+        opts: &AskOpts,
+        _roots: &StoreRoots,
+        scratch: &Path,
+    ) -> Result<AskCommand, AskError> {
+        if opts.ephemeral {
+            return Err(AskError::unsupported(
+                "DeepSeek Harness keeps every headless run as a session, and no flag turns that off",
+            ));
+        }
+        if opts.no_tools {
+            return Err(AskError::unsupported(
+                "DeepSeek Harness has no switch that removes every tool: choose a permission \
+                 preset with `-- --permission-mode <preset>`",
+            ));
+        }
+        if opts.effort.is_some() {
+            return Err(AskError::unsupported(
+                "DeepSeek Harness has no effort switch: set it in a profile patch",
+            ));
+        }
+        let mut args: Vec<String> = ["--profile", "headless"].map(String::from).to_vec();
+        // The launcher reads its own options only before the app's first one: a caller's patches
+        // go first, and mukade's model patch after them, so the model asked for wins.
+        let (launcher, app) = launcher_args(&opts.extra_args);
+        args.extend(launcher);
+        let mut files = Vec::new();
+        match (&opts.model, &opts.provider) {
+            (Some(model), Some(provider)) => {
+                let patch = scratch.join("model.patch.yml");
+                // A JSON string is a YAML double-quoted scalar: no value can break out of it.
+                let quote = |text: &str| Value::from(text).to_string();
+                files.push((
+                    patch.clone(),
+                    format!(
+                        "- id: agent-default-model\n  config:\n    provider: {}\n    model: {}\n",
+                        quote(provider),
+                        quote(model)
+                    ),
+                ));
+                args.extend(["--patch".into(), patch.display().to_string()]);
+            }
+            (Some(_), None) => {
+                return Err(AskError::invalid(
+                    "DeepSeek Harness names a model with its provider: pass --provider too",
+                ));
+            }
+            (None, Some(_)) => {
+                return Err(AskError::invalid(
+                    "DeepSeek Harness names a provider with its model: pass --model too",
+                ));
+            }
+            (None, None) => {}
+        }
+        args.push("--json".into());
+        if let Some(session) = &opts.session {
+            args.extend(["--session-id".into(), session.clone()]);
+        }
+        args.extend(app);
+        args.push("-".into());
+        Ok(AskCommand {
+            program: ask::program(HarnessId::DeepSeekHarness, opts),
+            args,
+            stdin: Some(prompt.into()),
+            env: Vec::new(),
+            output_file: None,
+            files,
+            counted: ask::Counted::Run,
+        })
+    }
+
+    /// The `session` event names the session, each `step_end` status counts the tokens of one
+    /// call, and `final` carries the answer and how the run ended.
+    fn parse_ask_reply(
+        &self,
+        stdout: &str,
+        _output_file: Option<&str>,
+        _opts: &AskOpts,
+    ) -> Result<Answer, String> {
+        let mut answer = Answer::default();
+        let mut texts = Vec::new();
+        let mut last = None;
+        for event in ask::json_lines(stdout) {
+            match event.get("type").and_then(Value::as_str) {
+                Some("session") if answer.session_id.is_none() => {
+                    answer.session_id = ask::text_of(&event, "/sessionId").map(str::to_owned);
+                }
+                Some("text") => {
+                    if let Some(text) = ask::text_of(&event, "/text") {
+                        texts.push(text.to_string());
+                    }
+                }
+                Some("status")
+                    if event.get("phase").and_then(Value::as_str) == Some("step_end") =>
+                {
+                    let usage = event.get("usage");
+                    let field = |name: &str| ask::count(usage.and_then(|usage| usage.get(name)));
+                    answer.usage.add(&ask::Usage {
+                        input_tokens: field("inputTokens"),
+                        output_tokens: field("outputTokens"),
+                        cache_read_tokens: field("cacheReadTokens"),
+                        cache_write_tokens: field("cacheWriteTokens"),
+                        reasoning_tokens: field("reasoningTokens"),
+                        cost_usd: None,
+                    });
+                }
+                Some("final") => last = Some(event),
+                Some("error") if last.is_none() => {
+                    return Err(format!(
+                        "DeepSeek Harness reported an error: {}",
+                        ask::text_of(&event, "/message").unwrap_or("no message")
+                    ));
+                }
+                _ => {}
+            }
+        }
+        let last = last.ok_or_else(|| "DeepSeek Harness printed no final event".to_string())?;
+        let kind = ask::text_of(&last, "/reason/kind").unwrap_or("unknown");
+        if kind != "completed" {
+            // `{"kind": "error", "error": {"message", "code"}}`, seen live for a provider that
+            // could not be reached.
+            let said = ask::text_of(&last, "/reason/error/message")
+                .or_else(|| ask::text_of(&last, "/reason/message"))
+                .or_else(|| ask::text_of(&last, "/error/message"))
+                .or_else(|| ask::text_of(&last, "/error"))
+                .map(|message| format!(": {message}"))
+                .unwrap_or_default();
+            return Err(format!("DeepSeek Harness ended the run as {kind}{said}"));
+        }
+        if let Some(session) = ask::text_of(&last, "/sessionId") {
+            answer.session_id = Some(session.to_owned());
+        }
+        answer.text = ask::text_of(&last, "/text")
+            .map(str::to_owned)
+            .unwrap_or_else(|| texts.join(""));
+        Ok(answer)
+    }
+
+    fn models(&self) -> Listing {
+        Listing::Unsupported(
+            "DeepSeek Harness has no command that lists its models: its providers and default \
+             model are in its profile (dsh --profile headless --dump-config); name one with \
+             --model and --provider"
+                .into(),
+        )
     }
 }
 
@@ -381,4 +539,27 @@ fn grep(input: &Value) -> Translation {
         name: "grep",
         input: tools::obj_pairs(pairs),
     }
+}
+
+/// A caller's arguments for dsh, split into the launcher's (`--patch <file>`, which it reads only
+/// before the app's first option) and the headless app's (everything else, in order).
+fn launcher_args(extra: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut launcher = Vec::new();
+    let mut app = Vec::new();
+    let mut i = 0;
+    while i < extra.len() {
+        let arg = &extra[i];
+        if arg == "--patch" && i + 1 < extra.len() {
+            launcher.extend([arg.clone(), extra[i + 1].clone()]);
+            i += 2;
+            continue;
+        }
+        if arg.starts_with("--patch=") {
+            launcher.push(arg.clone());
+        } else {
+            app.push(arg.clone());
+        }
+        i += 1;
+    }
+    (launcher, app)
 }

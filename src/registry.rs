@@ -100,11 +100,13 @@ fn file_of(dir: &Path, harness: &str, id: &str) -> PathBuf {
         .join(crate::cache::table_name("source", id))
 }
 
-fn load(file: &Path) -> Vec<Record> {
-    std::fs::read_to_string(file)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+fn load(file: &Path) -> anyhow::Result<Vec<Record>> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(serde_json::from_str(&text)?)
 }
 
 /// Remember `record` in `dir`. The error says why it could not be written.
@@ -113,23 +115,17 @@ pub fn add(dir: &Path, record: Record) -> Result<(), String> {
     let folder = file.parent().unwrap_or(dir);
     std::fs::create_dir_all(folder)
         .map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
-    let mut records = load(&file);
+    // Keep the lock on a separate file so publishing a new registry cannot replace the lock.
+    let lock = file.with_extension("lock");
+    let _locked = crate::portable::lock_file(&lock)
+        .map_err(|error| format!("cannot lock {}: {error}", lock.display()))?;
+    let mut records =
+        load(&file).map_err(|error| format!("cannot read {}: {error}", file.display()))?;
     records.push(record);
     let excess = records.len().saturating_sub(MAX_RECORDS);
     records.drain(..excess);
-    let text = serde_json::to_string(&records).map_err(|error| error.to_string())?;
-    // Written beside the file and renamed over it: a reader never sees half of it.
-    let temporary = folder.join(format!(
-        ".{}.{}.tmp",
-        file.file_name().unwrap_or_default().to_string_lossy(),
-        uuid::Uuid::new_v4().simple()
-    ));
-    std::fs::write(&temporary, text)
-        .and_then(|()| std::fs::rename(&temporary, &file))
-        .map_err(|error| {
-            let _ = std::fs::remove_file(&temporary);
-            format!("cannot write {}: {error}", file.display())
-        })
+    crate::portable::atomic_replace(&file, |out| Ok(serde_json::to_writer(out, &records)?))
+        .map_err(|error| format!("cannot write {}: {error:#}", file.display()))
 }
 
 /// The records of the source session `id` of `harness` written to `dest` in the store `store`,
@@ -142,6 +138,7 @@ pub fn written_to(
     store: &str,
 ) -> Vec<Record> {
     let mut records: Vec<Record> = load(&file_of(dir, harness.as_str(), id))
+        .unwrap_or_default()
         .into_iter()
         .filter(|record| {
             record.source.id == id
@@ -239,6 +236,47 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn simultaneous_appends_keep_every_record() {
+        let scratch = crate::scratch::Scratch::new("registry-concurrent");
+        let dir = scratch.join("reg");
+        let destination = scratch.join("kept.jsonl");
+        std::fs::write(&destination, "{}").unwrap();
+        let writers = 8;
+        let ready = std::sync::Barrier::new(writers);
+        std::thread::scope(|scope| {
+            for index in 0..writers {
+                let mut next = record("source", &destination, &["a"]);
+                next.dest.id = index.to_string();
+                let ready = &ready;
+                let dir = &dir;
+                scope.spawn(move || {
+                    ready.wait();
+                    add(dir, next).unwrap();
+                });
+            }
+        });
+        let found = written_to(
+            &dir,
+            HarnessId::ClaudeCode,
+            "source",
+            HarnessId::Pi,
+            "/store",
+        );
+        assert_eq!(found.len(), writers);
+    }
+
+    #[test]
+    fn an_unreadable_registry_is_kept_for_recovery() {
+        let scratch = crate::scratch::Scratch::new("registry-damaged");
+        let file = file_of(&scratch, "claude_code", "source");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "[partial").unwrap();
+        let error = add(&scratch, record("source", &file, &["a"])).unwrap_err();
+        assert!(error.contains("cannot read"), "{error}");
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "[partial");
     }
 
     #[test]

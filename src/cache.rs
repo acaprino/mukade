@@ -42,8 +42,11 @@ pub fn store_table(dir: &Path, name: &str, table: &Map<String, Value>) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
-    // Written beside the file and renamed over it.
-    let temporary = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    // Written beside the file and renamed over it. The name is this write's own: two threads of
+    // one process writing at once each rename a whole table, never one torn by the other.
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let write = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = dir.join(format!(".{name}.{}.{write}.tmp", std::process::id()));
     let text = Value::Object(table.clone()).to_string();
     if std::fs::write(&temporary, text).is_ok()
         && std::fs::rename(&temporary, dir.join(name)).is_err()
@@ -73,8 +76,12 @@ pub fn get(dir: &Path, key: &str) -> Option<String> {
     load(dir).get(key)?.as_str().map(str::to_owned)
 }
 
-/// Remember `value` for `key`. Best effort: a cache that cannot be written is not an error.
+/// Remember `value` for `key`. Best effort: a cache that cannot be written is not an error. The
+/// threads of one process take turns, so none loses another's entry (`mukade models` probes the
+/// harnesses on threads of their own).
 pub fn put(dir: &Path, key: &str, value: &str) {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let mut entries = load(dir);
     if entries.len() >= MAX_ENTRIES {
         entries.clear();
@@ -131,6 +138,42 @@ mod tests {
         assert_eq!(get(&dir, "k"), None);
         put(&dir, "k", "v");
         assert_eq!(get(&dir, "k").as_deref(), Some("v"));
+    }
+
+    #[test]
+    fn threads_that_remember_at_once_lose_nothing_and_tear_nothing() {
+        let root = scratch("threads");
+        let dir = root.join("cache");
+        let threads: Vec<_> = (0..8)
+            .map(|thread| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    for n in 0..20 {
+                        // Values of different lengths: a torn write would leave the file unreadable.
+                        put(
+                            &dir,
+                            &format!("t{thread}-{n}"),
+                            &"v".repeat(1 + thread * 7 + n),
+                        );
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let table = load(&dir);
+        assert_eq!(table.len(), 8 * 20, "every entry is kept");
+        assert_eq!(
+            get(&dir, "t7-19").as_deref(),
+            Some("v".repeat(1 + 49 + 19).as_str())
+        );
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "no temporary file is left: {left:?}");
     }
 
     #[test]

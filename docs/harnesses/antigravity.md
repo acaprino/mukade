@@ -21,6 +21,7 @@ Evidence: **[V]** = observed on this machine; **[P]** = pond's agy adapter and f
 | **Resume** | ✅ headless; ⚠️ `agy --conversation <id>` in its window not run **[U]**; a headless one (`--resume-prompt`) reads agy's JSON reply and fails if the `conversation_id` differs |
 | **Handoff** | ✅ `agy -i <prompt>` takes the prompt ([record](../verification/2026-11-29-agy-chat-live.md#the-handoff-command)); seen in a real terminal too: the folder is recorded and added to agy's trusted folders |
 | **Summary by its own model** | ❌ refused: `agy -p` always records a conversation |
+| **Ask** | ⚠️ `mukade ask antigravity`: `agy [--conversation <id>] --output-format json -p <prompt>`, the prompt an argument (not starting with `-`; one plain line through a `.cmd` launcher); `--model`, `--provider`, `--effort`, `--ephemeral` and `--no-tools` refused; an answer in another conversation than the one asked for is an error; `--root` or `MUKADE_AGY_HOME` naming another store than agy's own is refused, as no variable moves it. Not run live **[U]** ([design](../superpowers/specs/2026-12-08-ask-and-models-design.md)) |
 | **Chat member** | ✅ `mukade chat launch antigravity` (hooks in the project's `.agents/hooks.json`), a live room on 1.5.20 ([record](../verification/2026-11-29-agy-chat-live.md)); ✅ it sends too, after `chat connect antigravity` (live, 1.5.20) |
 | **mukade name** | `antigravity` |
 

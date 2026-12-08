@@ -16,6 +16,12 @@ pub struct Cached {
     pub session: Arc<Session>,
 }
 
+#[derive(Default)]
+struct TranscriptCache {
+    generation: u64,
+    opened: Option<Cached>,
+}
+
 pub struct Inner {
     pub standard: StoreRoots,
     locations: Mutex<Vec<Location>>,
@@ -24,7 +30,7 @@ pub struct Inner {
     listed: Mutex<HashMap<String, Vec<SessionInfo>>>,
     /// Held for a whole scan-and-list, so two listings never interleave their results.
     inventory: Mutex<()>,
-    cached: Mutex<Option<Cached>>,
+    cached: Mutex<TranscriptCache>,
 }
 
 #[derive(Clone)]
@@ -38,7 +44,7 @@ impl AppState {
             locations: Mutex::new(locations),
             listed: Mutex::new(HashMap::new()),
             inventory: Mutex::new(()),
-            cached: Mutex::new(None),
+            cached: Mutex::new(TranscriptCache::default()),
         }))
     }
 
@@ -92,18 +98,38 @@ impl AppState {
             })
     }
 
-    pub fn cache_session(&self, installation: &str, id: &str, session: Session) -> Arc<Session> {
+    pub fn cache_generation(&self) -> u64 {
+        Self::locked(&self.0.cached).generation
+    }
+
+    pub fn invalidate_transcript(&self) {
+        let mut cached = Self::locked(&self.0.cached);
+        cached.generation += 1;
+        cached.opened = None;
+    }
+
+    pub fn cache_session(
+        &self,
+        installation: &str,
+        id: &str,
+        generation: u64,
+        session: Session,
+    ) -> Arc<Session> {
         let session = Arc::new(session);
-        *Self::locked(&self.0.cached) = Some(Cached {
-            installation: installation.to_string(),
-            id: id.to_string(),
-            session: session.clone(),
-        });
+        let mut cached = Self::locked(&self.0.cached);
+        if cached.generation == generation {
+            cached.opened = Some(Cached {
+                installation: installation.to_string(),
+                id: id.to_string(),
+                session: session.clone(),
+            });
+        }
         session
     }
 
     pub fn cached_session(&self, installation: &str, id: &str) -> Option<Arc<Session>> {
         Self::locked(&self.0.cached)
+            .opened
             .as_ref()
             .filter(|cached| cached.installation == installation && cached.id == id)
             .map(|cached| cached.session.clone())
@@ -132,7 +158,7 @@ mod tests {
         let location = crate::serve::locations::standard_locations(&roots).remove(0);
         let session =
             crate::serve::sessions::read(&location, crate::serve::testing::CLAUDE_FIXTURE).unwrap();
-        state.cache_session("claude_code", "x", session);
+        state.cache_session("claude_code", "x", state.cache_generation(), session);
         assert!(state.cached_session("claude_code", "x").is_some());
         assert!(state.cached_session("claude_code", "y").is_none());
         assert!(state.cached_session("codex", "x").is_none());

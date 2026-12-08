@@ -895,6 +895,51 @@ fn dump_writes_utf8_to_a_file() {
     );
 }
 
+#[test]
+fn a_dump_cannot_replace_the_source_or_its_hard_link() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-dump-source");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let source =
+        scratch.join("home/projects/claude-project/c45db7bc-542c-4201-89de-b590c6fdb797.jsonl");
+    let original = std::fs::read(&source).unwrap();
+    let alias = scratch.join("alias.jsonl");
+    std::fs::hard_link(&source, &alias).unwrap();
+
+    for (mode, output) in [
+        (&["--stream"][..], &source),
+        (&["--clip", "1024"][..], &alias),
+    ] {
+        let mut args = vec![
+            "dump",
+            "claude_code",
+            &id,
+            "--output",
+            output.to_str().unwrap(),
+        ];
+        args.extend_from_slice(mode);
+        let (code, _, stderr) = cli_code(&scratch, &args);
+        assert_ne!(code, Some(0), "{stderr}");
+        assert!(stderr.contains("replace the session source"), "{stderr}");
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        assert_eq!(std::fs::read(&alias).unwrap(), original);
+    }
+    let (code, _, stderr) = cli_code(
+        &scratch,
+        &[
+            "dump",
+            "claude_code",
+            "--from-file",
+            source.to_str().unwrap(),
+            "--output",
+            alias.to_str().unwrap(),
+        ],
+    );
+    assert_ne!(code, Some(0), "{stderr}");
+    assert!(stderr.contains("replace the session source"), "{stderr}");
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    assert_eq!(std::fs::read(&alias).unwrap(), original);
+}
+
 /// A source can be read from a file alone: no store is staged, and the document still names the
 /// session it came from.
 #[test]

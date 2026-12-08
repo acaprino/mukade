@@ -8,6 +8,28 @@ Its step numbers are in brackets below.
 
 ---
 
+## Open from `mukade ask` and `mukade models` (2026-12-08)
+
+- Antigravity CLI: `agy --output-format json -p <prompt>` without `--conversation`, and a model switch, not seen
+  live **[U]**; ask and models were not run with agy ([record](docs/verification/ask-and-models-live.md)).
+- Windows: the prompt on stdin through Pi's and OpenCode's `.cmd` launchers, and the stopped process tree at the
+  deadline, not run there **[U]**.
+- The live runner (`tests/live/run.mjs`) does not run the ask matrix: it was run by hand against the mock
+  ([record](docs/verification/ask-and-models-live.md)).
+- Hermes and DeepSeek Harness have no command that prints their models: `mukade models` refuses them.
+- An ephemeral OpenCode run that fails before it names its session deletes nothing: it names the session made in
+  its folder since it started, or `session list` when there are several (another run may have made one).
+- Windows: no job object holds the harness's processes and no console handler is set, so ending mukade other than
+  by Ctrl+C or `--timeout` can leave the harness running; a caller stops the tree itself (`taskkill /T`) **[U]**.
+  A job object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) and `SetConsoleCtrlHandler` would close it; they need a
+  Windows run to prove.
+- On Linux `PR_SET_PDEATHSIG` stops the harness when mukade is killed outright, not what the harness started
+  itself; macOS has no equivalent.
+- `--no-tools` with an MCP server configured for OpenCode: the deny holds against a permissive agent, but the lab's
+  MCP probe never connected, so an MCP tool offered then denied was not seen **[U]**.
+- DeepSeek Harness refuses a session recorded in another folder; mukade passes its refusal on rather than
+  running it in the session's folder.
+
 ## Open from Antigravity CLI (2026-11-29)
 
 - Map agy's argument names (`CommandLine`, `AbsolutePath`) so its tool calls hop as calls.
