@@ -50,7 +50,7 @@ mukade hop opencode YOUR_OPENCODE_SESSION_ID pi --cwd 'C:\work\my-project'
 
 # 4. Into OpenCode (preview the import document first; it writes nothing)
 $env:CLAUDE_CONFIG_DIR = Join-Path $HOME '.claude'
-mukade document opencode claude_code YOUR_CLAUDE_SESSION_ID --cwd 'C:\work\my-project' --project-id YOUR_OPENCODE_PROJECT_ID
+mukade document opencode claude_code YOUR_CLAUDE_SESSION_ID --cwd 'C:\work\my-project' --project-id YOUR_OPENCODE_PROJECT_ID --model-provider YOUR_PROVIDER --model YOUR_MODEL
 mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --cwd 'C:\work\my-project' --project-id YOUR_OPENCODE_PROJECT_ID --model-provider YOUR_PROVIDER --model YOUR_MODEL
 
 # 5. Resume: the receipt's resume command, from the project folder
@@ -673,9 +673,14 @@ MCP server's tools, would otherwise stay usable (checked on 2.4.2, 2026-12-08:
 
 Ranked by cost to a user. The rest: [../../next.md](../../next.md) and the **[U]** marks above.
 
-1. **Only 2.1.4 is verified end to end [U].** 2.2.0 already changes media blobs, compaction start and
-   instruction persistence [6][28]. Re-running reader, writer and probes against 2.2.5 in a scratch
-   store settles it.
+1. **What the live runner leaves out [U].** 2.4.2 is verified end to end without a model
+   ([live runner, 2026-11-28](../verification/2026-11-28-live-runner.md)): OpenCode's fixture imported
+   by `session import --standalone` and hopped out to the other five, every other harness's fixture
+   hopped in, listed by `session list` and read back by `session export`. Its fixtures hold no image
+   (2.2.0 changed media blobs [6][28]), and it gives `--project-id` itself (`tests/live/run.mjs`), so
+   mukade's own project lookup through `session list` is not exercised there; it was verified on
+   2.1.4 [1]. A hop of a session with an image into a scratch store, without `--project-id`, settles
+   both.
 2. **OpenCode's own `anthropic` provider [U]:** `native.signature` / `native.encrypted` written, only `openrouter` verified live; needs an API key (next.md, "Needs an API key": *OpenCode's own `anthropic` provider*).
 3. **OpenAI encrypted reasoning through OpenRouter [U]:** written as `reasoning.encrypted`, never exercised; needs an API key (next.md, "Needs an API key": *OpenAI encrypted reasoning through OpenRouter*).
 4. **Replay of a kept `reasoningDetails` array [U]:** import and storage are proven, the outgoing

@@ -10,7 +10,7 @@ mukade reads and writes its sessions: list, dump, hop in and out, resume, a summ
 | **Read** (`list`, `dump`) | ✅ every session file under `<PI_CODING_AGENT_DIR>/sessions`; the branch Pi resumes is carried, other branches are kept but not carried |
 | **Write** | ✅ a new session file: a header, then `message` rows |
 | **Hop as source** | ✅ `mukade hop pi <id> <dst> …`; `--all-branches` carries the other branches of the `parentId` tree as branches |
-| **Hop as destination** | ⚠️ works; a shell call stays a call only in the dialect Pi runs (`shellPath`, else POSIX), and without `--dest-protocol` every reasoning block is dropped |
+| **Hop as destination** | ⚠️ works; a shell call stays a call only in the dialect Pi runs (`shellPath`, else POSIX), or a PowerShell call in Pi's `powershell` tool where `defaultTools` turns it on; without `--dest-protocol` every reasoning block is dropped |
 | **Resume** | ✅ `pi -p --session <file>`, run from the session's working directory with `PI_CODING_AGENT_DIR` set |
 | **Summary by its own model** | ✅ `--compaction summary`: Pi forks the session into a scratch folder; the source file stays byte-identical [34] |
 | **Ask, models** | ✅ `mukade ask pi`: `pi -p --mode json`, the prompt on stdin; `--provider` (with `--model`), `--model`, `--thinking`, `--no-tools`, `--session` (an id or a file, always given to Pi as the session's absolute file: by id from another folder, Pi asks on stdin whether to fork it), `--no-session`; an ephemeral continuation forks the session's file into the run's own folder (`--fork <file> --session-dir`). `mukade models pi`: `pi --list-models` (`--offline`). Live-checked on 1.7.0 ([record](../verification/ask-and-models-live.md)) |
@@ -321,9 +321,9 @@ Sources: [30], tool translation [28] ([tool-conversion-tables](../tool-conversio
 
 **What you may lose**
 
-- **Shell calls take the shell Pi runs.** A call is written as `bash` only when its dialect is the one `--dest-shell` names, else the one Pi runs (`src/harnesses/pi.rs` `default_shell()`): the `shellPath` of `<cwd>/.pi/settings.json`, else of `<PI_CODING_AGENT_DIR>/settings.json` (the project's wins, as Pi merges them), read by its name, so `pwsh` is PowerShell and a shell of no known dialect is none; unset, POSIX. Otherwise it travels as text, as does one with a working directory or background execution. The timeout goes back to seconds, rounded up (`src/harnesses/pi.rs` `translate()`).
+- **Shell calls take the shell Pi runs.** A call is written as `bash` only when its dialect is the one `--dest-shell` names, else the one Pi runs (`src/harnesses/pi.rs` `default_shell()`): the `shellPath` of `<cwd>/.pi/settings.json`, else of `<PI_CODING_AGENT_DIR>/settings.json` (the project's wins, as Pi merges them), read by its name, so `pwsh` is PowerShell and a shell of no known dialect is none; unset, POSIX. A PowerShell call toward a Pi whose shell is not PowerShell goes to Pi's own `powershell` tool where the settings' `defaultTools` turn it on (`powershell` or `+powershell` on, `-powershell` off, the last entry winning; the project's `.pi/settings.json` over the agent directory's; `src/harnesses/pi.rs` `powershell_tool()`). Otherwise it travels as text, as does one with a working directory or background execution. The timeout goes back to seconds, rounded up (`src/harnesses/pi.rs` `translate()`).
 - **Reasoning needs `--dest-protocol`.** Pi speaks whatever its provider speaks, so by default every reasoning block toward Pi is dropped [32]. With it, thinking is written with its `thinkingSignature` only when the reasoning policy carries it natively; an Anthropic encrypted payload becomes `{"type":"thinking","thinking":"[Reasoning redacted]","thinkingSignature":<data>,"redacted":true}` (`src/policy.rs` `payload_fits()`).
-- **Offered tools.** Pi's offered set is `read`, `bash`, `edit`, `write` (`src/tools.rs` `offered()`): `grep`, `find` and `ls` calls travel as text unless `--tool-map <path>` binds them. An edit with `replace_all` travels as text; several edits become one `edit` with `edits[]`.
+- **Offered tools.** Pi's offered set is `read`, `bash`, `edit`, `write`, plus `powershell` where `defaultTools` turns it on (`src/harnesses/pi.rs` `offered_in()`): `grep`, `find` and `ls` calls travel as text unless `--tool-map <path>` binds them. An edit with `replace_all` travels as text; several edits become one `edit` with `edits[]`.
 
 **The file**
 
@@ -350,7 +350,7 @@ Source: [34] ([usage §5](../usage/what-travels.md)).
 
 Ranked by what they cost a user. The rest: [`../../next.md`](../../next.md).
 
-1. **Pi's `powershell` tool as a destination.** It is off unless `defaultTools` or `--tools` names it; mukade writes a PowerShell call as `bash`, and only toward a `shellPath` of PowerShell. Reading `defaultTools` and translating to `powershell` settles it in code (next.md).
+1. **A `defaultTools` that leaves out `bash`.** mukade reads `defaultTools` only for `powershell` and always offers `bash`: with `{"defaultTools": ["read", "powershell", "edit", "write"]}` Pi drops `bash`, and a call written to it names a tool Pi does not offer (next.md, "Shell dialects, left open"). Reading the whole list settles it in code. (Pi's `powershell` tool itself is written since 2026-11-12, How mukade writes it.)
 2. **1.4.0 tool schemas [U].** Only `read`'s parameters were re-checked at 1.4.0; reading `<pkg>\dist\core\tools\*.js` of 1.4.0 settles the others.
 3. **Shell-command hooks [U].** No such setting appears in the 1.2.0 docs; reading the 1.4.0 docs (`docs/extensions.md`, `docs/configuration.md`) settles it.
 4. **Web extension events [U].** The field names `pi-web-access` and `pi-web-search` use; settled by the one JSON run under Tools, "Not established".

@@ -10,7 +10,7 @@ with Codex's own model and compacts natively.
 | | |
 |---|---|
 | Read (`list`, `dump`) | ✅ CLI and Desktop rollouts, archived and paginated threads, threads that survive only as a `state_<n>.sqlite` row (listed `unreadable`); subagent and guardian threads with `list --children`. ⚠️ Chats the Desktop app hosts on ChatGPT, when their project has a local folder: listed `unreadable`, never read ([below](#chats-hosted-by-chatgpt)) |
-| Work on disk, handoff | ⚠️ `mukade work` and `mukade handoff` for any session with a folder, a hosted chat included; started in Claude Code or Codex CLI ([below](#chats-hosted-by-chatgpt)). Nothing has run on Windows, and the two CLI commands have no tests of their own, only the library behind them |
+| Work on disk, handoff | ⚠️ `mukade work` and `mukade handoff` for any session with a folder, a hosted chat included; started in Claude Code, Codex CLI or Antigravity CLI ([below](#chats-hosted-by-chatgpt)). The command line ran on Windows against a real Codex home (v0.2.0, [record](../verification/2026-11-21-hosted-chats-live.md)); `handoff --run` and the desktop app did not. The two commands are tested mostly through the library behind them |
 | Write | ✅ a new rollout under `sessions/`; needs the destination's `cli_version` |
 | Hop as source | ✅ Desktop code-mode `exec` scripts split into calls (725 of 981 [50]); left out: encrypted summaries, encrypted messages between agents (counted), compressed rollouts; a fork is hopped as a self-contained copy; subagent threads travel only with `--children` |
 | Hop as destination | ⚠️ only shell calls become `exec_command`, those of the dialect Codex runs (PowerShell on Windows, POSIX elsewhere); the rest travels as text; no patch form; `hop --children` writes each subagent as a rollout of its own, unlinked (below) |
@@ -246,8 +246,8 @@ Mukade does not open `auth.json`, does not sign in and makes no request for a ch
 **What can be done with it.** The folder is local, so two things work without the conversation:
 
 - `mukade work codex <id>`: the git work in the folder, read-only ([usage](../usage/work-and-handoff.md#mukade-work)).
-- `mukade handoff codex <id> claude_code`: a note about that work and the command that starts Claude Code
-  or Codex CLI on it (it starts it only with `--run`) ([usage](../usage/work-and-handoff.md#mukade-handoff)). The desktop app has both as "Work on disk" and
+- `mukade handoff codex <id> claude_code`: a note about that work and the command that starts Claude Code,
+  Codex CLI or Antigravity CLI on it (it starts it only with `--run`) ([usage](../usage/work-and-handoff.md#mukade-handoff)). The desktop app has both as "Work on disk" and
   "Start in…" ([desktop](../desktop.md#work-on-disk-and-start-in)).
 
 Both work for any session that has a folder. A Codex thread whose rollout is gone is the same case.
@@ -321,11 +321,17 @@ CREATE TABLE project_roots (
 0.167.0-alpha.3.2, Windows 11, `codex_schema_migrations` with 40 rows. Every one of the 137 rows had
 `host_kind = 'chatgpt'` and `cwd` NULL, and `threads` in `state_5.sqlite` had 0 rows.
 
+**Run on Windows** ([record](../verification/2026-11-21-hosted-chats-live.md)): the command line of the
+released v0.2.0, on 2026-11-21, against the owner's real Codex home. `list` named the hosted chat with its
+folder and the reason above, `work` agreed with git run by hand in the same folders, `dump` was refused
+(exit 2), and `handoff … claude_code` wrote the note and printed the command. CI builds and tests on
+Ubuntu and runs clippy on Windows (`.github/verify.json`); its tests read the catalogue from fixture
+databases built from the tables above.
+
 **Not verified**
 
-- Nothing of this was run on a Windows build of mukade: CI builds on Ubuntu and macOS. Reading the
-  catalogue is covered by tests over fixture databases built from the tables above, not by a run on the
-  owner's real ones.
+- On Windows: `handoff --run`, the desktop app's "Work on disk" and "Start in…", the one-line prompt
+  reaching the harness through Windows Terminal, and the Codex CLI destination: the record did not run them.
 - Whether the catalogue's `thread_id` is the id of the chat in ChatGPT's export (the app's route
   `/g/<project>/c/<thread_id>` says it is). Phase 2 depends on it.
 - The layout of ChatGPT's export as it is today. Nothing reads it yet.
@@ -542,7 +548,11 @@ Code: `src/reader/codex.rs` [22], `src/reader/codex/exec.rs`, `src/reader/codex_
    call in text form ([tool conversion §5](../tool-conversion-tables.md#5-reading-codex-desktop-code-mode-exec);
    725 of 981 split [50]). A split `exec_command` keeps the rollout's declared shell; every Desktop
    rollout seen declares PowerShell, so its shell calls translate only toward a destination that runs
-   PowerShell (Codex on Windows does).
+   PowerShell (Codex on Windows does). Hopped live on 2026-11-12, a real Desktop thread with 24 `exec`
+   calls ([Windows record](../verification/windows-2026-11-12.md), step 3; [next.md](../../next.md)
+   item 4): into Pi (`shellPath: pwsh`) as 16 `bash` calls, 3 `write` and 1 `edit`, each with its
+   result, and Pi loaded it; into Codex, after the two writer fixes of the same day (findings 1 and 2),
+   it resumes with no flag and draws its prompts and answers.
 2. **Encrypted compaction summaries (0.165)** ([Compaction](#compaction)). An empty `message` is
    never written as an empty user message: it is left out and counted
    (`dropped_unreadable_summaries`), and `--compaction portable` is refused, exit 2
@@ -734,13 +744,14 @@ codex exec fork <id> --ephemeral --skip-git-repo-check -c sandbox_mode="read-onl
 
 1. **Codex summary with its real model [U]**: only a mock so far (quota); one `--compaction summary`
    run against the real provider settles it [27].
-2. **A live hop of a real Desktop thread with code mode**: the census passed (every split call has
-   one result) [50]; hopping one into a destination and resuming it settles it.
-3. **Desktop with its agent in WSL [U]**: which shell it declares. (A declared `cmd` and a call's
+2. **Desktop with its agent in WSL [U]**: which shell it declares. (A declared `cmd` and a call's
    shell given as a path are read since 2026-11-12, `src/reader/codex.rs` `shell_tool()`.)
-4. **Chain of pages [U]** (reader, rare shapes): a real thread redone twice settles it.
-5. **Reasoning without `encrypted_content` (R3) [U]** [19 §10]: resuming such a rollout against the
+3. **Chain of pages [U]** (reader, rare shapes): a real thread redone twice settles it.
+4. **Reasoning without `encrypted_content` (R3) [U]** [19 §10]: resuming such a rollout against the
    real Responses API settles it.
+
+Settled: a live hop of a real Desktop thread with code mode, into Pi and Codex, on 2026-11-12 (Limits 1
+above; [Windows record](../verification/windows-2026-11-12.md), step 3).
 
 The rest, with the checklist: [`next.md`](../../next.md).
 

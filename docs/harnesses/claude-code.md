@@ -15,7 +15,7 @@ Anthropic's agentic coding tool: it reads a codebase, edits files, runs commands
 | Summary by its own model | ✅ `--compaction summary`: `claude -p` with no tools and no transcript; the source is left as it was [27] |
 | Ask, models | ✅ `mukade ask claude_code`: `claude -p --output-format json`, the prompt on stdin; `--model`, `--effort`, `--session` (`--resume`), `--ephemeral` (`--no-session-persistence`, a continued session left byte-identical), `--no-tools` (`--tools "" --strict-mcp-config`: no built-in tool and no MCP server; `--tools ""` alone still offered an MCP server's tools, seen live); `--provider` refused (the environment chooses it). `usage` is the run's, but resuming a session Claude Code restores its `total_cost_usd` and `modelUsage`: a continued session reports no `cost_usd`, and its model only when the session used one. `mukade models claude_code`: the aliases it documents, from mukade's catalog: Claude Code has no command that lists models. Live-checked on 2.1.332 ([record](../verification/ask-and-models-live.md)) |
 | Native compaction | ✅ read (`compact_boundary`); written by `hop --compaction native`, resumed live on 2.1.318 [42] |
-| Subagents | ✅ read as sessions of their own; `hop --children` carries them (below); written into the destination's `subagents/` folder **[U]** whether Claude Code shows a written one |
+| Subagents | ✅ read as sessions of their own; `hop --children` carries them (below); written into the destination's `subagents/` folder: Claude Code 2.1.322 opens the parent, its transcript view shows each spawn call (text form) followed by `→ <child id>`, and `/resume` lists no child ([Windows record](../verification/windows-2026-11-12.md), step 15) |
 | Notable gaps | a hop of a fork writes a self-contained copy, not a linked fork; no archived flag; macOS `live` cannot tell a reused pid **[U]** |
 
 **Versions checked.** Page updated 2026-11-12. **2.1.332** (npm): every other harness's fixture hopped in, read back, and resumed by `claude -p --resume` against a local mock, and Claude Code's fixture hopped into the other five, all passing ([live runner, 2026-11-28](../verification/2026-11-28-live-runner.md)).
@@ -27,6 +27,7 @@ Anthropic's agentic coding tool: it reads a codebase, edits files, runs commands
 | 2.1.316 | the tool and restriction flags of `--help` [35]; binary text on how `WebSearch` and `WebFetch` run, the search `results` shape, some tool names [37] (internal code, not a documented contract; none of it is mukade behaviour checked there) |
 | 2.1.318 | a native compaction written by mukade, resumed live (2026-11-04) [42] |
 | 2.1.319 / 2.1.322 | `sessions/<pid>.json` on Windows (2026-11-08) [40] / `live` and `pidDomain` on Linux (2026-11-11) [41] |
+| 2.1.322, Windows | hops opened in Claude Code on 2026-11-12: a parent with written subagents, a tree written by `--all-branches`, an auto-compacted session, one compacted twice and one with an image ([Windows record](../verification/windows-2026-11-12.md), steps 14, 15, 18); a `/branch` fork hopped after its origin ([fork check](../verification/2026-11-12-fork-link-live.md)) |
 | web documentation | read 2026-11-01, not run; describes the current release (pages name versions up to v2.1.310 [29]; which release they track is **[U]**), so a feature it names may be newer than 2.1.311 **[U]** per feature |
 
 On 2026-11-01 the installed binary reported `2.1.316 (Claude Code)` and npm's `latest` was `2.1.316` [35][36].
@@ -361,7 +362,6 @@ Code: `src/reader/claude_code.rs`, `src/reader/claude_code/order.rs`, `src/reade
 - **Only the branch Claude Code resumes travels**, unless `--all-branches`. Rows off it are kept as `Meta(OffBranch)` and counted as `dropped_off_branch`; with the flag the user and assistant rows among them are grouped by `parentUuid` into branches (`src/reader/branches.rs` `lift()`: a branch is a chain that follows the first child in file order, the other children are branches of their own) and parsed like the resumed path. Non-conversation rows (progress, attachments) stay records. The leaf rules `explicit`, `rewound`, `cutUuid` of 2.1.322 are not read **[U]**.
 - **A session's subagents travel only with `--children`.** Each is a session of its own (below); what one reported to the parent travels in the parent either way.
 - **A process killed while the model was answering leaves no sign**: that reply reads as an ordinary one; `--interrupted drop` keeps it ([usage](../usage/what-travels.md#a-session-with-interrupted-turns)).
-- **Not exercised by a bench run** (Open points 1): branch selection is covered by synthetic tests on hand-made records [1][4].
 - **A title can be missed.** In a file bigger than the two peek windows, a `custom-title` written between them is not seen; the name falls back to the last prompt or the first one.
 
 **Listing** (`src/reader/claude_code.rs` `list_cached()`, `peek()`):
@@ -395,11 +395,12 @@ Code: `src/reader/claude_code.rs`, `src/reader/claude_code/order.rs`, `src/reade
 - The session is written first. Each child is `<project>/<session-id>/subagents/agent-<agentId>.jsonl` of the **written** session and `agent-<agentId>.meta.json`: the folder is `<session-id>` beside the session's file, whatever that file is called (`--dest-path`), and it is the tree's root's, also for a child of a child. `agentId` is `a` + 16 hex derived from the child's id; the child's id is `<session-id>.<agentId>`, chosen before the session is written. Both files appear whole (temporary file, then rename); a failed meta.json removes the transcript.
 - Rows are the ordinary rows of a written session plus `isSidechain: true` and `agentId`, without the `custom-title` and `last-prompt` rows (those belong to a session's own file) and without `promptSource`. `sessionId` is the root's.
 - meta.json: `agentType` (the source's, else `general-purpose`), `description` (the source's title, else the agent type: never null), `spawnDepth`, `requestShape: "foreground"`, `requestNonInteractive: false`, `isBuiltIn: false`, `finished: true`; `toolUseId` only when the parent's spawn call was written as a tool call of Claude Code (`--tool-map`), else absent, as for a teammate; `parentAgentId` for a child of a child. `isFork` and `model` are not written.
-- Read back by mukade's own reader: `list --children` shows each under the written session, kind `spawn`. Whether Claude Code itself lists or resumes a written one: **[U]**, see Open points.
+- Read back by mukade's own reader: `list --children` shows each under the written session, kind `spawn`.
+- Opened by Claude Code 2.1.322 (2026-11-12, a session with 2 children, [Windows record](../verification/windows-2026-11-12.md), step 15): the parent opens; its transcript view (`Ctrl+O`) shows each spawn call in text form, `● [tool call · Agent · … · not available in claude_code]`, then `→ <child id>`; `/resume` lists no child. A spawn written as Claude Code's own `Agent` call (bound with `--tool-map`, so `toolUseId` is written) was not opened there **[U]**: the same check with such a binding would settle it.
 
 **Reading one session** (`src/reader/claude_code.rs` `read()`, `parse_owned()`; `src/reader/claude_code/order.rs` `reconstruct()`):
 - `dump` and `hop` match the file name by prefix of the id; an ambiguous prefix is refused.
-- **Branch, order, refusals.** `last-prompt.leafUuid` is the checkpoint; the reader walks `parentUuid`, and `logicalParentUuid` across a compaction. Rows sharing `message.id` merge into one `Step`; results pair by `tool_use_id` (L5). Rules and refusals (missing parents, cycles, duplicate UUIDs, ambiguous records): [spec §2.1](../session-interchange-spec.md).
+- **Branch, order, refusals.** `last-prompt.leafUuid` is the checkpoint; the reader walks `parentUuid`, and `logicalParentUuid` across a compaction. Rows sharing `message.id` merge into one `Step`; results pair by `tool_use_id` (L5). Rules and refusals (missing parents, cycles, duplicate UUIDs, ambiguous records): [spec §2.1](../session-interchange-spec.md). Branch selection is covered by synthetic tests on hand-made records [1][4], and was seen on a real session with a rewound prompt: hopped with `--all-branches`, Claude Code 2.1.322 opened the copy at the source's last turn, and `dump --all-branches` of the copy showed the same branch ([Windows record](../verification/windows-2026-11-12.md), step 18).
 - **Compaction.** `compact_boundary` plus the `isCompactSummary` row become one `Compaction` entry (`summary`, `trigger`, `tokens_before`, `kept_from`); malformed or contradictory preserved records are refused (L4).
 - A last line cut off mid-write is kept as an unfinished record.
 
@@ -419,7 +420,7 @@ Code: `src/writer/claude_code.rs` (`write_planned()`, `rows()`), `src/writer/pla
 - **A `PowerShell` call needs the `PowerShell` tool.** It becomes one where the installation runs that tool ([below](#the-powershell-tool)); elsewhere the safety net in `src/tools.rs` `translate_with()` turns it to text, unless `--tool-map` binds it.
 - **Signed thinking is resumed, not proven valid.** The payloads arrive byte for byte, but a plain `claude -p --resume` does not have the provider check earlier turns' thinking: a tampered copy resumes too [43].
 - **Interrupted last turn.** On resume Claude Code inserts its synthetic `No response requested.`; the manifest records `interrupted_last_turn` [1].
-- **Not exercised:** images and attachments toward Claude Code [1]. mukade does not create Claude Code's authentication or onboarding configuration [8].
+- **Images and attachments.** One real session with an image was hopped into Claude Code 2.1.322 and opened ([Windows record](../verification/windows-2026-11-12.md), step 14); attachments toward Claude Code are not exercised [1]. mukade does not create Claude Code's authentication or onboarding configuration [8].
 
 **Where and how it is named**:
 - File: `<CLAUDE_CONFIG_DIR>/projects/<project folder>/<new uuid>.jsonl`, the folder named by `src/roots.rs` `claude_project_dir_name()` (the `wL` rule). `--cwd` or the source's `cwd` is required; `--dest-id` reserves the id, `--dest-path` the file ([usage §3](../usage/commands.md)). No index file; the source is never touched.
@@ -480,11 +481,12 @@ claude -p --tools "" --resume <id> --no-session-persistence --output-format json
 
 ## Open points
 
-1. **Real-life shapes** **[U]**: auto-compaction by threshold, a second compaction, a rewind or fork in a real source, an image going to Claude Code. Settled by hopping one when it happens.
-2. **Subagents** **[U]**: whether Claude Code shows a subagent written into `subagents/` by `hop --children` (the shape is the observed one [45]; settled by opening a written parent in Claude Code, [checklist](../verification/windows-checklist.md)); reading a fork child's context from its parent; children linked across agent transcripts; `forked-skill` files and `workflows/`.
-3. **Signed thinking really validated** **[U]**: needs a source whose last assistant turn is a tool call with thinking; then the tampered copy must be refused [43].
-4. **macOS `live`** **[U]**: `procStart` is not compared there. Needs a macOS machine.
-5. **Listing on a cold disk with an empty cache** **[U]**: the 11 s cold figure was not reproduced.
+1. **Subagents, not read**: a fork child's context (its `fork-context-ref` into the parent); a child whose chain continues in a sibling agent's transcript (refused); `forked-skill` files and `workflows/` (not listed). Code settles these, not a run ([next.md](../../next.md), "Subagents, left open").
+2. **Signed thinking really validated** **[U]**: needs a source whose last assistant turn is a tool call with thinking; then the tampered copy must be refused [43].
+3. **macOS `live`** **[U]**: `procStart` is not compared there. Needs a macOS machine.
+4. **Listing on a cold disk with an empty cache** **[U]**: the 11 s cold figure was not reproduced.
+
+Settled on Windows on 2026-11-12 with Claude Code 2.1.322 ([Windows record](../verification/windows-2026-11-12.md); [next.md](../../next.md) items 10 to 12): real-life shapes (an auto-compacted session, one compacted twice, one with an image, a rewound one), each hopped into Claude Code and opened (step 14); written subagents, shown by their parent and not listed by `/resume` (step 15); a tree written by `--all-branches`, opened at the source's last turn (step 18). A `/branch` fork hopped after its origin opens too ([fork check](../verification/2026-11-12-fork-link-live.md)).
 
 The rest, with the Windows checklist steps: [../../next.md](../../next.md). Every other **[U]** above names the run that would settle it.
 
