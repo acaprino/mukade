@@ -1,0 +1,248 @@
+---
+adr_id: ADR-0007
+version: 1
+title: A room member may be a remote model, reached through genai with no tools; moving a session stays between harnesses
+status: Proposed
+author: Alfio Caprino
+scope:
+  paths:
+    - src/chat/remote/**
+    - src/cli/chat.rs
+    - src/bus/chat_domain.rs
+    - Cargo.toml
+    - .github/verify.json
+  modules:
+    - "mukade::chat::remote"
+    - "mukade::cli::chat"
+  domains:
+    - local-mcp-chat
+    - remote-members
+    - dependency-policy
+governs_symbols:
+depends_on:
+  - ADR-0003
+  - ADR-0004
+created_from_task: remote-chat-members
+proposed_on: 2026-12-08
+proposed_at_sha: 6d66633d391d404d33feff582f4bd5fac159a5e1
+accepted_on: null
+accepted_at_sha: null
+last_verified_sha: null
+retired_on: null
+retired_reason: null
+supersedes:
+superseded_by: null
+changes:
+---
+
+# ADR-0007: A room member may be a remote model, reached through genai with no tools; moving a session stays between harnesses
+
+<!-- adr-header:start -->
+Version 1 · Proposed 2026-12-08 by Alfio Caprino · not yet Accepted
+<!-- adr-header:end -->
+
+This record stays Proposed until the owner has run a remote member against a real provider on a
+released Windows build; `accepted_on` is then set and the run is recorded under `docs/verification/`.
+
+## Context and Problem Statement
+
+A chat room (ADR-0003) holds harness instances: Claude Code, Codex, OpenCode, Pi and Antigravity,
+each with its own tools, its own session and its own model. The owner wants a room's members to be
+local or remote without the room caring: a model reached over an API (OpenAI, Anthropic, a local
+vLLM or llama.cpp server, OpenRouter, the owner's own gateway) should be able to take part in a
+conversation as a member, for example as a reviewer or a second opinion.
+
+Until this record, mukade called no model: "mukade holds no API key and calls no provider"
+(`src/summary.rs:4-5`). A summary is written by the source harness's own program.
+
+The owner asked on 2026-12-08 whether a library should carry the provider protocols, so that mukade
+does not maintain them as the owner's LLM gateway had to. The survey of that day found no official
+Rust SDK from OpenAI or Anthropic, and three serious crates on reqwest 0.13, the major version mukade
+already pins: `async-openai` 0.43 (typed on OpenAI's own API; compatible servers need its raw-JSON
+mode), `genai` 0.7.7 (native adapters for OpenAI Chat and Responses, Anthropic, Gemini and some forty
+more, plus any OpenAI-compatible endpoint) and `rig-core` 0.47 (an agent framework, twenty breaking
+minors in 2026). No crate gives a model's context window or its price.
+
+The owner also drew the line: a chat is one thing, moving a session into a harness another. A hop
+creates a native session in a harness, and the harness calls its own provider; that stays as it is.
+
+## Decision Drivers
+
+- The room treats every member alike: being local or remote must not change the room's protocol.
+- No second gateway inside mukade: no tool loop, no streaming, no reasoning replay, no price table,
+  no model catalog.
+- A key is never written to a file, a room, a log or a report.
+- What a remote member reads leaves the machine; whoever is in the room must be able to see that a
+  remote member is there.
+- A remote member spends money with no person in the loop: its spending has a bound.
+- The Windows release builds with what its runner has: no NASM, no CMake, no global set-up.
+- Moving a session, summaries, native compaction, export and import keep their behaviour
+  (ADR-0003 INV-008).
+
+## Decision
+
+1. **A remote member is a process of its own: `mukade chat remote <endpoint> --room <name>`.** It
+   starts the service when needed, joins the room with the member credential (never the host's) as
+   harness `remote`, with role `peer` or `lead` only (a worker or an observer cannot send), and never
+   binds a native session. By default its name is the endpoint profile's name, or that name with
+   `-2` … `-9` when the room already used it. It waits for messages addressed to it
+   (`wait` with `addressed_only`), reads the room up to its end and acknowledges what it read,
+   answers the senders with one message per batch, and leaves the room when it stops.
+2. **The provider is called through `genai`, pinned to `=0.7.7` with its default features off.** Only
+   `src/chat/remote/provider.rs` names it, and no genai type is part of mukade's public API, so an
+   upgrade touches one file. Each profile names its protocol and the adapter is set from it, never
+   inferred from the model's name: `openai-chat` (Chat Completions, for any OpenAI-compatible server,
+   Ollama's `/v1/` included), `openai-responses` and `anthropic` (Messages). One non-streaming call
+   per answer, with the profile's output limit and nothing else: no tools, no response format, no
+   temperature, no reasoning setting.
+3. **Endpoint profiles live in `<data dir>/endpoints.json`, written private and atomically** by
+   `mukade chat endpoints add` and `remove`. A profile holds the protocol, the base URL, the model,
+   the *name* of the environment variable that holds the key (never the key), the context window and
+   the output limit. The window and the limit are declared by the user: mukade never guesses a
+   window and computes no cost. A key is refused over plain `http` to a host that is not this
+   computer, and a URL with credentials in it is refused.
+4. **What the model reads is built from the room's messages and signals.** The member's own messages
+   are the assistant's turns; the others are the user's, each with its sender's name and whether it
+   is addressed to the member or comes from the user. Every text passes through
+   `bus::secrets::mask` and loses its control characters. The newest messages are kept within the
+   declared window minus the output limit, a margin (a twentieth of the window, at least 256 tokens)
+   and the system text; the oldest are left out, and one message too long for the window is cut
+   from its start. The conversation starts and ends with the user's turn. A window that leaves
+   fewer than 256 tokens for the conversation is refused before the member joins.
+5. **Spending is bounded.** At most `--max-replies` answers (10 by default), each with at most
+   `--max-tokens` output tokens (the profile's limit by default, at most half the window). The member
+   calls the provider only for a batch that holds a message or a signal addressed to it by another
+   member. It leaves after `--listen` seconds with nothing addressed to it (3600 by default).
+6. **Failures are bounded too.** A 408, 409, 429, 5xx, a timeout or a broken connection is tried
+   again up to three times in all, after the `Retry-After` the provider gave (at most 30 s) or 2 s and
+   4 s. When a batch cannot be answered, the senders get a short notice with the reason (the status,
+   never the provider's body) and the batch stays acknowledged. A refusal (any other 4xx, or a call
+   the library refuses) or three failed batches in a row end the member: it leaves and exits 4
+   (`provider_failure`). A missing key stops it before it joins (exit 2, EX-004).
+7. **What it did is reported, not priced.** One JSON line on standard output per answer: the event it
+   sent, the events it answered, the range of events the context covered, the estimate of its tokens,
+   and the usage the provider reported (prompt, completion, cached and reasoning tokens). A final line
+   gives the reason it stopped. When the provider counts fewer than half the estimated prompt tokens,
+   a warning says the server may have cut the context (Ollama does that silently).
+8. **TLS is reqwest's `native-tls`**: SChannel on Windows, OpenSSL on Linux. The proxy variables
+   (`HTTPS_PROXY`, `NO_PROXY`) are honoured; the Windows system proxy is not read.
+9. **The cargo feature `remote` holds it, and is on by default.** It implies `chat`. Every release and
+   CI build uses the default features, so a non-default feature would never reach the shipped
+   program; `default-features = false` still builds the session library alone (ADR-0004).
+10. **Moving a session stays between harnesses.** `hop`, `summary`, native compaction, `export` and
+    `import` make no remote call; a session moved into a harness is resumed with the harness's own
+    provider, as before.
+
+## Rejected Alternatives
+
+- **A client of mukade's own (reqwest and JSON)**: smallest dependency set, but every provider's
+  difference (paths, auth headers, reasoning fields, usage fields, error shapes) would be mukade's to
+  find and keep, which is the gateway the owner wants to avoid.
+- **`async-openai`**: the most used crate, but typed on OpenAI's own API: its stream chunks require
+  OpenAI's fields and it has no `reasoning_content`; for other servers its README points to raw JSON,
+  which leaves only the HTTP plumbing. Eleven breaking releases in 2026.
+- **`rig-core`**: an agent framework of about 145k lines with twenty breaking minors in 2026; mukade
+  needs one call.
+- **A bundled model or price catalog (models.dev, LiteLLM)**: mukade's own rule is never to read
+  another product's catalog or guess a window (`src/cli.rs:1729`), and the catalogs disagree on the
+  same model's price by 2x on 2026-12-08 (DeepSeek's peak and off-peak tariffs).
+- **Streaming**: the room receives whole messages, so tokens as they arrive serve nobody, and
+  streaming is where the providers differ most.
+- **Tools for the remote member**: a model that edits files or runs commands is a harness. For that,
+  a session is moved into OpenCode or Pi, which the owner can point at any endpoint.
+- **Running the remote member inside the chat service**: the service binds only to the loopback
+  address and holds no provider key; a member of its own keeps the network and the key in one
+  process the user started.
+- **A `remote` column in the member table**: the harness label already shows it in `members`, the
+  join event and the export, and a column is as self-declared as the label, at the cost of a schema
+  version an older mukade refuses.
+- **rustls with aws-lc-rs** (genai's default TLS): needs NASM on the Windows runner. **rustls with
+  ring**: every reqwest client in the process, the loopback chat client included, panics unless a
+  crypto provider was installed first.
+
+## Enforceable Invariants
+
+- **INV-001**: no key value is written to a file, sent to a room, printed or reported: a profile holds
+  the name of an environment variable, and the value is read only in the member's process.
+- **INV-002**: every text sent to a provider has passed through `bus::secrets::mask`.
+- **INV-003**: a remote member joins with harness `remote`, never with `host` and never with a
+  `session_id`.
+- **INV-004**: the provider is called only for a batch that holds a message or a signal addressed to
+  the member by another member.
+- **INV-005**: a member sends at most `--max-replies` answers, and every request carries an output
+  limit no larger than half the profile's window.
+- **INV-006**: only `src/chat/remote/provider.rs` names the `genai` crate.
+- **INV-007**: nothing outside `src/chat/remote` and `src/cli/chat.rs` uses `chat::remote`: hop,
+  summary, native compaction, export and import call no provider.
+- **INV-008**: a provider's response body is never printed, reported or sent to the room.
+
+## Examples
+
+- **EX-001** (nominal): `mukade chat endpoints add gpt --protocol openai-chat --base-url
+  https://api.openai.com/v1 --model gpt-5-mini --key-env OPENAI_API_KEY --context-window 400000`
+  -> `endpoints.json` holds `gpt` with the base URL `https://api.openai.com/v1/` and `key_env`
+  `OPENAI_API_KEY`; no key is read.
+- **EX-002** (nominal): `mukade chat remote gpt --room design`, then `codex-1` writes `@gpt is this
+  plan sound?` -> `gpt` answers `codex-1` with one message; standard output has a `joined` line and a
+  `replied` line with the provider's usage.
+- **EX-003** (boundary): a message to the whole room that does not mention `gpt` -> no provider call;
+  it is read, and acknowledged, with the next message addressed to `gpt`.
+- **EX-004** (error): `OPENAI_API_KEY` is not set -> exit 2, `key_missing: environment variable
+  OPENAI_API_KEY is not set; …`; the member never joins.
+- **EX-005** (error): the provider answers 401 -> the senders read `gpt could not answer: the provider
+  answered HTTP 401`, the member leaves, exit 4 (`provider_failure`).
+- **EX-006** (boundary): the eleventh message addressed to a member started with the default limit ->
+  no call; after the tenth answer the member left and printed `{"status":"done","reason":"max_replies",…}`.
+- **EX-007** (error): `--base-url http://10.0.0.5:8000/v1 --key-env VLLM_KEY` -> exit 2: a key would
+  travel unencrypted to another computer.
+
+## Consequences
+
+- `mukade` gains `genai` and TLS: 48 new entries in `Cargo.lock` (no existing version changes), about
+  42 crates compiled on Windows (schannel, no OpenSSL) and 47 on Linux (with OpenSSL). Linux builds
+  need `libssl-dev` and `pkg-config`, and the Linux binary links `libssl.so.3`.
+- Through cargo's feature unification genai turns on reqwest's `gzip`, `charset` and `http2` and
+  tokio's `test-util`, `io-std` and `io-util` for the whole binary. The loopback chat client then
+  offers `accept-encoding: gzip`; HTTP/2 is negotiated only over TLS, so the loopback stays HTTP/1.1.
+- genai rewrites a model name that ends in `-zero`, `-none`, `-low`, `-medium`, `-high`, `-xhigh`,
+  `-max` or `-minimal` into a reasoning setting, and strips a `name::` prefix. Such model names are
+  refused when a profile is added, so `o3-mini-high` cannot be used as it is named.
+- genai may break its API even in a patch release (its CHANGELOG for 0.7.2, 0.7.5, 0.7.7). It is
+  pinned exactly and upgraded on purpose, in `provider.rs` alone.
+- A remote member has no native session, so it cannot be observed (`target_unbound`), and its
+  context is not stored: the `replied` line names the events it covered, which the room's ledger
+  keeps.
+- The room's text, masked, goes to the provider of every remote member in it.
+- `secret_refused` on an answer (the model wrote something that looks like a credential) sends the
+  senders a notice instead, and the answer counts against the limit.
+- Several messages addressed to the member in one batch get one answer, to all their senders. An
+  answer longer than a room message (65,536 bytes) is cut, with a mark.
+- The desktop app does not launch remote members yet; it shows one with the generic mark of an
+  unknown harness.
+
+## Confirmation
+
+Run on GitHub Actions (`cargo test --locked --no-fail-fast -p mukade`, Ubuntu; `cargo clippy --locked
+--workspace --all-targets`, Windows):
+
+- `src/chat/remote/profile.rs`: names, protocols, URLs (slash, query, credentials, plain `http`),
+  model names genai would rewrite, windows and limits, and the private atomic file (INV-001).
+- `src/chat/remote/context.rs`: roles, senders, the user's mark, masking (INV-002), the window, the
+  cut of an oversized message.
+- `tests/chat_remote.rs`, against an in-process service and a local mock provider: an answer to an
+  addressed message, with the room as the provider received it, the key only in its header and in
+  no output, and the member marked `remote` (EX-002, INV-001, INV-003); no call for an unaddressed
+  message (EX-003, INV-004); a retry after 429; a refusal with its notice and no provider text
+  anywhere (EX-005, INV-008); the reply limit (EX-006, INV-005); the command lines of `chat remote`
+  and `chat endpoints` (a `--key` flag is refused). The room refuses a credential in a message, so
+  masking (INV-002) is shown on the context in `context.rs`.
+- `src/chat/remote/provider.rs`: what is tried again, what ends the member, the ceiling on
+  `Retry-After`; `src/chat/remote/member.rs`: names, the window check, an answer cut to one message.
+- Run by hand on Linux on 2026-12-08, the debug build against a mock server: `endpoints add` (EX-001
+  shape, EX-007), EX-004, an answer and Ctrl-C (`done`, `stopped`, the member left), a 401 (notice,
+  exit 4).
+- INV-006 and INV-007 are held by review: `grep -rnE "genai::|use genai" src` finds only
+  `provider.rs` (other files name the library in comments only), and `grep -rn "remote::" src`
+  finds only `src/chat/remote` and `src/cli/chat.rs`.
+- Not verified at the time of this record [U]: a real provider (OpenAI, Anthropic, OpenRouter, a local
+  server), the Windows build linking schannel, and a run behind a corporate proxy.

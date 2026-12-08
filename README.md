@@ -101,6 +101,8 @@ mukade chat open --name design
 mukade chat tools
 ```
 
+A member may also be remote: `mukade chat remote <endpoint> --room <name>` puts a model reached over an API (OpenAI, Anthropic, OpenRouter, a local OpenAI-compatible server) in the room, with no tools, a reply limit and its key read from an environment variable ([remote members](docs/usage.md#remote-members)).
+
 Use `mukade chat launch <harness> --room <name>` to start Claude Code, Codex, OpenCode, Pi or Antigravity CLI already in a room (for agy, hooks are added to the project's `.agents/hooks.json`), or `mukade chat connect <harness> --dry-run` to preview a permanent MCP setup. Launched Claude Code, Codex, OpenCode and Pi instances have exchanged messages through the server in live tests. Built from source? Chat refuses a data folder inside the clone: copy `release/` out of it, or set `MUKADE_DATA_DIR` first ([why](docs/usage.md#local-chat-between-harness-instances)). [Connection instructions](docs/usage.md#local-chat-between-harness-instances) · [Live test record](docs/verification/2026-11-12-chat-live.md)
 
 ## Rust library
@@ -157,6 +159,11 @@ mukade = { git = "https://github.com/acaprino/mukade.git", default-features = fa
 
 That leaves `anyhow`, `chrono`, `rusqlite`, `ruzstd`, `serde`, `serde_json`, `toml_edit`, `uuid` and
 `windows-sys` (`libc` elsewhere). The `chat` module and the `mukade chat` command need the feature.
+
+The remote members of a room are the feature `remote`, also on by default: it adds
+[`genai`](https://crates.io/crates/genai) (pinned exactly) and the operating system's TLS (SChannel
+on Windows, OpenSSL elsewhere, so a Linux build needs `libssl-dev` and `pkg-config`). `features =
+["chat"]` keeps the chat service without them.
 
 
 ## Ecosystem

@@ -11,7 +11,8 @@ categories = ["development-tools"]
 build = "build.rs"
 
 # Session interchange keeps its small dependency set. ADR-0003 permits the maintained
-# MCP SDK and its HTTP/runtime dependencies for the shared local chat service.
+# MCP SDK and its HTTP/runtime dependencies for the shared local chat service. ADR-0007 permits
+# genai, pinned exactly, for the remote members of a room, and reqwest's native TLS with it.
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -27,6 +28,10 @@ reqwest = { version = "=0.13.5", optional = true, default-features = false, feat
 toml_edit = "=0.25.19"
 subtle = { version = "=2.6.1", optional = true }
 futures-util = { version = "=0.3.34", optional = true }
+# The remote members of a room (ADR-0007): one non-streaming call per answer, named only in
+# src/chat/remote/provider.rs. Its own TLS (aws-lc, which needs NASM on Windows) stays off: the
+# `remote` feature turns on reqwest's native TLS instead.
+genai = { version = "=0.7.7", optional = true, default-features = false }
 # Decodes the frames of a DeepSeek Harness session log. Without its `hash` feature: the content
 # checksum is compared by `reader::zstd_frames`, which carries its own XXH64.
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
@@ -34,8 +39,10 @@ ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 [features]
 # The local chat service (MCP server and client, HTTP, async runtime). The session readers and
 # writers need none of it: `default-features = false` keeps their small dependency set.
-default = ["chat"]
+default = ["chat", "remote"]
 chat = ["dep:rmcp", "dep:tokio", "dep:tokio-util", "dep:axum", "dep:reqwest", "dep:subtle", "dep:futures-util"]
+# A room member that is a remote model (`mukade chat remote`). It needs the chat service.
+remote = ["chat", "dep:genai", "reqwest/native-tls"]
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }

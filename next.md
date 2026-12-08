@@ -213,6 +213,13 @@ each checked live:
 
 ## 🔴 Needs an API key
 
+- **Remote room members against a real provider** ([ADR-0007](docs/adr/ADR-0007-remote-room-members.md),
+  [usage](docs/usage.md#remote-members)) [U]: `mukade chat remote` is tested against a mock provider
+  only. Still to run: OpenAI (`openai-chat` and `openai-responses`), Anthropic, OpenRouter and a local
+  server (Ollama's `/v1/`, vLLM); the Windows release build (SChannel); a run behind a corporate proxy.
+  ADR-0007 is accepted after the first real run on Windows. The desktop app does not launch remote
+  members yet.
+
 18. **OpenCode's own `anthropic` provider** [10] [U]: mukade writes `native.signature` /
     `native.encrypted`; only `openrouter` is verified live.
 19. **OpenAI encrypted reasoning through OpenRouter** [11] [U]: written as `reasoning.encrypted`,

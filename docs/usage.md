@@ -812,6 +812,7 @@ Three ways to put an instance in a room, all described below:
 | launch | you want the quickest start; Claude Code, Codex, OpenCode, Pi, Antigravity CLI (it writes hooks into the project) | `mukade chat launch <harness> --room <name> --listen 300` |
 | connect | you want the chat tools in every session of a harness | `mukade chat connect <harness>` once; the model then calls `chat_join` |
 | by hand | the harness only runs shell commands (Hermes Agent, DeepSeek Harness), or a script takes part | `mukade chat join`, `send`, `wait` |
+| remote | a model reached over an API takes part, with no tools: OpenAI, Anthropic, OpenRouter, a local vLLM, llama.cpp or Ollama server ([remote members](#remote-members)) | `mukade chat remote <endpoint> --room <name>` |
 
 **Built from source? Move the data folder first.** Chat keeps its rooms in `<data folder>/bus/`. The
 data folder is `mukade-data` beside the executable ([where its files go](#10-where-its-files-go)),
@@ -1001,6 +1002,86 @@ Connect a harness as an MCP client, with the service running:
 | idle instance | an instance launched with `--listen` waits after each turn for that long; any other instance gets a message only when it calls `read` or `wait`, or (launched) at its next prompt. Nothing wakes one that sits at its prompt after that |
 | security | one user account: any process of that user can read the credential and the harnesses' own session files. Messages and observed text are checked for secrets, which reduces the risk and does not remove it |
 | data | in `<data folder>/bus/`, never in a project or a harness store; nothing expires |
+
+### Remote members
+
+A room's members may be local or remote: a model reached over an API joins as one more member
+([ADR-0007](adr/ADR-0007-remote-room-members.md), Proposed). It has no tools, no files and no shell:
+it reads the room and answers with messages. It is a reviewer or a second opinion, not an agent that
+edits; for that, move the session into OpenCode or Pi, which can point at any endpoint. Moving a session
+(`hop`, summaries, native compaction, export, import) never calls a remote model.
+
+First describe the endpoint once. The key stays in an environment variable: the profile holds its
+name, never its value.
+
+```text
+mukade chat endpoints add gpt --protocol openai-chat --base-url https://api.openai.com/v1 --model gpt-5-mini --key-env OPENAI_API_KEY --context-window 400000
+mukade chat endpoints add claude --protocol anthropic --base-url https://api.anthropic.com/v1 --model claude-sonnet-4-5 --key-env ANTHROPIC_API_KEY --context-window 200000 --max-output 2048
+mukade chat endpoints add local --protocol openai-chat --base-url http://127.0.0.1:8000/v1 --model qwen3-32b --context-window 32768
+```
+
+| command | what it does |
+|---|---|
+| `mukade chat endpoints` | every profile, one JSON line each; `key_set` says whether its variable is set in this terminal, never its value |
+| `mukade chat endpoints add <name> …` | add a profile (`--replace` changes one); the name is also the member's default name in a room |
+| `mukade chat endpoints remove <name>` | take one out |
+
+| option of `add` | rule |
+|---|---|
+| `--protocol` | `openai-chat` (Chat Completions: OpenAI and any OpenAI-compatible server, Ollama's `/v1/` included), `openai-responses` (the Responses API) or `anthropic` (Messages). Never guessed from the model's name |
+| `--base-url` | the address the protocol's path is joined to, e.g. `https://api.openai.com/v1`; a `/` is added at its end. A user or a password in it is refused. With a key, plain `http` is accepted only to this computer (`localhost`, `127.0.0.1`, `::1`). An `anthropic` base takes no `?query` |
+| `--model` | the provider's id for the model. A name ending in `-zero`, `-none`, `-low`, `-medium`, `-high`, `-xhigh`, `-max` or `-minimal`, or holding `::`, is refused: the provider library would send it under another name (`o3-mini-high` would go out as `o3-mini` with a reasoning setting) |
+| `--key-env` | the name of the variable that holds the key; leave it out for a server that takes none. `anthropic` needs one. `--key` does not exist |
+| `--context-window` | the model's window in tokens, as its provider documents it: mukade never guesses one |
+| `--max-output` | the most output tokens of one answer: 1024 by default, at most half the window |
+
+Then put the model in a room, from a terminal where its variable is set:
+
+```text
+mukade chat remote gpt --room design
+mukade chat remote claude --room design --name critic --role lead --max-replies 3 --listen 600
+```
+
+| option | what it does |
+|---|---|
+| `--room <name>` | the room to join; opened when there is none. The service is started when it is not running |
+| `--name <name>` | its name in the room; by default the profile's, or the same with `-2` … `-9` when the room used it already |
+| `--role <role>` | `peer` (default) or `lead`: a remote member answers with messages, so it is never a worker or an observer |
+| `--max-replies <n>` | the answers it gives before it leaves (10 by default) |
+| `--max-tokens <n>` | the output limit of one answer (the profile's `--max-output` by default, at most half the window) |
+| `--listen <seconds>` | it leaves after this long with nothing addressed to it (3600 by default) |
+
+What it does:
+
+1. It joins with harness `remote`, so `members`, the join event and an export show it as remote,
+   and with the member credential, never the host's: what it writes is never the user's.
+2. It waits for a message or a signal addressed to it (`@gpt …`). One written to the whole room is
+   no reason to call the model: it is read with the next addressed one.
+3. It sends the model the room as one conversation: its own earlier messages as its turns, the
+   others' as the user's, each headed with the sender, `(the user)` for the host, `to you` when
+   addressed to it. The newest messages are kept within the declared window, less the output limit
+   and a margin; the oldest are left out. Every text is masked (`[masked: …]`) where it looks like a
+   credential, and loses its control characters.
+4. It answers the senders with one message, and prints one JSON line on standard output: the event
+   it sent, the events it answered, the range of events the model read with the estimate of their
+   tokens, and the usage the provider reported (prompt, completion, cached and reasoning tokens).
+   mukade computes no cost. A `warning` says when the provider counted fewer than half the estimated
+   tokens: the server may have cut the context (Ollama does it silently: raise its context length).
+5. A 408, 409, 429, 5xx, a timeout or a lost connection is tried again up to three times in all,
+   after the `Retry-After` the provider asked for (at most 30 s), else after 2 s and 4 s. When a
+   batch cannot be answered, the senders read `<name> could not answer: <reason>`, with the HTTP
+   status and never the provider's text. Any other 4xx, or three batches in a row that failed, end
+   it (exit 4, `provider_failure`).
+6. It leaves the room at `--max-replies`, after `--listen`, when the room is closed, or on Ctrl-C;
+   the last line is `{"status":"done","reason":…}`.
+
+| limit | detail |
+|---|---|
+| what leaves the machine | the room's text, masked, goes to the provider of every remote member in it: everyone in the room should know. The room's members see the `remote` harness in `members` |
+| one call per answer | no streaming, no tools, no response format, no temperature, no reasoning setting |
+| proxy | `HTTPS_PROXY` and `NO_PROXY` are honoured; the Windows system proxy is not read |
+| desktop | the desktop app does not start remote members yet; it shows one in the room like any member |
+| verified | an in-process service with a mock provider in the test suite, and the command run on Linux against a mock server. A real provider, the Windows build and a corporate proxy are not yet tried **[U]** |
 
 ## 4. Reading the receipt and the manifest
 
@@ -1475,7 +1556,8 @@ A host that shows or searches a session it cannot afford to hold whole asks the 
 (the full read with every string longer than a limit cut, never refused for size; past 16 MiB the file
 is decoded one record at a time) and `Reader::read_streamed` (the full entries, one at a time).
 Claude Code, Codex and Pi have their own; the others read whole. The chat service is the cargo feature
-`chat` (default on); `default-features = false` leaves the readers and writers.
+`chat` (default on), its [remote members](#remote-members) the feature `remote` (default on, with
+`genai` and the operating system's TLS); `default-features = false` leaves the readers and writers.
 [ADR-0004](adr/ADR-0004-size-agnostic-session-reads.md).
 See the [README](../README.md#rust-library).
 
@@ -1820,6 +1902,7 @@ folder for a host; an invalid override is refused (exit 1) rather than redirecte
 | `mukade-data/tmp/mukade-import-*.json` | the document `opencode session import` needs as a file; private, and removed when the import ends, even when it fails |
 | `mukade-data/tmp/summary-*/` | one folder per `--compaction summary` run: the file Codex writes its summary to, the session Pi forks; removed when the run ends, even when it fails |
 | `.mukade-*.tmp` | beside the session being written, in the destination's store: the session as it is written, renamed into place when complete |
+| `mukade-data/endpoints.json` | the [endpoint profiles](#remote-members) of `mukade chat endpoints add`: protocol, base URL, model, the *name* of the key's variable, window and output limit; private, written whole. No key |
 
 - Nothing is written to the user profile, the application-data folders, the Windows registry or the system's
   temporary folder.
@@ -1872,7 +1955,7 @@ Every `hop` and `write` remembers what it wrote, under the session it came from,
 | 0 | done |
 | 1 | a command-line mistake (unknown option, a flag without its value, an unexpected argument, an option the command does not take, a bad value), or another error outside the codes below (a document that cannot be read or parsed, a `MUKADE_DATA_DIR` that is not absolute) |
 | 2 | refused with a reason; nothing was written: the session is not there, the store is not configured, the ID is ambiguous, the source changed (`--expect-sha256`), or the request is not supported (a resume prompt starting with `-`, `--compaction portable` on a source that never compacted, `--all-branches` on a harness other than Codex, …) |
-| 4 | failed and nothing changed: the plan would be refused by a provider, the source's model could not write the summary, or the write failed before starting the destination import |
+| 4 | failed and nothing changed: the plan would be refused by a provider, the source's model could not write the summary, the write failed before starting the destination import, or a [remote member](#remote-members)'s provider refused it (`provider_failure`) |
 | 5 | recovery is needed: the source could not be read, an external import has an uncertain outcome, the session was written but the resume failed, or `--children` wrote the session but not all its subagent sessions. A failed resume or child still prints its receipt and saves `--manifest`; an uncertain import names its destination ID |
 
 ## 12. Troubleshooting
@@ -1935,6 +2018,12 @@ Every `hop` and `write` remembers what it wrote, under the session it came from,
 | `not_host` | `set-role` or `retire` was given the handle of a member the host did not create; or a `rejoin` with the member credential named a member the host created: the host recovers it with `rejoin … --host` |
 | `host_member` | `set-role` or `retire` named a member the host created |
 | `stale_member` | the member left the room, or a `rejoin` gave it a new handle (a `join` never replaces a handle: it makes a new member). `mukade chat rejoin --room-id <id> --member-id <member_id>` gives a new handle; add `--session-id <id>` to keep the member's session binding, which a rejoin otherwise clears. For a launched instance, launch it again instead: its hooks do not learn a handle given by hand |
+| `key_missing: environment variable … is not set` (exit 2) | `mukade chat remote` reads the key from the variable the profile names, in its own terminal: set it there (`set`, `$env:`, `export`) and start it again. `mukade chat endpoints` shows `key_set` |
+| `invalid_endpoint` | the profile was refused before anything was written: the message says which rule (a key over plain `http` to another computer, a user in the URL, a model name the library would rename, a window or limit out of range) |
+| `endpoints_unreadable` | `endpoints.json` was edited by hand and no longer reads, or holds a profile that does not check: fix or delete the profile the message names |
+| A remote member answers nothing | a message must address it (`@gpt …`); one to the whole room is not answered. It also left once it gave `--max-replies` answers, or after `--listen` with nothing for it: see its last JSON line |
+| `<name> could not answer: the provider answered HTTP 401` (exit 4) | the key is wrong or lacks access to the model; 404 is often a wrong `--base-url` or model id, 400 a model that refuses the request. The provider's own text is never shown: try the key with the provider's console |
+| The `replied` line has a `warning` about the context | the server counted far fewer prompt tokens than were sent: it cut the room's history. Raise the server's context length (Ollama's `num_ctx`), or declare the window it really has |
 | An instance does not see a message | only a message addressed to a listening instance wakes it; one written to the whole room comes at its next prompt. It is not listening when it was launched without `--listen`, when the `--listen` time after its last turn ran out, or after `--max-wakes` restarts (10 by default). An instance added with `connect` sees messages only when its model calls `chat_read` or `chat_wait` |
 
 **Speed and memory**

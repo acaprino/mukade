@@ -32,6 +32,20 @@ mukade chat: one shared local chat service for harness instances
                                       codex, opencode, pi, antigravity): its hooks or plugin
                                       hand it what the room writes; --listen keeps it waiting
                                       for messages addressed to it after each turn
+  mukade chat remote <endpoint> --room <name> [--name <name>] [--role peer|lead]
+                     [--max-replies <n>] [--max-tokens <n>] [--listen <seconds>]
+                                      a model reached over an API joins the room as a member
+                                      (harness remote, no tools): it answers what is addressed
+                                      to it, at most --max-replies times (10), and leaves after
+                                      --listen seconds with nothing for it (3600); one JSON line
+                                      per answer; Ctrl-C makes it leave
+  mukade chat endpoints               the endpoint profiles, one JSON line each
+  mukade chat endpoints add <name> --protocol openai-chat|openai-responses|anthropic
+                     --base-url <url> --model <id> [--key-env <VARIABLE>]
+                     --context-window <tokens> [--max-output <tokens>] [--replace]
+                                      add a profile; the key stays in the environment
+                                      variable, whose name alone is written
+  mukade chat endpoints remove <name> take a profile out
   mukade chat <operation> [--<argument> <value>]... [--json] [--output <file>]
 
 Operations: open close reopen delete rooms join rejoin leave members candidates bind unbind
@@ -83,7 +97,43 @@ pub enum Command {
         harness: crate::HarnessId,
         event: crate::chat::adapter::Event,
     },
+    /// A model reached over an API, as a member of a room (ADR-0007).
+    Remote(Remote),
+    /// List, add or remove an endpoint profile.
+    Endpoints(Endpoints),
     Domain(DomainCommand),
+}
+
+/// `mukade chat remote`: which endpoint, into which room, and its bounds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Remote {
+    pub endpoint: String,
+    pub room: String,
+    pub name: Option<String>,
+    pub role: String,
+    pub max_replies: u32,
+    /// `None`: the profile's output limit.
+    pub max_tokens: Option<u32>,
+    pub listen: u64,
+}
+
+/// `mukade chat endpoints`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Endpoints {
+    List,
+    Add {
+        name: String,
+        protocol: String,
+        base_url: String,
+        model: String,
+        key_env: Option<String>,
+        context_window: u32,
+        max_output: Option<u32>,
+        replace: bool,
+    },
+    Remove {
+        name: String,
+    },
 }
 
 /// `mukade chat launch`: which harness, into which room, and how it listens.
@@ -319,6 +369,8 @@ pub fn parse(args: &[String]) -> Result<Command, ChatError> {
                 dry_run,
             });
         }
+        "remote" => return parse_remote(rest),
+        "endpoints" => return parse_endpoints(rest),
         "start" | "serve" => {
             let (mut port, mut parent_id) = (None, None);
             let mut i = 0;
@@ -412,6 +464,176 @@ pub fn parse(args: &[String]) -> Result<Command, ChatError> {
         json: json_output,
         output,
     }))
+}
+
+/// A whole number for `flag`, within `range`.
+fn number_of<T: std::str::FromStr + PartialOrd + std::fmt::Display>(
+    args: &[String],
+    i: &mut usize,
+    flag: &str,
+    range: std::ops::RangeInclusive<T>,
+) -> Result<T, ChatError> {
+    value_of(args, i, flag)?
+        .parse::<T>()
+        .ok()
+        .filter(|n| range.contains(n))
+        .ok_or_else(|| {
+            usage(format!(
+                "{flag} takes a whole number from {} to {}",
+                range.start(),
+                range.end()
+            ))
+        })
+}
+
+fn parse_remote(args: &[String]) -> Result<Command, ChatError> {
+    let mut endpoint = None;
+    let mut remote = Remote {
+        endpoint: String::new(),
+        room: String::new(),
+        name: None,
+        role: "peer".into(),
+        max_replies: 10,
+        max_tokens: None,
+        listen: 3600,
+    };
+    let mut room = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--room" => room = Some(value_of(args, &mut i, "--room")?.to_string()),
+            "--name" => remote.name = Some(value_of(args, &mut i, "--name")?.to_string()),
+            "--role" => {
+                remote.role = value_of(args, &mut i, "--role")?.to_string();
+                if !matches!(remote.role.as_str(), "peer" | "lead") {
+                    return Err(usage(
+                        "--role takes peer or lead: a remote member answers with messages",
+                    ));
+                }
+            }
+            "--max-replies" => {
+                remote.max_replies = number_of(args, &mut i, "--max-replies", 1..=1000)?;
+            }
+            "--max-tokens" => {
+                remote.max_tokens = Some(number_of(args, &mut i, "--max-tokens", 1..=u32::MAX)?);
+            }
+            "--listen" => remote.listen = number_of(args, &mut i, "--listen", 1..=86_400)?,
+            other if other.starts_with("--") => {
+                return Err(usage(format!("unknown option {other} for chat remote")));
+            }
+            other if endpoint.is_none() => endpoint = Some(other.to_string()),
+            other => return Err(usage(format!("unexpected argument {other}"))),
+        }
+        i += 1;
+    }
+    remote.endpoint = endpoint.ok_or_else(|| usage("chat remote needs an endpoint profile"))?;
+    remote.room = room.ok_or_else(|| usage("chat remote needs --room <name>"))?;
+    if let Some(name) = &remote.name
+        && !is_name(name)
+    {
+        return Err(usage(format!(
+            "{name} is not a member name (a-z, 0-9, - and _, at most 32, not all)"
+        )));
+    }
+    Ok(Command::Remote(remote))
+}
+
+/// A member's or a profile's name: `^[a-z0-9][a-z0-9_-]{0,31}$`, not `all`.
+fn is_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 32
+        && name != "all"
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+}
+
+fn parse_endpoints(args: &[String]) -> Result<Command, ChatError> {
+    let Some((action, rest)) = args.split_first() else {
+        return Ok(Command::Endpoints(Endpoints::List));
+    };
+    let name_of = |rest: &[String], i: usize| -> Result<String, ChatError> {
+        let name = rest
+            .get(i)
+            .filter(|n| !n.starts_with("--"))
+            .ok_or_else(|| usage(format!("chat endpoints {action} needs a profile name")))?;
+        if !is_name(name) {
+            return Err(usage(format!(
+                "{name} is not a profile name (a-z, 0-9, - and _, at most 32, not all)"
+            )));
+        }
+        Ok(name.clone())
+    };
+    match action.as_str() {
+        "list" if rest.is_empty() => Ok(Command::Endpoints(Endpoints::List)),
+        "remove" => {
+            if rest.len() != 1 {
+                return Err(usage("chat endpoints remove takes one profile name"));
+            }
+            Ok(Command::Endpoints(Endpoints::Remove {
+                name: name_of(rest, 0)?,
+            }))
+        }
+        "add" => {
+            let name = name_of(rest, 0)?;
+            let (mut protocol, mut base_url, mut model, mut key_env) = (None, None, None, None);
+            let (mut context_window, mut max_output, mut replace) = (None, None, false);
+            let mut i = 1;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--protocol" => {
+                        protocol = Some(value_of(rest, &mut i, "--protocol")?.to_string());
+                    }
+                    "--base-url" => {
+                        base_url = Some(value_of(rest, &mut i, "--base-url")?.to_string());
+                    }
+                    "--model" => model = Some(value_of(rest, &mut i, "--model")?.to_string()),
+                    "--key-env" => {
+                        key_env = Some(value_of(rest, &mut i, "--key-env")?.to_string());
+                    }
+                    "--context-window" => {
+                        context_window =
+                            Some(number_of(rest, &mut i, "--context-window", 1..=u32::MAX)?);
+                    }
+                    "--max-output" => {
+                        max_output = Some(number_of(rest, &mut i, "--max-output", 1..=u32::MAX)?);
+                    }
+                    "--replace" => replace = true,
+                    "--key" | "--api-key" => {
+                        return Err(usage(
+                            "a key is never written: put it in an environment variable and name the variable with --key-env",
+                        ));
+                    }
+                    other => {
+                        return Err(usage(format!(
+                            "unexpected argument {other} for chat endpoints add"
+                        )));
+                    }
+                }
+                i += 1;
+            }
+            let needed = |value: Option<String>, flag: &str| {
+                value.ok_or_else(|| usage(format!("chat endpoints add needs {flag}")))
+            };
+            Ok(Command::Endpoints(Endpoints::Add {
+                name,
+                protocol: needed(protocol, "--protocol")?,
+                base_url: needed(base_url, "--base-url")?,
+                model: needed(model, "--model")?,
+                key_env,
+                context_window: context_window.ok_or_else(|| {
+                    usage("chat endpoints add needs --context-window <tokens>: the model's own, as its provider documents it")
+                })?,
+                max_output,
+                replace,
+            }))
+        }
+        other => Err(usage(format!(
+            "unknown chat endpoints command {other}; one of list, add, remove"
+        ))),
+    }
 }
 
 /// Whether text may reach a terminal as it is: no control character, no direction or
@@ -595,6 +817,13 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
             }
             return Ok(());
         }
+        Command::Endpoints(endpoints) => {
+            if let Err(error) = run_endpoints(endpoints, stdout) {
+                eprintln!("{}: {}", error.code, error.message);
+                std::process::exit(error.exit_code());
+            }
+            return Ok(());
+        }
         _ => {}
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -638,6 +867,7 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
                 )
             }
             Command::Launch(launch) => run_launch(&paths, &launch).await,
+            Command::Remote(remote) => run_remote(&paths, &remote).await,
             Command::Domain(domain) => {
                 // What only the host may do goes with the host's credential.
                 let config =
@@ -651,7 +881,11 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
                 client.close().await;
                 done
             }
-            Command::Help | Command::Tools | Command::Hook { .. } | Command::Trust { .. } => Ok(()),
+            Command::Help
+            | Command::Tools
+            | Command::Hook { .. }
+            | Command::Trust { .. }
+            | Command::Endpoints(_) => Ok(()),
         }
     });
     // A service past its shutdown deadline may still hold blocking database work: the process
@@ -883,6 +1117,173 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
         )
     })?;
     std::process::exit(status.code().unwrap_or(1));
+}
+
+#[cfg(not(feature = "remote"))]
+fn without_remote() -> ChatError {
+    failed(
+        "unsupported",
+        "this mukade was built without remote members (the cargo feature remote)",
+    )
+}
+
+#[cfg(not(feature = "remote"))]
+fn run_endpoints(_: &Endpoints, _: &mut dyn Write) -> Result<(), ChatError> {
+    Err(without_remote())
+}
+
+#[cfg(not(feature = "remote"))]
+async fn run_remote(_: &lifecycle::Paths, _: &Remote) -> Result<(), ChatError> {
+    Err(without_remote())
+}
+
+/// List, add or remove an endpoint profile. No service is needed and no key is read: the list says
+/// only whether the variable a profile names is set.
+#[cfg(feature = "remote")]
+fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatError> {
+    use crate::chat::remote::{Endpoint, Endpoints as Profiles, Protocol, profile};
+    let paths = lifecycle::Paths::from_env()?;
+    let mut profiles = Profiles::load(&paths.data_dir)?;
+    let shown = |name: &str, endpoint: &Endpoint| {
+        let mut value = json!({"name": name, "protocol": endpoint.protocol.as_str(),
+                               "base_url": endpoint.base_url, "model": endpoint.model,
+                               "context_window": endpoint.context_window,
+                               "max_output": endpoint.max_output});
+        if let Some(env) = &endpoint.key_env {
+            value["key_env"] = json!(env);
+            value["key_set"] = json!(std::env::var_os(env).is_some_and(|v| !v.is_empty()));
+        }
+        value
+    };
+    match command {
+        Endpoints::List => {
+            for (name, endpoint) in &profiles.endpoints {
+                print_value(out, &shown(name, endpoint))?;
+            }
+            Ok(())
+        }
+        Endpoints::Remove { name } => {
+            profiles.get(name)?;
+            profiles.endpoints.remove(name);
+            profiles.save(&paths.data_dir)?;
+            print_value(out, &json!({"status": "removed", "name": name}))
+        }
+        Endpoints::Add {
+            name,
+            protocol,
+            base_url,
+            model,
+            key_env,
+            context_window,
+            max_output,
+            replace,
+        } => {
+            let protocol = Protocol::parse(protocol).ok_or_else(|| {
+                usage(format!(
+                    "--protocol takes one of {}",
+                    Protocol::ALL.map(Protocol::as_str).join(", ")
+                ))
+            })?;
+            let exists = profiles.endpoints.contains_key(name);
+            if exists && !replace {
+                return Err(failed(
+                    "endpoint_exists",
+                    format!("a profile named {name} exists; add --replace to change it"),
+                ));
+            }
+            let endpoint = Endpoint {
+                protocol,
+                base_url: base_url.clone(),
+                model: model.clone(),
+                key_env: key_env.clone(),
+                context_window: *context_window,
+                max_output: max_output
+                    .unwrap_or_else(|| profile::DEFAULT_MAX_OUTPUT.min(context_window / 2)),
+            }
+            .checked()?;
+            let value = shown(name, &endpoint);
+            profiles.endpoints.insert(name.clone(), endpoint);
+            profiles.save(&paths.data_dir)?;
+            let mut report = json!({"status": if exists { "replaced" } else { "added" }});
+            if let (Some(report), Some(value)) = (report.as_object_mut(), value.as_object()) {
+                report.extend(value.clone());
+            }
+            print_value(out, &report)
+        }
+    }
+}
+
+/// Resolves when the user stops this process: Ctrl-C, or SIGTERM where there is one.
+#[cfg(feature = "remote")]
+async fn interrupted() {
+    tokio::select! {
+        stopped = tokio::signal::ctrl_c() => {
+            if stopped.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+        () = terminated() => {}
+    }
+}
+
+/// Run a remote member until it reaches a bound or the user stops it; it leaves the room then.
+/// The key is read, and the window checked, before anything starts.
+#[cfg(feature = "remote")]
+async fn run_remote(paths: &lifecycle::Paths, remote: &Remote) -> Result<(), ChatError> {
+    use crate::chat::remote::{self, member};
+    let profiles = remote::Endpoints::load(&paths.data_dir)?;
+    let endpoint = profiles.get(&remote.endpoint)?.clone();
+    let key = endpoint.key(|name| std::env::var(name).ok())?;
+    let model = remote::Model::new(&endpoint, key, member::CALL_TIMEOUT)
+        .map_err(|error| failed("provider_failure", error.to_string()))?;
+    let settings = member::Settings {
+        room_id: String::new(),
+        room: remote.room.clone(),
+        endpoint: remote.endpoint.clone(),
+        name: remote.name.clone(),
+        role: remote.role.clone(),
+        max_replies: remote.max_replies,
+        max_tokens: remote.max_tokens.unwrap_or(endpoint.max_output),
+        listen: std::time::Duration::from_secs(remote.listen),
+    };
+    member::check_window(&endpoint, &settings, &endpoint.model)?;
+    lifecycle::start(paths, None).await?;
+    let client = ChatClient::connect(&lifecycle::client_config(paths)?).await?;
+    let result = serve_remote(&client, &endpoint, model, settings).await;
+    client.close().await;
+    result
+}
+
+#[cfg(feature = "remote")]
+async fn serve_remote(
+    client: &ChatClient,
+    endpoint: &crate::chat::remote::Endpoint,
+    model: crate::chat::remote::Model,
+    mut settings: crate::chat::remote::Settings,
+) -> Result<(), ChatError> {
+    use crate::chat::remote::{Member, Outcome};
+    settings.room_id = room_id_of(client, &settings.room).await?;
+    let room = settings.room.clone();
+    let mut member = Member::join(client, endpoint, model, settings).await?;
+    let stdout = &mut io::stdout();
+    print_value(stdout, &member.joined_line())?;
+    eprintln!(
+        "mukade: {} ({}, remote) is in room {room}: what is addressed to it goes to {}; Ctrl-C makes it leave",
+        member.name(),
+        endpoint.model,
+        endpoint.base_url
+    );
+    let outcome = tokio::select! {
+        outcome = member.serve(stdout) => outcome,
+        () = interrupted() => Ok(Outcome::Stopped),
+    };
+    member.leave().await;
+    let outcome = outcome?;
+    print_value(stdout, &member.done_line(&outcome))?;
+    match outcome {
+        Outcome::ProviderFailure(why) => Err(failed("provider_failure", why)),
+        _ => Ok(()),
+    }
 }
 
 /// Trust the launch hooks of `harness`, as this mukade executable writes them. Nothing else of

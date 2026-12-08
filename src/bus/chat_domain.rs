@@ -40,7 +40,7 @@ impl ChatError {
     pub fn exit_code(&self) -> i32 {
         match self.code.as_str() {
             "storage_failure" | "storage_low" | "not_implemented" | "server_stopping"
-            | "transport_failure" | "protocol_failure" => 4,
+            | "transport_failure" | "protocol_failure" | "provider_failure" => 4,
             _ => 2,
         }
     }
