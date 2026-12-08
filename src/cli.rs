@@ -30,6 +30,8 @@ use std::io::Write;
 
 pub const USAGE: &str = "\
 mukade harnesses [[<harness>] --json]
+mukade models [<harness>] [--json] [--offline]          (mukade models --help)
+mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
 mukade list  <harness> [options]
 mukade intents
 mukade dump  <harness> <session-id> [options]
@@ -52,8 +54,12 @@ executables are asked for `--version`.
 
 `harnesses --json` is the form for a program: one JSON object with each harness's name, the
 executable mukade finds (null when there is none), its version and its configuration folder, for
-every harness or for the one named. It opens no store; a version is asked for once per executable
-file and kept in mukade's cache.
+every harness or for the one named, and what `ask` and `models` can do with it. It opens no store;
+a version is asked for once per executable file and kept in mukade's cache.
+
+`models` lists the models a harness can be asked to use; `ask` sends it one prompt, headless, and
+prints its answer (`--json`: one object with the session, the model and the tokens). Both have
+their own `--help`.
 
 `overview` prints the listing's row for one session (the keys of a `list` row) read from the two
 ends of its file, never its conversation: its cost does not grow with the session. The id is the
@@ -203,6 +209,8 @@ and its --<harness>-exe. A source OpenCode read spawns the binary its own resolu
 #[cfg(feature = "chat")]
 pub mod chat;
 
+mod ask;
+
 pub fn run(args: &[String]) -> Result<()> {
     let (command, rest) = args.split_first().context(USAGE)?;
     // Before anything is installed or read: `chat status` creates no file.
@@ -232,6 +240,13 @@ pub fn run(args: &[String]) -> Result<()> {
     // once, and a file already there is never replaced.
     if let Err(error) = crate::intent::install_defaults() {
         eprintln!("mukade: {error}");
+    }
+    // `ask` and `models` have options of their own, and read no session.
+    if command == "ask" {
+        return ask::run_ask(rest);
+    }
+    if command == "models" {
+        return ask::run_models(rest);
     }
     if command == "serve" {
         anyhow::ensure!(rest.is_empty(), "serve takes no arguments\n\n{USAGE}");
@@ -1223,6 +1238,9 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
         "config": crate::catalog::config_root(harness).map(|(path, source)| {
             json!({ "path": text(path), "source": source, "default": default })
         }),
+        // What `mukade ask` and `mukade models` can do with it.
+        "ask": crate::harnesses::get(harness).can_ask(),
+        "models": crate::models::source(harness).map(crate::models::ModelSource::as_str),
     })
 }
 

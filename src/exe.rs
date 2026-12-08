@@ -278,11 +278,37 @@ pub struct Finished {
 /// open does not keep the caller waiting. A timeout beyond what the clock can represent sets no
 /// deadline: the caller waits for the command to exit.
 pub fn run_within(command: &mut Command, timeout: Duration) -> std::io::Result<Finished> {
+    run_with_input(command, None, timeout)
+}
+
+/// [`run_within`], with `input` written to the command's stdin and then closed (`None`: stdin is
+/// closed from the start). The input is written on a thread of its own, so a command that answers
+/// before it has read all of it cannot block the caller; one that exits without reading it is not
+/// an error.
+pub fn run_with_input(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    timeout: Duration,
+) -> std::io::Result<Finished> {
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        let input = input.to_vec();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            // A broken pipe is the command's answer to input it did not want: what it printed
+            // says what came of it.
+            let _ = stdin.write_all(&input);
+            // Dropping `stdin` closes it: the command reads the end of its input.
+        });
+    }
     let stdout = child.stdout.take().map(drain);
     let stderr = child.stderr.take().map(drain);
     let deadline = Instant::now().checked_add(timeout);

@@ -1,8 +1,10 @@
 //! OpenCode: one SQLite database, named by `OPENCODE_DB`.
 
 use super::{Destination, Harness, InterchangeDocument, SandboxInstall, StoreStats};
+use crate::ask::{self, Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Kind, Opaque, Protocol, Session};
+use crate::models::{Listing, ModelInfo};
 use crate::native_compaction::NativeCompaction;
 use crate::policy::Clock;
 use crate::reader::Reader;
@@ -329,6 +331,182 @@ impl Harness for OpenCode {
     ) -> Option<String> {
         fork_of(stdout).and_then(|fork| delete_fork(command, roots, &fork))
     }
+
+    fn can_ask(&self) -> bool {
+        true
+    }
+
+    // `run` reads the prompt on stdin, with a private server that keeps to the store the caller
+    // named. Every run writes to the store: an ephemeral one is a new session, or a fork of the
+    // one continued, deleted once the answer is in (`after_ask`). A model is `provider/model`, an
+    // effort its `#variant`.
+    fn ask_command(
+        &self,
+        prompt: &str,
+        opts: &AskOpts,
+        _roots: &StoreRoots,
+        _scratch: &Path,
+    ) -> Result<AskCommand, AskError> {
+        if opts.model.is_none() && opts.provider.is_some() {
+            return Err(AskError::invalid(
+                "OpenCode names a provider with its model (provider/model): pass --model too",
+            ));
+        }
+        if opts.model.is_none() && opts.effort.is_some() {
+            return Err(AskError::invalid(
+                "OpenCode takes an effort as the variant of a named model \
+                 (provider/model#variant): pass --model too",
+            ));
+        }
+        let mut args: Vec<String> = ["run", "--standalone", "--format", "json"]
+            .map(String::from)
+            .to_vec();
+        if let Some(session) = &opts.session {
+            args.extend(["--session".into(), session.clone()]);
+            if opts.ephemeral {
+                args.push("--fork".into());
+            }
+        }
+        if let Some(model) = &opts.model {
+            let mut spec = match &opts.provider {
+                Some(provider) => format!("{provider}/{model}"),
+                None => model.clone(),
+            };
+            if let Some(effort) = &opts.effort {
+                if model.contains('#') {
+                    return Err(AskError::invalid(format!(
+                        "the model {model:?} names its variant already: leave --effort out"
+                    )));
+                }
+                spec = format!("{spec}#{effort}");
+            }
+            args.extend(["-m".into(), spec]);
+        }
+        args.extend(opts.extra_args.iter().cloned());
+        let env = if opts.no_tools {
+            vec![("OPENCODE_CONFIG_CONTENT".into(), DENY_ALL.into())]
+        } else {
+            Vec::new()
+        };
+        Ok(AskCommand {
+            program: ask::program(HarnessId::OpenCode, opts),
+            args,
+            stdin: Some(prompt.into()),
+            env,
+            output_file: None,
+            files: Vec::new(),
+        })
+    }
+
+    /// The events of the run's own session (a subagent's carry another `sessionID`): the text
+    /// parts of the last step that wrote any, the tokens and cost of every `step_finish`, and an
+    /// `error` event's message.
+    fn parse_ask_reply(
+        &self,
+        stdout: &str,
+        _output_file: Option<&str>,
+        _opts: &AskOpts,
+    ) -> Result<Answer, String> {
+        let mut answer = Answer::default();
+        let mut step: Vec<String> = Vec::new();
+        let mut last = None;
+        for event in ask::json_lines(stdout) {
+            let session = ask::text_of(&event, "/sessionID");
+            match (&answer.session_id, session) {
+                (None, Some(session)) => answer.session_id = Some(session.to_owned()),
+                (Some(own), Some(session)) if own != session => continue,
+                _ => {}
+            }
+            match event.get("type").and_then(Value::as_str) {
+                Some("step_start") => {
+                    if !step.is_empty() {
+                        last = Some(step.join("\n\n"));
+                        step.clear();
+                    }
+                }
+                Some("text") => {
+                    if let Some(text) = ask::text_of(&event, "/part/text") {
+                        step.push(text.to_string());
+                    }
+                }
+                Some("step_finish") => {
+                    let tokens = event.pointer("/part/tokens");
+                    let field = |pointer: &str| {
+                        ask::count(tokens.and_then(|tokens| tokens.pointer(pointer)))
+                    };
+                    answer.usage.add(&ask::Usage {
+                        input_tokens: field("/input"),
+                        output_tokens: field("/output"),
+                        cache_read_tokens: field("/cache/read"),
+                        reasoning_tokens: field("/reasoning"),
+                        cost_usd: ask::cost(event.pointer("/part/cost")),
+                    });
+                }
+                Some("error") => {
+                    let error = event.get("error").unwrap_or(&event);
+                    let message = error
+                        .pointer("/data/message")
+                        .or_else(|| error.get("message"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| error.to_string());
+                    return Err(format!("OpenCode reported an error: {message}"));
+                }
+                _ => {}
+            }
+        }
+        if !step.is_empty() {
+            last = Some(step.join("\n\n"));
+        }
+        answer.text = last.unwrap_or_default();
+        Ok(answer)
+    }
+
+    /// An ephemeral run's session, or its fork of the session continued, is deleted whatever came
+    /// of the run. The session the caller asked to continue is never the one deleted.
+    fn after_ask(
+        &self,
+        command: &AskCommand,
+        opts: &AskOpts,
+        roots: &StoreRoots,
+        stdout: &str,
+    ) -> Option<String> {
+        if !opts.ephemeral {
+            return None;
+        }
+        let made = fork_of(stdout)?;
+        if opts.session.as_deref() == Some(made.as_str()) {
+            return None;
+        }
+        delete_session(&command.program, opts.cwd.as_deref(), roots, &made)
+    }
+
+    /// `opencode models`: the models of the providers OpenCode has credentials or a configuration
+    /// for, one `provider/model` per line.
+    fn models(&self) -> Listing {
+        Listing::Command {
+            args: vec!["models".into(), "--standalone".into()],
+            offline_args: Vec::new(),
+            offline_env: vec![("OPENCODE_DISABLE_MODELS_FETCH".into(), "1".into())],
+            note: Some(
+                "the models of the providers OpenCode has credentials or a configuration for"
+                    .into(),
+            ),
+        }
+    }
+
+    fn parse_models(&self, stdout: &str) -> Result<Vec<ModelInfo>, String> {
+        Ok(stdout
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.contains(char::is_whitespace))
+            .filter_map(|line| {
+                let (provider, id) = line.split_once('/')?;
+                (!provider.is_empty() && !id.is_empty())
+                    .then(|| ModelInfo::of_provider(provider, id))
+            })
+            .collect())
+    }
 }
 
 impl Destination for OpenCode {
@@ -549,10 +727,21 @@ pub(crate) fn fork_of(stdout: &str) -> Option<String> {
 /// Delete the session OpenCode forked for the summary: `None` once it is gone, else the command
 /// that removes it.
 fn delete_fork(command: &SummaryCommand, roots: &StoreRoots, fork: &str) -> Option<String> {
-    let args = ["session", "delete", fork, "--standalone"];
-    let mut process = std::process::Command::new(crate::exe::spawnable(&command.program));
+    delete_session(&command.program, command.cwd.as_deref(), roots, fork)
+}
+
+/// Delete one session of the store `roots` names, with `program`: `None` once it is gone, else the
+/// command that removes it.
+fn delete_session(
+    program: &str,
+    cwd: Option<&Path>,
+    roots: &StoreRoots,
+    session: &str,
+) -> Option<String> {
+    let args = ["session", "delete", session, "--standalone"];
+    let mut process = std::process::Command::new(crate::exe::spawnable(program));
     process.args(args);
-    if let Some(cwd) = &command.cwd {
+    if let Some(cwd) = cwd {
         process.current_dir(cwd);
     }
     roots.apply_to(HarnessId::OpenCode, &mut process);
@@ -560,7 +749,7 @@ fn delete_fork(command: &SummaryCommand, roots: &StoreRoots, fork: &str) -> Opti
         .ok()
         .and_then(|finished| finished.status)
         .is_some_and(|status| status.success());
-    (!deleted).then(|| format!("{} {}", command.program, args.join(" ")))
+    (!deleted).then(|| format!("{program} {}", args.join(" ")))
 }
 
 /// The configuration an OpenCode database in an XDG data layout has beside it:

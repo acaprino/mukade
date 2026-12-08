@@ -1,0 +1,145 @@
+# Ask a harness, and list its models
+
+Status: asked for by the owner on 2026-12-08 ("from other command-line programs, use mukade to know which harnesses
+I have, which models each one has, and send them prompts or commands and get an answer, with particular settings if
+I want"). Built, tested against fake launchers and the live fixtures, and checked live against the six harnesses
+the live lab installs ([record](../../verification/ask-and-models-live.md)).
+
+## Problem Statement
+
+Mukade knows every coding-agent harness on the machine: where its executable is, its version, its store. It
+starts each one headless already, for a summary (`--compaction summary`) or a resume. But a program that wants
+an answer from a harness has no way to get one through mukade: it must learn each harness's print mode, its
+flags for a model, an effort, a session, its output format, how it reports a failure, and where it puts the
+answer. Nor can it learn which models a harness can be asked to use.
+
+## Solution
+
+Two commands, for a person and for another program.
+
+- `mukade models [<harness>] [--json] [--offline]` lists the models a harness can be asked to use: the value
+  `mukade ask --model` takes, with the provider, display name, efforts, context window and whether the harness
+  hides it, where the harness says.
+- `mukade ask <harness> [<prompt> | -] [options] [-- <harness arguments>]` sends one prompt to the harness's own
+  binary, headless, and prints its answer: the text, or one JSON object with the session it was kept in, the model
+  the harness reports, the tokens and cost it counted, and how long it took.
+
+`mukade harnesses --json` says, per harness, whether it can be asked (`ask`) and where its models come from
+(`models`: `harness`, `catalog` or `null`). The three together answer "what do I have, what can it run, ask it".
+
+The harness answers with its own credentials, configuration, tools and permissions, as its print mode would.
+Mukade holds no API key and calls no provider.
+
+## Decisions
+
+1. **Each harness is asked through its own print mode.** Every decision that depends on the harness is a method
+   of its adapter (`src/harnesses/mod.rs`): `can_ask`, `ask_command`, `parse_ask_reply`, `after_ask`, `models`,
+   `parse_models`. `src/ask.rs` and `src/models.rs` check what the caller asked for, run the command, and shape
+   the result; they name no harness.
+2. **The prompt goes in on stdin** wherever the harness reads it there (all but Antigravity CLI). It is never cut,
+   quoted, re-encoded or shown in a process list, and a Windows `.cmd` launcher (the npm installs of Pi and
+   OpenCode) passes it through untouched. Antigravity CLI takes it as the argument of `-p`: a prompt that starts
+   with `-` is refused, and through a `.cmd` launcher only a plain line is accepted (`summary::batch_safe`).
+3. **An option the harness cannot honour is refused, never dropped** (exit 2, nothing started). The table below
+   says which harness takes which option. A setting mukade has no option for goes after `--`, to the harness as
+   it is.
+4. **`--ephemeral` keeps nothing in the harness's store**, a continued session included, byte for byte. Each
+   harness does it its own way (below). Hermes, DeepSeek Harness and Antigravity CLI keep every run and have no
+   switch: `--ephemeral` is refused for them.
+5. **What came back is read, not guessed.** The text is the harness's final answer (Codex: the file `-o` wrote).
+   A run is a failure when the harness says so (Claude Code `is_error`, Codex `turn.failed`, OpenCode `error`,
+   Pi `stopReason: error`, Hermes `error` or `exit_code`, DeepSeek Harness `final.reason.kind`, Antigravity
+   `status`), when it exits non-zero, or when it gives no text. A count the harness does not report is absent
+   from `usage`, never zero.
+6. **A model list comes from the harness when it has a command for it.** Codex (`codex debug models`), OpenCode
+   (`opencode models --standalone`) and Pi (`pi --list-models`) list what their catalog and credentials make
+   usable, which is what `ask` can use. Claude Code has no such command: the aliases it documents come from
+   mukade's catalog, marked `source: catalog`. Hermes (an interactive picker), DeepSeek Harness (a profile) and
+   Antigravity have no list: refused with the reason, exit 2.
+7. **Exit codes are mukade's own**: 0 answered, 1 a command-line mistake, 2 refused before anything started, 4
+   failed, 5 failed and left a session in the harness's store (the error names the command that removes it).
+8. **The run's files live in `mukade-data/tmp/ask-<pid>-<nanos>-<n>/`** (Codex's last message, DeepSeek Harness's
+   model patch, Pi's ephemeral fork) and are removed when the run ends, whatever came of it. A folder a killed run
+   left is removed by a later run once it is an hour old and its process is gone.
+
+## Per harness
+
+| harness | command | `--model` | `--provider` | `--effort` | `--session` | `--ephemeral` | `--no-tools` | `models` |
+|---|---|---|---|---|---|---|---|---|
+| Claude Code | `claude -p --output-format json` | `--model` | refused: the environment chooses it | `--effort` | `--resume` | `--no-session-persistence` | `--tools ""` | catalog: the documented aliases |
+| Codex CLI | `codex exec --json -o <file> --skip-git-repo-check … -` | `-m` | `-c model_provider=…` | `-c model_reasoning_effort=…` | `exec resume … <id>` | `--ephemeral`; a continued session `exec fork … --ephemeral` | refused: no switch removes its tools | `codex debug models [--bundled]` |
+| OpenCode | `opencode run --standalone --format json` | `-m provider/model` | joined to the model | the model's `#variant` | `--session` | the run's session, or its `--fork`, deleted after | `OPENCODE_CONFIG_CONTENT` denies every tool | `opencode models --standalone` |
+| Pi | `pi -p --mode json` | `--model` | `--provider` (with `--model`) | `--thinking` | `--session` | `--no-session`; a continued session `--fork <file> --session-dir <run>` | `--no-tools` | `pi --list-models [--offline]` |
+| Hermes Agent | `hermes chat -Q --oneshot --query-file - --format stream-json` | `-m` | `--provider` | `--reasoning` | `--resume` | refused | refused (`-- -t <toolsets>`) | refused: interactive only |
+| DeepSeek Harness | `dsh --profile headless … --json -` | a patch `agent-default-model` | the same patch (both needed) | refused | `--session-id` | refused | refused (`-- --permission-mode`) | refused: a profile names them |
+| Antigravity CLI | `agy --output-format json -p <prompt>` | refused **[U]** | refused | refused | `--conversation` | refused | refused | refused |
+| Antigravity IDE, VS Code Copilot | none: no headless run | | | | | | | refused |
+
+- Codex's `toml_text` writes a value as a TOML literal string where it can, so no escape can break the
+  `-c key=value` it is put in.
+- DeepSeek Harness reads its launcher's options (`--patch`) only before the app's first one: the caller's own
+  patches (after `--`) go first, mukade's model patch after them, so the model asked for wins. The values are JSON
+  strings, which YAML reads as double-quoted scalars.
+- OpenCode has no ephemeral switch. An ephemeral run deletes the session the run made (the first `sessionID` of its
+  events, the fork when one was continued), never the session asked for, with `opencode session delete <id>
+  --standalone`. When that fails, the answer is still printed and the command is named (stderr; `leftover` in
+  JSON; exit 5 when the run failed too). A run that fails before it prints any event leaves a session mukade cannot
+  name.
+- Pi looks a session up by id only in the session folder it is given, so for an ephemeral continuation the id is
+  resolved to its file in the store first.
+- Antigravity CLI answers in a new conversation when it does not find the one asked for: that answer is an error.
+  The form that starts a new conversation (`agy --output-format json -p <prompt>`, no `--conversation`) is taken
+  from the resume command of the receipt, not seen live **[U]**.
+
+## Contracts
+
+`mukade ask --json` prints one object, `schema` and `ok` first:
+
+```json
+{"schema":"mukade.ask/1","ok":true,"harness":"pi","harness_version":"1.7.0","text":"…","session_id":"01a2…",
+ "ephemeral":false,"model":"mock-model","provider":"mock","reported_model":"mock-model","reported_provider":"mock",
+ "usage":{"input_tokens":10,"output_tokens":5,"cache_read_tokens":0,"cost_usd":0.0},"duration_ms":1840,
+ "leftover":null}
+```
+
+- `model`, `provider`: what was asked for; `reported_model`, `reported_provider`: what the harness says answered
+  (`null` when it does not say). `session_id` is `null` for an ephemeral run. `usage` holds only the counts the
+  harness reported (`input_tokens`, `output_tokens`, `cache_read_tokens`, `reasoning_tokens`, `cost_usd`), and is
+  `null` when it reported none.
+- A failure is `{"schema":"mukade.ask/1","ok":false,"harness":…,"error":{"kind","message","leftover"}}`, the same
+  message on stderr. `kind` is `unsupported` or `invalid` (exit 2), `spawn`, `timeout`, `failed` or `answer`
+  (exit 4, or 5 with a `leftover`).
+
+`mukade models --json` prints `{"schema":"mukade.models/1","harnesses":[…]}`, one entry per harness asked: `ok`,
+`harness`, `harness_version`, `source` (`harness` or `catalog`), `command` (the listing's command line, `null` for
+the catalog), `models` and `note`, or `ok: false` with an `error` as above. Each model has `spec` (the value
+`--model` takes), `id`, `provider`, `name`, `description`, `efforts`, `default_effort`, `context_window`,
+`max_output_tokens`, `reasoning`, `images`, `alias` and `hidden`.
+
+A change that breaks a reader changes the schema's number; a new key does not.
+
+## Library
+
+`mukade::ask::ask(harness, prompt, &roots, &AskOpts)` and `mukade::models::list_models(harness, &roots,
+&ModelsOpts)` are what the commands call; `ask_command` and `parse_answer`, `parse_models` build a command and
+read an output without running anything.
+
+## Testing
+
+- `tests/ask.rs`: every adapter's command, for every option and refusal; every reader on the live fixtures
+  (`fixtures/<harness>/ask/reply.*`, `error.*`) and on the shapes the fixtures lack (subagent events, several
+  steps, several calls); the checks made before anything starts; runs against fake launchers that record their
+  arguments, folder, environment and stdin (the prompt byte for byte, a prompt larger than a pipe's buffer, the
+  deadline and the stopped process tree, OpenCode's deletions and leftovers, the swept run folders).
+- `tests/ask_cli.rs`: the command line (usage errors, where the prompt comes from, `--`, `--cwd`, `--root`), the
+  JSON objects, the exit codes 0, 1, 2, 4 and 5, `models` for each harness and for every installed one, and the
+  fields of `harnesses --json`.
+- `tests/models.rs`: the listing readers on the live fixtures, and which harness lists how.
+- Live: [the record](../../verification/ask-and-models-live.md).
+
+## Out of scope
+
+- An MCP tool that asks a harness (the chat server offers `chat_*` tools only).
+- A conversation of several turns in one process: each `ask` is one turn; `--session` continues.
+- Streaming the answer as it is written.
+- Models of Hermes and DeepSeek Harness: they have no command that prints them.

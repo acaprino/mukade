@@ -3,6 +3,7 @@
 //! as text (ADR-0006).
 
 use super::{Destination, Harness, InterchangeDocument, StoreStats};
+use crate::ask::{self, Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
 use crate::reader::Reader;
@@ -226,6 +227,90 @@ impl Harness for Antigravity {
         _output_file: Option<&str>,
     ) -> Result<Reply, String> {
         Err("Antigravity CLI has no summary run".into())
+    }
+
+    fn can_ask(&self) -> bool {
+        true
+    }
+
+    // Print mode takes the prompt as the argument of `-p` and answers one JSON object (the
+    // receipt's resume command, seen live). Its model switch is not known to mukade, and every
+    // run records a conversation.
+    fn ask_command(
+        &self,
+        prompt: &str,
+        opts: &AskOpts,
+        _roots: &StoreRoots,
+        _scratch: &Path,
+    ) -> Result<AskCommand, AskError> {
+        if opts.model.is_some() || opts.provider.is_some() || opts.effort.is_some() {
+            return Err(AskError::unsupported(
+                "mukade knows no Antigravity CLI switch for a model, provider or effort: pass \
+                 agy's own after --",
+            ));
+        }
+        if opts.ephemeral {
+            return Err(AskError::unsupported(
+                "agy -p always records a conversation, and no flag turns that off",
+            ));
+        }
+        if opts.no_tools {
+            return Err(AskError::unsupported(
+                "Antigravity CLI has no switch that removes every tool",
+            ));
+        }
+        let program = ask::program(HarnessId::Antigravity, opts);
+        let mut args = Vec::new();
+        if let Some(session) = &opts.session {
+            args.extend(["--conversation".into(), session.clone()]);
+        }
+        args.extend(["--output-format".into(), "json".into()]);
+        args.extend(opts.extra_args.iter().cloned());
+        args.extend(["-p".into(), ask::prompt_argument(&program, prompt)?]);
+        Ok(AskCommand {
+            program,
+            args,
+            stdin: None,
+            env: Vec::new(),
+            output_file: None,
+            files: Vec::new(),
+        })
+    }
+
+    /// `{"conversation_id", "status", "response"}`. agy starts a new conversation for an id it
+    /// does not find: an answer in another conversation than the one asked for is an error.
+    fn parse_ask_reply(
+        &self,
+        stdout: &str,
+        _output_file: Option<&str>,
+        opts: &AskOpts,
+    ) -> Result<Answer, String> {
+        let reply = ask::json_lines(stdout)
+            .last()
+            .or_else(|| serde_json::from_str::<Value>(stdout.trim()).ok())
+            .ok_or_else(|| format!("agy did not print its JSON reply: {}", stdout.trim()))?;
+        let conversation = ask::text_of(&reply, "/conversation_id").map(str::to_owned);
+        if let Some(asked) = &opts.session
+            && conversation.as_deref() != Some(asked.as_str())
+        {
+            return Err(format!(
+                "agy answered in conversation {:?}, not {asked}: it starts a new one for an id it \
+                 does not find in ~/.gemini/antigravity-cli",
+                conversation.unwrap_or_default()
+            ));
+        }
+        let status = ask::text_of(&reply, "/status").unwrap_or("");
+        if !status.is_empty() && status != "SUCCESS" {
+            return Err(format!(
+                "agy answered with status {status}: {}",
+                ask::text_of(&reply, "/response").unwrap_or("no message")
+            ));
+        }
+        Ok(Answer {
+            text: ask::text_of(&reply, "/response").unwrap_or("").to_string(),
+            session_id: conversation,
+            ..Answer::default()
+        })
     }
 }
 

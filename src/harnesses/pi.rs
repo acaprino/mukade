@@ -1,8 +1,10 @@
 //! Pi: sessions under `PI_CODING_AGENT_DIR/sessions/`.
 
 use super::{Destination, Harness, InterchangeDocument, SandboxInstall, StoreStats};
+use crate::ask::{self, Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
+use crate::models::{Listing, ModelInfo};
 use crate::reader::Reader;
 use crate::roots::StoreRoots;
 use crate::summary::{self, Reply, SummarizeOpts, SummaryCommand};
@@ -229,6 +231,174 @@ impl Harness for Pi {
             usage: None,
             fork: None,
         })
+    }
+
+    fn can_ask(&self) -> bool {
+        true
+    }
+
+    // Print mode reads the prompt on stdin; `--mode json` prints its events. An ephemeral run is
+    // `--no-session`, or a fork of the session continued into this run's folder, which goes with
+    // it: Pi looks a session up by id only in the session folder it is given, so the fork is named
+    // by its file.
+    fn ask_command(
+        &self,
+        prompt: &str,
+        opts: &AskOpts,
+        roots: &StoreRoots,
+        scratch: &Path,
+    ) -> Result<AskCommand, AskError> {
+        if opts.model.is_none() && opts.provider.is_some() {
+            return Err(AskError::invalid(
+                "Pi searches a provider for the model named: pass --model too",
+            ));
+        }
+        let mut args: Vec<String> = ["-p", "--mode", "json"].map(String::from).to_vec();
+        if let Some(provider) = &opts.provider {
+            args.extend(["--provider".into(), provider.clone()]);
+        }
+        if let Some(model) = &opts.model {
+            args.extend(["--model".into(), model.clone()]);
+        }
+        if let Some(effort) = &opts.effort {
+            args.extend(["--thinking".into(), effort.clone()]);
+        }
+        if opts.no_tools {
+            args.push("--no-tools".into());
+        }
+        match (&opts.session, opts.ephemeral) {
+            (Some(session), true) => {
+                let file = if Path::new(session).is_file() {
+                    PathBuf::from(session)
+                } else {
+                    let mut lookup = roots.clone();
+                    if lookup.pi_agent_dir.is_none() {
+                        lookup.pi_agent_dir =
+                            crate::catalog::config_root(HarnessId::Pi).map(|(path, _)| path);
+                    }
+                    crate::reader::pi::locate(session, &lookup).map_err(|error| {
+                        AskError::invalid(format!("the session to continue: {error}"))
+                    })?
+                };
+                args.extend([
+                    "--fork".into(),
+                    file.display().to_string(),
+                    "--session-dir".into(),
+                    scratch.join("sessions").display().to_string(),
+                ]);
+            }
+            (Some(session), false) => args.extend(["--session".into(), session.clone()]),
+            (None, true) => args.push("--no-session".into()),
+            (None, false) => {}
+        }
+        args.extend(opts.extra_args.iter().cloned());
+        Ok(AskCommand {
+            program: ask::program(HarnessId::Pi, opts),
+            args,
+            stdin: Some(prompt.into()),
+            env: Vec::new(),
+            output_file: None,
+            files: Vec::new(),
+        })
+    }
+
+    /// The `session` event names the session; each assistant `message_end` carries the model,
+    /// provider, tokens and cost of one call. The answer is the last assistant message, whose
+    /// `stopReason` says whether the run ended in an error.
+    fn parse_ask_reply(
+        &self,
+        stdout: &str,
+        _output_file: Option<&str>,
+        _opts: &AskOpts,
+    ) -> Result<Answer, String> {
+        let mut answer = Answer::default();
+        let mut last: Option<Value> = None;
+        for event in ask::json_lines(stdout) {
+            match event.get("type").and_then(Value::as_str) {
+                Some("session") if answer.session_id.is_none() => {
+                    answer.session_id = ask::text_of(&event, "/id").map(str::to_owned);
+                }
+                Some("message_end")
+                    if event.pointer("/message/role").and_then(Value::as_str)
+                        == Some("assistant") =>
+                {
+                    let usage = event.pointer("/message/usage");
+                    let field = |name: &str| ask::count(usage.and_then(|usage| usage.get(name)));
+                    answer.usage.add(&ask::Usage {
+                        input_tokens: field("input"),
+                        output_tokens: field("output"),
+                        cache_read_tokens: field("cacheRead"),
+                        reasoning_tokens: None,
+                        cost_usd: ask::cost(usage.and_then(|usage| usage.pointer("/cost/total"))),
+                    });
+                    last = event.get("message").cloned();
+                }
+                _ => {}
+            }
+        }
+        let Some(message) = last else {
+            return Ok(answer);
+        };
+        match message.get("stopReason").and_then(Value::as_str) {
+            Some("error") => {
+                return Err(format!(
+                    "Pi reported an error: {}",
+                    ask::text_of(&message, "/errorMessage").unwrap_or("no message")
+                ));
+            }
+            Some("aborted") => return Err("Pi's run was aborted".into()),
+            _ => {}
+        }
+        answer.model = ask::text_of(&message, "/model").map(str::to_owned);
+        answer.provider = ask::text_of(&message, "/provider").map(str::to_owned);
+        answer.text = message
+            .get("content")
+            .and_then(Value::as_array)
+            .map(|parts| {
+                parts
+                    .iter()
+                    .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
+                    .filter_map(|part| part.get("text").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("")
+            })
+            .unwrap_or_default();
+        Ok(answer)
+    }
+
+    /// `pi --list-models`: the models of the providers Pi has credentials for, as a table.
+    fn models(&self) -> Listing {
+        Listing::Command {
+            args: vec!["--list-models".into()],
+            offline_args: vec!["--offline".into()],
+            offline_env: Vec::new(),
+            note: Some(
+                "the models of the providers Pi has credentials or a models.json entry for".into(),
+            ),
+        }
+    }
+
+    /// `provider  model  context  max-out  thinking  images`, one row per model; any other line
+    /// (the header, "No models available") is not a row.
+    fn parse_models(&self, stdout: &str) -> Result<Vec<ModelInfo>, String> {
+        Ok(stdout
+            .lines()
+            .filter_map(|line| {
+                let cells: Vec<&str> = line.split_whitespace().collect();
+                let [provider, id, context, max_out, thinking, images] = cells[..] else {
+                    return None;
+                };
+                let thinking = crate::models::table_flag(thinking)?;
+                let images = crate::models::table_flag(images)?;
+                Some(ModelInfo {
+                    context_window: crate::models::table_size(context),
+                    max_output_tokens: crate::models::table_size(max_out),
+                    reasoning: Some(thinking),
+                    images: Some(images),
+                    ..ModelInfo::of_provider(provider, id)
+                })
+            })
+            .collect())
     }
 }
 

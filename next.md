@@ -8,6 +8,17 @@ Its step numbers are in brackets below.
 
 ---
 
+## Open from `mukade ask` and `mukade models` (2026-12-08)
+
+- Antigravity CLI: `agy --output-format json -p <prompt>` without `--conversation`, and a model switch, not seen
+  live **[U]**; ask and models were not run with agy ([record](docs/verification/ask-and-models-live.md)).
+- Windows: the prompt on stdin through Pi's and OpenCode's `.cmd` launchers, and the stopped process tree at the
+  deadline, not run there **[U]**.
+- The live runner (`tests/live/run.mjs`) does not run the ask matrix: it was run by hand against the mock
+  ([record](docs/verification/ask-and-models-live.md)).
+- Hermes and DeepSeek Harness have no command that prints their models: `mukade models` refuses them.
+- An ephemeral OpenCode run that fails before it prints any event leaves a session mukade cannot name.
+
 ## Open from Antigravity CLI (2026-11-29)
 
 - Map agy's argument names (`CommandLine`, `AbsolutePath`) so its tool calls hop as calls.

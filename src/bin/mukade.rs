@@ -19,6 +19,11 @@ fn main() {
         let code = error
             .downcast_ref::<mukade::HopError>()
             .map(mukade::HopError::exit_code)
+            .or_else(|| {
+                error
+                    .downcast_ref::<mukade::ask::AskError>()
+                    .map(mukade::ask::AskError::exit_code)
+            })
             .unwrap_or(1);
         std::process::exit(code);
     }

@@ -14,6 +14,7 @@ and launcher `%LOCALAPPDATA%\Programs\Antigravity IDE\bin\antigravity-ide.cmd` (
 | **Write / Hop as destination** | ❌ source-only (refused, exit 2; gated on live IDE writer verification) |
 | **Hop as source** | ✅ into all supported destinations |
 | **Resume / Handoff / Summary / Chat** | ❌ refused (open conversations directly in Antigravity IDE) |
+| **Ask, models** | ❌ no headless run: refused (exit 2) |
 | **mukade name** | `antigravity_ide` |
 
 ## Quick start

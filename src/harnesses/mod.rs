@@ -14,8 +14,10 @@ mod vscode_copilot;
 
 pub(crate) use opencode::fork_of as opencode_fork;
 
+use crate::ask::{Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
+use crate::models::{Listing, ModelInfo};
 use crate::native_compaction::NativeCompaction;
 use crate::policy::Clock;
 use crate::reader::{Reader, SessionInfo};
@@ -235,6 +237,69 @@ pub trait Harness: Send + Sync {
         _stdout: &str,
     ) -> Option<String> {
         None
+    }
+
+    /// Whether this harness can be asked a prompt headless ([`crate::ask`]).
+    fn can_ask(&self) -> bool {
+        false
+    }
+
+    /// The command that sends `prompt` to this harness's own binary, headless, with `opts`. The
+    /// common checks of [`crate::ask::ask_command`] are made; an option this harness cannot honour
+    /// is refused here, never dropped. `roots` are the stores the caller named (Pi looks up the
+    /// session it forks there); `scratch` is the folder of this run, whose files the command lists
+    /// rather than writes. A harness that cannot be asked says why.
+    fn ask_command(
+        &self,
+        _prompt: &str,
+        _opts: &AskOpts,
+        _roots: &StoreRoots,
+        _scratch: &Path,
+    ) -> Result<AskCommand, AskError> {
+        Err(AskError::unsupported(format!(
+            "{} cannot be asked: it has no headless run mukade can start",
+            self.id()
+        )))
+    }
+
+    /// The answer as this harness's run printed it: `stdout`, and the content of the file the
+    /// command was told to write; `opts` are what the run was asked with. An error the harness
+    /// reported is an `Err` with its words.
+    fn parse_ask_reply(
+        &self,
+        _stdout: &str,
+        _output_file: Option<&str>,
+        _opts: &AskOpts,
+    ) -> Result<Answer, String> {
+        Err(format!("{} cannot be asked", self.id()))
+    }
+
+    /// What an ask leaves in this harness's store that `opts` said to keep out of it, cleaned up
+    /// once the run has finished, whatever came of it. The command that removes what could not be.
+    fn after_ask(
+        &self,
+        _command: &AskCommand,
+        _opts: &AskOpts,
+        _roots: &StoreRoots,
+        _stdout: &str,
+    ) -> Option<String> {
+        None
+    }
+
+    /// How this harness's models are listed ([`crate::models`]).
+    fn models(&self) -> Listing {
+        Listing::Unsupported(format!(
+            "{} has no command that lists its models",
+            self.id()
+        ))
+    }
+
+    /// The models as this harness's listing command printed them.
+    fn parse_models(&self, _stdout: &str) -> Result<Vec<ModelInfo>, String> {
+        Err(format!(
+            "{} has no command that lists its models",
+            self.id()
+        ))
     }
 }
 

@@ -1,8 +1,10 @@
 //! Claude Code: sessions under `CLAUDE_CONFIG_DIR/projects/`.
 
 use super::{Destination, Harness, InterchangeDocument, SandboxInstall, StoreStats};
+use crate::ask::{self, Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
+use crate::models::{Listing, ModelInfo};
 use crate::reader::Reader;
 use crate::roots::StoreRoots;
 use crate::summary::{self, Reply, SummarizeOpts, SummaryCommand};
@@ -228,6 +230,171 @@ impl Harness for ClaudeCode {
             usage: Some(usage.to_string()),
             fork: None,
         })
+    }
+
+    fn can_ask(&self) -> bool {
+        true
+    }
+
+    // Print mode reads the prompt on stdin. `--tools` takes several values: it goes first, so it
+    // cannot swallow an option that follows.
+    fn ask_command(
+        &self,
+        prompt: &str,
+        opts: &AskOpts,
+        _roots: &StoreRoots,
+        _scratch: &Path,
+    ) -> Result<AskCommand, AskError> {
+        if opts.provider.is_some() {
+            return Err(AskError::unsupported(
+                "Claude Code takes no provider on its command line: it chooses one from its \
+                 environment (CLAUDE_CODE_USE_BEDROCK, CLAUDE_CODE_USE_VERTEX, \
+                 CLAUDE_CODE_USE_FOUNDRY, ANTHROPIC_BASE_URL); set it there",
+            ));
+        }
+        let mut args = vec!["-p".to_string()];
+        if opts.no_tools {
+            args.extend(["--tools".into(), String::new()]);
+        }
+        args.extend(["--output-format".into(), "json".into()]);
+        if let Some(model) = &opts.model {
+            args.extend(["--model".into(), model.clone()]);
+        }
+        if let Some(effort) = &opts.effort {
+            args.extend(["--effort".into(), effort.clone()]);
+        }
+        if let Some(session) = &opts.session {
+            args.extend(["--resume".into(), session.clone()]);
+        }
+        // With `--resume`, the transcript it continues stays byte-identical too.
+        if opts.ephemeral {
+            args.push("--no-session-persistence".into());
+        }
+        args.extend(opts.extra_args.iter().cloned());
+        Ok(AskCommand {
+            program: ask::program(HarnessId::ClaudeCode, opts),
+            args,
+            stdin: Some(prompt.into()),
+            env: Vec::new(),
+            output_file: None,
+            files: Vec::new(),
+        })
+    }
+
+    /// The JSON result: `result`, `session_id`, `usage`, `total_cost_usd`, and `modelUsage`,
+    /// whose model with the most output tokens is the one that answered.
+    fn parse_ask_reply(
+        &self,
+        stdout: &str,
+        _output_file: Option<&str>,
+        _opts: &AskOpts,
+    ) -> Result<Answer, String> {
+        let result = stdout
+            .lines()
+            .rev()
+            .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok())
+            .find(|value| value.get("type").and_then(Value::as_str) == Some("result"))
+            .or_else(|| serde_json::from_str::<Value>(stdout.trim()).ok())
+            .ok_or_else(|| "Claude Code printed no JSON result".to_string())?;
+        let subtype = result.get("subtype").and_then(Value::as_str).unwrap_or("");
+        if result.get("is_error").and_then(Value::as_bool) == Some(true) || subtype != "success" {
+            let errors = result
+                .get("errors")
+                .and_then(Value::as_array)
+                .map(|errors| {
+                    errors
+                        .iter()
+                        .map(|error| {
+                            error
+                                .as_str()
+                                .map_or_else(|| error.to_string(), str::to_owned)
+                        })
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                })
+                .filter(|errors| !errors.is_empty());
+            let said = ask::text_of(&result, "/result")
+                .map(str::to_owned)
+                .or(errors)
+                .unwrap_or_else(|| "no message".into());
+            // An API error is `is_error` with the subtype `success` (seen live): the subtype is
+            // named only when it says more.
+            return Err(match subtype {
+                "" | "success" => format!("Claude Code answered with an error: {said}"),
+                subtype => format!("Claude Code answered with an error ({subtype}): {said}"),
+            });
+        }
+        let usage = result.get("usage");
+        let field = |name: &str| ask::count(usage.and_then(|usage| usage.get(name)));
+        let model = result
+            .get("modelUsage")
+            .and_then(Value::as_object)
+            .and_then(|models| {
+                models
+                    .iter()
+                    .max_by_key(|(_, counts)| {
+                        counts
+                            .get("outputTokens")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0)
+                    })
+                    .map(|(name, _)| name.clone())
+            });
+        Ok(Answer {
+            text: ask::text_of(&result, "/result").unwrap_or("").to_string(),
+            session_id: ask::text_of(&result, "/session_id").map(str::to_owned),
+            model,
+            provider: None,
+            usage: ask::Usage {
+                input_tokens: field("input_tokens"),
+                output_tokens: field("output_tokens"),
+                cache_read_tokens: field("cache_read_input_tokens"),
+                reasoning_tokens: ask::count(
+                    usage.and_then(|usage| usage.pointer("/output_tokens_details/thinking_tokens")),
+                ),
+                cost_usd: ask::cost(result.get("total_cost_usd")),
+            },
+        })
+    }
+
+    /// Claude Code has no command that lists models: the aliases it documents, from the catalog.
+    fn models(&self) -> Listing {
+        const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+        let alias = |id: &str, description: &str| ModelInfo {
+            description: Some(description.into()),
+            efforts: EFFORTS.map(String::from).to_vec(),
+            alias: true,
+            ..ModelInfo::named(id)
+        };
+        Listing::Catalog {
+            models: vec![
+                alias(
+                    "default",
+                    "the model the account or the settings make the default",
+                ),
+                alias("best", "the most capable model the account can use"),
+                alias("fable", "the latest Fable model"),
+                alias("opus", "the latest Opus model"),
+                alias("sonnet", "the latest Sonnet model"),
+                alias("haiku", "the latest Haiku model"),
+                alias(
+                    "opus[1m]",
+                    "the latest Opus model with a one-million-token context",
+                ),
+                alias(
+                    "sonnet[1m]",
+                    "the latest Sonnet model with a one-million-token context",
+                ),
+                alias(
+                    "opusplan",
+                    "Opus while planning, Sonnet while carrying the plan out",
+                ),
+            ],
+            note: "Claude Code has no command that lists models: these are the aliases it \
+                   documents, each mapped to a model by Claude Code itself. A full model name \
+                   (claude-sonnet-5-5) is taken too. The efforts are those of --effort."
+                .into(),
+        }
     }
 }
 

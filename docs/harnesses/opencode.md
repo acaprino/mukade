@@ -14,6 +14,7 @@ it never writes OpenCode's SQLite database itself [1][10][27].
 | Hop as destination | ✅ one assistant message per step, call and result in one tool part |
 | Resume | ✅ `<exe> run --standalone --session <id>`; mukade's desktop app: `<exe> mini --standalone --session <id>` |
 | Summary by its own model | ✅ `--compaction summary`: a deny-all `run --fork`, the fork deleted afterwards [37] |
+| Ask, models | ✅ `mukade ask opencode`: `opencode run --standalone --format json`, the prompt on stdin; a model is `provider/model`, an effort its `#variant`; `--ephemeral` deletes the session the run made, or its `--fork` of the one continued, with `session delete`; `--no-tools` denies every tool (`OPENCODE_CONFIG_CONTENT`). `mukade models opencode`: `opencode models --standalone`. Live-checked on 2.4.2 ([record](../verification/ask-and-models-live.md)) |
 | Native compaction | ⚠️ reads the source's `compaction` record; `--compaction native` writes one (live on 2.2.5, 2026-11-04 [27 §4.4][56]); OpenCode's own HTTP compaction is never run by mukade |
 | Subagents | ✅ read as sessions of their own; `hop --children` writes each as an imported session with `info.parentID` set, the parent imported first (live on 2.2.5, scratch store) |
 | Gaps | ⚠️ sibling `opencode*.db` and legacy rows listed, not read; signed reasoning dropped unless `--dest-protocol` names the protocol |
