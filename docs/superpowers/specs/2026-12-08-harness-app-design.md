@@ -8,6 +8,9 @@ Status: proposed, nothing is built.
   sistema delle harness, a riga di comando ma anche interfaccia grafica, che permette di installare, ripristinare,
   pulire, resettare o installare in un formato portable con un launcher suo, un ambiente autonomo, isolato, dove per
   isolato intendo non a livello di sistema ma in una cartella portable". This document is that version.
+- 2026-12-08, the owner settled three of its open decisions ("Sì alle prime 3"): reset keeps the login by default;
+  portable copies of Pi and DeepSeek Harness carry their own Node; a portable Codex is offered only if phase 5's gate
+  passes. They are recorded under "Decided" at the end.
 - The facts per harness (install methods, how to tell them apart on disk, uninstall, repair, updates and their
   switches, what a home holds and what of it is disposable, portable recipes, open questions) are in
   [2026-12-08-vago-harness-facts.md](2026-12-08-vago-harness-facts.md), collected on 2026-12-08 from the vendors' pages
@@ -446,14 +449,22 @@ separate Windows user account, not the owner's daily one.
   and Mukade after its pin moves.
 - **Names.** Muro's tagline "Harness manager" names what Vago now is.
 
+## Decided
+
+Decided by the owner on 2026-12-08:
+
+1. **Reset keeps the login by default.** `--keep-login` is the default; `--all` moves the login aside with the rest.
+2. **Portable copies of Pi and DeepSeek Harness carry their own Node**, in `runtime\`, so the folder runs on a
+   computer without Node. Vago installs the Node release line the harness's `engines` asks for (22.19 or later for Pi,
+   24.9 or later for DeepSeek Harness), from nodejs.org, checked against its published checksums.
+3. **A portable Codex is offered only if phase 5's gate passes**: `codex update` refused by the launcher, and nothing
+   outside the folder (the global npm prefix, `%LOCALAPPDATA%\Programs\OpenAI\Codex`, `~\.codex`) changed after a
+   day of use with the daemon running. Until then Vago offers Codex on the system only.
+
 ## Open decisions for the owner
 
-1. Reset's default: keep the login (proposed), or everything aside?
-2. Portable copies of Pi and DeepSeek Harness carry their own Node (proposed, so a portable is autonomous), or use
-   the system's?
-3. Codex portable: offered only if phase 5's gate passes (proposed), or offered with the known risk shown?
-4. Moving a portable folder: detected and reported in the first version (proposed), or must it work from the start
+1. Moving a portable folder: detected and reported in the first version (proposed), or must it work from the start
    (a USB stick, another computer)? The second needs `vago relocate` per harness and a test of plugins, resume and
    login for each.
-5. Homes moved aside by reset: kept until the user forgets them (proposed), or deleted after a set time?
-6. Muro's tagline once Vago exists.
+2. Homes moved aside by reset: kept until the user forgets them (proposed), or deleted after a set time?
+3. Muro's tagline once Vago exists.
