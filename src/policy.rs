@@ -87,7 +87,10 @@ pub enum ReasoningDrop {
     Requested,
     /// The block has neither a signature nor an encrypted payload to be replayed with.
     NoPayload,
-    /// The destination's provider protocol is not known (OpenCode, Pi), so no protocol matches.
+    /// The destination's provider protocol is not known (OpenCode, Pi), so no protocol matches;
+    /// its format has a place for the payload, so naming the protocol could keep it. A
+    /// destination whose format has none (Hermes, DeepSeek Harness, Antigravity CLI) is
+    /// `NoPlaceInFormat` instead, whatever protocol is named.
     UnknownProtocol,
     /// The block was made by another provider protocol than the destination's.
     ForeignProtocol,

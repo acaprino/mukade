@@ -141,6 +141,29 @@ fn vscode_copilot_cli_lists_dumps_hops_out_and_refuses_writes() {
     );
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stderr.contains("VS Code Copilot"), "{stderr}");
+    // It points at what works: native, never portable, which is refused from this source too.
+    assert!(stderr.contains("or use --compaction native"), "{stderr}");
+    assert!(!stderr.contains("portable"), "{stderr}");
+    let (code, stdout, stderr) = support::cli_code(
+        &scratch,
+        &[
+            "dump",
+            "vscode_copilot",
+            &prefix,
+            "--compaction",
+            "portable",
+        ],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(
+        stderr.starts_with("unsupported: --compaction portable carries the source's own"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("::"),
+        "no name of the library's types: {stderr}"
+    );
 
     // Hop into VS Code Copilot is refused cleanly (source-only, exit 2).
     let claude = support::stage_fixture(HarnessId::ClaudeCode, &scratch);

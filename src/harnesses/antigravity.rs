@@ -22,7 +22,7 @@ const NO_SUMMARY: &str = "--compaction summary is not available from an Antigrav
 /// Why `--compaction summary` is refused for an Antigravity IDE conversation.
 const NO_IDE_SUMMARY: &str = "--compaction summary is not available from an Antigravity IDE \
                               conversation: Antigravity IDE has no headless summary runner. Hop \
-                              the whole conversation, or use --compaction portable";
+                              the whole conversation, or use --compaction native";
 
 pub(super) struct Antigravity;
 

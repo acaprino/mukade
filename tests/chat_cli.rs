@@ -347,23 +347,48 @@ fn a_refused_data_folder_is_one_refusal_on_every_chat_command() {
     assert!(!inside.exists(), "nothing created inside the project");
 }
 
-/// Only a harness with an adapter is launched; another is refused before the service starts.
+/// Only a harness with an adapter is launched; another is refused before the service starts, and
+/// the refusal points at what works for it. None of these four has an MCP configuration mukade
+/// writes (`chat connect` refuses them too), so the refusal sends them to the operations by hand.
 #[test]
 fn launching_a_harness_without_an_adapter_starts_nothing() {
     let root = scratch().join("data");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
-        .args(["chat", "launch", "hermes", "--room", "r"])
-        .env("MUKADE_DATA_DIR", &root)
-        .output()
-        .unwrap();
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(String::from_utf8_lossy(&out.stderr).contains("no chat adapter"));
-    assert!(!root.join("bus").join("instance.json").exists());
+    let server = mukade::chat::connect::Server {
+        endpoint: String::new(),
+        token: String::new(),
+        service_id: String::new(),
+    };
+    for harness in [
+        "hermes",
+        "deepseek_harness",
+        "antigravity_ide",
+        "vscode_copilot",
+    ] {
+        let id: mukade::HarnessId = harness.parse().unwrap();
+        assert!(
+            mukade::chat::connect::target_of(id, &mukade::catalog::Vars::from_env(), &server)
+                .is_err(),
+            "{harness}: chat connect refuses it"
+        );
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
+            .args(["chat", "launch", harness, "--room", "r"])
+            .env("MUKADE_DATA_DIR", &root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{harness}: {stderr}");
+        assert_eq!(
+            stderr.trim(),
+            format!(
+                "unsupported: {harness} has no chat adapter yet, and mukade writes no MCP \
+                 configuration for it: it takes part by hand, with mukade chat join, send and \
+                 wait (mukade chat --help)"
+            ),
+            "{harness}"
+        );
+        assert!(!stderr.contains("chat connect"), "{harness}: {stderr}");
+        assert!(!root.join("bus").join("instance.json").exists());
+    }
 }
 
 /// `chat trust` touches only a harness that needs it: Claude Code, OpenCode and Pi run their kit

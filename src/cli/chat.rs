@@ -1104,6 +1104,35 @@ async fn room_id_of(client: &ChatClient, name: &str) -> Result<String, ChatError
     Err(failed("transport_failure", "the room could not be opened"))
 }
 
+/// Why `harness` cannot be launched into a room, with what works instead: `chat connect` where
+/// mukade writes the harness's MCP configuration (the same answer `chat connect` itself gets),
+/// otherwise the operations by hand, which any harness or person can run.
+fn no_adapter(harness: crate::HarnessId) -> ChatError {
+    let server = crate::chat::connect::Server {
+        endpoint: String::new(),
+        token: String::new(),
+        service_id: String::new(),
+    };
+    let connectable = crate::harnesses::get(harness)
+        .chat_mcp_target(&crate::catalog::Vars::from_env(), &server)
+        .is_some();
+    failed("unsupported", no_adapter_message(harness, connectable))
+}
+
+fn no_adapter_message(harness: crate::HarnessId, connectable: bool) -> String {
+    if connectable {
+        format!(
+            "{harness} has no chat adapter yet; connect it with mukade chat connect {harness} \
+             and use the chat tools"
+        )
+    } else {
+        format!(
+            "{harness} has no chat adapter yet, and mukade writes no MCP configuration for it: \
+             it takes part by hand, with mukade chat join, send and wait (mukade chat --help)"
+        )
+    }
+}
+
 /// Start the service if needed, find or open the room, write the harness's launch kit, and run
 /// the harness in this terminal until it exits; its exit code is this command's.
 async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), ChatError> {
@@ -1117,13 +1146,7 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
         )
         .is_none()
     {
-        return Err(failed(
-            "unsupported",
-            format!(
-                "{} has no chat adapter yet; connect it with mukade chat connect and use the tools",
-                launch.harness
-            ),
-        ));
+        return Err(no_adapter(launch.harness));
     }
     lifecycle::start(paths, None).await?;
     let config = lifecycle::client_config(paths)?;
@@ -1150,13 +1173,7 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
         args: launch.harness_args.clone(),
     };
     let Some(mut command) = crate::harnesses::get(launch.harness).chat_launch(&kit)? else {
-        return Err(failed(
-            "unsupported",
-            format!(
-                "{} has no chat adapter yet; connect it with mukade chat connect and use the tools",
-                launch.harness
-            ),
-        ));
+        return Err(no_adapter(launch.harness));
     };
     command
         .env("MUKADE_DATA_DIR", plain_path(&paths.data_dir))
@@ -1533,5 +1550,25 @@ fn run_trust(harness: crate::HarnessId, dry_run: bool) -> Result<Value, ChatErro
             "unsupported",
             format!("{harness} has no chat adapter yet"),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::no_adapter_message;
+    use crate::HarnessId;
+
+    /// A harness without a launch adapter is pointed at what works for it: `chat connect` where
+    /// mukade writes its MCP configuration, the operations by hand where it writes none.
+    #[test]
+    fn a_harness_without_an_adapter_is_pointed_at_what_works() {
+        let connect = no_adapter_message(HarnessId::Hermes, true);
+        assert!(connect.contains("mukade chat connect hermes"), "{connect}");
+        let by_hand = no_adapter_message(HarnessId::Hermes, false);
+        assert!(!by_hand.contains("chat connect"), "{by_hand}");
+        assert!(
+            by_hand.contains("mukade chat join, send and wait"),
+            "{by_hand}"
+        );
     }
 }

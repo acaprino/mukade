@@ -1277,6 +1277,10 @@ fn an_encrypted_codex_summary_is_never_an_empty_message() {
     let (code, stdout, stderr) = hop(&["--compaction", "portable"]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stderr.contains("no readable text"), "{stderr}");
+    assert!(
+        !stderr.contains("::"),
+        "no name of the library's types: {stderr}"
+    );
 
     let (code, stdout, stderr) = hop(&[]);
     assert_eq!(code, Some(0), "{stderr}");

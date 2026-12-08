@@ -915,6 +915,12 @@ pub fn compact<'a>(
     Ok((selection, summary))
 }
 
+/// Why `--compaction portable` is refused from a session that holds no compaction of its own.
+const NO_COMPACTION_TO_CARRY: &str = "--compaction portable carries the source's own compaction \
+     summary, and this session holds none (it was never compacted, or its harness keeps no \
+     compaction mukade reads): hop it whole, or use --compaction native toward a destination that \
+     takes it, or --compaction summary from a source that takes it";
+
 /// The session a compaction policy hands to the writer: the source itself when nothing is cut,
 /// so a whole-history hop copies nothing.
 fn select<'a>(
@@ -951,19 +957,15 @@ fn select<'a>(
                         kept_from.clone(),
                     ),
                     _ => {
-                        return Err(HopError::Unsupported(
-                            "Compaction::Portable with SummarySource::SourceRecord, but the source has no native \
-                             compaction record to carry"
-                                .into(),
-                        ));
+                        return Err(HopError::Unsupported(NO_COMPACTION_TO_CARRY.into()));
                     }
                 },
             };
             if text.trim().is_empty() {
                 return Err(HopError::Unsupported(
-                    "Compaction::Portable: the source's last compaction summary has no readable text (Codex \
-                     0.165 keeps it encrypted by its provider), so there is nothing to carry; hop the whole \
-                     history instead, or supply a summary"
+                    "--compaction portable: the source's last compaction summary has no readable text \
+                     (Codex 0.165 keeps it encrypted by its provider), so there is nothing to carry; hop \
+                     the whole history instead, or use --compaction summary or --compaction native"
                         .into(),
                 ));
             }
@@ -1036,10 +1038,9 @@ fn cut_index(
                 .next_back()
                 .copied()
                 .ok_or_else(|| {
-                    HopError::Unsupported(
-                        "Compaction::Portable with KeepFrom::LastTurns, but the source has no user turn to keep from"
-                            .into(),
-                    )
+                    HopError::Unsupported(format!(
+                        "--keep-turns {turns}: the session has no user turn to keep"
+                    ))
                 })
         }
         KeepFrom::Message(id) => find_entry(source, id),
@@ -1060,8 +1061,8 @@ fn cut_index(
                 .map(|index| index + 1)
                 .ok_or_else(|| {
                     HopError::Unsupported(
-                        "Compaction::Portable with KeepFrom::SourceBoundary, but the source has no compaction \
-                         boundary to keep from"
+                        "the session holds no compaction of its own, so there is no boundary to keep \
+                         its tail from"
                             .into(),
                     )
                 })

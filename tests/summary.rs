@@ -358,6 +358,40 @@ fn a_hermes_or_deepseek_session_is_refused_a_summary_with_the_reason() {
     }
 }
 
+/// Antigravity CLI, Antigravity IDE and VS Code Copilot have no summary run, and their readers
+/// keep no compaction record, so `--compaction portable` is refused from them too: the summary
+/// refusal points at `--compaction native` alone, never at portable.
+#[test]
+fn a_source_without_a_compaction_record_is_not_pointed_at_portable() {
+    use mukade::hop::{Compaction, KeepFrom, SummarySource};
+    for harness in [
+        HarnessId::Antigravity,
+        HarnessId::AntigravityIde,
+        HarnessId::VsCodeCopilot,
+    ] {
+        let session = support::read_source(harness);
+        assert_eq!(session.meta.harness, harness);
+        let opts = SummarizeOpts {
+            exe: Some("mukade-no-such-launcher".into()),
+            ..SummarizeOpts::default()
+        };
+        let error = summary::summary_command(&session, &opts, &scratch("no-record")).unwrap_err();
+        let HopError::Unsupported(why) = &error else {
+            panic!("{harness}: {error:?}");
+        };
+        assert!(why.contains("--compaction native"), "{harness}: {why}");
+        assert!(!why.contains("portable"), "{harness}: {why}");
+
+        let portable = Compaction::Portable {
+            summary: SummarySource::SourceRecord,
+            keep_from: KeepFrom::SourceBoundary,
+        };
+        let refused = mukade::hop::compact(&session, &portable, &StoreRoots::default())
+            .expect_err("no compaction record to carry");
+        assert_eq!(refused.exit_code(), 2, "{harness}: {refused}");
+    }
+}
+
 #[test]
 fn a_pi_session_without_its_file_is_refused() {
     let mut session = support::read_source(HarnessId::Pi);

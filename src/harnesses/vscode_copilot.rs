@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 const NO_SUMMARY: &str = "--compaction summary is not available from a VS Code Copilot session: \
                           VS Code Copilot has no headless summary runner. Hop the whole session, \
-                          or use --compaction portable";
+                          or use --compaction native";
 
 pub(super) struct VsCodeCopilot;
 
