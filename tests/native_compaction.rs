@@ -49,10 +49,21 @@ fn token_estimation_uses_chars_three_and_the_gateway_multiplier() {
     assert_eq!(
         estimate_tokens(
             "a".repeat(90).as_str(),
-            Some(TokenFactor::new(0.5).unwrap())
+            Some(TokenFactor::new(1.0).unwrap())
         ),
         30
-    ); // factors below one never lower it
+    );
+}
+
+/// The estimate never goes below chars/3: a factor below 1 would change nothing, so it is not a
+/// factor at all, and neither is a number that is not finite.
+#[test]
+fn a_token_factor_is_at_least_one() {
+    for refused in [0.5, 0.999, 0.0, -2.0, f64::NAN, f64::INFINITY] {
+        let error = TokenFactor::new(refused).unwrap_err();
+        assert!(error.contains("at least 1"), "{refused}: {error}");
+    }
+    assert!(TokenFactor::new(1.0).is_ok());
 }
 
 #[test]

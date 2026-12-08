@@ -3,10 +3,10 @@
 //!
 //! ```text
 //! mukade list  <harness>
-//! mukade dump  <harness> <session-id>            â†’ the document on stdout
-//! mukade overview <harness> <session-id>         â†’ one session's listing row, from its file's two ends
-//! mukade write <harness> <document.json>         â†’ {"id","location","resume"} on stdout
-//! mukade detect <dir>                            â†’ which harness stores the directory holds
+//! mukade dump  <harness> <session-id>            → the document on stdout
+//! mukade overview <harness> <session-id>         → one session's listing row, from its file's two ends
+//! mukade write <harness> <document.json>         → {"id","location","resume"} on stdout
+//! mukade detect <dir>                            → which harness stores the directory holds
 //! ```
 //!
 //! `dump` and `write` are a pair: what `dump` prints is what `write` takes. Store roots come from
@@ -77,10 +77,11 @@ mukade-data/handoffs/, prints the note, a blank line, `note: <path>`, then the c
 that command in the session's folder and exits with its status. Only a destination whose command is
 verified can be started (claude_code, codex, antigravity).
 
-`dump --clip <bytes>` never refuses a session for its size. Every string longer than <bytes> (at
-least 1024) is cut to a prefix, and the document is printed with a `clipped` key that says what was
-cut: {max_string_bytes, strings, bytes_dropped, streamed}. A file over 16 MiB is decoded one record at
-a time and never held whole. A clipped document is for showing and searching: `write` refuses it.
+`dump --clip <bytes>` never refuses a session for its size. Every string longer than <bytes> (a
+number below 1024 is taken as 1024) is cut to a prefix, and the document is printed with a
+`clipped` key that says what was cut: {max_string_bytes, strings, bytes_dropped, streamed}. A file
+over 16 MiB is decoded one record at a time and never held whole. A clipped document is for showing
+and searching: `write` refuses it.
 `dump --stream` prints the session's entries in the order of a full read, one JSON object per line
 (`id`, `kind`, `raw`), each with its full text, then a last line `{\"meta\": ...}`; the session is
 not held whole. Both read a session of the store by id; they cannot go with --from-file, --children,
@@ -104,38 +105,46 @@ harnesses: claude_code | codex | opencode | pi | hermes | deepseek_harness | ant
 
 A `hop` reads the source and writes the destination in one process: set **both** harnesses' store
 variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DB` with its `XDG_*`, `PI_CODING_AGENT_DIR`,
-`HERMES_HOME`, `DSH_HOME`, `MUKADE_AGY_HOME`, `MUKADE_AGY_IDE_HOME`, `MUKADE_VSCODE_COPILOT_HOME`). An unset variable means that harness's configured
-store; Claude Code, Codex, Pi, Hermes, DeepSeek Harness, Antigravity CLI, Antigravity IDE and VS Code Copilot need an explicit root.
+`HERMES_HOME`, `DSH_HOME`, `MUKADE_AGY_HOME`, `MUKADE_AGY_IDE_HOME`, `MUKADE_VSCODE_COPILOT_HOME`),
+or name the source's store with --root and the destination's with --dest-root. Every harness needs
+its store named, but OpenCode: with `OPENCODE_DB` unset, a session is read (dump, hop, document)
+and written in the store OpenCode's own configuration names; list, overview, work and handoff
+still need it.
 `MUKADE_AGY_HOME` (`~/.gemini/antigravity-cli`), `MUKADE_AGY_IDE_HOME` (`~/.gemini/antigravity`)
 and `MUKADE_VSCODE_COPILOT_HOME` (`%APPDATA%/Code/User` on Windows) are mukade's own. Tool calls
 travel into Antigravity CLI as text; Antigravity IDE and VS Code Copilot are source-only.
 
-`detect` prints which harness stores a directory holds, with the evidence: session records, Pi's
-models.json, Hermes's state.db, Antigravity's conversation databases or OpenCode's opencode.db
-(that file can be passed directly; other
-SQLite files, e.g. Codex's state_*.sqlite, are not OpenCode). An empty directory tree infers
-nothing. With `--root <dir>` (non-empty) the harness may be omitted from `list`, `dump` and a `hop`
-source: it is inferred from the directory's own layout when exactly one harness is recognized.
-`--root` names the source store for a hop, the only store otherwise; for OpenCode a directory means
-its `opencode.db`.
+`detect` prints which harness stores a directory holds, with the evidence: session records, Codex's
+session_index.jsonl, Pi's models.json, Hermes's state.db, Antigravity's conversation databases and
+conversation_summaries.db, VS Code's chatSessions or OpenCode's opencode.db (that file can be
+passed directly; other SQLite files, e.g. Codex's state_*.sqlite, are not OpenCode). An empty
+directory tree infers nothing. With `--root <dir>` (non-empty) the harness may be omitted from
+`list`, `overview`, `work`, `handoff`, `dump` and a `hop`'s source: it is inferred from the
+directory's own layout when exactly one harness is recognized. `--root` names the store of the
+session a command reads (a hop's or a document's source), and `write`'s destination; for OpenCode a
+directory means its `opencode.db`.
 
 `scan` walks a directory (default 8 folder levels, `--depth <n>` to change it) and prints every
 harness installation below it as JSON, portable and custom ones included: the harness, the store as
 its variable names it, the executable kept beside the store (or null) and the evidence. It never
-follows links, skips node_modules, .git and target, and sets `truncated` when the depth or
-its folder budget stopped it. `--root` and `--dest-root` accept such a folder too: when the path is
+follows links, skips the folders node_modules, .git, target, __pycache__, .venv, $RECYCLE.BIN and
+System Volume Information (in any case), and sets `truncated` when the depth or its folder budget
+stopped it. `--root` and `--dest-root` accept such a folder too: when the path is
 not a store itself, it must hold exactly one installation (of the harness named, when one is).
 `--dest-root` names a hop's destination installation; its executable writes the session unless
 --<harness>-exe names another.
 
-options:
+options: each goes with the commands it names; any other command refuses it (exit 1).
+hop, write and document, for the destination:
   --cwd <dir>              the project the destination files the session under
   --dest-version <v>       the destination's own version stamp
-  --dest-protocol <p>      anthropic-messages | openai-responses | openai-chat
+  --dest-protocol <p>      anthropic-messages | openai-responses | openai-chat, or a provider's
+                           name for one, in any case (anthropic, claude; openai, responses, codex;
+                           chat, chat-completions, openai-completions); any other is refused
   --dest-shell <s>         the shell the destination runs: bash, sh, zsh, dash, ksh, posix,
                            powershell, pwsh (a path to one too), or none: no dialect, so shell
-                           calls into Codex, OpenCode and Pi stay text. Default: the one its
-                           configuration or platform names
+                           calls into Codex, OpenCode, Pi and DeepSeek Harness stay text.
+                           Default: the one its configuration or platform names
   --model-provider <id>    the destination's provider id
   --model <id>             the destination's model id
   --project-id <id>        the destination's project (OpenCode requires one)
@@ -144,27 +153,29 @@ options:
   --dest-agent <name>      the destination's primary agent (OpenCode only)
   --metadata-file <path>   a JSON object to store as session metadata (OpenCode only)
   --tool-map <path>        explicit source tool bindings from the destination catalog
-  --without-tools          omit historical tool calls and results (hop and write)
+  --without-tools          omit historical tool calls and results
   --interrupted <mode>     keep (default) | drop: leave out what the agent did in the turns the
                            source never finished (killed or interrupted by the user), with the
                            tool calls and results of those turns; their prompts stay
-                           (hop, write and document)
-  --expect-sha256 <hash>   refuse a hop when the captured source fingerprint changed
   --reasoning <mode>       drop_foreign (default) | as_text | drop
-  --compaction <mode>      none (default) | portable (the source's own summary, then its tail) |
-                           summary (the source's model writes one now; dump and hop) |
-                           native (whole history plus the destination's own deterministic
-                           compaction record; document and hop)
+the others:
+  --expect-sha256 <hash>   hop: refuse a hop when the captured source fingerprint changed
+  --compaction <mode>      dump and hop: none (default) | portable (the source's own summary, then
+                           its tail) | summary (the source's model writes one now);
+                           document and hop: native (whole history plus the destination's own
+                           deterministic compaction record)
   --keep-turns <n>         summary: also keep the last n user turns verbatim (default 0)
   --context-window <n>     native: the destination model's context window, in tokens
   --max-output-tokens <n>  native: the destination model's output limit (default 16000)
-  --text-token-factor <f>  native: the Gateway's text-token multiplier (default: chars/3)
+  --text-token-factor <f>  native: the Gateway's text-token multiplier, at least 1 (default: none,
+                           the estimate is chars/3)
   --intent <name>          summary: the prompt in intent-prompts/<name>.md (default: generic);
                            it implies --compaction summary
   --summary-model <id>     summary: the model to ask (default: the session's own)
   --summary-timeout <s>    summary: deadline of the summarizing run (default 300)
-  --resume-prompt <text>   resume in the destination and keep its reply in the receipt
-  --from-file <path>       read the source from a file instead of its store
+  --resume-prompt <text>   hop and write: resume in the destination and keep its reply in the
+                           receipt
+  --from-file <path>       dump, hop, document: read the source from a file instead of its store
   --all-branches           dump, hop, document: carry every branch the source keeps as a branch
                            (a Claude Code or Pi tree, a Codex thread's redone pages and rolled-back
                            turns); a destination that keeps one conversation leaves them out and
@@ -178,19 +189,23 @@ options:
                            hop: write them too, each as a session of its own after the session,
                            linked where the destination has a link (OpenCode, Claude Code)
                            write: write the document's `children` too, as hop does
-  --manifest <path>        also write the manifest there
+  --manifest <path>        hop and write: also write the manifest there
   --output <path>          dump: write the document to this file (UTF-8) instead of stdout
-  --clip <bytes>           dump: cut every string longer than this many bytes (at least 1024);
-                           reads a session of any size
+  --clip <bytes>           dump: cut every string longer than this many bytes (a number below
+                           1024 is taken as 1024); reads a session of any size
   --stream                 dump: one JSON line per entry, in full, then the meta; reads a session of
                            any size
   --timing                 print where the time went, phase by phase, on stderr
-  --root <dir>             the store directory to use, and to infer the harness from
+  --root <dir>             list, overview, work, handoff, dump, hop, write, document: the store
+                           directory to use, and to infer the harness from
   --dest-root <dir>        hop: the destination's store or installation folder
   --depth <n>              scan: how many folder levels to descend (default 8)
   --json                   work: print the work as one JSON object
                            harnesses: print the harnesses as one JSON object
   --run                    handoff: run the command in the session's folder
+  --<harness>-exe <path>   the binary of a harness the command starts, and of no other: the
+                           destination of hop, write, document (OpenCode) and handoff, and the
+                           source of dump and hop for --compaction summary or --intent
   --claude-exe <path>      the claude binary to spawn
   --codex-exe <path>       the codex binary to spawn
   --opencode-exe <path>    the opencode binary to spawn
@@ -199,16 +214,18 @@ options:
   --dsh-exe <path>         the dsh binary to spawn
   --agy-exe <path>         the agy binary (Antigravity CLI) to spawn
   --antigravity-ide-exe <path>
-                           the antigravity-ide binary (Antigravity IDE) to resolve
-  --vscode-exe <path>      the code binary (VS Code Copilot) to resolve
+                           the antigravity-ide binary (Antigravity IDE, a source that no
+                           command starts)
+  --vscode-exe <path>      the code binary (VS Code Copilot, a source that no command starts)
 
-Executable resolution: --<harness>-exe â†’ MUKADE_CLAUDE_EXE / MUKADE_CODEX_EXE /
+Executable resolution: --<harness>-exe → MUKADE_CLAUDE_EXE / MUKADE_CODEX_EXE /
 MUKADE_OPENCODE_EXE / MUKADE_PI_EXE / MUKADE_HERMES_EXE / MUKADE_DSH_EXE / MUKADE_AGY_EXE /
-MUKADE_AGY_IDE_EXE / MUKADE_VSCODE_EXE â†’ PATH â†’ the
-well-known install locations â†’ the plain command name. --root selects the
-source store of a hop; a portable destination needs its store variable set in the environment
-and its --<harness>-exe. A source OpenCode read spawns the binary its own resolution finds
-(MUKADE_OPENCODE_EXE wins).
+MUKADE_AGY_IDE_EXE / MUKADE_VSCODE_EXE → PATH → the
+well-known install locations → the plain command name. --root selects the
+source store of a hop or a document; a hop's destination is the store its variable names, or the
+store or installation folder --dest-root names, whose executable writes the session unless
+--<harness>-exe names another. A source OpenCode read spawns the binary its own resolution finds:
+MUKADE_OPENCODE_EXE, then PATH and the install locations, never --opencode-exe.
 ";
 
 /// Parse and run the command line. `args` excludes the program name.
@@ -327,6 +344,25 @@ pub fn run(args: &[String]) -> Result<()> {
         i += 1;
     }
 
+    // Two refusals say more than the table of options: a native compaction needs a destination,
+    // and `document` writes no other compaction.
+    if command == "dump" && flags.compaction.as_deref() == Some("native") {
+        anyhow::bail!("--compaction native needs a destination writer: use document or hop");
+    }
+    if command == "document"
+        && flags
+            .compaction
+            .as_deref()
+            .is_some_and(|mode| mode != "native")
+    {
+        anyhow::bail!(
+            "document takes --compaction native only: --compaction none, portable and summary are \
+             supported only by dump and hop"
+        );
+    }
+    // An option the command does not use is refused, never ignored: a caller cannot believe it
+    // took effect.
+    check_options(command, &flags)?;
     let clip = match flags.clip.as_deref() {
         None => None,
         Some(bytes) => Some(
@@ -337,9 +373,6 @@ pub fn run(args: &[String]) -> Result<()> {
                 .with_context(|| format!("--clip takes a number of bytes, not {bytes:?}"))?,
         ),
     };
-    if (clip.is_some() || flags.stream) && command != "dump" {
-        anyhow::bail!("--clip and --stream are supported only by dump");
-    }
     if clip.is_some() && flags.stream {
         anyhow::bail!("--clip and --stream cannot go together");
     }
@@ -358,19 +391,7 @@ pub fn run(args: &[String]) -> Result<()> {
              --from-file, --children, --all-branches or a compaction"
         );
     }
-    if flags.archived.is_some() && command != "list" {
-        anyhow::bail!("--archived is supported only by list");
-    }
-    if flags.json && !matches!(command.as_str(), "work" | "harnesses") {
-        anyhow::bail!("--json is supported only by work and harnesses");
-    }
-    if flags.run && command != "handoff" {
-        anyhow::bail!("--run is supported only by handoff");
-    }
-    if flags.children && !matches!(command.as_str(), "list" | "dump" | "hop" | "write") {
-        anyhow::bail!("--children is supported only by list, dump, hop and write");
-    }
-    if flags.children && flags.from_file.is_some() && command != "list" {
+    if flags.children && flags.from_file.is_some() {
         anyhow::bail!(
             "--children finds subagent sessions in the store: it cannot go with --from-file"
         );
@@ -381,17 +402,9 @@ pub fn run(args: &[String]) -> Result<()> {
         Some("false") => false,
         Some(other) => anyhow::bail!("--archived takes true or false, not {other:?}"),
     };
-    if flags.without_tools && !matches!(command.as_str(), "hop" | "write" | "document") {
-        anyhow::bail!("--without-tools is supported only by hop, write and document");
-    }
-    if flags.interrupted.is_some() && !matches!(command.as_str(), "hop" | "write" | "document") {
-        anyhow::bail!("--interrupted is supported only by hop, write and document");
-    }
     // A mistyped mode is refused here, before a store is read.
     flags.interrupted()?;
-    if flags.intent.is_some() && !matches!(command.as_str(), "dump" | "hop") {
-        anyhow::bail!("--intent is supported only by dump and hop");
-    }
+    flags.dest_protocol()?;
     if flags.intent.is_some()
         && flags
             .compaction
@@ -404,32 +417,9 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     // An intent is a summary prompt: naming one selects the summary transport by itself.
     let summary = flags.compaction.as_deref() == Some("summary") || flags.intent.is_some();
-    // Compaction is chosen on the source, before a document exists: `write` imports a document
-    // `dump` already compacted, so a compaction flag there would be silently ignored. `document`
-    // may ask Mukade for the OpenCode-native boundary it will write itself.
-    let native_document = command == "document" && flags.compaction.as_deref() == Some("native");
-    if (flags.compaction.is_some()
-        || flags.keep_turns.is_some()
-        || flags.summary_model.is_some()
-        || flags.summary_timeout.is_some())
-        && !matches!(command.as_str(), "dump" | "hop")
-        && !native_document
-    {
-        anyhow::bail!(
-            "--compaction, --keep-turns, --summary-model and --summary-timeout are supported only by dump and hop"
-        );
-    }
-    if flags.compaction.as_deref() == Some("native") && command == "dump" {
-        anyhow::bail!("--compaction native needs a destination writer: use document or hop");
-    }
     let native_budget_flags = flags.context_window.is_some()
         || flags.max_output_tokens.is_some()
         || flags.text_token_factor.is_some();
-    if native_budget_flags && !matches!(command.as_str(), "document" | "hop") {
-        anyhow::bail!(
-            "--context-window, --max-output-tokens and --text-token-factor are supported only by document and hop"
-        );
-    }
     if native_budget_flags && flags.compaction.as_deref() != Some("native") {
         anyhow::bail!(
             "--context-window, --max-output-tokens and --text-token-factor go with --compaction native"
@@ -444,24 +434,14 @@ pub fn run(args: &[String]) -> Result<()> {
             "--keep-turns, --summary-model and --summary-timeout go with --compaction summary or --intent"
         );
     }
+    // The destination model's facts: a window, an output limit and a factor that can count.
+    if flags.compaction.as_deref() == Some("native") {
+        flags.native_budget()?;
+    }
     if let Some(hash) = flags.expect_sha256.as_deref() {
-        anyhow::ensure!(command == "hop", "--expect-sha256 is supported only by hop");
         anyhow::ensure!(
             hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
             "--expect-sha256 must be a 64-digit SHA-256"
-        );
-    }
-    if flags.tool_map.is_some() && !matches!(command.as_str(), "hop" | "write" | "document") {
-        anyhow::bail!("--tool-map is supported only by hop, write and document");
-    }
-    if (flags.dest_id.is_some()
-        || flags.dest_path.is_some()
-        || flags.dest_agent.is_some()
-        || flags.metadata_file.is_some())
-        && !matches!(command.as_str(), "hop" | "write" | "document")
-    {
-        anyhow::bail!(
-            "--dest-id, --dest-path, --dest-agent and --metadata-file are supported only by hop, write and document"
         );
     }
     if let Some(id) = flags.dest_id.as_deref() {
@@ -471,14 +451,6 @@ pub fn run(args: &[String]) -> Result<()> {
         crate::writer::opencode::validate_agent(agent)?;
     }
     if command == "harnesses" {
-        anyhow::ensure!(
-            flags
-                == Flags {
-                    json: flags.json,
-                    ..Flags::default()
-                },
-            "harnesses takes no options but --json"
-        );
         if flags.json {
             no_more(&positional, 1)?;
             let only = positional
@@ -492,20 +464,9 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         return Ok(());
     }
-    if flags.depth.is_some() && command != "scan" {
-        anyhow::bail!("--depth is supported only by scan");
-    }
     if command == "scan" {
         let path = positional.first().context("scan needs a directory")?;
         no_more(&positional, 1)?;
-        anyhow::ensure!(
-            flags
-                == Flags {
-                    depth: flags.depth.clone(),
-                    ..Flags::default()
-                },
-            "scan takes only --depth"
-        );
         let depth = match flags.depth.as_deref() {
             Some(depth) => depth
                 .parse::<usize>()
@@ -527,11 +488,6 @@ pub fn run(args: &[String]) -> Result<()> {
         )?;
         return Ok(());
     }
-    if flags.dest_root.is_some() && command != "hop" {
-        anyhow::bail!(
-            "--dest-root is supported only by hop: it names the destination's installation"
-        );
-    }
     if flags
         .dest_root
         .as_deref()
@@ -541,6 +497,7 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     if command == "detect" {
         let path = positional.first().context("detect needs a directory")?;
+        no_more(&positional, 1)?;
         let found = crate::detect::detect_store(std::path::Path::new(path));
         let candidates: Vec<serde_json::Value> = found
             .iter()
@@ -554,7 +511,6 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     if command == "intents" {
         no_more(&positional, 0)?;
-        anyhow::ensure!(flags == Flags::default(), "intents takes no options");
         let directory = crate::intent::prompt_dir().map_err(anyhow::Error::msg)?;
         let prompts: Vec<serde_json::Value> = crate::intent::list()
             .map_err(anyhow::Error::msg)?
@@ -589,9 +545,11 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 
     // The harness is explicit when the first positional names one. With --root it may be omitted
-    // from list/dump/hop: the store's own layout says which harness it is, when exactly one does.
-    // `write` always needs it: a destination store can legitimately be empty.
-    let inferred_allowed = flags.root.is_some() && command != "write";
+    // from list, overview, work, handoff, dump and a hop's source: the store's own layout says
+    // which harness it is, when exactly one does. `write` always needs it: a destination store can
+    // legitimately be empty. `document` names its destination first, always OpenCode.
+    let inferred_allowed =
+        flags.root.is_some() && !matches!(command.as_str(), "write" | "document");
     let explicit = match positional.first() {
         Some(first) => match first.parse::<HarnessId>() {
             Ok(harness) => Some(harness),
@@ -609,28 +567,45 @@ pub fn run(args: &[String]) -> Result<()> {
     let mut roots = StoreRoots::from_env();
     // A hop's --root selects only the source, including when both ends use the same harness.
     let destination_roots = roots.clone();
+    // The harness whose store --root names: the one the command reads, which `document` names
+    // after its destination.
+    let rooted_harness = if command == "document" && flags.root.is_some() {
+        Some(
+            operands
+                .first()
+                .context("document needs a source harness")?
+                .parse::<HarnessId>()?,
+        )
+    } else {
+        explicit
+    };
     // --root names a store, or a folder that holds one installation; without a harness in the
     // arguments, the installation's own layout says which harness it is.
     let rooted = match flags.root.as_deref() {
-        Some(root) => locate_root(root, explicit, "--root")?,
+        Some(root) => locate_root(root, rooted_harness, "--root")?,
         None => None,
     };
     let harness = explicit
         .or(rooted.as_ref().map(|found| found.harness))
         .context(USAGE)?;
-    // The root override concerns the store the command reads; for a hop that is the source, and
-    // the destination keeps its own environment.
+    // The root override concerns the store the command reads; for a hop and a document that is
+    // the source, and the destination keeps its own environment.
     if let Some(root) = flags.root.as_deref() {
         let store = rooted.as_ref().map_or_else(
             || std::path::PathBuf::from(root),
             |found| found.store.clone(),
         );
-        roots.set_root(harness, &store);
+        roots.set_root(rooted_harness.unwrap_or(harness), &store);
     }
     // `write`'s root is its destination: the engine kept beside that store imports into it.
     let write_engine = rooted
         .and_then(|found| found.exe)
         .map(|exe| exe.to_string_lossy().into_owned());
+    if command == "dump" {
+        // A dump starts a harness only to summarize the session: its source.
+        let starts = if summary { vec![harness] } else { Vec::new() };
+        flags.check_exes("dump", &starts, Some(harness))?;
+    }
     match command.as_str() {
         "list" => {
             no_more(operands, 0)?;
@@ -649,10 +624,6 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         "overview" => {
             no_more(operands, 1)?;
-            anyhow::ensure!(
-                flags.from_file.is_none(),
-                "overview reads a session of the store: it cannot go with --from-file"
-            );
             let id = operands.first().context("overview needs a session id")?;
             let reader = crate::reader::for_harness(harness)?;
             outln!(
@@ -666,10 +637,6 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         "work" => {
             no_more(operands, 1)?;
-            anyhow::ensure!(
-                flags.from_file.is_none(),
-                "work reads a session of the store: it cannot go with --from-file"
-            );
             let id = operands.first().context("work needs a session id")?;
             let reader = crate::reader::for_harness(harness)?;
             let info = reader
@@ -687,15 +654,12 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         "handoff" => {
             no_more(operands, 2)?;
-            anyhow::ensure!(
-                flags.from_file.is_none(),
-                "handoff reads a session of the store: it cannot go with --from-file"
-            );
             let id = operands.first().context("handoff needs a session id")?;
             let dest: HarnessId = operands
                 .get(1)
                 .context("handoff needs a destination harness")?
                 .parse()?;
+            flags.check_exes("handoff", &[dest], None)?;
             let destinations = crate::handoff::destinations();
             if !destinations.contains(&dest) {
                 let verified: Vec<&str> = destinations.iter().map(|d| d.as_str()).collect();
@@ -859,6 +823,7 @@ pub fn run(args: &[String]) -> Result<()> {
         "write" => {
             no_more(operands, 1)?;
             crate::harnesses::destination(harness)?;
+            flags.check_exes("write", &[harness], None)?;
             let path = operands.first().context("write needs a document file")?;
             let text = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
             let doc: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
@@ -866,12 +831,10 @@ pub fn run(args: &[String]) -> Result<()> {
             crate::hop::validate_import_document(&doc)
                 .map_err(|error| anyhow::anyhow!("{path}: {error}"))?;
             let session = crate::wire::from_document(&doc)?;
-            if !flags.children
-                && let Some(children) = doc["children"].as_array().filter(|c| !c.is_empty())
-            {
+            let held = crate::children::count_in_document(&doc);
+            if !flags.children && held > 0 {
                 eprintln!(
-                    "the document holds {} subagent session(s); write imports the session alone (write --children writes them)",
-                    children.len()
+                    "the document holds {held} subagent session(s); write imports the session alone (write --children writes them)"
                 );
             }
             let opts = flags.import_opts(
@@ -899,6 +862,7 @@ pub fn run(args: &[String]) -> Result<()> {
             else {
                 anyhow::bail!("document currently supports only an OpenCode destination");
             };
+            flags.check_exes("document", &[dest], None)?;
             let source = match (flags.from_file.as_deref(), flags.all_branches) {
                 (Some(path), false) => {
                     crate::hop::export_path(source_harness, std::path::Path::new(path))
@@ -978,6 +942,13 @@ pub fn run(args: &[String]) -> Result<()> {
                 .context("hop needs a destination harness")?
                 .parse()?;
             crate::harnesses::destination(dest)?;
+            // The destination writes the session; the source summarizes it when asked to.
+            let starts = if summary {
+                vec![dest, harness]
+            } else {
+                vec![dest]
+            };
+            flags.check_exes("hop", &starts, Some(harness))?;
             flags.check_write_flags(dest)?;
             let selection = flags.compaction(harness)?;
             // The writer and optional resume use the destination's environment, or the
@@ -1494,6 +1465,169 @@ fn no_more(operands: &[&str], expected: usize) -> Result<()> {
     }
 }
 
+/// The commands that write a destination session (`document` prints it as OpenCode's document).
+const WRITERS: &[&str] = &["hop", "write", "document"];
+
+/// One row of [`OPTIONS`]: options that go together, the commands that take them, and what the
+/// refusal adds to "<options> is supported only by <commands>".
+struct Taken {
+    options: &'static [&'static str],
+    by: &'static [&'static str],
+    note: &'static str,
+}
+
+/// The stand-in for every `--<harness>-exe` in [`OPTIONS`].
+const EXE_OPTION: &str = "--<harness>-exe";
+
+/// Which commands take each option of the main parser: the one place that says it. An option
+/// given to a command not in its row is refused (exit 1) before anything is read or started.
+/// `--timing` goes with every command and is in no row.
+const OPTIONS: &[Taken] = &[
+    Taken::by(&["--cwd"], WRITERS),
+    Taken::by(&["--dest-version"], WRITERS),
+    Taken::by(&["--dest-protocol"], WRITERS),
+    Taken::by(&["--dest-shell"], WRITERS),
+    Taken::by(&["--model-provider"], WRITERS),
+    Taken::by(&["--model"], WRITERS),
+    Taken::by(&["--project-id"], WRITERS),
+    Taken::by(
+        &[
+            "--dest-id",
+            "--dest-path",
+            "--dest-agent",
+            "--metadata-file",
+        ],
+        WRITERS,
+    ),
+    Taken::by(&["--tool-map"], WRITERS),
+    Taken::by(&["--without-tools"], WRITERS),
+    Taken::by(&["--interrupted"], WRITERS),
+    Taken::by(&["--reasoning"], WRITERS),
+    Taken::by(&["--expect-sha256"], &["hop"]),
+    // `document` takes `native` alone: any other mode is refused before this table.
+    Taken {
+        options: &["--compaction"],
+        by: &["dump", "hop", "document"],
+        note: " (document: native only)",
+    },
+    Taken::by(
+        &["--keep-turns", "--summary-model", "--summary-timeout"],
+        &["dump", "hop"],
+    ),
+    Taken::by(&["--intent"], &["dump", "hop"]),
+    Taken::by(
+        &[
+            "--context-window",
+            "--max-output-tokens",
+            "--text-token-factor",
+        ],
+        &["document", "hop"],
+    ),
+    Taken::by(&["--resume-prompt"], &["hop", "write"]),
+    Taken::by(&["--manifest"], &["hop", "write"]),
+    Taken::by(&["--from-file"], &["dump", "hop", "document"]),
+    Taken::by(&["--all-branches"], &["dump", "hop", "document"]),
+    Taken::by(&["--archived"], &["list"]),
+    Taken::by(&["--children"], &["list", "dump", "hop", "write"]),
+    Taken::by(&["--output"], &["dump"]),
+    Taken::by(&["--clip", "--stream"], &["dump"]),
+    Taken::by(
+        &["--root"],
+        &[
+            "list", "overview", "work", "handoff", "dump", "hop", "write", "document",
+        ],
+    ),
+    Taken {
+        options: &["--dest-root"],
+        by: &["hop"],
+        note: ": it names the destination's installation",
+    },
+    Taken::by(&["--depth"], &["scan"]),
+    Taken::by(&["--json"], &["work", "harnesses"]),
+    Taken::by(&["--run"], &["handoff"]),
+    // Each names the binary of one harness; the command must also start that harness
+    // ([`Flags::check_exes`]).
+    Taken {
+        options: &[EXE_OPTION],
+        by: &["hop", "write", "document", "handoff", "dump"],
+        note: ", where they start that harness (dump only to summarize)",
+    },
+];
+
+/// The commands of the main parser, and what the few that take almost nothing do take.
+const COMMANDS: &[(&str, &str)] = &[
+    ("list", ""),
+    ("overview", ""),
+    ("work", ""),
+    ("handoff", ""),
+    ("dump", ""),
+    ("write", ""),
+    ("document", ""),
+    ("hop", ""),
+    ("detect", "detect takes no options"),
+    ("scan", "scan takes only --depth"),
+    ("intents", "intents takes no options"),
+    ("harnesses", "harnesses takes no options but --json"),
+];
+
+impl Taken {
+    const fn by(options: &'static [&'static str], by: &'static [&'static str]) -> Self {
+        Taken {
+            options,
+            by,
+            note: "",
+        }
+    }
+}
+
+/// "a", "a and b", "a, b and c".
+fn and_list(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Refuse every option `command` does not take ([`OPTIONS`]). A command this parser does not
+/// know is left to the refusal that names it.
+fn check_options(command: &str, flags: &Flags) -> Result<()> {
+    let Some((_, takes)) = COMMANDS.iter().find(|(name, _)| *name == command) else {
+        return Ok(());
+    };
+    for option in flags.given() {
+        let row_name = if exe_flag_harness(option).is_some() {
+            EXE_OPTION
+        } else {
+            option
+        };
+        let row = OPTIONS
+            .iter()
+            .find(|row| row.options.contains(&row_name))
+            .expect("every option of the parser has a row in OPTIONS");
+        if row.by.contains(&command) {
+            continue;
+        }
+        let named = if row_name == EXE_OPTION {
+            option.to_string()
+        } else {
+            and_list(row.options)
+        };
+        let verb = if row.options.len() == 1 { "is" } else { "are" };
+        let takes = if takes.is_empty() {
+            String::new()
+        } else {
+            format!("; {takes}")
+        };
+        anyhow::bail!(
+            "{named} {verb} supported only by {}{}{takes}",
+            and_list(row.by),
+            row.note
+        );
+    }
+    Ok(())
+}
+
 #[derive(Default, PartialEq, Eq)]
 struct Flags {
     cwd: Option<String>,
@@ -1539,6 +1673,152 @@ struct Flags {
 }
 
 impl Flags {
+    /// The options given, as the command line names them: every field is here, so an option
+    /// added to the parser cannot escape [`check_options`].
+    fn given(&self) -> Vec<&'static str> {
+        let Flags {
+            cwd,
+            dest_version,
+            dest_protocol,
+            dest_shell,
+            model_provider,
+            model,
+            project_id,
+            dest_id,
+            dest_path,
+            dest_agent,
+            metadata_file,
+            tool_map,
+            without_tools,
+            interrupted,
+            expect_sha256,
+            reasoning,
+            compaction,
+            keep_turns,
+            context_window,
+            max_output_tokens,
+            text_token_factor,
+            intent,
+            summary_model,
+            summary_timeout,
+            resume_prompt,
+            from_file,
+            all_branches,
+            archived,
+            children,
+            manifest,
+            output,
+            clip,
+            stream,
+            root,
+            dest_root,
+            depth,
+            json,
+            run,
+            exes,
+        } = self;
+        let mut given: Vec<&'static str> = [
+            ("--cwd", cwd.is_some()),
+            ("--dest-version", dest_version.is_some()),
+            ("--dest-protocol", dest_protocol.is_some()),
+            ("--dest-shell", dest_shell.is_some()),
+            ("--model-provider", model_provider.is_some()),
+            ("--model", model.is_some()),
+            ("--project-id", project_id.is_some()),
+            ("--dest-id", dest_id.is_some()),
+            ("--dest-path", dest_path.is_some()),
+            ("--dest-agent", dest_agent.is_some()),
+            ("--metadata-file", metadata_file.is_some()),
+            ("--tool-map", tool_map.is_some()),
+            ("--without-tools", *without_tools),
+            ("--interrupted", interrupted.is_some()),
+            ("--expect-sha256", expect_sha256.is_some()),
+            ("--reasoning", reasoning.is_some()),
+            ("--compaction", compaction.is_some()),
+            ("--keep-turns", keep_turns.is_some()),
+            ("--context-window", context_window.is_some()),
+            ("--max-output-tokens", max_output_tokens.is_some()),
+            ("--text-token-factor", text_token_factor.is_some()),
+            ("--intent", intent.is_some()),
+            ("--summary-model", summary_model.is_some()),
+            ("--summary-timeout", summary_timeout.is_some()),
+            ("--resume-prompt", resume_prompt.is_some()),
+            ("--from-file", from_file.is_some()),
+            ("--all-branches", *all_branches),
+            ("--archived", archived.is_some()),
+            ("--children", *children),
+            ("--manifest", manifest.is_some()),
+            ("--output", output.is_some()),
+            ("--clip", clip.is_some()),
+            ("--stream", *stream),
+            ("--root", root.is_some()),
+            ("--dest-root", dest_root.is_some()),
+            ("--depth", depth.is_some()),
+            ("--json", *json),
+            ("--run", *run),
+        ]
+        .into_iter()
+        .filter_map(|(name, set)| set.then_some(name))
+        .collect();
+        given.extend(
+            HarnessId::ALL
+                .into_iter()
+                .zip(exes)
+                .filter(|(_, exe)| exe.is_some())
+                .map(|(harness, _)| crate::catalog::binary_flag(harness)),
+        );
+        given
+    }
+
+    /// Refuse an `--<harness>-exe` for a harness the command does not start: `starts` are the
+    /// ones it does. `source` is the source of a dump or a hop, which only a summary starts.
+    fn check_exes(
+        &self,
+        command: &str,
+        starts: &[HarnessId],
+        source: Option<HarnessId>,
+    ) -> Result<()> {
+        let Some(harness) = HarnessId::ALL
+            .into_iter()
+            .find(|harness| self.exe_flag(*harness).is_some() && !starts.contains(harness))
+        else {
+            return Ok(());
+        };
+        let names: Vec<&str> = starts.iter().map(|harness| harness.as_str()).collect();
+        let started = if names.is_empty() {
+            "no harness".to_string()
+        } else {
+            format!("only {}", and_list(&names))
+        };
+        let mut message = format!(
+            "{} is not used here: this {command} starts {started}",
+            crate::catalog::binary_flag(harness)
+        );
+        if source == Some(harness) {
+            message.push_str(&format!(
+                "; it starts its source, {}, only for --compaction summary or --intent",
+                harness.as_str()
+            ));
+            if let Some(read) = crate::harnesses::get(harness).store_read_starts() {
+                message.push_str(&format!(" ({read})"));
+            }
+        }
+        anyhow::bail!(message)
+    }
+
+    /// `--dest-protocol`: one of the three protocols, by any of the names a provider gives it.
+    fn dest_protocol(&self) -> Result<Option<Protocol>> {
+        match self.dest_protocol.as_deref() {
+            None => Ok(None),
+            Some(name) => match Protocol::from_provider(name) {
+                Protocol::Other(_) => anyhow::bail!(
+                    "unknown --dest-protocol {name} (anthropic-messages, openai-responses, openai-chat)"
+                ),
+                protocol => Ok(Some(protocol)),
+            },
+        }
+    }
+
     /// `--interrupted`: whether the work of the turns the source never finished travels.
     fn interrupted(&self) -> Result<crate::writer::Interrupted> {
         match self.interrupted.as_deref() {
@@ -1686,10 +1966,9 @@ impl Flags {
                 anyhow::bail!("unknown --reasoning {other} (drop_foreign, as_text, drop)")
             }
         };
-        let dest_protocol = match self.dest_protocol.as_deref() {
-            Some(name) => Some(Protocol::from_provider(name)),
-            None => crate::policy::destination_protocol(harness),
-        };
+        let dest_protocol = self
+            .dest_protocol()?
+            .or_else(|| crate::policy::destination_protocol(harness));
         let cwd = self.cwd.clone().or_else(|| session.meta.cwd.clone());
         let project = cwd.as_deref().map(std::path::Path::new);
         // The flag, else the shell the destination's own configuration or platform names.
@@ -1718,7 +1997,7 @@ impl Flags {
             .or_else(|| configured.as_ref().and_then(|(_, model)| model.clone()));
         // The binary to spawn. An explicit override (the harness's flag, or its MUKADE_*_EXE)
         // travels with the write so the resume command names it too; probes resolve the whole
-        // chain â€” PATH, then the well-known install locations â€” so a default install is found
+        // chain — PATH, then the well-known install locations — so a default install is found
         // with no flag at all.
         let stated_exe = self.exe_flag(harness).filter(|v| !v.is_empty()).or(engine);
         let exe_override = stated_exe.map(str::to_string).or_else(|| {
@@ -1872,7 +2151,7 @@ impl Flags {
                     .with_context(|| format!("--text-token-factor {value}: not a number"))?;
                 Some(
                     crate::native_compaction::TokenFactor::new(factor)
-                        .map_err(anyhow::Error::msg)?,
+                        .map_err(|error| anyhow::anyhow!("--text-token-factor {error}"))?,
                 )
             }
             None => None,
@@ -1988,6 +2267,87 @@ mod tests {
             .unwrap()
             .project_id(exe, cwd, roots, cache)
             .unwrap()
+    }
+
+    /// Every option the parser fills has exactly one row in the table of options, every row names
+    /// options the parser fills, and every command a row names is one of the parser's: an option
+    /// cannot be added without saying which commands take it.
+    #[test]
+    fn every_option_has_one_row_in_the_table() {
+        let set = || Some(String::new());
+        // Every field: a new one makes this literal fail to compile until it is added here.
+        let all = super::Flags {
+            cwd: set(),
+            dest_version: set(),
+            dest_protocol: set(),
+            dest_shell: set(),
+            model_provider: set(),
+            model: set(),
+            project_id: set(),
+            dest_id: set(),
+            dest_path: set(),
+            dest_agent: set(),
+            metadata_file: set(),
+            tool_map: set(),
+            without_tools: true,
+            interrupted: set(),
+            expect_sha256: set(),
+            reasoning: set(),
+            compaction: set(),
+            keep_turns: set(),
+            context_window: set(),
+            max_output_tokens: set(),
+            text_token_factor: set(),
+            intent: set(),
+            summary_model: set(),
+            summary_timeout: set(),
+            resume_prompt: set(),
+            from_file: set(),
+            all_branches: true,
+            archived: set(),
+            children: true,
+            manifest: set(),
+            output: set(),
+            clip: set(),
+            stream: true,
+            root: set(),
+            dest_root: set(),
+            depth: set(),
+            json: true,
+            run: true,
+            exes: std::array::from_fn(|_| set()),
+        };
+        let given = all.given();
+        assert_eq!(given.len(), 38 + HarnessId::ALL.len(), "{given:?}");
+        for option in &given {
+            let name = if super::exe_flag_harness(option).is_some() {
+                super::EXE_OPTION
+            } else {
+                *option
+            };
+            let rows = super::OPTIONS
+                .iter()
+                .filter(|row| row.options.contains(&name))
+                .count();
+            assert_eq!(rows, 1, "{option}");
+        }
+        for row in super::OPTIONS {
+            for option in row.options {
+                assert!(
+                    *option == super::EXE_OPTION || given.contains(option),
+                    "{option} is in the table but not in the parser"
+                );
+            }
+            for command in row.by {
+                assert!(
+                    super::COMMANDS.iter().any(|(name, _)| name == command),
+                    "{command} of {:?}",
+                    row.options
+                );
+            }
+        }
+        assert_eq!(super::and_list(&["a"]), "a");
+        assert_eq!(super::and_list(&["a", "b", "c"]), "a, b and c");
     }
 
     /// The project id OpenCode files a directory under takes one process start per session it has

@@ -58,6 +58,14 @@ impl Harness for OpenCode {
         crate::reader::opencode::read_file(path)
     }
 
+    /// `opencode session export`, with the binary OpenCode's own resolution finds.
+    fn store_read_starts(&self) -> Option<&'static str> {
+        Some(
+            "an OpenCode session is read with the opencode MUKADE_OPENCODE_EXE names, else the \
+             one on PATH",
+        )
+    }
+
     #[cfg(feature = "chat")]
     fn chat_mcp_target(
         &self,

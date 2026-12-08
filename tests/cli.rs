@@ -2226,11 +2226,11 @@ fn options_are_refused_where_they_cannot_apply() {
         ),
         (
             vec!["write", "pi", document, "--compaction", "bogus"],
-            "--compaction, --keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
+            "--compaction is supported only by dump, hop and document (document: native only)",
         ),
         (
             vec!["write", "pi", document, "--summary-timeout", "5"],
-            "--compaction, --keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
+            "--keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
         ),
         (
             vec!["write", "pi", document, "--dest-id", "not-a-uuid"],
@@ -2276,6 +2276,299 @@ fn options_are_refused_where_they_cannot_apply() {
         assert_eq!(code, Some(1), "{args:?} was not a usage error: {stderr}");
         assert!(stderr.contains(expected), "{args:?}: {stderr}");
     }
+}
+
+/// Each command takes the options of its own row, and any other is refused (exit 1) before
+/// anything is read or written, with the option and the commands that take it: an option a
+/// command ignored would let a caller believe it took effect.
+#[test]
+fn every_command_refuses_an_option_it_does_not_use() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-unused-options");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let id = id.as_str();
+    let home = scratch.join("home");
+    let home = home.to_str().unwrap();
+    let out = scratch.join("out.json");
+    let out = out.to_str().unwrap();
+    let doc = scratch.join("document.json");
+    std::fs::write(&doc, "{}").unwrap();
+    let doc = doc.to_str().unwrap();
+    let writers = "supported only by hop, write and document";
+    let by_dump = "is supported only by dump";
+    let by_hop_write = "is supported only by hop and write";
+    let by_readers = "is supported only by dump, hop and document";
+    let root = "--root is supported only by list, overview, work, handoff, dump, hop, \
+                write and document";
+    let exe = "--claude-exe is supported only by hop, write, document, handoff and \
+               dump, where they start that harness (dump only to summarize)";
+    let from_source = "it starts its source, claude_code, only for --compaction summary \
+                       or --intent";
+    let opencode = "(an OpenCode session is read with the opencode MUKADE_OPENCODE_EXE \
+                    names, else the one on PATH)";
+    let document = ["document", "opencode", "claude_code", id];
+    let cases: Vec<(Vec<&str>, String)> = vec![
+        (
+            vec!["list", "claude_code", "--output", out],
+            format!("--output {by_dump}"),
+        ),
+        (
+            vec!["list", "claude_code", "--manifest", out],
+            format!("--manifest {by_hop_write}"),
+        ),
+        (
+            vec!["list", "claude_code", "--cwd", "work"],
+            format!("--cwd is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--model", "m1"],
+            format!("--model is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--resume-prompt", "go on"],
+            format!("--resume-prompt {by_hop_write}"),
+        ),
+        (
+            vec!["list", "claude_code", "--from-file", doc],
+            format!("--from-file {by_readers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--all-branches"],
+            format!("--all-branches {by_readers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--reasoning", "bogus"],
+            format!("--reasoning is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--dest-shell", "bogus"],
+            format!("--dest-shell is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--dest-version", "1.0"],
+            format!("--dest-version is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--project-id", "global"],
+            format!("--project-id is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--claude-exe", "claude"],
+            exe.to_string(),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--cwd", "work"],
+            format!("--cwd is {writers}"),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--model", "m1"],
+            format!("--model is {writers}"),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--manifest", out],
+            format!("--manifest {by_hop_write}"),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--all-branches"],
+            format!("--all-branches {by_readers}"),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--from-file", doc],
+            format!("--from-file {by_readers}"),
+        ),
+        (
+            vec!["work", "claude_code", id, "--model", "m1"],
+            format!("--model is {writers}"),
+        ),
+        (
+            vec!["handoff", "claude_code", id, "codex", "--cwd", "work"],
+            format!("--cwd is {writers}"),
+        ),
+        (
+            vec!["dump", "claude_code", id, "--manifest", out],
+            format!("--manifest {by_hop_write}"),
+        ),
+        (
+            vec!["dump", "claude_code", id, "--reasoning", "drop"],
+            format!("--reasoning is {writers}"),
+        ),
+        (
+            [document.to_vec(), vec!["--output", out]].concat(),
+            format!("--output {by_dump}"),
+        ),
+        (
+            [document.to_vec(), vec!["--manifest", out]].concat(),
+            format!("--manifest {by_hop_write}"),
+        ),
+        (
+            [document.to_vec(), vec!["--resume-prompt", "go on"]].concat(),
+            format!("--resume-prompt {by_hop_write}"),
+        ),
+        (
+            vec!["write", "pi", doc, "--all-branches"],
+            format!("--all-branches {by_readers}"),
+        ),
+        (
+            vec!["write", "pi", doc, "--from-file", doc],
+            format!("--from-file {by_readers}"),
+        ),
+        (
+            vec!["detect", home, "--root", home],
+            format!("{root}; detect takes no options"),
+        ),
+        (
+            vec!["detect", home, "--cwd", "work"],
+            format!("--cwd is {writers}; detect takes no options"),
+        ),
+        (
+            vec!["scan", home, "--root", home],
+            format!("{root}; scan takes only --depth"),
+        ),
+        // An executable is the binary of a harness the command starts, and of no other.
+        (
+            vec!["dump", "claude_code", id, "--claude-exe", "claude"],
+            format!("--claude-exe is not used here: this dump starts no harness; {from_source}"),
+        ),
+        (
+            vec!["dump", "claude_code", id, "--pi-exe", "pi"],
+            "--pi-exe is not used here: this dump starts no harness".into(),
+        ),
+        (
+            vec!["hop", "claude_code", id, "codex", "--pi-exe", "pi"],
+            "--pi-exe is not used here: this hop starts only codex".into(),
+        ),
+        (
+            vec!["hop", "claude_code", id, "codex", "--claude-exe", "claude"],
+            format!("--claude-exe is not used here: this hop starts only codex; {from_source}"),
+        ),
+        (
+            vec!["hop", "claude_code", id, "codex", "--vscode-exe", "code"],
+            "--vscode-exe is not used here: this hop starts only codex".into(),
+        ),
+        (
+            vec!["hop", "opencode", "x", "pi", "--opencode-exe", "opencode"],
+            opencode.to_string(),
+        ),
+        (
+            vec!["write", "pi", doc, "--codex-exe", "codex"],
+            "--codex-exe is not used here: this write starts only pi".into(),
+        ),
+        (
+            [document.to_vec(), vec!["--claude-exe", "claude"]].concat(),
+            "--claude-exe is not used here: this document starts only opencode".into(),
+        ),
+        (
+            vec![
+                "handoff",
+                "claude_code",
+                id,
+                "codex",
+                "--claude-exe",
+                "claude",
+            ],
+            "--claude-exe is not used here: this handoff starts only codex".into(),
+        ),
+    ];
+    for (args, expected) in cases {
+        let (code, stdout, stderr) = cli_code(&scratch, &args);
+        assert_eq!(code, Some(1), "{args:?}: {stderr}");
+        assert!(stdout.is_empty(), "{args:?}: {stdout}");
+        assert!(stderr.contains(&expected), "{args:?}: {stderr}");
+        assert!(!Path::new(out).exists(), "{args:?} wrote {out}");
+    }
+}
+
+/// `document`'s `--root` names the store of the source it reads, as a hop's does, whatever the
+/// source harness: the destination is always OpenCode, which `document` does not read.
+#[test]
+fn document_root_names_the_store_of_its_source() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-document-root");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let elsewhere = scratch.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let home = scratch.join("home");
+    let args = [
+        "document",
+        "opencode",
+        "claude_code",
+        id.as_str(),
+        "--root",
+        home.to_str().unwrap(),
+        "--cwd",
+        "/work",
+        "--project-id",
+        "p1",
+        "--model-provider",
+        "anthropic",
+        "--model",
+        "claude-x",
+    ];
+    // The environment names an empty store: only --root can lead to the session.
+    let (code, stdout, stderr) = support::cli_in(
+        &scratch,
+        &scratch,
+        &args,
+        &[("CLAUDE_CONFIG_DIR", elsewhere.to_str().unwrap())],
+    );
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let out: Value = serde_json::from_str(stdout.trim().lines().last().unwrap()).unwrap();
+    assert!(
+        out["document"]["messages"]
+            .as_array()
+            .is_some_and(|m| !m.is_empty()),
+        "{out}"
+    );
+}
+
+/// `--dest-protocol` names one of the three protocols, by any name a provider gives it; anything
+/// else is refused before a store is read, since an unknown protocol would drop every reasoning
+/// block as "made by another provider protocol".
+#[test]
+fn dest_protocol_refuses_a_name_it_does_not_know() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-dest-protocol");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let refused =
+        "unknown --dest-protocol anthropc (anthropic-messages, openai-responses, openai-chat)";
+    for args in [
+        vec![
+            "hop",
+            "claude_code",
+            id.as_str(),
+            "pi",
+            "--dest-protocol",
+            "anthropc",
+        ],
+        vec!["write", "pi", "absent.json", "--dest-protocol", "anthropc"],
+    ] {
+        let (code, stdout, stderr) = cli_code(&scratch, &args);
+        assert_eq!(code, Some(1), "{args:?}: {stderr}");
+        assert!(stdout.is_empty(), "{args:?}: {stdout}");
+        assert!(stderr.contains(refused), "{args:?}: {stderr}");
+    }
+    assert!(
+        !scratch.join("home").join("sessions").exists(),
+        "nothing was written"
+    );
+
+    // A provider's own name for a protocol is that protocol: the signed reasoning of the Claude
+    // fixture is kept toward Pi, where without a protocol it is dropped as unknown.
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let unknown = "the destination's provider protocol is not known";
+    let (_, named) = write_document(
+        HarnessId::Pi,
+        &doc,
+        "cli-dest-protocol-alias",
+        &["--dest-version", "1.2.0", "--dest-protocol", "Anthropic"],
+    );
+    let losses = named["manifest"]["losses"].to_string();
+    assert!(!losses.contains(unknown), "{losses}");
+    let (_, unnamed) = write_document(
+        HarnessId::Pi,
+        &doc,
+        "cli-dest-protocol-none",
+        &["--dest-version", "1.2.0"],
+    );
+    let losses = unnamed["manifest"]["losses"].to_string();
+    assert!(losses.contains(unknown), "{losses}");
 }
 
 /// A `dump` that cannot write its output file says why and prints no document to stdout.
@@ -2464,11 +2757,51 @@ fn native_compaction_flags_are_refused_where_they_cannot_work() {
             ],
         ]
         .concat(),
-        "--keep-turns, --summary-model and --summary-timeout go with --compaction summary or --intent",
+        "--keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
     );
     run(
         [document(), vec!["--context-window".into(), "40000".into()]].concat(),
         "--context-window, --max-output-tokens and --text-token-factor go with --compaction native",
+    );
+    // `document` writes OpenCode's own boundary or none: it says so, and who takes the others.
+    for mode in ["none", "portable", "summary"] {
+        run(
+            [document(), vec!["--compaction".into(), mode.into()]].concat(),
+            "document takes --compaction native only: --compaction none, portable and summary are \
+             supported only by dump and hop",
+        );
+    }
+    // The estimate never goes below chars/3: a factor below 1 would change nothing.
+    let native = |factor: &str| -> Vec<String> {
+        [
+            "--compaction",
+            "native",
+            "--context-window",
+            "40000",
+            "--text-token-factor",
+            factor,
+        ]
+        .map(String::from)
+        .to_vec()
+    };
+    run(
+        [document(), native("0.5")].concat(),
+        "--text-token-factor 0.5: a token factor is a number of at least 1",
+    );
+    run(
+        [
+            vec![
+                "hop".to_string(),
+                "opencode".into(),
+                "fixture".into(),
+                "pi".into(),
+                "--from-file".into(),
+                fixture.to_str().unwrap().into(),
+            ],
+            native("0.75"),
+        ]
+        .concat(),
+        "--text-token-factor 0.75: a token factor is a number of at least 1",
     );
     run(
         vec![
@@ -2494,7 +2827,7 @@ fn native_compaction_flags_are_refused_where_they_cannot_work() {
             "--context-window".into(),
             "40000".into(),
         ],
-        "--compaction, --keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
+        "--compaction is supported only by dump, hop and document (document: native only)",
     );
 }
 

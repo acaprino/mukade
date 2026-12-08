@@ -212,6 +212,13 @@ pub trait Harness: Send + Sync {
         false
     }
 
+    /// Which executable a read of this harness's store starts, when a read starts one: said to a
+    /// caller whose `--<harness>-exe` names one that read does not use. `None`: a read of the
+    /// store starts nothing.
+    fn store_read_starts(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The command that asks this harness's own binary for a summary of `session` and saves
     /// nothing in its store. `scratch` is the folder of this run, for what the harness has to
     /// write somewhere.

@@ -7,15 +7,18 @@
 use serde_json::Value;
 
 /// The Gateway's text-token multiplier, kept as its exact IEEE-754 bits so the budget type stays `Eq`.
+/// It is at least 1: the estimate is conservative and never goes below chars/3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TokenFactor(u64);
 
 impl TokenFactor {
     pub fn new(factor: f64) -> Result<Self, String> {
-        if factor.is_finite() && factor > 0.0 {
+        if factor.is_finite() && factor >= 1.0 {
             Ok(Self(factor.to_bits()))
         } else {
-            Err(format!("{factor}: not a finite positive token factor"))
+            Err(format!(
+                "{factor}: a token factor is a number of at least 1 (the estimate never goes below chars/3)"
+            ))
         }
     }
 
@@ -65,17 +68,14 @@ const SUMMARY_HEADER: &str = "[mukade native compaction] Deterministic summary o
 const USER_MESSAGE_LIMIT: usize = 1_000;
 const SUMMARY_BODY_LIMIT: usize = 24_000;
 
-/// Conservative text estimate: chars/3, then the Gateway's multiplier when it is valid (>= 1).
+/// Conservative text estimate: chars/3, then the Gateway's multiplier ([`TokenFactor`], >= 1).
 pub fn estimate_tokens(text: &str, text_token_factor: Option<TokenFactor>) -> u64 {
     let chars = text.chars().count() as u64;
     if chars == 0 {
         return 0;
     }
     let base = chars.div_ceil(3);
-    let factor = text_token_factor
-        .map(TokenFactor::value)
-        .filter(|factor| *factor >= 1.0)
-        .unwrap_or(1.0);
+    let factor = text_token_factor.map_or(1.0, TokenFactor::value);
     (base as f64 * factor).ceil() as u64
 }
 
