@@ -55,7 +55,7 @@ claude --resume <new-id>                       # interactive
 claude -p --resume <new-id> "<prompt>"         # the receipt's "resume"
 ```
 
-`--root`, `--claude-exe` / `MUKADE_CLAUDE_EXE` (e.g. a portable install) and `--resume-prompt` (runs `claude -p --resume <id>`, a model call; the reply goes in the receipt) [6][8]: [usage §7](../usage.md#7-stores-and-executables), [hop](../usage.md#mukade-hop).
+`--root`, `--claude-exe` / `MUKADE_CLAUDE_EXE` (e.g. a portable install) and `--resume-prompt` (runs `claude -p --resume <id>`, a model call; the reply goes in the receipt) [6][8]: [usage §7](../usage/configuration.md#stores-and-executables), [hop](../usage/moving-sessions.md#mukade-hop).
 
 **Claude Code's own session commands** [9]:
 
@@ -108,7 +108,7 @@ claude -p --resume <new-id> "<prompt>"         # the receipt's "resume"
 
 | What | How |
 |---|---|
-| Store, executable | `CLAUDE_CONFIG_DIR` or `--root`, never defaulted; `--claude-exe` → `MUKADE_CLAUDE_EXE` → `PATH` → catalog launcher → `claude` ([usage §7](../usage.md#7-stores-and-executables), [`catalog/harnesses.json`](../../catalog/harnesses.json)) |
+| Store, executable | `CLAUDE_CONFIG_DIR` or `--root`, never defaulted; `--claude-exe` → `MUKADE_CLAUDE_EXE` → `PATH` → catalog launcher → `claude` ([usage §7](../usage/configuration.md#stores-and-executables), [`catalog/harnesses.json`](../../catalog/harnesses.json)) |
 | Beside a store (`scan`, `--dest-root`) | `claude[.exe]`, `bin/claude[.exe]` or `.local/bin/claude[.exe]` in the store folder or up to 3 folders above (`src/detect/engine.rs` `engine_beside_store()`) |
 | Detection (`detect`, `scan`, `--root`) | a folder with at least one `projects/<project>/*.jsonl`; the folder name alone is not evidence (`src/detect/claude_code.rs` `ClaudeCodeLayout`) |
 | `mukade harnesses` | the one executable it resolves, not every copy on disk |
@@ -360,18 +360,18 @@ Code: `src/reader/claude_code.rs`, `src/reader/claude_code/order.rs`, `src/reade
 **Limits, costliest first**:
 - **Only the branch Claude Code resumes travels**, unless `--all-branches`. Rows off it are kept as `Meta(OffBranch)` and counted as `dropped_off_branch`; with the flag the user and assistant rows among them are grouped by `parentUuid` into branches (`src/reader/branches.rs` `lift()`: a branch is a chain that follows the first child in file order, the other children are branches of their own) and parsed like the resumed path. Non-conversation rows (progress, attachments) stay records. The leaf rules `explicit`, `rewound`, `cutUuid` of 2.1.322 are not read **[U]**.
 - **A session's subagents travel only with `--children`.** Each is a session of its own (below); what one reported to the parent travels in the parent either way.
-- **A process killed while the model was answering leaves no sign**: that reply reads as an ordinary one; `--interrupted drop` keeps it ([usage](../usage.md#a-session-with-interrupted-turns)).
+- **A process killed while the model was answering leaves no sign**: that reply reads as an ordinary one; `--interrupted drop` keeps it ([usage](../usage/what-travels.md#a-session-with-interrupted-turns)).
 - **Not exercised by a bench run** (Open points 1): branch selection is covered by synthetic tests on hand-made records [1][4].
 - **A title can be missed.** In a file bigger than the two peek windows, a `custom-title` written between them is not seen; the name falls back to the last prompt or the first one.
 
 **Listing** (`src/reader/claude_code.rs` `list_cached()`, `peek()`):
 - Reads `projects/*/*.jsonl`: of each file the **head and tail**, 128 KiB then 384 KiB (a smaller file whole; `src/reader/json.rs` `peek_ends()`), as Claude Code's own picker does [9]: `sessionId`, `cwd`, timestamp, title.
 - Title = the picker's: the last `custom-title`, else the `aiTitle` of the last `ai-title` row (the picker's own order is `customTitle ?? aiTitle ?? summary ?? firstPrompt`, read from Claude Code's JavaScript on 2026-11-13), else the `lastPrompt` of the last `last-prompt` row, else the first user prompt (never a sidechain's, a command's or a summary row), else the `slug` of a compact_boundary row; one line, at most 200 characters (`src/reader/json.rs` `title_line()`). A session of bookkeeping rows only (`/help`, `/exit`, their `<local-command-*>` output) stays untitled; Claude Code drops it from its own list.
-- Cache `mukade-data/cache/claude-list-<hash>.json` ([usage §10](../usage.md#10-where-its-files-go)); a file modified in the last 2 s is never kept (`SETTLED_AFTER`); changed files are read side by side.
+- Cache `mukade-data/cache/claude-list-<hash>.json` ([usage §10](../usage/configuration.md#where-its-files-go)); a file modified in the last 2 s is never kept (`SETTLED_AFTER`); changed files are read side by side.
 - Speed (release build, 2026-11-08, 214 files): 11 s cold and 0.5 s warm before the cache; with it 285 ms first, then 65–72 ms (303 rows) [40]. A cold disk with an empty mukade cache was not measured again **[U]**.
 - No archived flag in the store: every row is `"archived": false`.
 
-**Sessions without a transcript** (`src/reader/claude_code.rs` `add_what_the_transcripts_do_not_say()`, `src/reader/claude_history.rs` `sessions()`; row semantics: [usage](../usage.md#the-list-output)):
+**Sessions without a transcript** (`src/reader/claude_code.rs` `add_what_the_transcripts_do_not_say()`, `src/reader/claude_history.rs` `sessions()`; row semantics: [usage](../usage/finding-sessions.md#the-list-output)):
 - A session `history.jsonl` names and no transcript holds: `unreadable`, the history file as path, its `project` as `cwd`, its first prompt as title (a later one when the first is a slash command; at most 120 characters, `claude_history.rs` `TITLE_CHARS`), its last prompt's time. A running session with no transcript yet is listed `unreadable` and `live`.
 - A prompt without a `sessionId` (an older Claude Code) names a project, not a session: skipped.
 - `dump` of such an id says why it fails: known only from `history.jsonl`, or written no transcript yet (`why_not_found()`).
@@ -391,7 +391,7 @@ Code: `src/reader/claude_code.rs`, `src/reader/claude_code/order.rs`, `src/reade
 - In a session's own file, an older Claude Code's `isSidechain` rows stay `Meta`.
 
 **Writing subagent sessions** (`hop --children`; `src/writer/claude_code.rs` `write_child()`, `src/children.rs` `import_with_children()`):
-- This is the one home of the written layout; [usage](../usage.md#carry-the-subagent-sessions) and the [interchange spec](../session-interchange-spec.md) link here.
+- This is the one home of the written layout; [usage](../usage/what-travels.md#carry-the-subagent-sessions) and the [interchange spec](../session-interchange-spec.md) link here.
 - The session is written first. Each child is `<project>/<session-id>/subagents/agent-<agentId>.jsonl` of the **written** session and `agent-<agentId>.meta.json`: the folder is `<session-id>` beside the session's file, whatever that file is called (`--dest-path`), and it is the tree's root's, also for a child of a child. `agentId` is `a` + 16 hex derived from the child's id; the child's id is `<session-id>.<agentId>`, chosen before the session is written. Both files appear whole (temporary file, then rename); a failed meta.json removes the transcript.
 - Rows are the ordinary rows of a written session plus `isSidechain: true` and `agentId`, without the `custom-title` and `last-prompt` rows (those belong to a session's own file) and without `promptSource`. `sessionId` is the root's.
 - meta.json: `agentType` (the source's, else `general-purpose`), `description` (the source's title, else the agent type: never null), `spawnDepth`, `requestShape: "foreground"`, `requestNonInteractive: false`, `isBuiltIn: false`, `finished: true`; `toolUseId` only when the parent's spawn call was written as a tool call of Claude Code (`--tool-map`), else absent, as for a teammate; `parentAgentId` for a child of a child. `isFork` and `model` are not written.
@@ -422,7 +422,7 @@ Code: `src/writer/claude_code.rs` (`write_planned()`, `rows()`), `src/writer/pla
 - **Not exercised:** images and attachments toward Claude Code [1]. mukade does not create Claude Code's authentication or onboarding configuration [8].
 
 **Where and how it is named**:
-- File: `<CLAUDE_CONFIG_DIR>/projects/<project folder>/<new uuid>.jsonl`, the folder named by `src/roots.rs` `claude_project_dir_name()` (the `wL` rule). `--cwd` or the source's `cwd` is required; `--dest-id` reserves the id, `--dest-path` the file ([usage §3](../usage.md#3-commands)). No index file; the source is never touched.
+- File: `<CLAUDE_CONFIG_DIR>/projects/<project folder>/<new uuid>.jsonl`, the folder named by `src/roots.rs` `claude_project_dir_name()` (the `wL` rule). `--cwd` or the source's `cwd` is required; `--dest-id` reserves the id, `--dest-path` the file ([usage §3](../usage/commands.md)). No index file; the source is never touched.
 - Version stamp: `--dest-version`, else the first version the resolved executable prints for `--version` [7].
 - Resume command in the receipt: `claude -p --resume <id>`, the resolved executable in place of `claude` [5].
 - **How `/resume` lists it.** The session ends as a native one does: `{"type":"custom-title","customTitle":…,"sessionId":…}` when it has a name (the source's, e.g. a Codex thread's name, or the caller's `WriteOpts.title`), then `{"type":"last-prompt","lastPrompt":…,"leafUuid":…,"sessionId":…}` naming the last user prompt (one line, at most 200 characters) and the last row. Claude Code 2.1.312's picker titles a session by its custom title, else that `lastPrompt`, else its first user prompt (read from its own code, 2026-10-28) [9].  Without them a session written from Codex was listed under the AGENTS.md text Codex injects as the first user message.
@@ -437,7 +437,7 @@ Code: `src/writer/claude_code.rs` (`write_planned()`, `rows()`), `src/writer/pla
 - **Tool ids** are rewritten to `^[a-zA-Z0-9_-]+$` (other characters `_`, a collision `_2`, `_3`…, an empty id `toolu_mukade`), the same for call and result; counted as `rewritten_call_ids` [5] (`src/writer/plan.rs` `CallIds`; [tool-conversion-tables](../tool-conversion-tables.md)).
 - **Tools.** Equivalent calls become Claude's own `Bash`, `PowerShell` ([where offered](#the-powershell-tool)), `Read`, `Write`, `Edit`, `Grep`, `Glob`, `WebFetch`, `WebSearch`; the rest travel as text form [3][7] ([tool-conversion-tables](../tool-conversion-tables.md)). Non-text result blocks are dropped and counted (`dropped_result_blocks`). `--without-tools` leaves out every historical call and result.
 
-**Compaction** ([usage §5](../usage.md#5-choose-what-travels)):
+**Compaction** ([usage §5](../usage/what-travels.md)):
 - `--compaction portable` writes the source's own summary as a user message (`[mukade handoff v1] …`), then the tail [1][7].
 - `--compaction native` (hop only; needs `--context-window`) keeps every row and, over the budget, appends Claude's own pair before the picker rows: `system/compact_boundary` with `preservedSegment`/`preservedMessages`, then an `isCompactSummary` user row with a deterministic summary (`src/native_compaction.rs` `plan_native_items()`). Verified live on 2.1.318 (2026-11-04): resumed, answered from the summary, no second `compact_boundary` (spec §4.4) [42].
 
@@ -474,7 +474,7 @@ claude -p --tools "" --resume <id> --no-session-persistence --output-format json
 
 - `--tools ""` comes before `--resume`, so it cannot swallow the prompt.
 - It runs in the session's directory (mukade's own when that is gone), with `CLAUDE_CONFIG_DIR` set to the source store.
-- Model: `--summary-model`, else the session's own last model (never `<synthetic>`); deadline `--summary-timeout` (default 300 s) ([usage §5](../usage.md#summary-the-sources-own-model-writes-one)).
+- Model: `--summary-model`, else the session's own last model (never `<synthetic>`); deadline `--summary-timeout` (default 300 s) ([usage §5](../usage/what-travels.md#summary-the-sources-own-model-writes-one)).
 - The summary is the JSON `result`; `is_error: true` or a `subtype` other than `success` is a failed summary (`src/summary.rs` `parse_reply()`). `total_cost_usd`, `usage` and `modelUsage` go to the manifest's `options.summary.usage` [5][27].
 - The transcript is left as it was; the user's SessionStart hooks still run [27]. A Windows `.cmd` launcher takes only a one-line prompt of ASCII letters, digits, spaces and `.,;:()`; otherwise mukade refuses before running.
 
@@ -501,7 +501,7 @@ Local (this repository and this machine):
 5. `src/writer/claude_code.rs`, `src/writer/plan.rs`.
 6. `src/exe.rs`, `src/roots.rs` (`claude_project_dir_name`), `catalog/harnesses.json`.
 7. `src/harnesses/claude_code.rs` (the adapter), `src/policy.rs`, `src/detect.rs`, `src/detect/claude_code.rs`, `src/hop.rs`, `src/cli.rs`, `src/summary.rs`, `src/tools.rs`.
-8. `README.md`, `docs/usage.md`.
+8. `README.md`, `docs/usage/`.
 9. Installed binary `C:\Users\alfio\.local\bin\claude.exe`: `claude --version` (2.1.312), `claude --help`, `claude plugin --help`, `claude mcp --help`, `claude import --help`, `claude install --help`, `claude agents --help`, `claude auth --help`. Also its own JavaScript, embedded in `claude.exe`, read on 2026-10-28: the `/resume` list is built from each session file's head and tail (first prompt, `lastPrompt`, `customTitle`, `aiTitle`), and drops sessions that are sidechains, team or daemon sessions, `/loop` sessions, of some entrypoints, superseded ("continued in"), recorded under another directory with the same project slug, or made of bookkeeping rows only (no `"parentUuid":`).
 
 Web:

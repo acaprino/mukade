@@ -45,7 +45,7 @@ pi -p --session '<the receipt location>' 'where were we?'
 pi --session '<the receipt location>'                    # the same, interactive
 ```
 
-`--dest-protocol` takes `anthropic-messages`, `openai-responses` or `openai-chat` [32]; `--root <dir>` and more examples: [usage](../usage.md).
+`--dest-protocol` takes `anthropic-messages`, `openai-responses` or `openai-chat` [32]; `--root <dir>` and more examples: [usage](../usage/README.md).
 
 ## Install and locate
 
@@ -83,7 +83,7 @@ pi --session '<the receipt location>'                    # the same, interactive
 
 | | |
 |---|---|
-| Store, executable | `PI_CODING_AGENT_DIR` or `--root` / `--dest-root`, required by every command; `--pi-exe` → `MUKADE_PI_EXE` → `pi` on `PATH` (with `PATHEXT`) → managed launcher → npm's launcher on Windows → bare `pi` (`src/exe.rs` `resolve()`, [usage §7](../usage.md#7-stores-and-executables)). Only `mukade harnesses` falls back to `~/.pi/agent`, read-only (`src/cli.rs` `inventory_roots()`) |
+| Store, executable | `PI_CODING_AGENT_DIR` or `--root` / `--dest-root`, required by every command; `--pi-exe` → `MUKADE_PI_EXE` → `pi` on `PATH` (with `PATHEXT`) → managed launcher → npm's launcher on Windows → bare `pi` (`src/exe.rs` `resolve()`, [usage §7](../usage/configuration.md#stores-and-executables)). Only `mukade harnesses` falls back to `~/.pi/agent`, read-only (`src/cli.rs` `inventory_roots()`) |
 | Beside a portable store | `bin/pi.cmd` or `pi.cmd` (Windows), `bin/pi` or `pi` (macOS, Linux): what `scan` reports and `--dest-root` uses |
 | Store detection (`detect`, `scan`, `--root`) | `sessions/--*--/*.jsonl`, and a `models.json` holding a `providers` object (`src/detect/pi.rs` `PiLayout`) |
 | Inventory | `mukade harnesses`: the one executable it resolves (not every copy on disk), its version, the session count and the fork count (headers that name a `parentSession`) |
@@ -310,7 +310,7 @@ Sources: [29], tool names [33]. The record-by-record mapping is the last column 
 **How records become entries**
 
 - **`context_edit`** on the resumed path is applied as Pi's context builder does: the latest edit of a target wins; the target keeps its role and takes the replacement's content, or is left out (`Meta(Internal)`) when the replacement is `null`. Its record stays verbatim in `raw`.
-- **Interrupted turn.** A turn holding an `Aborted` step travels by default; `--interrupted drop` ([usage](../usage.md#a-session-with-interrupted-turns)) leaves its steps and results out, its prompt stays. A killed turn leaves only the user entry [26].
+- **Interrupted turn.** A turn holding an `Aborted` step travels by default; `--interrupted drop` ([usage](../usage/what-travels.md#a-session-with-interrupted-turns)) leaves its steps and results out, its prompt stays. A killed turn leaves only the user entry [26].
 - **Thinking.** The signature is kept, with the protocol taken from `api`. A `redacted: true` block (Anthropic's `redacted_thinking`, as Pi keeps it) is read as an encrypted payload with no text.
 - **Bash timeout.** Seconds to canonical milliseconds (×1000, rounded); the raw record keeps the original.
 - **Tool names.** `CanonicalTool::from_pi` (`src/model/tool.rs`) maps `read`, `write`, `edit`, `bash`, `grep`, `find` (→ `Glob`), `ls`, `subagent` (→ `Agent`); any other name, `powershell` included, stays as it is.
@@ -334,13 +334,13 @@ Sources: [30], tool translation [28] ([tool-conversion-tables](../tool-conversio
 
 **Compaction and resume**
 
-- **Compaction** ([usage §5](../usage.md#5-choose-what-travels)). `--compaction portable` (`Portable`) writes the summary as a user message. `--compaction native` (needs `--context-window <n>`) keeps every generated entry and appends Pi's own `compaction` entry with `firstKeptEntryId` and `tokensBefore`; live Pi 1.4.0 resumed such a session and answered from the summary (2026-11-04) [53]. `Compaction::DestinationNative` is refused with `Unsupported` (`src/hop.rs` `select()`): Pi's own compaction is the caller's to run, as `pi --mode rpc --session <id>` with stdin `{"id":"c1","type":"compact"}` [26].
+- **Compaction** ([usage §5](../usage/what-travels.md)). `--compaction portable` (`Portable`) writes the summary as a user message. `--compaction native` (needs `--context-window <n>`) keeps every generated entry and appends Pi's own `compaction` entry with `firstKeptEntryId` and `tokensBefore`; live Pi 1.4.0 resumed such a session and answered from the summary (2026-11-04) [53]. `Compaction::DestinationNative` is refused with `Unsupported` (`src/hop.rs` `select()`): Pi's own compaction is the caller's to run, as `pi --mode rpc --session <id>` with stdin `{"id":"c1","type":"compact"}` [26].
 - **Resume.** The receipt's command is `[<--pi-exe or "pi">, "-p", "--session", "<file path>"]`: the file path, because `--session <id>` searches the current project first. Run it from the session's working directory with `PI_CODING_AGENT_DIR` set [26][30][32]. Interactive: `pi --session <file>` (`interactive_resume` in `catalog/harnesses.json`).
 - **Isolated runs.** The bench runs Pi with `--offline --no-skills` and no provider API-key variables; Pi reads `~\.agents\skills` whatever `PI_CODING_AGENT_DIR` says [26].
 
 ## How mukade summarizes it
 
-Source: [34] ([usage §5](../usage.md#5-choose-what-travels)).
+Source: [34] ([usage §5](../usage/what-travels.md)).
 
 - **Command.** With `--compaction summary` and Pi as the source, mukade runs `pi -p --fork <session file> --session-dir <folder> --no-tools [--provider <p>] [--model <id>] <prompt>` and reads the summary from stdout. `<folder>` is mukade's own under `mukade-data/tmp`, removed afterwards; `--no-session` cannot be combined with `--fork`, hence the fork (`src/summary.rs` `summary_command()`).
 - **Model.** The session's own last model, provider and model id passed apart because a model id can hold a slash (`moonshotai/kimi-k2.6`); `--summary-model <id>` goes as `--model <id>` alone (`src/summary.rs` `model_args()`).
@@ -395,7 +395,7 @@ In sources 36 to 52, read on 2026-11-01, `<pkg>` is the same folder holding Pi 1
 29. `src/reader/pi.rs`; `src/reader/json.rs` (`peek_ends`, `PEEK_HEAD_BYTES`, `PEEK_TAIL_BYTES`, `title_line`); `src/hop.rs` (`export_all_branches`). Checked 2026-11-11.
 30. `src/writer/pi.rs`; `src/writer/plan.rs` (`provider_id`, `model_id`, `protocol_name`); `src/policy.rs` (`payload_fits`, `destination_protocol`); `src/hop.rs` (`Compaction::DestinationNative`, `select`). Checked 2026-11-11.
 31. `src/harnesses/pi.rs` (the adapter), `src/exe.rs`, `src/roots.rs`, `src/cli.rs` (usage text, `inventory_roots`), `src/detect/pi.rs`, `catalog/harnesses.json`. Checked 2026-11-11.
-32. `README.md`, `docs/usage.md`.
+32. `README.md`, `docs/usage/`.
 33. `src/model/tool.rs` (`CanonicalTool::from_pi`).
 34. `docs/verification/source-model-summary-live.md`: the live check of 2026-10-28 (throwaway sessions, source hashed before and after; Codex against a local mock); `src/summary.rs` (`summary_command`, `model_args`).
 35. Official managed installers, https://pi.dev/install.sh and https://pi.dev/install.ps1, accessed 2026-10-30 (`<PI_CODING_AGENT_DIR>/bin`, `<PI_CODING_AGENT_DIR>/install/releases/`, `current-version`).

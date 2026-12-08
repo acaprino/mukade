@@ -1,9 +1,10 @@
 # Work on disk and handoff
 
-Some sessions cannot be read but left their work in a folder: a Codex chat hosted by ChatGPT, a
-session whose transcript is gone. `mukade work` shows what git knows about that folder, and
-`mukade handoff` writes a note on it and starts another harness there. A session that can be read is
-better carried whole with [`mukade hop`](moving-sessions.md#mukade-hop).
+Some sessions are listed but their conversation cannot be read here, while the work they did is
+still in their folder: a Codex chat hosted by ChatGPT, a Codex thread whose rollout file is gone, or
+any session `mukade list` shows with an `unreadable` reason. `mukade work` shows what git knows about
+that folder, and `mukade handoff` writes a note on it and starts another harness there. A session
+that can be read is better carried whole with [`mukade hop`](moving-sessions.md#mukade-hop).
 
 ## Examples
 
@@ -55,7 +56,7 @@ stack-analyser: branch feature/stack-detection, no upstream, 133 uncommitted pat
 ```
 
 Here the id is that of the Codex chat "Capire lo stack di Daodan", hosted by ChatGPT
-([Codex CLI](harnesses/codex.md), [the list output](finding-sessions.md#the-list-output)).
+([chats hosted by ChatGPT](harnesses/codex.md#chats-hosted-by-chatgpt), [the list output](finding-sessions.md#the-list-output)).
 The repositories and counts are those found on the author's machine on 2026-11-21 and the wording is
 what `work` prints, not a recorded run.
 
@@ -71,19 +72,20 @@ what `work` prints, not a recorded run.
 ### What each line says
 
 - **One line per repository**: `<name>: branch <branch>, upstream <upstream>` or `no upstream`, then
-  what it says: `in sync` (with uncommitted paths), `N commits ahead`, `N commits on no remote`,
-  `N uncommitted paths`, or `clean`. A detached head reads `detached at <commit>`.
+  what it says: `in sync` (no commit ahead of its upstream, but uncommitted paths), `N commits ahead`,
+  `N commits on no remote`, `N uncommitted paths`, or `clean`. A detached head reads
+  `detached at <commit>` (`detached head` before the first commit).
 - Another worktree or branch with something to say gets its own line below, indented by two spaces.
 - **Commits on no remote** are the commits reachable from the branch and from no remote-tracking ref.
   They are counted without an upstream, so a branch that never had one still shows its work. With an
-  upstream the commits ahead of it are shown too.
+  upstream the commits ahead of it are shown too (`N commits on no remote` is then added only when
+  it is not the same number).
 - **Uncommitted paths** are tracked changes and untracked files in a worktree, ignored files left out.
-- The last line, `(remote state as of the last fetch)`, comes when at least one repository could be
-  read.
 
 ### What it runs
 
-- **It never fetches.** What it says about a remote is as of the last fetch, and the last line says so.
+- **It never fetches.** What it says about a remote is as of the last fetch, and the last line says
+  so: `(remote state as of the last fetch)`, printed when at least one repository could be read.
 - It sets `GIT_OPTIONAL_LOCKS=0` and runs only `git rev-parse --show-toplevel`, `git worktree list`,
   `git status`, `git for-each-ref` and `git rev-list --count`, each with a 10 second deadline: no
   command that changes a repository. The commits ahead of an upstream come from `git for-each-ref`
@@ -122,8 +124,9 @@ what `work` prints, not a recorded run.
 
 Prepares a note on what a session left in its folder and the command that starts another harness
 there, for a session whose conversation cannot be read. It prints the note and the command. With
-`--run` it also starts the harness in the folder. It writes a **new** session in no harness: there is
-no history to write. The destination gets one first prompt that points at the note.
+`--run` it also starts the harness in the folder. It writes no session into any harness, as there is
+no history to write: the destination starts a **new** session of its own, with one first prompt that
+points at the note.
 
 ```powershell
 mukade handoff codex 6b00c623-2d08-83eb-a3cc-df6dadef8474 claude_code
@@ -161,8 +164,6 @@ command from the session's folder, or add `--run`. The time and the work are ill
   in mukade's data folder ([Where its files go](configuration.md#where-its-files-go)), never in the
   project folder, and a second run for the same session replaces it.
 - The note is saved even when the destination is not started.
-- **The prompt is one line**, `Read <path> and continue from it.`, because a multi-line argument does
-  not survive `wt new-tab` and the `.cmd` launchers.
 
 ### The destinations
 
@@ -174,12 +175,15 @@ way of starting with a prompt has been seen to work.
 |---|---|---|
 | `claude_code` | `["claude", "<prompt>"]` | Claude Code's own help text (`claude [prompt]`, 2.1.330) |
 | `codex` | `["codex", "<prompt>"]` | Codex CLI's own help text (`codex [PROMPT]`, 0.167) |
-| `antigravity` | `["agy", "-i", "<prompt>"]` | seen live: agy took the prompt, in a real terminal too (1.5.20), where it records the folder and adds it to agy's trusted folders ([record](../verification/2026-11-29-agy-chat-live.md#the-handoff-command)) |
+| `antigravity` | `["agy", "-i", "<prompt>"]` | seen live with agy 1.5.20: it took the prompt, also in a real terminal, where the conversation records the folder and agy adds that folder to its trusted folders ([record](../verification/2026-11-29-agy-chat-live.md#the-handoff-command)) |
 
 The destination's executable is resolved as for a hop: its flag (`--claude-exe`, `--codex-exe`,
-`--agy-exe`), then its variable (`MUKADE_CLAUDE_EXE`, `MUKADE_CODEX_EXE`, `MUKADE_AGY_EXE`), `PATH` and
-the catalog's locations ([Stores and executables](configuration.md#stores-and-executables)). The
-command names the path it resolved.
+`--agy-exe`), then its variable (`MUKADE_CLAUDE_EXE`, `MUKADE_CODEX_EXE`, `MUKADE_AGY_EXE`), `PATH`,
+the catalog's locations, and last the plain command name
+([Executables](configuration.md#executables)). The command names the path it resolved.
+
+**The prompt is one line**, `Read <path> and continue from it.`, because a multi-line argument does
+not survive `wt new-tab` and the `.cmd` launchers.
 
 ### `--run`
 
@@ -201,9 +205,13 @@ Refusals exit 2 and are printed with the prefix the command line uses for them:
 - A destination name that is no harness at all exits 1, as `hop` does:
   `unknown harness "codx" (claude_code, codex, …)`.
 - The destination is checked first, so a refused one writes nothing.
-- It does not take `--from-file` (exit 1).
+- It does not take `--from-file` (exit 1: `handoff reads a session of the store: it cannot go with
+  --from-file`).
+- A `MUKADE_DATA_DIR` that is empty or not absolute is refused before any command runs (exit 1:
+  `MUKADE_DATA_DIR must be absolute`), so the "no data folder" refusal above comes only when mukade
+  cannot find the folder of its own executable.
 
-More symptoms and fixes: [troubleshooting](troubleshooting.md).
+More symptoms and fixes: [troubleshooting](troubleshooting.md#work-and-handoff).
 
 ### In the desktop app
 
@@ -213,8 +221,8 @@ It asks through [`mukade serve`](automation.md#mukade-serve) (`work`, `handoff_o
 
 ## Not verified
 
-- The command line was run on Windows 11 with the released v0.2.0 against a real hosted chat on
-  2026-11-21: `list`, `work` (its counts agreed with git run by hand), `dump` (refused), and
+- Seen: the command line was run on Windows 11 with the released v0.2.0 against a real hosted chat
+  on 2026-11-21: `list`, `work` (its counts agreed with git run by hand), `dump` (refused), and
   `handoff` into Claude Code (note and command printed, note file written, `handoff-prompts\continue.md`
   written beside the executable), Pi (refused) and a misspelled harness (exit 1)
   ([record](../verification/2026-11-21-hosted-chats-live.md)).
@@ -225,15 +233,15 @@ It asks through [`mukade serve`](automation.md#mukade-serve) (`work`, `handoff_o
   these are seen.
 - Antigravity CLI: `agy -i <prompt>` was seen from the home folder, not from a project folder
   ([record](../verification/2026-11-29-agy-chat-live.md#the-handoff-command)).
-- Tests: `work` has none of its own on the command line, only the library behind it; `handoff` has
-  one, into Antigravity CLI. CI runs the tests on Linux; on Windows it runs only `cargo clippy`. The
-  owner's live check settles the rest.
+- Tests: the library behind the two commands has its own (`work`, the note, the catalog field); on
+  the command line `work` has none and `handoff` has one, into Antigravity CLI. CI runs the tests on
+  Linux; on Windows it runs only `cargo clippy`. The owner's live check settles the rest.
 
 ## See also
 
 - [Finding and reading sessions](finding-sessions.md): `list`, its `unreadable` rows, and `overview`.
 - [Moving a session](moving-sessions.md): `hop`, for a session that can be read.
-- [Codex CLI](harnesses/codex.md): chats hosted by ChatGPT.
+- [Codex CLI](harnesses/codex.md#chats-hosted-by-chatgpt): chats hosted by ChatGPT.
 - [Stores, executables and files](configuration.md): executables, `MUKADE_DATA_DIR`, the note and its template.
 - [Automation and hosts](automation.md): `mukade serve`, the desktop app's requests.
 - [Exit codes and troubleshooting](troubleshooting.md): work and handoff symptoms.

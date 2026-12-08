@@ -1,13 +1,14 @@
 # Documentation
 
-New here: the [project README](../README.md), then the [usage guide](usage.md).
+New here: the [project README](../README.md), then the [usage guide](usage/README.md).
 
 ## Getting started
 
 | document | read it when |
 |---|---|
 | [Project README](../README.md) | you want the matrix, quick start, library, commands |
-| [Command-line usage](usage.md) | you run `mukade`: setup, commands, compaction, intents, troubleshooting |
+| [Command-line usage](usage/README.md) | you run `mukade`: one page per task (finding, moving, what travels, work and handoff, ask, chat, remote members, configuration, troubleshooting), each with examples |
+| [Using each harness](usage/harnesses/README.md) | you use one harness with mukade: its store, what mukade reads and writes, examples, what is not verified |
 | [Reading a session of any size](reading-large-sessions.md) | you read a huge session: which call, the commands, measured memory |
 | [Desktop app](desktop.md) | you want the window: browse, read, hop, export, import, resume, chat |
 | [Open points](../next.md) | you want the status board: done, to verify, known limits |
@@ -16,7 +17,8 @@ New here: the [project README](../README.md), then the [usage guide](usage.md).
 
 ## Harness pages
 
-Install, store, compaction, tools, hooks; read before touching that harness's reader or writer.
+Install, store, compaction, tools, hooks; read before touching that harness's reader or writer. To use a
+harness with mukade, read its page in the [usage guide](usage/harnesses/README.md) instead.
 
 | harness | mukade support |
 |---|---|

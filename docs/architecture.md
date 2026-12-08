@@ -210,8 +210,9 @@ list missed are marked (added).
 10. The per-harness lines of `USAGE` in `src/cli.rs`: its CLI name in the `harnesses:` line, its
     `--<harness>-exe` flag in the options, and its `MUKADE_*_EXE` variable in the executable
     resolution (`the_usage_text_names_what_the_catalog_names` in `tests/harnesses.rs` checks the
-    flag and the variable against the catalog). In `docs/usage.md`: its row in "Stores and
-    executables", its section in "Per-harness notes" and its rows in the destinations table.
+    flag and the variable against the catalog). In `docs/usage/`: its row in "Stores and
+    executables" (`configuration.md`), its own page under `harnesses/` and its rows in the tables of
+    `harnesses/README.md` and `commands.md`.
 11. Tests: fixtures under `fixtures/<harness>/`; reader and writer tests; the shared scaffolding
     `tests/support/mod.rs` (fixture path, id, `stage_fixture`, `roots`), which every loop over
     `ALL` uses (added); the adapter's rows in `tests/harnesses.rs`; its reader, writer and detector

@@ -73,7 +73,7 @@ Its step numbers are in brackets below.
 | A session of any size ([ADR-0004](docs/adr/ADR-0004-size-agnostic-session-reads.md), [guide](docs/reading-large-sessions.md)) | every read held the whole session: 612 MiB at peak for a 229 MiB session | `overview` reads the two ends of a file; `dump --clip` and `--stream`, and a streaming document writer: 70 MiB and 50 MiB at peak for the same session |
 | Claude Code titles | a session without `/rename` was named by its last prompt | the name Claude Code's own model gives it (`ai-title`) comes first, as in Claude Code's picker |
 | Desktop look ([desktop guide](docs/desktop.md#look-and-desktop-behaviour)) | the shell of the first version | Shinatama's frame, glass and type; black lacquer, graphite grey and violet; dark by default |
-| Chat guide ([usage](docs/usage.md#local-chat-between-harness-instances)) | a source build met `Chat data directory is inside a project` with no explanation; the guide told the command line to `ack` | the data-folder rules and every refusal, `MUKADE_DATA_DIR` per shell, the command line's own acknowledgement, a Chat block in troubleshooting |
+| Chat guide ([usage](docs/usage/chat.md)) | a source build met `Chat data directory is inside a project` with no explanation; the guide told the command line to `ack` | the data-folder rules and every refusal, `MUKADE_DATA_DIR` per shell, the command line's own acknowledgement, a Chat block in troubleshooting |
 
 ## ✅ Done on 2026-11-12
 
@@ -236,7 +236,7 @@ each checked live:
 ## 🔴 Needs an API key
 
 - **Remote room members against a real provider** ([ADR-0007](docs/adr/ADR-0007-remote-room-members.md),
-  [usage](docs/usage.md#remote-members)) [U]: `mukade chat remote` is tested against a mock provider
+  [usage](docs/usage/chat-remote.md)) [U]: `mukade chat remote` is tested against a mock provider
   only. Still to run: OpenAI (`openai-chat` and `openai-responses`), Anthropic, OpenRouter and a local
   server (Ollama's `/v1/`, vLLM); the Windows release build (SChannel); a run behind a corporate proxy.
   ADR-0007 is accepted after the first real run on Windows. The desktop app does not launch remote

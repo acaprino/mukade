@@ -2,7 +2,8 @@
 
 DeepSeek Harness is DeepSeek's open-source agent, run as `dsh` (npm `@deepseek-ai/dsh`), with
 headless, browser, ACP and SDK profiles and no terminal UI; it keeps each session as a zstd log
-under its home. This page is for a person who uses dsh with mukade; install, store layout and how
+under its home. This page is for a person who uses dsh with mukade: how to point mukade at the
+store, read its sessions, and move them out of dsh and into it. Install, store layout and how
 mukade reads and writes it are on the [technical page](../../harnesses/deepseek-harness.md).
 
 ## At a glance
@@ -11,28 +12,28 @@ mukade reads and writes it are on the [technical page](../../harnesses/deepseek-
 |---|---|
 | CLI name | `deepseek_harness` (the program is `dsh`) |
 | Source, destination | both |
-| Store | `DSH_HOME` (the folder holding `sessions/`), or `--root`: required by `list`, `overview`, `dump`, `write` and `hop`, even for a standard install (an empty variable is no root). Default, which only `mukade harnesses` falls back to: `%USERPROFILE%\.dsh` on Windows, `~/.dsh` on macOS and Linux |
-| Read | every `<DSH_HOME>/sessions/**/session.v4.jsonl[.zstd]`; mukade decodes the zstd frames itself, so no `dsh` is needed. Format 4 only |
+| Store | `DSH_HOME` (the folder holding `sessions/`), or `--root`: required by `list`, `overview`, `dump`, `write` and `hop`, even for a standard install (an empty variable is no root). dsh's own home, which only `mukade harnesses` falls back to: `%USERPROFILE%\.dsh` on Windows, `~/.dsh` on macOS and Linux |
+| Read | each `<DSH_HOME>\sessions\<project folder>\<session folder>\session.v4.jsonl.zstd` (or plain `session.v4.jsonl`). Mukade decodes the zstd frames itself, so no `dsh` is needed. Format 4 only |
 | Executable | `--dsh-exe <path>` or `MUKADE_DSH_EXE` (a `.cmd` launcher works), else `dsh` on `PATH`, else `%APPDATA%\npm\dsh.cmd` (Windows), else the bare name `dsh` |
-| Written by | mukade: a new v4 log in the folder dsh derives from the id and the folder, `sessions\--<project key>--\<id>\session.v4.jsonl.zstd`. A store whose logs are plain `.jsonl` is written plain. The file appears whole or not at all |
-| Session id | `session-<uuid>`; `--dest-id` takes that or a UUID (anything else: exit 1); `--dest-path` is refused (exit 2) |
-| Folder | the session's folder must be an absolute path on this machine: `--cwd`, else the source's recorded one (a Windows path on Linux is refused, exit 4) |
-| Tool calls | translated into `read`, `write`, `edit`, `glob`, `grep`, `web_fetch` and the shell dsh runs (`pwsh` on Windows, `bash` elsewhere). A shell call is translated only in that dialect and needs a description; everything else, `web_search` included, travels as text |
-| Reasoning, images | dsh's log keeps no signature or encrypted payload, so reasoning is dropped by default, `--dest-protocol` or not; `--reasoning as_text` writes it as labelled text. Images are not written (dsh keeps a reference into its attachment store) |
-| Native compaction | ❌ `--compaction native` toward dsh is refused (exit 2) |
+| Written by | mukade: a new v4 log in the folder dsh derives from the id and the session's folder, `sessions\--<project key>--\<id>\session.v4.jsonl.zstd`. A store whose logs are plain `.jsonl` is written plain. The file appears whole or not at all |
+| Session id | `session-<uuid>` |
+| Folder | must be an absolute path on this machine: `--cwd` (a relative one is resolved against the current folder), else the folder the source recorded |
+| Tool calls | translated into `read`, `write`, `edit`, `glob`, `grep`, `web_fetch` and the one shell dsh runs (`pwsh` on Windows, `bash` elsewhere). Everything else, `web_search` included, travels as text |
+| Reasoning, images | reasoning is dropped, its text too, unless `--reasoning as_text` writes it as labelled text; a signature or encrypted payload never travels. Another harness's image is not written: dsh keeps a reference into its attachment store |
+| Native compaction | ❌ none written |
 | Resume | the receipt's `dsh --profile headless --session-id <id>`, with a task added, run from the session's own folder with `DSH_HOME` still set. dsh has no terminal UI: the desktop app says so instead of opening it |
-| Archived | never: dsh records no archived flag |
+| Archived | never: mukade reads no archived flag from dsh's logs |
 | Subagents | `list --children` adds the logs whose header has `origin: "subagent"`; `hop --children` into dsh writes each child as a log of its own, unlinked |
-| Forks | a fork (made in dsh's browser UI) is listed as `kind: fork`; in 0.2.2-rc.1 its header names no parent. Written into dsh, no link |
-| Chat | no `launch` adapter and no `connect` file; `trust` is refused (exit 2). dsh takes part [by hand](../chat.md) |
-| Ask, models | `ask`: yes, through `dsh --profile headless … --json -`, the prompt on stdin. `models`: refused (exit 2): its profile names its models |
+| Forks | a fork (made in dsh's browser UI) is listed as `kind: fork` when its header names its parent; in 0.2.2-rc.1 it names none, so the fork is listed as a session of its own. Written into dsh, a fork is not linked to its origin's copy |
+| Chat | [by hand](../chat.md#by-hand-the-operations-as-commands) only: no `launch` adapter and no `connect` file. `chat launch deepseek_harness` and `chat trust deepseek_harness` are refused (exit 2, `deepseek_harness has no chat adapter yet`), and so is `chat connect deepseek_harness` (exit 2) |
+| Ask, models | `ask`: yes, through `dsh --profile headless … --json -`, the prompt on stdin. `models`: refused (exit 2): its providers and default model are in its profile (`dsh --profile headless --dump-config`); name one with `--model` and `--provider` |
 | Handoff | not a destination: refused (exit 2) |
 
 ## Examples
 
 ```powershell
 # Point mukade at the store (required, even for a standard install)
-$env:DSH_HOME = "$HOME\.dsh"
+$env:DSH_HOME = "$HOME\.dsh"                           # macOS/Linux: export DSH_HOME=~/.dsh
 # The sessions, newest first; --children adds the subagent logs
 mukade list deepseek_harness
 mukade list deepseek_harness --children
@@ -42,7 +43,7 @@ mukade dump deepseek_harness YOUR_DSH_SESSION_ID --output C:\work\session.json
 # Out of dsh: continue it in Claude Code
 $env:CLAUDE_CONFIG_DIR = Join-Path $HOME '.claude'
 mukade hop deepseek_harness YOUR_DSH_SESSION_ID claude_code --cwd 'C:\work\my-project'
-# Into dsh: --cwd must be an absolute folder on this machine
+# Into dsh: the session's folder must be an absolute path on this machine
 mukade hop claude_code YOUR_CLAUDE_SESSION_ID deepseek_harness --cwd 'C:\work\my-project'
 # Continue what was written: from the session's own folder, with a task
 cd 'C:\work\my-project'; dsh --profile headless --session-id NEW_SESSION_ID "continue"
@@ -52,77 +53,85 @@ mukade ask deepseek_harness --provider YOUR_PROVIDER --model YOUR_MODEL "Which f
 mukade chat join --room-id ROOM_ID --harness deepseek_harness --role peer
 ```
 
-The `list`, `overview`, `dump` and `hop` lines were run against a store holding the repository's
-fixture (`fixtures/deepseek_harness`), on Linux; the resume, `ask` and the chat need dsh itself and
-were not run for this page.
+The `list`, `overview`, `dump` and both `hop` lines were run on Linux against a store holding the
+repository's fixture (`fixtures/deepseek_harness`). The resume and `ask` need dsh itself and were
+not run for this page; the chat `join` was run against a scratch chat service.
 
 ## Notes
 
-- **Source.** `list deepseek_harness` walks `<DSH_HOME>/sessions/**/session.v4.jsonl[.zstd]`,
-  decoding the zstd frames itself (no `dsh` needed). Only format 4 is read; another version is
-  refused, naming it. A torn tail (a crash cut the last frame) is dropped and noted.
+- **Other formats.** A folder that holds only another format's log (format 3, for example) is listed
+  with the reason in `unreadable`, and reading it is refused, naming the format. A torn tail (a
+  crash cut the last frame) is dropped and noted.
 - **The folder name is not read.** `id`, `cwd` and the lineage come from the log's header: the
   folder's name is lossy. `--from-file` reads one log by path.
-- **Ids.** `overview` takes the whole id a listing shows; `dump` and `hop` take the whole id, or the
-  start of exactly one id.
-- **Destination.** Mukade writes a v4 log in the folder `dsh` derives from the id and the cwd. The id
-  is `session-<uuid>` (`--dest-id` takes that or a UUID); `--cwd` must be an absolute folder. Refused:
-  `--dest-agent` and `--metadata-file` (exit 1), `--dest-path` and `--compaction native` (exit 2).
-- **Resume.** `dsh` has no terminal UI, so the receipt's command is headless and needs a task:
-  `dsh --profile headless --session-id <id> "<task>"`, run from the session's cwd. dsh adopts a stored
-  session only in the same folder, and appends the task and its answer to the log. The desktop app
-  says so instead of opening it.
-- **Verified.** On 0.2.2-rc.1 a session was read, written and resumed live on 2026-11-12: `dsh` found
+- **Ids.** `overview`, `work` and `handoff` take the whole id a listing shows; `dump` and `hop` take
+  the whole id, or the start of exactly one id.
+- **The folder of a written session.** Without `--cwd`, a recorded folder that is not an absolute
+  path here (a Windows path on Linux) stops the write (exit 4, `… is not an absolute path on this
+  machine: dsh refuses a session header with a relative cwd (give --cwd)`). A session with no folder
+  at all is written under `sessions\_no-cwd\`.
+- **`--dest-id`** takes `session-<uuid>`, or a bare UUID, which is used as it is, without
+  `session-`. Anything else is refused (exit 1, `invalid destination session ID`). An id that
+  already has a log in that project folder stops the write (exit 4, `destination already exists`);
+  the same id under another project folder is not checked.
+- **Refused toward dsh**, before anything is written: `--dest-agent` and `--metadata-file` (exit 1);
+  `--dest-path` (exit 2: dsh finds a session by its id and its project folder) and
+  `--compaction native` (exit 2).
+- **Shell calls.** A shell call is translated only when it is in the dialect of the one shell dsh
+  runs here, and only when it has a description (dsh's shell tool requires one). `--dest-shell` can
+  only narrow that: `none`, or the other dialect, keeps every shell call as text
+  ([Tool calls and reasoning](../what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)).
+- **Resume.** dsh adopts a stored session only in the folder it was recorded in, and appends the
+  task and its answer to the log.
+- **Verified.** On 0.2.2-rc.1 a session was read, written and resumed live on 2026-11-12: dsh found
   the written log by id and folder, read it without a format or checksum error, and answered
-  ([record](../../verification/2026-11-12-dsh-writer-live.md)). On 0.2.2-rc.5 every other harness's
-  fixture was hopped in and resumed by `dsh --profile headless --session-id` against a local mock, and
-  dsh's fixture was hopped out to the other harnesses, all passing
+  ([record](../../verification/2026-11-12-dsh-writer-live.md)). On 0.2.2-rc.5 the fixtures of Claude
+  Code, Codex, OpenCode, Pi and Hermes were hopped in and resumed by
+  `dsh --profile headless --session-id` against a local mock, and dsh's fixture was hopped out to
+  those five, all passing
   ([live runner](../../verification/2026-11-28-live-runner.md)). `ask` was checked live on
-  0.2.2-rc.5 ([record](../../verification/ask-and-models-live.md)).
+  0.2.2-rc.5, against a mock provider ([record](../../verification/ask-and-models-live.md)).
 
 ## DeepSeek Harness on the other pages
 
 The rules shared by every harness stay on their topic pages. What they say about dsh:
 
-- **Listing.** `timestamp` is the log file's last write; a fork has `parent` and `kind: fork` when
-  its header names its parent ([The list output](../finding-sessions.md#the-list-output)).
-- **Subagent sessions.** `--children` adds the logs whose header has `origin: "subagent"`; a child's
-  `id` is the log's id and its `parent` the header's `parentSession`
-  ([Subagent sessions](../finding-sessions.md#subagent-sessions)).
+- **Listing.** `timestamp` is the log file's last write; what an `unreadable` dsh row means
+  ([The list output](../finding-sessions.md#the-list-output)).
+- **Subagent sessions.** A child's `id` is the log's id and its `parent` the header's
+  `parentSession` ([Subagent sessions](../finding-sessions.md#subagent-sessions)).
 - **Large sessions.** `overview` lists the store and picks the row; `dump --clip` and
   `dump --stream` work, but read the session whole first
   ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
 - **Compaction.** A dsh `compaction/summary` is the source's compaction, so `portable` works when the
-  session compacted ([`portable`](../what-travels.md#portable-reuse-the-sources-compaction)); `native`
-  toward dsh is refused ([`native`](../what-travels.md#native-keep-everything-add-a-native-boundary));
+  session compacted ([`portable`](../what-travels.md#portable-reuse-the-sources-compaction)).
   `summary` from a dsh session is refused with its reason, because `dsh --session-id` appends the
   question to the log: use `portable` or `native`
   ([`summary`](../what-travels.md#summary-the-sources-own-model-writes-one)).
-- **Branches and forks.** `--all-branches` is refused for a dsh source (exit 2); written into dsh,
-  every branch is left out, and a fork is not linked to its origin's copy: the manifest names the
-  origin ([rewound or branched](../what-travels.md#a-session-that-was-rewound-or-branched)).
+- **Branches.** `--all-branches` is refused for a dsh source (exit 2); written into dsh, every branch
+  is left out, and a fork's origin is named in the manifest
+  ([rewound or branched](../what-travels.md#a-session-that-was-rewound-or-branched)).
+- **Interrupted turns.** The sign is an assistant message with `interrupted: true`, or a `turn/end`
+  event whose reason is `aborted` or `interrupted`
+  ([A session with interrupted turns](../what-travels.md#a-session-with-interrupted-turns)).
 - **Children written into dsh** are logs of their own, with no link
   ([Carry the subagent sessions](../what-travels.md#carry-the-subagent-sessions)).
-- **Shell calls.** Toward dsh a shell call is translated only when it is in the dialect dsh runs: the
-  one `--dest-shell` names, else `pwsh` on Windows and `bash` elsewhere
-  ([Tool calls and reasoning](../what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)).
 - **Reasoning.** dsh speaks whatever provider it is configured with, so its protocol is unknown, and
-  its log has no place for a signature or an encrypted payload
+  naming one with `--dest-protocol` keeps nothing
   ([Tool calls and reasoning](../what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)).
-- **Reserved id and file.** `--dest-id` is `session-<uuid>` or a UUID; `--dest-path` is refused: dsh
-  finds a session by its id and its project folder
+- **Reserved id and file.** `--dest-id` and `--dest-path` for every destination
   ([Host and automation options](../automation.md#host-and-automation-options)).
-- **Ask and models.** `--model` and `--provider` go together, in a patch of the run's own
-  (`agent-default-model`), applied after the profile; one without the other is refused. `--session`
-  is `--session-id`, and dsh refuses a session recorded in another folder: run it with the session's
-  `--cwd`. `--effort`, `--ephemeral` (every run is kept) and `--no-tools` (choose a permission preset
-  with `-- --permission-mode <preset>`) are refused; so is `models`. The model patch lives in the
-  run's folder under `mukade-data/tmp/ask-*/`, removed when the run ends
-  ([`mukade ask`](../ask-and-models.md#mukade-ask), [`mukade models`](../ask-and-models.md#mukade-models),
+- **Ask.** `--model` and `--provider` go together, in a patch of the run's own
+  (`agent-default-model`), applied after the profile; one without the other is refused (exit 2).
+  `--session` is `--session-id`, and dsh refuses a session recorded in another folder: run it with
+  the session's `--cwd`. `--effort`, `--ephemeral` (every run is kept) and `--no-tools` (choose a
+  permission preset with `-- --permission-mode <preset>`) are refused (exit 2). The model patch lives
+  in the run's folder under `mukade-data/tmp/ask-*/`, removed when the run ends
+  ([`mukade ask`](../ask-and-models.md#mukade-ask),
   [Where its files go](../configuration.md#where-its-files-go)).
-- **Chat.** dsh only runs shell commands: it takes part with `mukade chat join`, `send` and `wait`
-  ([Local chat](../chat.md)).
-- **Handoff.** dsh cannot be started with a first prompt yet
+- **Chat by hand.** `mukade chat join`, `send` and `wait`
+  ([By hand](../chat.md#by-hand-the-operations-as-commands)).
+- **Handoff.** The destinations that can be started with a first prompt
   ([`mukade handoff`](../work-and-handoff.md#mukade-handoff)).
 - **Stores and executables.** `DSH_HOME`, `--dsh-exe`, `MUKADE_DSH_EXE`
   ([Stores and executables](../configuration.md#stores-and-executables)).
@@ -135,7 +144,7 @@ From the [technical page's open points](../../harnesses/deepseek-harness.md#open
   the model calls a tool on the converted history was not run.
 - **A store without compression [U].** The plain `.jsonl` writer is covered by tests, not live.
 - **A hop out of a real dsh session [U].** Covered by tests over a real log; the live runner hopped
-  the fixture out, not a session of a real store into each destination.
+  the repository's fixture out, not a session of a real store into each destination.
 - **Format drift inside version 4.** New event types and optional fields land without a version
   change. Mukade refuses only an unknown event type not marked `ignorable`, and keeps unknown fields
   in the raw record; a new such type refuses sessions until mukade knows it.
@@ -143,6 +152,8 @@ From the [technical page's open points](../../harnesses/deepseek-harness.md#open
 - **Platform paths [U].** The macOS and Linux launcher paths and `~/.dsh` were not observed.
 - **Headless compaction [U].** Whether dsh can compact a session without its browser UI is not
   established.
+- **A bare UUID as `--dest-id`.** dsh names its subagent logs that way; a written session under
+  such an id has not been resumed by dsh.
 
 ## See also
 

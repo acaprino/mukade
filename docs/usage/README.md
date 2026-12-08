@@ -1,8 +1,8 @@
 # Using mukade
 
 Mukade moves a coding-agent session from one harness to another, and the destination continues it
-**as one of its own sessions**. This guide runs `mukade` from a shell: start here, pick your task,
-and follow the link to the page that explains it.
+**as one of its own sessions**. This guide shows how to run `mukade` from a shell: start here, pick
+your task, and follow the link to the page that explains it.
 
 Mukade reads sessions of nine harnesses: Claude Code, Codex CLI, OpenCode, Pi, Hermes Agent,
 DeepSeek Harness, Antigravity CLI, and (as sources only) Antigravity IDE and VS Code Copilot. It
@@ -80,10 +80,11 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'   # 
 
 | I want to… | Run |
 |---|---|
-| start harness instances already in a shared room, so they can talk to each other | [`mukade chat launch <harness> --room <name>`](chat.md) |
-| give every session of a harness the chat tools | [`mukade chat connect <harness>`](chat.md) |
+| start harness instances already in a shared room, so they can talk to each other | [`mukade chat launch <harness> --room <name>`](chat.md#launch-start-an-instance-in-the-room) |
+| give every session of a harness the chat tools | [`mukade chat connect <harness>`](chat.md#connect-the-chat-tools-in-every-session) |
+| take part in a room from a harness that only runs shell commands (Hermes Agent, DeepSeek Harness), or from a script | [`mukade chat join`, `send`, `wait`](chat.md#by-hand-the-operations-as-commands) |
 | run a room for a person from my own program | [the host](chat.md#the-host) |
-| put a model reached over an API in a room, as a member with no tools | [`mukade chat remote <endpoint> --room <name>`](chat-remote.md) |
+| put a model reached over an API in a room, as a member with no tools | [`mukade chat remote <endpoint> --room <name>`](chat-remote.md#put-a-model-in-a-room) |
 
 **Set up and automate**
 
@@ -92,7 +93,8 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'   # 
 | use a store or a harness kept in a folder of its own | [`--root`, `--dest-root`, `--<harness>-exe`](configuration.md#stores-and-executables) |
 | know which files mukade writes, and where | [Where its files go](configuration.md#where-its-files-go) |
 | drive mukade from a program, request by request | [`mukade serve`](automation.md#mukade-serve) |
-| embed it in a Rust program | [the library and the host options](automation.md#host-and-automation-options) |
+| control from a script where a hop lands: a reserved session ID, a source that must not have changed | [`--dest-id`, `--expect-sha256`](automation.md#host-and-automation-options) |
+| embed it in a Rust program | [the library](automation.md#using-mukade-as-a-library) |
 
 ## The pages
 
@@ -118,17 +120,17 @@ Every harness has a page for the person who uses it: its store, its executable, 
 how to resume it, and examples. Every harness is a source: `list`, `overview`, `dump` and a hop
 out of it work for all nine, and `work` and `handoff` for any session that records its folder.
 
-| harness | CLI name | source | destination | also |
-|---|---|---|---|---|
-| [Claude Code](harnesses/claude-code.md) | `claude_code` | yes | yes | chat `launch` and `connect`; `ask`; `models` (from mukade's catalog); `handoff` into it |
-| [Codex CLI](harnesses/codex.md) | `codex` | yes | yes | chat `launch`, `connect` and `trust`; `ask`; `models`; `handoff` into it |
-| [OpenCode](harnesses/opencode.md) | `opencode` | yes | yes, through its own import | chat `launch` and `connect`; `ask`; `models` |
-| [Pi](harnesses/pi.md) | `pi` | yes | yes | chat `launch` and `connect`; `ask`; `models` |
-| [Hermes Agent](harnesses/hermes-agent.md) | `hermes` | yes | yes, through `hermes sessions import`; tools as text | chat by hand; `ask` |
-| [DeepSeek Harness](harnesses/deepseek-harness.md) | `deepseek_harness` | yes | yes | chat by hand; `ask` |
-| [Antigravity CLI](harnesses/antigravity.md) | `antigravity` | yes | yes; tools as text | chat `launch` and `connect`; `ask`; `handoff` into it |
-| [Antigravity IDE](harnesses/antigravity-ide.md) | `antigravity_ide` | yes | no: a source only | |
-| [VS Code Copilot](harnesses/vscode-copilot.md) | `vscode_copilot` | yes | no: a source only | |
+| harness | CLI name | destination | also |
+|---|---|---|---|
+| [Claude Code](harnesses/claude-code.md) | `claude_code` | yes | chat `launch` and `connect`; `ask`; `models` (from mukade's catalog); `handoff` into it |
+| [Codex CLI](harnesses/codex.md) | `codex` | yes | chat `launch`, `connect` and `trust`; `ask`; `models`; `handoff` into it |
+| [OpenCode](harnesses/opencode.md) | `opencode` | yes, through `opencode session import` | chat `launch` and `connect`; `ask`; `models` |
+| [Pi](harnesses/pi.md) | `pi` | yes | chat `launch` and `connect`; `ask`; `models` |
+| [Hermes Agent](harnesses/hermes-agent.md) | `hermes` | yes, through `hermes sessions import`; tools as text | chat by hand; `ask` |
+| [DeepSeek Harness](harnesses/deepseek-harness.md) | `deepseek_harness` | yes | chat by hand; `ask` |
+| [Antigravity CLI](harnesses/antigravity.md) | `antigravity` | yes; tools as text | chat `launch` and `connect`; `ask`; `handoff` into it |
+| [Antigravity IDE](harnesses/antigravity-ide.md) | `antigravity_ide` | no: a source only | |
+| [VS Code Copilot](harnesses/vscode-copilot.md) | `vscode_copilot` | no: a source only | |
 
 The comparison tables of all harnesses (store variables, destination flags, how each destination is
 written) are on [Harnesses](harnesses/README.md).

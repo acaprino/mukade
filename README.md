@@ -34,7 +34,7 @@ Start a task in Claude Code, then pick it up in Pi, Codex, or another supported 
 
 **Windows x64: download.** Take `Mukade-<version>-windows-x64.zip` from [Releases](https://github.com/acaprino/mukade/releases) and
 extract it to a plain local folder, for example `C:\tools\mukade`. Not into a git checkout or a
-OneDrive folder (on Windows 11 often the Desktop and Documents): [chat refuses those](docs/usage.md#local-chat-between-harness-instances).
+OneDrive folder (on Windows 11 often the Desktop and Documents): [chat refuses those](docs/usage/chat.md).
 
 | file | what it is |
 | --- | --- |
@@ -63,7 +63,7 @@ mukade hop claude_code SESSION_ID pi --root "/path/to/.claude" --dest-root "/pat
 
 Run the receipt's `resume` command from the project folder. Pass `--cwd` when the destination uses a different checkout. With the default compaction settings, the hop converts the selected history locally. The destination harness uses its own model and credentials when you resume.
 
-[Full usage guide](docs/usage.md) · [Store configuration](docs/usage.md#7-stores-and-executables) · [Reading the receipt](docs/usage.md#4-reading-the-receipt-and-the-manifest)
+[Full usage guide](docs/usage/README.md) · [Store configuration](docs/usage/configuration.md#stores-and-executables) · [Reading the receipt](docs/usage/moving-sessions.md#reading-the-receipt-and-the-manifest)
 
 ## Supported harnesses
 
@@ -79,7 +79,7 @@ All seven adapters can list and export sessions, and can act as both the source 
 | <img src="docs/assets/branding/harnesses/deepseek.svg" width="24" alt=""> **[DeepSeek Harness](docs/harnesses/deepseek-harness.md)** | `deepseek_harness` | Read and write · native `dsh` session logs | CLI |
 | **[Antigravity CLI](docs/harnesses/antigravity.md)** | `antigravity` | Read and write · tool history travels as text in both directions | CLI · MCP setup · launch hooks in the project (seen live with agy 1.5.20) |
 
-Every pair of the six, at the versions out on 2026-11-28 (Claude Code 2.1.332, Codex 0.172.0, OpenCode 2.4.2, Pi 1.7.0, Hermes 0.23.5, DeepSeek Harness 0.2.2-rc.5), was hopped, read back and opened by the destination itself, each in a store of its own and without a model: [live tests](docs/live-tests.md) · [record](docs/verification/2026-11-28-live-runner.md). Hermes import and readback were [verified on v0.23.1](docs/verification/2026-11-12-hermes-writer-live.md). A DeepSeek session was imported and resumed with [`dsh` 0.2.2-rc.1](docs/verification/2026-11-12-dsh-writer-live.md). Source-model summaries and destination-native compaction are available for Claude Code, Codex, OpenCode, and Pi. The Codex summary path was tested against a mock provider. [Compaction options](docs/usage.md#5-choose-what-travels) · [Summary verification](docs/verification/source-model-summary-live.md)
+Every pair of the six, at the versions out on 2026-11-28 (Claude Code 2.1.332, Codex 0.172.0, OpenCode 2.4.2, Pi 1.7.0, Hermes 0.23.5, DeepSeek Harness 0.2.2-rc.5), was hopped, read back and opened by the destination itself, each in a store of its own and without a model: [live tests](docs/live-tests.md) · [record](docs/verification/2026-11-28-live-runner.md). Hermes import and readback were [verified on v0.23.1](docs/verification/2026-11-12-hermes-writer-live.md). A DeepSeek session was imported and resumed with [`dsh` 0.2.2-rc.1](docs/verification/2026-11-12-dsh-writer-live.md). Source-model summaries and destination-native compaction are available for Claude Code, Codex, OpenCode, and Pi. The Codex summary path was tested against a mock provider. [Compaction options](docs/usage/what-travels.md) · [Summary verification](docs/verification/source-model-summary-live.md)
 
 ## What travels with a session
 
@@ -87,7 +87,7 @@ Mukade reads the transcript in the source harness's native order, converts messa
 
 Use `--children` to include supported subagent sessions, `--interrupted drop` to leave out unfinished work, or `--compaction portable` to carry an existing summary and its remaining turns. The manifest records conversions, omissions, and the fingerprint of the source.
 
-[History and compaction](docs/usage.md#5-choose-what-travels) · [Tool conversion tables](docs/tool-conversion-tables.md) · [Interchange specification](docs/session-interchange-spec.md)
+[History and compaction](docs/usage/what-travels.md) · [Tool conversion tables](docs/tool-conversion-tables.md) · [Interchange specification](docs/session-interchange-spec.md)
 
 ## Ask a harness from a script
 
@@ -100,11 +100,11 @@ mukade ask pi --model anthropic/claude-haiku-5.5 --provider openrouter "Summariz
 echo "Review the last commit" | mukade ask codex --effort high --ephemeral --json
 ```
 
-The prompt reaches the harness on stdin, intact. `--json` prints the answer with its session ID (continue it with `--session`), the model the harness reports, the tokens and cost it counted. `--ephemeral` keeps nothing in the harness's store; an option a harness cannot honour is refused, never dropped; stopping Mukade stops the harness and what it started. Claude Code, Codex, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI can be asked; the model lists come from Codex, OpenCode and Pi themselves, and Claude Code's documented aliases from Mukade's catalog. [`mukade ask`](docs/usage.md#mukade-ask) · [`mukade models`](docs/usage.md#mukade-models) · [Live record](docs/verification/ask-and-models-live.md)
+The prompt reaches the harness on stdin, intact. `--json` prints the answer with its session ID (continue it with `--session`), the model the harness reports, the tokens and cost it counted. `--ephemeral` keeps nothing in the harness's store; an option a harness cannot honour is refused, never dropped; stopping Mukade stops the harness and what it started. Claude Code, Codex, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI can be asked; the model lists come from Codex, OpenCode and Pi themselves, and Claude Code's documented aliases from Mukade's catalog. [`mukade ask`](docs/usage/ask-and-models.md#mukade-ask) · [`mukade models`](docs/usage/ask-and-models.md#mukade-models) · [Live record](docs/verification/ask-and-models-live.md)
 
 ## Desktop app
 
-`mukade-ui.exe` browses every installation's sessions and reads them, then hops, exports, imports or resumes them in a terminal, and runs the chat rooms: who wrote to whom, writing as you, launching agents. Use `--scan <directory>` to discover additional installations. Everything the window does is a request to the `mukade.exe` beside it ([`mukade serve`](docs/usage.md#mukade-serve)): the command line is the one implementation, and the window is a client of it. [Desktop guide](docs/desktop.md)
+`mukade-ui.exe` browses every installation's sessions and reads them, then hops, exports, imports or resumes them in a terminal, and runs the chat rooms: who wrote to whom, writing as you, launching agents. Use `--scan <directory>` to discover additional installations. Everything the window does is a request to the `mukade.exe` beside it ([`mukade serve`](docs/usage/automation.md#mukade-serve)): the command line is the one implementation, and the window is a client of it. [Desktop guide](docs/desktop.md)
 
 ## Local MCP chat
 
@@ -116,9 +116,9 @@ mukade chat open --name design
 mukade chat tools
 ```
 
-A member may also be remote: `mukade chat remote <endpoint> --room <name>` puts a model reached over an API (OpenAI, Anthropic, OpenRouter, a local OpenAI-compatible server) in the room, with no tools, a reply limit and its key read from an environment variable ([remote members](docs/usage.md#remote-members)).
+A member may also be remote: `mukade chat remote <endpoint> --room <name>` puts a model reached over an API (OpenAI, Anthropic, OpenRouter, a local OpenAI-compatible server) in the room, with no tools, a reply limit and its key read from an environment variable ([remote members](docs/usage/chat-remote.md)).
 
-Use `mukade chat launch <harness> --room <name>` to start Claude Code, Codex, OpenCode, Pi or Antigravity CLI already in a room (for agy, hooks are added to the project's `.agents/hooks.json`), or `mukade chat connect <harness> --dry-run` to preview a permanent MCP setup. Launched Claude Code, Codex, OpenCode and Pi instances have exchanged messages through the server in live tests. Built from source? Chat refuses a data folder inside the clone: copy `release/` out of it, or set `MUKADE_DATA_DIR` first ([why](docs/usage.md#local-chat-between-harness-instances)). [Connection instructions](docs/usage.md#local-chat-between-harness-instances) · [Live test record](docs/verification/2026-11-12-chat-live.md)
+Use `mukade chat launch <harness> --room <name>` to start Claude Code, Codex, OpenCode, Pi or Antigravity CLI already in a room (for agy, hooks are added to the project's `.agents/hooks.json`), or `mukade chat connect <harness> --dry-run` to preview a permanent MCP setup. Launched Claude Code, Codex, OpenCode and Pi instances have exchanged messages through the server in live tests. Built from source? Chat refuses a data folder inside the clone: copy `release/` out of it, or set `MUKADE_DATA_DIR` first ([why](docs/usage/chat.md)). [Connection instructions](docs/usage/chat.md) · [Live test record](docs/verification/2026-11-12-chat-live.md)
 
 ## Rust library
 
@@ -145,7 +145,7 @@ fn main() -> Result<(), mukade::HopError> {
 }
 ```
 
-The example reads the source and destination store paths from the harnesses' environment variables. The crate also exposes `export`, `import`, and `hop_into` for hosts that manage their own stores. [Host options](docs/usage.md#6-host-and-automation-options) · [Rust API specification](docs/session-interchange-spec.md#12-rust-surface)
+The example reads the source and destination store paths from the harnesses' environment variables. The crate also exposes `export`, `import`, and `hop_into` for hosts that manage their own stores. [Host options](docs/usage/automation.md#host-and-automation-options) · [Rust API specification](docs/session-interchange-spec.md#12-rust-surface)
 
 ### Asking a harness
 

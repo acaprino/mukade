@@ -1,8 +1,8 @@
 # Stores, executables and files
 
-Read this page when a harness or its store is not where mukade looks: a store in a folder of its
-own, a portable installation, a harness that is not on `PATH`. It also lists every file mukade
-writes, and where.
+Read this page to tell mukade where each harness keeps its sessions and where its program is: a
+standard installation, a store in a folder of its own, a portable installation, a harness that is
+not on `PATH`. It also lists every file mukade writes, and where.
 
 ## Examples
 
@@ -43,7 +43,7 @@ mukade list opencode --root "${XDG_DATA_HOME:-$HOME/.local/share}/opencode"
 
 ## Stores and executables
 
-Every harness has a variable that names its store and a flag and a variable that name its
+Every harness has a variable that names its store, and a flag and a variable that name its
 executable:
 
 | Harness | CLI name | Store/config variable | Executable flag | Executable environment variable |
@@ -58,12 +58,21 @@ executable:
 | [Antigravity IDE](harnesses/antigravity-ide.md) | `antigravity_ide` | `MUKADE_AGY_IDE_HOME`, mukade's own (the folder holding `conversations/`; the IDE has no variable) | `--antigravity-ide-exe` | `MUKADE_AGY_IDE_EXE` |
 | [VS Code Copilot](harnesses/vscode-copilot.md) | `vscode_copilot` | `MUKADE_VSCODE_COPILOT_HOME`, mukade's own (VS Code's `User` folder, holding `workspaceStorage/` and `globalStorage/`) | `--vscode-exe` | `MUKADE_VSCODE_EXE` |
 
-Antigravity IDE and VS Code Copilot are sources only, and cannot be asked: their executable is
-only resolved, and asked its version by `mukade harnesses`.
+Antigravity IDE and VS Code Copilot are sources only, and cannot be asked: their executable is only
+resolved, and asked its version by `mukade harnesses`.
 
-Where a standard installation keeps its store, from
-[`catalog/harnesses.json`](../../catalog/harnesses.json): `mukade harnesses` shows these as
-`default`, and they are what to set the variable to for a standard installation.
+### Stores
+
+**Name every store.** Claude Code, Codex, Pi, Hermes, DeepSeek Harness, Antigravity CLI,
+Antigravity IDE and VS Code Copilot require an explicit root, even for standard installations (an
+empty variable is no root). Without one the command is refused and names the variable, for example
+`CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`.
+
+For a standard installation, set the variable to the location its harness uses, from
+[`catalog/harnesses.json`](../../catalog/harnesses.json). `mukade harnesses` looks there when the
+variable is not set, and shows the store as `default`. The commands that read or write sessions do
+not; only the OpenCode processes mukade starts fall back to OpenCode's own configured store (next
+point).
 
 | Harness | Windows | macOS and Linux |
 |---|---|---|
@@ -77,18 +86,14 @@ Where a standard installation keeps its store, from
 | Antigravity IDE | `%USERPROFILE%\.gemini\antigravity` | `~/.gemini/antigravity` |
 | VS Code Copilot | `%APPDATA%\Code\User` | macOS `~/Library/Application Support/Code/User`; Linux `~/.config/Code/User` (`$XDG_CONFIG_HOME/Code/User`) |
 
-### Stores
-
-- **Name every store.** Claude Code, Codex, Pi, Hermes, DeepSeek Harness, Antigravity CLI,
-  Antigravity IDE and VS Code Copilot require an explicit root, even for standard installations (an
-  empty variable is no root): the standard locations above are not assumed. Hermes's own home is
-  `%LOCALAPPDATA%\hermes` (Windows) or `~/.hermes`; dsh's is `~/.dsh`.
-- **OpenCode.** `list opencode` needs an explicit `OPENCODE_DB` or `--root`; without one it refuses
-  with `OPENCODE_DB is not set: no OpenCode store to list`. The OpenCode processes mukade starts
+- **OpenCode.** `list`, `overview`, `work` and `handoff` need an explicit `OPENCODE_DB` or `--root`;
+  without one they refuse with `OPENCODE_DB is not set: no OpenCode store to list` (`list` exit 1,
+  the others exit 2). The OpenCode processes mukade starts
   (`session export`, the import, a resume) get `OPENCODE_DB` when it is set, and otherwise run with
   the variable removed, against OpenCode's own configured store: supply the database and the
   environment when isolation matters.
-- **`--root`** changes the selected harness's store for `list`, `dump` or `write`. For `hop` it
+- **`--root`** changes the selected harness's store for `list`, `overview`, `work`, `handoff`,
+  `dump` or `write`. For `hop` it
   applies to the **source**, also when both ends use the same harness; the destination is its
   variable, or [`--dest-root`](#--dest-root-a-hop-into-a-named-installation).
 - For OpenCode, an existing directory passed as `--root` means its `opencode.db`; a file path is
@@ -108,7 +113,8 @@ Where a standard installation keeps its store, from
   be empty.
 - **Without a harness name**, `--root` infers it from the directory's own layout when exactly one
   harness is recognized, or from the only installation below it
-  ([`mukade detect`](finding-sessions.md#mukade-detect) shows the evidence).
+  ([`mukade detect`](finding-sessions.md#mukade-detect) shows the evidence). When it recognizes
+  none, it is refused (exit 1): `no harness store recognized in <dir>: state the harness explicitly`.
 
 ### Executables
 
@@ -116,8 +122,8 @@ Where a standard installation keeps its store, from
 2. Resolution order: the `--<harness>-exe` flag, then `MUKADE_*_EXE`, then `PATH` (`.cmd` launchers
    included), then the platform locations in [`catalog/harnesses.json`](../../catalog/harnesses.json),
    then the bare command name. [`mukade harnesses`](finding-sessions.md#mukade-harnesses) shows which
-   one it resolves, and from where (it takes no `--<harness>-exe` flag: it shows what the variable,
-   `PATH` or the catalog gives).
+   one it resolves, and from where. It takes no `--<harness>-exe` flag (exit 1:
+   `harnesses takes no options but --json`): it shows what the variable, `PATH` or the catalog gives.
 3. An explicitly configured executable is also put into the returned resume command.
 4. OpenCode as the **source**: its export reader uses `MUKADE_OPENCODE_EXE` or the default
    resolution, not the `--opencode-exe` flag. The flag applies to OpenCode as a destination.
@@ -125,9 +131,8 @@ Where a standard installation keeps its store, from
 ### `--dest-root`: a hop into a named installation
 
 The installation's executable, the one [`scan`](finding-sessions.md#mukade-scan) reports beside the
-store, writes the session and appears in the resume command. An explicit `--<harness>-exe` still
-wins over it; the installation's executable wins over `MUKADE_*_EXE` and `PATH`. Into a portable
-JanuraCode:
+store, writes the session and appears in the resume command. It wins over `MUKADE_*_EXE` and
+`PATH`; only an explicit `--<harness>-exe` wins over it. Into a portable JanuraCode:
 
 ```powershell
 mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --dest-root 'D:\Apps\JanuraCode' --cwd 'C:\work\my-project'
@@ -152,10 +157,11 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --dest-root 'D:\Apps\Janu
 - A resume command you run later by hand does not inherit that: set the destination's variable in
   that shell first (for OpenCode also `XDG_*` and `OPENCODE_CONFIG` where needed: a database path
   alone does not isolate completely).
-- Refused before anything is written (exit 2): a resume prompt that starts with `-` (every harness
-  CLI would read it as an option: `a resume prompt that starts with '-' would be read as an option
-  by the destination`), and one with line breaks when the destination's executable is a `.cmd`
-  launcher, which cannot take them.
+- Refused before anything is written (exit 2):
+  - a resume prompt that starts with `-`, which every harness CLI would read as an option
+    (`a resume prompt that starts with '-' would be read as an option by the destination`);
+  - one with line breaks when the destination's executable is a `.cmd` launcher, which cannot take
+    them.
 
 ### Deadlines
 
@@ -173,7 +179,7 @@ on Windows with `taskkill /T`, elsewhere by a walk of the process tree (`src/exe
 On first start mukade copies the editable intent prompts to `intent-prompts` beside the executable
 (an existing file is never replaced). Its other files go to `mukade-data` beside the executable,
 made the first time something is written to it. `MUKADE_DATA_DIR` can select a different
-**absolute** data folder for a host; an invalid override (a relative path) is refused (exit 1,
+**absolute** data folder for a host. An invalid override (empty or relative) is refused (exit 1,
 `MUKADE_DATA_DIR must be absolute`) rather than redirected.
 
 | file | what for |
@@ -185,22 +191,27 @@ made the first time something is written to it. `MUKADE_DATA_DIR` can select a d
 | `mukade-data/cache/claude-list-3-<hash>.json` | what `list claude_code` read from each session file (ID, title, cwd, time), keyed by path, size and modification time, so only changed files are read next time; one per Claude Code `projects/` folder, rewritten whole; a file modified in the last 2 seconds is never kept in it. `list claude_code --children` keeps the same for the subagent transcripts (`claude-subagents-3-<hash>.json`) and their `meta.json` files (`claude-subagent-meta-1-<hash>.json`); `list deepseek_harness` keeps its own (`dsh-list-<hash>.json`) |
 | `mukade-data/registry/<harness>/source-<hash>.json` | the [hop registry](moving-sessions.md#the-hop-registry): each session written from that source session, where, and a fingerprint and the record ids of each block; at most 32 per source session; a `.lock` file of the same name beside it; `MUKADE_REGISTRY=off` keeps nothing |
 | `mukade-data/tmp/mukade-import-*.json` | the document `opencode session import` needs as a file; private, and removed when the import ends, even when it fails |
+| `mukade-data/tmp/mukade-hermes-*.jsonl` | the session `hermes sessions import` reads, as a file; private, and removed when the import ends, even when it fails |
 | `mukade-data/tmp/summary-*/` | one folder per `--compaction summary` run: the file Codex writes its summary to, the session Pi forks; removed when the run ends, even when it fails |
 | `mukade-data/tmp/ask-*/` | one folder per [`mukade ask`](ask-and-models.md#mukade-ask): the file Codex writes its answer to, DeepSeek Harness's model patch, the session Pi forks for an ephemeral continuation; removed when the run ends, even when it fails |
 | `.mukade-*.tmp` | beside the session being written, in the destination's store: the session as it is written, renamed into place when complete |
 | `mukade-data/bus/` | the [local chat](chat.md#the-data-folder): its rooms and messages, the service's credential and `host-credential`, the launch adapters' state (`adapters`) and the backups `chat connect` keeps of the files it changes (`backups`) |
 | `mukade-data/endpoints.json` | the [endpoint profiles](chat-remote.md#endpoint-profiles) of `mukade chat endpoints add`: protocol, base URL, model, the *name* of the key's variable, window and output limit; private, written whole. No key |
 | `mukade-data/manifests/<harness>-<id>.json` | the manifest of each hop the [desktop app](../desktop.md) makes through [`mukade serve`](automation.md#mukade-serve) |
+| `mukade-data/exports/<harness>-<id>.json` | a session's interchange document, when the desktop app exports one through `mukade serve` without naming a file |
 | `mukade-data/sandboxes.json`, `mukade-data/sandboxes/<harness>-<name>/` | the harnesses the [desktop app](../desktop.md) installed with npm into a sandbox: the record, and each sandbox's package (`app`), store (`home`) and launcher |
 
 - Nothing of mukade's own is written to the user profile, the application-data folders, the
-  Windows registry or the system's temporary folder.
-- A temporary file, summary or ask folder a **killed** run left behind is removed by a later run
-  once it is an hour old and its process is gone.
+  Windows registry or the system's temporary folder, with one exception: on macOS, the desktop
+  app's resume in a terminal writes the script Terminal runs (`mukade-resume-<process>-<time>.command`)
+  to the system's temporary folder, and leaves it there.
+- A temporary file a **killed** run left behind is removed by a later run once it is an hour old; a
+  summary or ask folder, once it is an hour old and its process is gone.
 - Yours stay yours: the sessions written into the harnesses' stores, what `--output` and
   `--manifest` ask for, and the harness configuration that [chat](chat.md#ways-into-a-room) changes
-  when you ask it to: `chat connect` and `chat trust` edit a harness's own configuration file, and
-  `chat launch antigravity` adds a `mukade` entry to the project's `.agents/hooks.json`.
+  when you ask it to: `chat connect` edits a harness's own configuration file, `chat trust codex`
+  has Codex record its trust in its own `config.toml`, and `chat launch antigravity` adds a
+  `mukade` entry to the project's `.agents/hooks.json`.
 - To remove mukade, delete its folder. Harnesses are separate ([Stores and executables](#stores-and-executables)).
 
 ### When the data folder cannot be written
@@ -208,8 +219,9 @@ made the first time something is written to it. `MUKADE_DATA_DIR` can select a d
 mukade looks for no other place:
 
 - the cache is not kept: every hop asks the harness (slower, but it works);
-- a hop to OpenCode stops with an error that names the folder, before anything is written
-  (`mukade could not create its temporary directory …`, exit 4);
+- a hop to OpenCode or Hermes, a `--compaction summary` and a `mukade ask` stop with an error that
+  names the folder, before anything is written (`mukade could not create its temporary directory …`,
+  exit 4);
 - the hop registry is not updated: a warning on stderr and `manifest.registry.error`, never a failed
   hop.
 
@@ -237,13 +249,11 @@ home and application-data folders) stays empty ([`tests/portable.rs`](../../test
 
 ## Mukade's own variables
 
-The harnesses' store variables are in [the table above](#stores-and-executables). These are
-mukade's own:
+The `MUKADE_*_EXE` variables, and the store variables mukade keeps for Antigravity CLI, Antigravity
+IDE and VS Code Copilot, are in [the table above](#stores-and-executables). The others:
 
 | variable | what it does | where it is explained |
 |---|---|---|
-| `MUKADE_CLAUDE_EXE`, `MUKADE_CODEX_EXE`, `MUKADE_OPENCODE_EXE`, `MUKADE_PI_EXE`, `MUKADE_HERMES_EXE`, `MUKADE_DSH_EXE`, `MUKADE_AGY_EXE`, `MUKADE_AGY_IDE_EXE`, `MUKADE_VSCODE_EXE` | the executable of a harness, when the flag does not name one | [Executables](#executables) |
-| `MUKADE_AGY_HOME`, `MUKADE_AGY_IDE_HOME`, `MUKADE_VSCODE_COPILOT_HOME` | the store of a harness that has no variable of its own | [Stores and executables](#stores-and-executables) |
 | `MUKADE_DATA_DIR` | an absolute folder for every file mukade keeps, instead of `mukade-data` beside the executable | [Where its files go](#where-its-files-go), [chat's data folder](chat.md#the-data-folder) |
 | `MUKADE_INTENT_DIR` | an absolute folder for the summary prompts, instead of `intent-prompts` beside the executable | [Choose what the summary emphasizes](what-travels.md#choose-what-the-summary-emphasizes) |
 | `MUKADE_REGISTRY` | `off` (or `0`, `false`) keeps no hop registry | [The hop registry](moving-sessions.md#the-hop-registry) |

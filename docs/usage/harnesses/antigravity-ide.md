@@ -19,8 +19,7 @@ the [technical page](../../harnesses/antigravity-ide.md).
 | Archived | never: the IDE records no archived flag |
 | Subagents, forks | `list --children` adds the subagent conversations; a fork is listed as `kind: fork`, its origin named |
 | Resume | none: open the conversation in Antigravity IDE (the desktop app says so) |
-| Summary by its own model | refused (exit 2): the IDE has no headless run |
-| Chat | refused: no `launch` adapter, no `connect` file, `trust` refused (exit 2) |
+| Chat | refused: `chat launch antigravity_ide` and `chat trust antigravity_ide` (exit 2, `antigravity_ide has no chat adapter yet`), and `chat connect antigravity_ide` (exit 2): there is no adapter and no MCP file mukade writes |
 | Ask, models | refused (exit 2): no headless run, no command that lists its models |
 | Handoff | not a destination (exit 2). As a source it works: `work` and `handoff` read the conversation's folder |
 
@@ -28,7 +27,7 @@ the [technical page](../../harnesses/antigravity-ide.md).
 
 ```powershell
 # Point mukade at the IDE's store (the IDE has no variable of its own; this one is mukade's)
-$env:MUKADE_AGY_IDE_HOME = Join-Path $HOME '.gemini\antigravity'
+$env:MUKADE_AGY_IDE_HOME = Join-Path $HOME '.gemini\antigravity'   # macOS/Linux: export MUKADE_AGY_IDE_HOME=~/.gemini/antigravity
 # The conversations, newest first; --children adds the subagent conversations
 mukade list antigravity_ide
 mukade list antigravity_ide --children
@@ -44,6 +43,9 @@ $env:MUKADE_AGY_HOME = Join-Path $HOME '.gemini\antigravity-cli'
 mukade hop antigravity_ide YOUR_IDE_CONVERSATION_ID antigravity --cwd 'C:\work\my-project'
 # Keep its reasoning as labelled text instead of dropping it
 mukade hop antigravity_ide YOUR_IDE_CONVERSATION_ID claude_code --cwd 'C:\work\my-project' --reasoning as_text
+# What the conversation's folder holds, and a note that starts Claude Code there
+mukade work antigravity_ide YOUR_IDE_CONVERSATION_ID
+mukade handoff antigravity_ide YOUR_IDE_CONVERSATION_ID claude_code
 ```
 
 Each command was run on Linux against the repository's Antigravity fixture (`fixtures/antigravity`)
@@ -54,18 +56,23 @@ scratch paths and destination stores in place of the ones shown.
 
 - **The same format as Antigravity CLI.** What the [Antigravity CLI page](antigravity.md) says about
   reading a conversation holds here: a legacy `.pb` without its `.db` is listed `unreadable` and
-  refused by `dump` and `hop`; Gemini's reasoning signatures are dropped on reading; token usage and
-  error texts are in `raw`, under `decoded`.
-- **Name the harness.** `mukade detect`, `mukade scan` and a `--root` without a harness name take an
-  Antigravity IDE store for an Antigravity CLI store: the layout is the same, and only the harness
-  you name tells them apart. Write `antigravity_ide` before the id, as in the examples.
-- **Ids.** `overview` takes the whole id a listing shows; `dump` and `hop` take the whole id, or the
-  start of exactly one id.
+  refused by `dump` and `hop` (exit 5); Gemini's reasoning signatures are dropped on reading; token
+  usage and error texts are in `raw`, under `decoded`.
+- **Name the harness.** `mukade detect`, `mukade scan` and a `list --root` without a harness name
+  take an Antigravity IDE store for an Antigravity CLI store: the layout is the same, and only the
+  harness you name tells them apart. Write `antigravity_ide` before the id, as in the examples.
+- **Ids.** `overview`, `work` and `handoff` take the whole id a listing shows; `dump` and `hop` take
+  the whole id, or the start of exactly one id. `--from-file` reads one conversation database by
+  path.
 - **Compaction.** The IDE's conversations hold no compaction record mukade reads, so
-  `--compaction portable` is refused (exit 2), and `--compaction summary` too (the IDE has no
-  headless summary run). Hop the whole conversation, or use `--compaction native` toward a
-  destination that takes it.
+  `--compaction portable` is refused (exit 2). `--compaction summary` is refused too: the IDE has no
+  headless summary run. Its refusal (`… Hop the whole conversation, or use --compaction portable`)
+  names `portable`, which is refused as said. Hop the whole conversation, or use
+  `--compaction native` toward a destination that takes it.
 - **`--all-branches`** is refused (exit 2): an IDE conversation is read as the branch it resumes.
+- **Work and handoff.** They need the conversation's folder on this machine. A conversation with no
+  folder is refused by both (exit 2, `this session has no folder on this machine: there is nothing
+  local to continue from`).
 - **Open, do not resume.** No terminal command opens an IDE conversation: the desktop app answers
   `Antigravity IDE has no terminal resume command: open the conversation in Antigravity IDE`.
 - **Verified** on Windows 11 (2026-11-30): the store at `~/.gemini/antigravity/conversations/*.db`
@@ -75,15 +82,18 @@ scratch paths and destination stores in place of the ones shown.
 
 ## Antigravity IDE on the other pages
 
-- **Finding and reading.** `list`, `overview`, `dump`, `--clip` and `--stream` work as for any
-  harness; the conversation is read whole first
-  ([Finding and reading sessions](../finding-sessions.md)).
+- **Listing.** `timestamp` is the newer of the database's and its non-empty WAL's modification time
+  ([The list output](../finding-sessions.md#the-list-output)); `overview`, `dump --clip` and
+  `dump --stream` work, the conversation read whole first
+  ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
 - **A hop out**, the receipt and the manifest: [Moving a session](../moving-sessions.md).
 - **Subagents.** `dump --children` puts the subagent conversations in the document, and
   `hop --children` writes them too ([Carry the subagent sessions](../what-travels.md#carry-the-subagent-sessions)).
+- **Interrupted turns.** mukade reads no sign of an interrupted turn in the IDE: `--interrupted drop`
+  leaves its turns as they are
+  ([A session with interrupted turns](../what-travels.md#a-session-with-interrupted-turns)).
 - **Tool calls and reasoning** of the source: [Tool calls and reasoning](../what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when).
-- **The folder's work.** `mukade work antigravity_ide <id>` and `mukade handoff antigravity_ide <id>
-  claude_code` work on a conversation whose folder is on this machine
+- **The folder's work.** `mukade work` and `mukade handoff`
   ([Work on disk and handoff](../work-and-handoff.md)).
 - **Stores and executables.** `MUKADE_AGY_IDE_HOME`, `--antigravity-ide-exe`, `MUKADE_AGY_IDE_EXE`
   ([Stores and executables](../configuration.md#stores-and-executables)).
@@ -102,5 +112,6 @@ scratch paths and destination stores in place of the ones shown.
 - [Finding and reading sessions](../finding-sessions.md): `list`, `overview`, `dump`.
 - [Moving a session](../moving-sessions.md): `hop` and the receipt.
 - [Choose what travels](../what-travels.md): compaction, subagents, tools and reasoning.
+- [Work on disk and handoff](../work-and-handoff.md): `work` and `handoff` from an IDE conversation.
 - [Stores, executables and files](../configuration.md): `MUKADE_AGY_IDE_HOME`, `--antigravity-ide-exe`.
 - [Technical page](../../harnesses/antigravity-ide.md): the store, as verified.

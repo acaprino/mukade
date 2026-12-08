@@ -62,8 +62,8 @@ An error's `kind`:
 
 | `kind` | means |
 |---|---|
-| `refused` | nothing changed: a request it cannot take, an argument the operation does not take, an unknown operation |
-| `not_found` | the installation or the session is not there |
+| `refused` | nothing changed: the request was refused, and the message says why |
+| `not_found` | the installation or the session is not there (or not listed yet: below) |
 | `failed` | the work failed |
 | `outcome_unknown` | a write whose outcome is uncertain (exit code 5): inspect the destination before trying again |
 | `unreachable` | the chat service did not answer |
@@ -77,13 +77,18 @@ left out where there is none.
   for its transcript, its turn limits and its raw pages.
 - Requests run at the same time, each on a thread of its own. Send a request that needs the result
   of another only after reading that answer.
-- An operation on one session (`session_stamp`, `hop_options`, `hop`, `export`, `resume`, `work`,
-  `handoff_options`, `handoff`) finds it among the sessions this process listed: ask `sessions`
-  for its installation first. Otherwise the answer is `not_found`,
-  `<id> is not listed in <installation>: reload the list`.
-- A line that is not a request is answered with the id `null`.
+- `installations` lists every installation's sessions, and `sessions` lists one installation's when
+  `installations` has not. `sessions` answers from that listing: ask `installations` again to see a
+  session written since.
+- `session_stamp`, `hop_options`, `hop`, `export`, `work`, `handoff_options` and `handoff` find the
+  session among the sessions this process listed: list its installation first. Otherwise the
+  answer is `not_found`, `<id> is not listed in <installation>: reload the list`. `resume` also
+  finds a session not listed yet, such as one a `hop` just wrote.
+- A line that is not a request is answered with the id `null`; an empty line is skipped.
 - An argument an operation does not take is refused before anything is done.
 - An unknown operation is refused, with the list of the operations it knows.
+- An operation that stops unexpectedly is answered `failed`, `<operation> stopped unexpectedly`;
+  the process goes on.
 - In a `mukade` built without the chat service (the cargo feature `chat`, below), every `chat_`
   operation is refused: `this mukade was built without the chat service`.
 - The arguments are the operation's, by name; the forms of the results are the window's
@@ -91,24 +96,26 @@ left out where there is none.
 
 ### Operations
 
+Every argument in these tables is required unless it is marked optional.
+
 **Installations and sessions**
 
 | operation | arguments | answers |
 |---|---|---|
-| `installations` | `scan`: folders to scan | the standard store of each harness, then what the folders and the sandboxes hold, each with its session count or why it could not be listed; `scans`: what each folder added. It reads every store again |
+| `installations` | `scan` (optional): folders to scan | the standard store of each harness, then what the folders and the sandboxes hold, each with its session count or why it could not be listed; `scans`: what each folder added. It reads every store again |
 | `sessions` | `installation`: a key `installations` gave (a standard store's key is the harness's CLI name, `codex`) | the sessions it listed, children and forks included |
-| `transcript` | `installation`, `id`, `turns` (0: all), `fresh` (read the file again) | the conversation as rows, the last `turns` user turns |
+| `transcript` | `installation`, `id`, `turns` (0: all), `fresh` (optional: read the file again) | the conversation as rows, the last `turns` user turns |
 | `session_stamp` | `installation`, `id` | `size:modified-ms` of the session's file, or null |
-| `raw` | `installation`, `id`, `offset`, `limit` (at most 200: a larger one is taken as 200) | the native records of those entries |
+| `raw` | `installation`, `id`, `offset`, `limit` (1 to 200: a value outside is taken as the nearer one) | the native records of those entries |
 
 **Moving and continuing**
 
 | operation | arguments | answers |
 |---|---|---|
 | `hop_options` | `source`, `id` | the destinations, compactions, intents, subagents and forks of a hop, and whether the source can carry every branch (`all_branches_supported`) |
-| `hop` | `args`: `source`, `id`, `dest`, `compaction` and the options of the hop dialog | the receipt; the manifest is saved under `mukade-data/manifests/` |
-| `export` | `installation`, `id`, `to` (none: `mukade-data/exports/`) | the path and the message count |
-| `import` | `document`, `into`, `prompt` | the receipt |
+| `hop` | `args`: `source`, `id`, `dest`, `compaction`, and the options of the hop dialog (optional): `children`, `all_branches`, `reasoning`, `dest_shell`, `prompt` (the resume prompt), `intent`, `summary_model`, `keep_turns`, `context_window` (required with `native`), `max_output_tokens`, `model`, `model_provider`, `without_tools`, `interrupted` | the receipt, with a `warning` when the session was written but its resume prompt or a subagent session failed; the manifest is saved under `mukade-data/manifests/` |
+| `export` | `installation`, `id`, `to` (optional; none: `mukade-data/exports/`) | the path and the message count |
+| `import` | `document`, `into`, `prompt` (optional) | the receipt |
 | `resume` | `installation`, `id` | opens the interactive resume in a new terminal; with a refusal, the command that continues it instead |
 | `work` | `installation`, `id` | [`mukade work`](work-and-handoff.md#mukade-work) as JSON |
 | `handoff_options` | `installation`, `id` | the destinations and the composed note, or why not |
@@ -132,10 +139,10 @@ left out where there is none.
 | operation | arguments | answers |
 |---|---|---|
 | `chat_status` | none | the chat service: `running`, `stopped` or `unreachable` |
-| `chat_rooms`, `chat_members`, `chat_ledger` | `cursor`; `room_id`; `room_id`, `cursor`, `since`, `text` | a page of the service's answer |
-| `chat_write` | `operation` (open, close, reopen, delete, join, rejoin, leave, send), `args` | the service's answer, written as the room's host; any other operation is refused |
+| `chat_rooms`, `chat_members`, `chat_ledger` | `cursor` (optional); `room_id`; `room_id`, and `cursor`, `since`, `text` (optional) | a page of the service's answer |
+| `chat_write` | `operation` (open, close, reopen, delete, join, rejoin, leave, send), `args` (optional) | the service's answer, written as the room's host; any other operation is refused |
 | `chat_start`, `chat_stop` | none | starts the service with this `mukade`, or stops it |
-| `chat_launch` | `harness`, `room`, `role`, `listen`, `cwd` | runs `mukade chat launch` in a new terminal; answers its command |
+| `chat_launch` | `harness`, `room`, `role`, `listen`, `cwd` (optional) | runs `mukade chat launch` in a new terminal; answers its command |
 
 ### An exchange
 
@@ -175,7 +182,7 @@ cargo add mukade --git https://github.com/acaprino/mukade.git
   The other harnesses (and Codex for `read_streamed`) read the session whole.
 - **Features.** The chat service is the cargo feature `chat` (default on), its
   [remote members](chat-remote.md) the feature `remote` (default on, with `genai` and the operating
-  system's TLS). `default-features = false` leaves the readers and writers.
+  system's TLS; it needs `chat`). `default-features = false` leaves the readers and writers.
 - **Asking a harness.** `mukade::ask::ask` and `mukade::models::list_models` are what
   [`mukade ask` and `mukade models`](ask-and-models.md) do, with no `chat` feature needed.
 
@@ -188,34 +195,42 @@ session lands and what it is written with.
 
 | option | rule |
 |---|---|
-| `--expect-sha256 <hash>` | `hop` only; 64 hex digits, either case. Checks the captured source fingerprint before writing or starting a source-model summary; a mismatch is refused (exit 2). It covers the selected source in its entirety: an appended file changes it |
-| `--dest-id <id>` | reserves the destination session ID: `ses_<id>` for OpenCode, a UUID for Claude Code, Codex, Pi and Antigravity, `session-<uuid>` (or a UUID) for DeepSeek Harness; an ID of none of these forms is exit 1. Claude Code (its file is named by the ID) and Antigravity refuse an ID their store already holds; Codex and Pi name the file by the time too, so the same ID given again writes a second file with that ID (see Retrying safely). Hermes refuses it (exit 1): Hermes allocates the id |
+| `--expect-sha256 <hash>` | `hop` only; 64 hex digits, either case (another value: exit 1). Checks the captured source fingerprint before writing or starting a source-model summary; a mismatch is refused (exit 2). It covers the selected source in its entirety: an appended file changes it |
+| `--dest-id <id>` | reserves the destination session ID: `ses_<id>` for OpenCode, a UUID for Claude Code, Codex, Pi and Antigravity, `session-<uuid>` (or a UUID) for DeepSeek Harness; an ID of none of these forms is exit 1. Hermes refuses it (exit 1): Hermes allocates the id. Which destinations refuse an ID already written: Retrying safely, below |
 | `--dest-path <path>` | reserves the destination file itself, for the file-based destinations (Claude Code, Codex, Pi). Hermes (a database), Antigravity (named by its id) and DeepSeek Harness (found by id and project folder) refuse it (exit 2). Absolute, inside the destination root, free of `..`. OpenCode refuses it (exit 2): its native import allocates the file. `hop` checks it before reading the source, so a refused path runs nothing, a summarizing model included |
 | `--dest-agent <name>` | OpenCode only: the primary agent (every other destination refuses it, exit 1) |
 | `--metadata-file <path>` | OpenCode only: a JSON object stored as session metadata; a regular file of at most 1 MiB; protect it like the session |
 | `--tool-map <path>` | explicit bindings instead of the destination catalog's defaults (below) |
-| `--dest-shell <s>` | the shell the destination runs, over the one mukade reads from its configuration: `bash`, `sh`, `zsh`, `dash`, `ksh`, `posix`, `powershell`, `pwsh` (a path to one too); `none`: no dialect (shell calls into Codex, OpenCode and Pi as text; Claude Code's offered set unchanged). Decides whether shell calls are translated ([Tool calls and reasoning](what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)), and is recorded where the destination records one |
+| `--dest-shell <s>` | the shell the destination runs, over the one mukade reads from its configuration: `bash`, `sh`, `zsh`, `dash`, `ksh`, `posix`, `powershell`, `pwsh` (a path to one too); `none`: no dialect (shell calls into Codex, OpenCode, Pi and DeepSeek Harness as text; Claude Code's offered set unchanged). Decides whether shell calls are translated ([Tool calls and reasoning](what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)), and is recorded where the destination records one |
 
-`--dest-id`, `--dest-path`, `--dest-agent`, `--metadata-file` and `--tool-map` go with `hop`, `write`
-and `document`; elsewhere they are a command-line mistake (exit 1).
+Given to a command that does not take them, `--expect-sha256`, `--dest-id`, `--dest-path`,
+`--dest-agent`, `--metadata-file` and `--tool-map` are a command-line mistake (exit 1).
 
-- **The fingerprint.** It is the SHA-256 of the source file's own bytes, the manifest's
-  `source.content_sha256`: `Get-FileHash -Algorithm SHA256 <file>` (or `sha256sum <file>`) gives it
-  before the first hop ([Reading the receipt and the manifest](moving-sessions.md#reading-the-receipt-and-the-manifest)).
-- **OpenCode IDs and metadata.** When supplied, `OPENCODE_DB` must name the destination explicitly:
-  mukade checks the resulting ID and metadata there after the native import. If the process fails
-  or the check cannot confirm the write, exit 5 reports an uncertain result and its ID; inspect the
-  destination before retrying.
+- **The fingerprint.** It is the manifest's `source.content_sha256`. For a session its store keeps
+  in a file of its own (Claude Code, Codex, Pi, DeepSeek Harness) it is the SHA-256 of that file's
+  bytes: `Get-FileHash -Algorithm SHA256 <file>` (or `sha256sum <file>`) gives it before the first
+  hop, `<file>` being the `location` of the session's `overview` or list row. For a Codex thread over
+  several files, and for the other sources, it is a hash of what mukade read (the files of the
+  thread; OpenCode's export; the records of Hermes, Antigravity CLI, Antigravity IDE and VS Code
+  Copilot): take it from the manifest of an earlier hop
+  ([Reading the receipt and the manifest](moving-sessions.md#reading-the-receipt-and-the-manifest)).
+- **OpenCode IDs and metadata.** With `--dest-id` or `--metadata-file`, `OPENCODE_DB` must name the
+  destination database explicitly: mukade checks the resulting ID and metadata there after the
+  native import. If the process fails or the check cannot confirm the write, exit 5 reports an
+  uncertain result and its ID; inspect the destination before retrying.
 - **Retrying safely.** State both `--dest-id`/`--dest-path` and `--expect-sha256`, so the second
-  run lands on the same destination, and only while the source is unchanged. A file the first run
-  already wrote is never overwritten: the second run is refused
-  (`write failed: destination already exists`, exit 4). For Claude Code `--dest-id` is enough; for
-  Codex and Pi reserve the file with `--dest-path` (and its ID with `--dest-id`), since with
-  `--dest-id` alone a second run writes a second file with the same ID.
+  run lands on the same destination, and only while the source is unchanged. What the first run
+  wrote is never overwritten; the second run is refused:
+  - Claude Code and DeepSeek Harness name the file by the ID, in the project's folder: with the
+    same `--dest-id` and `--cwd`, `write failed: destination already exists` (exit 4).
+  - Antigravity refuses an ID its store holds (exit 2).
+  - Codex and Pi put the time in the file's name too: give `--dest-path` as well (then exit 4, as
+    above). With `--dest-id` alone, a second run writes a second file with the same ID.
 - **Tool map file.** A JSON array of `[source, destination, original, mapped]` tuples: two tool
   names (1 to 256 bytes each) and the two JSON objects the conversation holds and the destination
-  should receive. At most 4096 entries and 1 MiB; a malformed map is refused before anything is
-  written (`invalid tool map`, exit 1). For example, a Claude Code `Bash` call written as Codex's
+  should receive. An entry applies to a call of that source tool with exactly that input. A regular
+  file of at most 4096 entries and 1 MiB; a malformed map is refused before anything is written
+  (`invalid tool map`, exit 1). For example, a Claude Code `Bash` call written as Codex's
   `exec_command` (illustrative):
 
   ```json

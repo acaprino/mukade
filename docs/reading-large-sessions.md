@@ -56,7 +56,7 @@ mukade overview claude_code c45db7bc-542c-4201-89de-b590c6fdb797
 {"id":"c45db7bc-542c-4201-89de-b590c6fdb797","title":"H27-T3 after compaction","cwd":"C:\\Users\\you\\work","timestamp":"2026-10-27T15:29:05.240Z","location":"C:\\Users\\you\\.claude\\projects\\work\\c45db7bc-….jsonl","archived":false,"unreadable":null,"live":null}
 ```
 
-The same keys as a [`list`](usage.md#the-list-output) row; `parent` and `kind` appear on a session
+The same keys as a [`list`](usage/finding-sessions.md#the-list-output) row; `parent` and `kind` appear on a session
 with a parent. A session the store names but cannot read has its reason in `unreadable`.
 
 **What it does not see.** A title written in the middle of a file, between the two windows, is not
@@ -88,7 +88,7 @@ if clipped.clipping.is_clipped() {
 mukade dump claude_code YOUR_ID --clip 4096 --output C:\work\view.json
 ```
 
-The document is the [`dump` document](usage.md#mukade-dump) with one more key:
+The document is the [`dump` document](usage/finding-sessions.md#mukade-dump) with one more key:
 
 ```json
 {"meta":{…},"library":{…},"messages":[…],

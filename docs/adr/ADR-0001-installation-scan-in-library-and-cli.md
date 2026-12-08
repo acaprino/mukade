@@ -95,7 +95,7 @@ contains no store-layout or installation matching of its own.
 
 - `src/detect.rs` grows a recursive scan; `src/cli.rs` gets the command that prints its result.
 - The TUI change is a later, separate step that depends on the library function.
-- `docs/usage.md` documents the command before the TUI documents its use.
+- `docs/usage/finding-sessions.md` documents the command before the TUI documents its use.
 
 ## Confirmation
 

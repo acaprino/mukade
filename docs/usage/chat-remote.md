@@ -42,8 +42,6 @@ Design: [ADR-0007](../adr/ADR-0007-remote-room-members.md) (Proposed).
   ([moving a session](moving-sessions.md#mukade-hop)).
 - Moving a session (`hop`, summaries, native compaction, export, import) never calls a remote
   model.
-- mukade computes no cost and keeps no price, and it never guesses a model's context window: you
-  declare it.
 
 ## Endpoint profiles
 
@@ -65,13 +63,15 @@ Each prints the profile as it was saved, the base URL ending with `/`:
 | command | what it does |
 |---|---|
 | `mukade chat endpoints` | every profile, one JSON line each; `key_set` says whether its variable is set in this terminal, never its value |
-| `mukade chat endpoints add <name> …` | add a profile (`--replace` changes one; without it an existing name is refused, `endpoint_exists`); the name is also the member's default name in a room |
-| `mukade chat endpoints remove <name>` | take one out |
+| `mukade chat endpoints add <name> …` | add a profile; the name is also the member's default name in a room |
+| `mukade chat endpoints remove <name>` | take one out; a name no profile has is refused (`unknown_endpoint`, exit 2) |
 
 A profile's name is `a`-`z`, `0`-`9`, `-` and `_`, at most 32 characters, starting with a letter or
 a digit, and not `all`. The profiles are kept in `<data folder>/endpoints.json`, private to the user
-and written whole ([where its files go](configuration.md#where-its-files-go)). The service need not
-be running to add, list or remove one.
+and written whole ([where its files go](configuration.md#where-its-files-go)), so these commands
+refuse a data folder that chat refuses ([the data folder](chat.md#the-data-folder)). The service
+need not be running to add, list or remove one, and no key is read then: its variable is needed
+only in the terminal that runs `mukade chat remote`.
 
 | option of `add` | rule |
 |---|---|
@@ -82,7 +82,7 @@ be running to add, list or remove one.
 | `--context-window` | required: the model's window in tokens, as its provider documents it, from 1024 to 100,000,000: mukade never guesses one |
 | `--max-output` | the most output tokens of one answer: 1024 by default, at most half the window. A reasoning model spends part of it before it writes: give it several thousand |
 | `--output-field` | `openai-chat` only: the name the request gives the output limit, `max_tokens` or `max_completion_tokens`. Left out, the provider library picks `max_completion_tokens` for a model named `gpt-5…`, `gpt-6…`, `o1…`, `o3…` or `o4…` and `max_tokens` otherwise; a gateway's or Azure's alias of a reasoning model (`gpt5-prod`) needs `max_completion_tokens`, or OpenAI answers 400 |
-| `--replace` | change the profile of that name |
+| `--replace` | change the profile of that name (the line says `"status":"replaced"`); without it, a name already taken is refused (`endpoint_exists`, exit 2) |
 
 A profile that breaks a rule is refused before anything is written: `invalid_endpoint` and the rule
 (exit 2), or a usage message (exit 1) for a missing option, a key given as an option or a bad name.
@@ -93,20 +93,18 @@ a window missing or under 1024, a key given to `--key-env`, a bad name, and a na
 
 ## Provider recipes
 
-One `mukade chat endpoints add` line per kind of endpoint. Change the profile's name (the first
-argument) as you like: it is also the member's name in a room.
+One `mukade chat endpoints add` line per kind of endpoint. The profile's name (the first argument)
+is yours to choose.
 
 **These recipes were not run against the providers.** On 2026-12-08 each line below was given to
 `mukade chat endpoints add` (a debug build of commit `637b7fc`, a scratch `MUKADE_DATA_DIR`), which
-accepted it, and the profile was then removed. The base URLs, model ids and windows are those the
-providers' own documentation gave that day ([sources](#where-the-recipes-come-from)); models and
-windows change: check the provider's page before you rely on one. Where a provider writes "1M" or
-"256K", the recipe declares 1000000 or 256000, never more than the model has.
+accepted it, and the profile was then removed; the Azure lines were given a number in place of
+`YOUR_MODEL_WINDOW`. The base URLs, model ids and windows are those the providers' own
+documentation gave that day ([sources](#where-the-recipes-come-from)); models and windows change:
+check the provider's page before you rely on one. Where a provider writes "1M" or "256K", the recipe
+declares 1000000 or 256000, never more than the model has.
 
 ### Hosted APIs
-
-`endpoints add` does not read the key: its variable is needed only in the terminal that runs
-`mukade chat remote`.
 
 ```powershell
 # OpenAI, Chat Completions
@@ -116,7 +114,7 @@ mukade chat endpoints add openai --protocol openai-chat --base-url https://api.o
 mukade chat endpoints add openai-responses --protocol openai-responses --base-url https://api.openai.com/v1 --model gpt-6.2-sol --key-env OPENAI_API_KEY --context-window 1050000 --max-output 16000
 
 # Anthropic, Messages
-mukade chat endpoints add claude --protocol anthropic --base-url https://api.anthropic.com/v1 --model claude-sonnet-5-5 --key-env ANTHROPIC_API_KEY --context-window 1000000 --max-output 16000
+mukade chat endpoints add anthropic --protocol anthropic --base-url https://api.anthropic.com/v1 --model claude-sonnet-5-5 --key-env ANTHROPIC_API_KEY --context-window 1000000 --max-output 16000
 
 # OpenRouter (OpenAI-compatible; the model id is OpenRouter's, provider/model)
 mukade chat endpoints add openrouter --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model anthropic/claude-sonnet-5.5 --key-env OPENROUTER_API_KEY --context-window 1000000 --max-output 16000
@@ -133,38 +131,38 @@ mukade chat endpoints add mistral --protocol openai-chat --base-url https://api.
 # Google Gemini, through its OpenAI-compatible endpoint
 mukade chat endpoints add gemini --protocol openai-chat --base-url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-4-hydrogen --key-env GEMINI_API_KEY --context-window 1048576 --max-output 8192
 
-# Azure OpenAI, v1 API, Responses: the model is your deployment's name; the window is that of the
-# model you deployed (1050000 for a deployment of gpt-6.2-sol: put your model's own)
-mukade chat endpoints add azure --protocol openai-responses --base-url https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1 --model YOUR_DEPLOYMENT_NAME --key-env AZURE_OPENAI_API_KEY --context-window 1050000 --max-output 16000
+# Azure OpenAI, v1 API, Responses: the model is your deployment's name, and the window the one
+# the documentation of the model you deployed gives
+mukade chat endpoints add azure --protocol openai-responses --base-url https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1 --model YOUR_DEPLOYMENT_NAME --key-env AZURE_OPENAI_API_KEY --context-window YOUR_MODEL_WINDOW --max-output 16000
 
 # Azure OpenAI, v1 API, Chat Completions: a deployment name hides a reasoning model, so name the output field
-mukade chat endpoints add azure-chat --protocol openai-chat --base-url https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1 --model YOUR_DEPLOYMENT_NAME --key-env AZURE_OPENAI_API_KEY --context-window 1050000 --max-output 16000 --output-field max_completion_tokens
+mukade chat endpoints add azure-chat --protocol openai-chat --base-url https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1 --model YOUR_DEPLOYMENT_NAME --key-env AZURE_OPENAI_API_KEY --context-window YOUR_MODEL_WINDOW --max-output 16000 --output-field max_completion_tokens
 ```
 
 Notes on the hosted APIs:
 
-- Several models above reason before they answer (OpenAI's and Anthropic's pages say so, and Mistral
-  Small 4 is a hybrid of instruct and reasoning), and that reasoning counts against the output
-  limit: the recipes give every hosted model several thousand tokens with `--max-output`. Keep it
-  for any model that reasons.
+- Several models above reason before they answer (the pages of OpenAI, Anthropic and DeepSeek say
+  so, and Mistral Small 4 is a hybrid of instruct and reasoning), and that reasoning counts against
+  the output limit: the recipes give every hosted model several thousand tokens with
+  `--max-output`. Keep it for any model that reasons.
 - `openai-chat` and `openai-responses` send the key as `Authorization: Bearer`, as the OpenAI
-  clients in these providers' own examples do (Azure's included). `anthropic` sends
-  it in `x-api-key`, which Anthropic's API overview still accepts for a Developer API key. A key
+  clients in these providers' own examples do (Azure's included). `anthropic` sends it in
+  `x-api-key`, which Anthropic's API overview accepts for a Developer API key as a legacy fallback
+  for `Authorization`; an access token does not go there, so only a Developer API key works. A key
   scoped to the whole organization also needs an `anthropic-workspace-id` header, which mukade does
-  not send: use a key scoped to a workspace. Neither point was tried **[U]**.
-- On OpenRouter the model id does not start with `gpt-5`, `gpt-6`, `o1`, `o3` or `o4`, so the
-  library names the limit `max_tokens`; add `--output-field max_completion_tokens` if a model there
-  refuses it.
+  not send: use a key scoped to a workspace. None of this was tried **[U]**.
+- A model id that does not start with `gpt-5`, `gpt-6`, `o1`, `o3` or `o4` (OpenRouter's and Groq's
+  above, for example) gets its limit named `max_tokens`; add `--output-field max_completion_tokens`
+  if a model there refuses it.
 - Azure's base URL holds your resource's name; it may also be
   `https://YOUR-RESOURCE-NAME.services.ai.azure.com/openai/v1`. Azure recommends the Responses API
   for its OpenAI models.
 
 ### Servers on this computer
 
-A server on this computer is reached directly, never through a proxy. It takes no key unless you
-started it with one. Without `--key-env` mukade sends the placeholder bearer `no-key` (the provider
-library does not call without one): a server that checks no key ignores it, and Ollama documents
-that it ignores any.
+A server on this computer takes no key unless you started it with one. Without `--key-env` mukade
+sends the placeholder bearer `no-key` (the provider library does not call without one): a server
+that checks no key ignores it, and Ollama documents that it ignores any.
 
 ```powershell
 # Ollama: declare the context it runs with, 4096 unless you raised it; here started with
@@ -188,10 +186,10 @@ Notes on local servers:
 
 - Declare the window the server runs with, not the model's largest: `-c` for llama-server,
   `--max-model-len` for vLLM, `--context-length` for LM Studio, `OLLAMA_CONTEXT_LENGTH` or
-  `num_ctx` for Ollama. Ollama cuts a longer conversation without saying so; mukade warns when it
-  sees it ([what it does](#what-it-does), point 4).
-- The model is the name the server answers to: the `--alias` of llama-server (by default the path
-  given to `-m`), the model vLLM serves, LM Studio's `--identifier`, the tag `ollama list` shows.
+  `num_ctx` for Ollama. A server that runs with less may cut the conversation, and mukade can only
+  warn ([what it does](#what-it-does), point 4).
+- The model is the name the server answers to: the `--alias` given to llama-server, the model vLLM
+  serves, LM Studio's `--identifier`, the tag `ollama list` shows.
 
 ### Where the recipes come from
 
@@ -203,13 +201,13 @@ Read on 2026-12-08.
 | Anthropic | [API overview](https://platform.claude.com/docs/en/api/overview): `https://api.anthropic.com`, `POST /v1/messages` | [models overview](https://platform.claude.com/docs/en/models/overview): `claude-sonnet-5-5`, 1M; thinking on by default and counted in `max_tokens` ([thinking](https://platform.claude.com/docs/en/build-with-claude/thinking)) |
 | OpenRouter | [quickstart](https://openrouter.ai/docs/quickstart): `https://openrouter.ai/api/v1`, Bearer | its model list (`https://openrouter.ai/api/v1/models`): `anthropic/claude-sonnet-5.5`, `context_length` 1000000 |
 | Groq | [OpenAI compatibility](https://console.groq.com/docs/openai): `https://api.groq.com/openai/v1` | [models](https://console.groq.com/docs/models): `openai/gpt-oss-120b`, 131,072 |
-| DeepSeek | [API docs](https://api-docs.deepseek.com/): `https://api.deepseek.com` (OpenAI format) | [models and pricing](https://api-docs.deepseek.com/quick_start/pricing/): `deepseek-flash`, 1M |
+| DeepSeek | [API docs](https://api-docs.deepseek.com/): `https://api.deepseek.com` (OpenAI format), Bearer | [models and pricing](https://api-docs.deepseek.com/quick_start/pricing/): `deepseek-flash`, 1M; thinking by default |
 | Mistral | [first request](https://docs.mistral.ai/inference/quickstarts/send-your-first-request): `https://api.mistral.ai/v1/chat/completions`, Bearer | [Mistral Small 4](https://docs.mistral.ai/models/mistral-small-4-0-26-03): `mistral-small-2603`, 256K; hybrid instruct and reasoning |
 | Google Gemini | [OpenAI compatibility](https://aistudio.google.com/docs/openai): `https://generativelanguage.googleapis.com/v1beta/openai/`, Bearer | [gemini-4-hydrogen](https://aistudio.google.com/docs/models/gemini-4-hydrogen): 1,048,576, input and output together |
-| Azure OpenAI | [v1 API](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle): `https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1/`, the OpenAI client with the key; the model is the deployment's name | the model you deployed |
+| Azure OpenAI | [v1 API](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle): `https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1/`, the OpenAI client with the key; the model is the deployment's name | the documentation of the model you deployed |
 | Ollama | [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility): `http://localhost:11434/v1/`; a key is ignored | [FAQ](https://docs.ollama.com/faq): 4096 by default, `OLLAMA_CONTEXT_LENGTH`; [gpt-oss](https://ollama.com/library/gpt-oss): `gpt-oss:20b`, 128K at most |
 | llama.cpp | [server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md): port 9931, `/v1/chat/completions`, `--api-key` optional | `-c, --ctx-size` (0: the model's), `-a, --alias` |
-| vLLM | [quickstart](https://docs.vllm.ai/en/latest/getting_started/quickstart/): `http://localhost:8000/v1`, `--api-key` or `VLLM_API_KEY` optional | the `--max-model-len` you start it with |
+| vLLM | [quickstart](https://docs.vllm.ai/en/latest/getting_started/quickstart/): `http://localhost:8000/v1`, `--api-key` or `VLLM_API_KEY` optional | the `--max-model-len` you start it with ([engine arguments](https://docs.vllm.ai/en/latest/configuration/engine_args/): prompt and output, from the model's configuration when left out) |
 | LM Studio | [OpenAI compatibility](https://lmstudio.ai/docs/developer/openai-compat): `http://localhost:1234/v1` | [`lms load`](https://lmstudio.ai/docs/cli/local-models/load): `--context-length`, `--identifier` |
 
 ## Put a model in a room
@@ -227,11 +225,20 @@ mukade chat remote claude --room design --name critic --role lead --max-replies 
 | `--name <name>` | its name in the room; by default the profile's, or the same with `-2` … `-9` when the room used it already. A room never gives a name twice, so a member started again has a new name: address the one its `joined` line shows. After `-9`, choose one with `--name` |
 | `--role <role>` | `peer` (default) or `lead`: a remote member answers with messages, so it is never a worker or an observer |
 | `--max-replies <n>` | the answers it gives before it leaves (10 by default, at most 1000) |
-| `--max-tokens <n>` | the output limit of one answer (the profile's `--max-output` by default, at most half the window) |
+| `--max-tokens <n>` | the output limit of one answer (the profile's `--max-output` by default) |
 | `--listen <seconds>` | it leaves after this long with nothing addressed to it (3600 by default, at most 86400) |
 
-Before it joins it reads the key: a variable that is not set stops it (`key_missing`, exit 2), and
-so does an unknown profile (`unknown_endpoint`, exit 2).
+Before it joins, and before it starts the service, it reads the profile and the key. Nothing is
+written to the room when:
+
+- the profile does not exist (`unknown_endpoint`, exit 2);
+- the variable the profile names is not set (`key_missing`, exit 2), or holds a control character
+  inside the key (`key_unusable`, exit 2); spaces and line breaks around the key are removed;
+- `--max-tokens` is above half the window, or the window leaves too little for the conversation
+  ([what it does](#what-it-does), point 3): `invalid_arguments`, exit 2.
+
+A mistake in the command line itself, such as `--role worker` or `--listen 0`, is a usage message
+(exit 1).
 
 A run with the `local` profile above, no server listening and nothing addressed to it (Linux,
 2026-12-08, the same debug build as the recipes), shows the three kinds of line it writes: `joined` and
@@ -257,7 +264,7 @@ mukade: local (qwen3-32b, remote) is in room design: what is addressed to it goe
      least 256 tokens) and its own instructions, counted on an estimate measured to be at least what
      the common tokenizers count (OpenAI's, Qwen, DeepSeek, Llama 3, Mistral Nemo, Gemma 3, GLM,
      gpt-oss). A window that leaves fewer than 256 tokens for the conversation is refused before the
-     member joins.
+     member joins. When nothing is left to send, no call is made (`"status":"skipped"`).
    - The estimate: a token for each digit, at least one for each word or run of punctuation, a
      little under half a token for each letter, a token for each character of a long word mixing
      letters and digits (an id, a hash, base64), and what its script takes for a character outside
@@ -270,22 +277,27 @@ mukade: local (qwen3-32b, remote) is in room design: what is addressed to it goe
    - Every text is masked (`[masked: …]`) where it looks like a credential, and loses its control
      characters. Reasoning the model writes before its answer (`<think>…</think>`) is left out,
      whatever the protocol.
-4. It answers the senders with one message, and prints one JSON line on standard output: the event
-   it sent, the events it answered, the range of events the model read with the estimate of their
-   tokens, and the usage the provider reported (prompt, completion, cached and reasoning tokens).
-   mukade computes no cost.
+4. It answers the senders with one message, and prints one JSON line on standard output
+   (`"status":"replied"`): the event it sent, the events it answered, the range of events the model
+   read with the estimate of their tokens, and the usage the provider reported (prompt, completion,
+   cached and reasoning tokens). mukade computes no cost and keeps no price.
+   - Several messages addressed to it in one batch get one answer, to all their senders. An answer
+     longer than a room message (65,536 bytes) is cut and ends with
+     `[mukade cut this answer: it was longer than a room message]`.
    - A `warning` says when the provider counted fewer than half the prompt tokens it counted before
      for as much text (on the first answer, fewer than an eighth of the estimate): the server may
      have cut the context (Ollama does it silently: raise its context length).
    - An answer the provider stopped at the output limit (`"truncated":true`) reaches the room with
      `[the model stopped at its output limit: this answer may be incomplete]` at its end.
    - An answer that looks like a credential is not posted (`"status":"withheld"`): the senders get a
-     notice. One the room refused otherwise is still reported (`"status":"unsent"`).
+     notice. One the room refused otherwise is still reported (`"status":"unsent"`). Both were paid
+     for and count against `--max-replies`.
 5. Failures:
-   - A 408, 409, 429, 5xx, a timeout or a lost connection is tried again up to three times in all,
-     after the `Retry-After` the provider asked for (at most 30 s), else after 2 s and 4 s.
-   - When a batch cannot be answered, the senders read `<name> could not answer: <reason>`, with the
-     HTTP status and never the provider's text.
+   - A 408, 409, 429, 5xx, a timeout (300 s for a call, 10 s to connect) or a lost
+     connection is tried again up to three times in all, after the `Retry-After` the provider asked
+     for (at most 30 s), else after 2 s and 4 s.
+   - When a batch cannot be answered, its line says `"status":"failed"`, and the senders read
+     `<name> could not answer: <reason>`, with the HTTP status and never the provider's text.
    - A 400, 413 or 422 for a conversation of at least 512 estimated tokens may mean it is longer than
      the model takes: the batch is asked again with half of it, at most twice, and the member keeps
      that limit (`context_limit` and a `warning` on the `replied` line: declare the window the model
@@ -324,7 +336,7 @@ mukade: local (qwen3-32b, remote) is in room design: what is addressed to it goe
 
 - [Local chat between harness instances](chat.md): the service, rooms, roles, the host, launch and connect.
 - [Stores, executables and files](configuration.md): the data folder, where `endpoints.json` is kept.
-- [Exit codes and troubleshooting](troubleshooting.md): `key_missing`, `invalid_endpoint`, `endpoints_unreadable`, a member that answers nothing.
-- [Moving a session](moving-sessions.md): `hop` into OpenCode or Pi, for a model that should edit.
-- [Automation and hosts](automation.md): the cargo feature `remote`, on by default.
+- [Exit codes and troubleshooting](troubleshooting.md#remote-members): `key_missing`, `invalid_endpoint`, `endpoints_unreadable`, a member that answers nothing.
+- [Moving a session](moving-sessions.md#mukade-hop): `hop` into OpenCode or Pi, for a model that should edit.
+- [Automation and hosts](automation.md#using-mukade-as-a-library): the cargo feature `remote`, on by default.
 - [ADR-0007](../adr/ADR-0007-remote-room-members.md): the decision, its rules and what is not yet verified.

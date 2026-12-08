@@ -46,7 +46,7 @@ mukade hop claude_code <session-id> codex --cwd 'C:\work\my-project'
 codex exec resume <new-id> "<prompt>"             # interactive: codex resume <new-id>
 ```
 
-More: [usage](../usage.md#3-commands), [Codex CLI](../usage.md#codex-cli).
+More: [usage](../usage/commands.md), [Codex CLI](../usage/harnesses/codex.md).
 
 | when | add |
 |---|---|
@@ -89,7 +89,7 @@ Homebrew and npm installs are found through `PATH` and their manager (`brew --pr
 and selecting a non-default installation:
 [harness catalog](../reference/harness-catalog.md#finding-existing-installations).
 
-**How mukade finds it** (resolution order and env vars: [usage §7](../usage.md#7-stores-and-executables))
+**How mukade finds it** (resolution order and env vars: [usage §7](../usage/configuration.md#stores-and-executables))
 
 | what | how |
 |---|---|
@@ -245,9 +245,9 @@ Mukade does not open `auth.json`, does not sign in and makes no request for a ch
 
 **What can be done with it.** The folder is local, so two things work without the conversation:
 
-- `mukade work codex <id>`: the git work in the folder, read-only ([usage](../usage.md#mukade-work)).
+- `mukade work codex <id>`: the git work in the folder, read-only ([usage](../usage/work-and-handoff.md#mukade-work)).
 - `mukade handoff codex <id> claude_code`: a note about that work and the command that starts Claude Code
-  or Codex CLI on it (it starts it only with `--run`) ([usage](../usage.md#mukade-handoff)). The desktop app has both as "Work on disk" and
+  or Codex CLI on it (it starts it only with `--run`) ([usage](../usage/work-and-handoff.md#mukade-handoff)). The desktop app has both as "Work on disk" and
   "Start in…" ([desktop](../desktop.md#work-on-disk-and-start-in)).
 
 Both work for any session that has a folder. A Codex thread whose rollout is gone is the same case.
@@ -664,7 +664,7 @@ Code: `src/writer/codex.rs` [23]. Without `CODEX_HOME`:
    (`codex-cli 0.164.0` → `0.164.0`), cached per binary; an npm launcher's `package.json` is read
    without starting it. Pass `--dest-version` when the probe fails [25] (`src/cli.rs`
    `write_opts()`; `src/exe.rs` `version_of()`, `first_version()`).
-3. **Reasoning.** Default `drop_foreign` ([usage §5](../usage.md#tool-calls-and-reasoning-what-is-converted-and-when)):
+3. **Reasoning.** Default `drop_foreign` ([usage §5](../usage/what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)):
    only `openai-responses` blocks that still carry `encrypted_content` are written natively; others
    are dropped and counted. Live-verified: Codex 0.166.0 resumed a written copy and the provider
    refused a one-character tamper of the payload [48]. Reasoning without `encrypted_content` against
@@ -696,7 +696,7 @@ Code: `src/writer/codex.rs` [23]. Without `CODEX_HOME`:
 | `model_provider` | `--model-provider`, else the top-level `model_provider = "…"` of the destination's `$CODEX_HOME/config.toml`: only keys before the first `[table]`, the key exactly, the text inside the quotes (a trailing `# comment` dropped when unquoted); `[profiles.x]` and dotted `model_providers.x.*` are ignored (`src/harnesses/codex.rs` `configured_model()`, `top_level_string()`). With neither, Codex's own default `openai`: a rollout with none is indexed under the empty provider, and Codex 0.167.2 refuses to resume it (``Model provider `` not found``) **[V]** ([Windows record](../verification/windows-2026-11-12.md)) |
 | model | `--model`, else the source's |
 | executable in the receipt | `[<exe or "codex">, "exec", "resume", <new id>]` (`src/catalog.rs` `resume()`); interactive `[<exe>, "resume", <id>]` (`interactive_resume()`) |
-| compaction | `none` (default), `portable`, `summary`, `native` (with `--context-window`; [usage §5](../usage.md#make-a-long-session-smaller)); the library's `DestinationNative` is refused (`src/hop.rs` `select()`) |
+| compaction | `none` (default), `portable`, `summary`, `native` (with `--context-window`; [usage §5](../usage/what-travels.md#make-a-long-session-smaller)); the library's `DestinationNative` is refused (`src/hop.rs` `select()`) |
 
 **Local message ids keep Codex's own shape.** Every `message` item but the summary and text-form
 results carries `msg_<uuid v7, dashed>` (`local_message_id()`). Codex 0.166.0 strips ids it
@@ -725,7 +725,7 @@ codex exec fork <id> --ephemeral --skip-git-repo-check -c sandbox_mode="read-onl
   `<file>` is `last-message.txt` in `mukade-data/tmp/summary-<pid>-<time>/`, removed afterwards
   (`summarize()`).
 - **Model and deadline:** `-m` is `--summary-model`, else the session's own last model;
-  `--summary-timeout` (default 300 s) ([usage §5](../usage.md#summary-the-sources-own-model-writes-one)).
+  `--summary-timeout` (default 300 s) ([usage §5](../usage/what-travels.md#summary-the-sources-own-model-writes-one)).
 - **Windows `.cmd` launcher** (npm): the prompt must be one line of ASCII letters, digits, spaces and
   `.,;:()`, else the run is refused; name the native executable instead.
 - The real model's behaviour: mock only **[U]** [27].
@@ -772,7 +772,7 @@ All accessed 2026-10-28 unless a source says otherwise.
 22. Repository: [`src/reader/codex.rs`](../../src/reader/codex.rs), `src/reader/codex/exec.rs`, `src/reader/codex_state.rs`, `src/reader/json.rs`
 23. Repository: [`src/writer/codex.rs`](../../src/writer/codex.rs), `src/writer/plan.rs`, `src/policy.rs`, `src/tools.rs`, `src/tools/patch.rs`, `src/harnesses/codex.rs` (the adapter), `src/model/tool.rs`, `src/hop.rs`
 24. Repository: [`src/exe.rs`](../../src/exe.rs), [`src/cli.rs`](../../src/cli.rs) (`write_opts()`), `src/harnesses/codex.rs` (`configured_model()`, `top_level_string()`), `src/detect.rs`, `src/detect/codex.rs`, [`catalog/harnesses.json`](../../catalog/harnesses.json)
-25. Repository: [`README.md`](../../README.md), [`docs/usage.md`](../usage.md) §2
+25. Repository: [`README.md`](../../README.md), [`docs/usage/`](../usage/README.md) ([Codex CLI](../usage/harnesses/codex.md))
 26. Two real Codex Desktop 0.165.0-alpha.1.2 threads of the Daodan project, read on 2026-10-28 with their `state_5.sqlite` and `thread_history_1.sqlite` rows (read only), and a scan of the 982 rollouts on that machine (971 subagent rollouts, whose `session_id` is the spawning thread's and whose `state_5.sqlite` row is keyed by their own `id`): thread `01a181e2-…` (17.8 MB, 5 compactions, all with an empty `message`) and thread `01a181df-…` (a base file plus one page, `history_base.end_ordinal_exclusive` 511 of 1064). Not in the repository: the user's own conversations.
 27. `docs/verification/source-model-summary-live.md`: the live check of 2026-10-28 (throwaway sessions, source hashed before and after; Codex against a local mock)
 28. Official Unix install script, https://chatgpt.com/codex/install.sh, accessed 2026-10-30 (`CODEX_INSTALL_DIR` default `$HOME/.local/bin`, standalone release layout, existing-install discovery).

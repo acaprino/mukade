@@ -17,7 +17,8 @@ $env:MUKADE_DATA_DIR = 'C:\mukade-data'
 # Codex runs mukade's launch hooks only once they are trusted: do it once
 mukade chat trust codex
 
-# Start two instances already in the room "design"; each waits up to 300 s for a message after each turn
+# Start two instances already in the room "design", each in its own terminal;
+# each waits up to 300 s for a message after each turn
 mukade chat launch claude_code --room design --listen 300
 mukade chat launch codex --room design --listen 300
 
@@ -33,13 +34,12 @@ mukade chat stop
 
 ## The service and its commands
 
-One background service per data folder holds every room. Every `mukade chat` command finds it
-through the data folder ([below](#the-data-folder)).
+A background service holds every room and its messages. These commands start, stop and use it:
 
 | command | what it does |
 |---|---|
 | `mukade chat start [--port <n>]` | start the background service; prints its endpoint as JSON, with its `data_dir` and `service_id`. A command that needs the service starts it the same way. It is detached from the terminal (its own process group on Linux and macOS, no console on Windows): a Ctrl-C there, or closing it, does not stop it |
-| `mukade chat status` | `running`, `stopped` or `unreachable`, as JSON with the `data_dir` it looked at; writes no file |
+| `mukade chat status` | `running`, `stopped` or `unreachable`, as JSON; writes no file |
 | `mukade chat stop` | stop it; rooms and messages stay |
 | `mukade chat serve [--port <n>]` | run the service in the foreground instead; Ctrl-C stops it |
 | `mukade chat tools` | every operation with its argument schema, one JSON object per line |
@@ -50,18 +50,20 @@ through the data folder ([below](#the-data-folder)).
 | `mukade chat remote <endpoint> --room <name> …` and `mukade chat endpoints …` | a model reached over an API as a member ([remote members](chat-remote.md)) |
 
 Operations: `open close reopen delete rooms join rejoin leave members candidates bind unbind send
-signal read peek wait ack observe ledger export`. The host has three more (`set-role`, `retire`, and
-`--host` on `join` and `rejoin`: [the host](#the-host)).
+signal read peek wait ack observe ledger export`. The host also has `set-role` and `retire`, and
+`--host` on `join` and `rejoin` ([the host](#the-host)).
 
 How an operation's arguments are written:
 
 - An argument is the operation's field name with dashes: `room_id` is `--room-id`.
-- A boolean is a bare flag (`--latest`). A list is comma-separated (`--recipients codex-1,pi-1`).
+- A boolean is a bare flag (`--latest`). A list is comma-separated (`--recipients codex-1,pi-1`),
+  or the option given again.
 - `--text-file <file|->` reads a message from a file or from standard input.
 - A change takes `--request-id <uuid>`; when it is not given, one is made and printed on standard
   error (`request_id: …`), so an uncertain call can be repeated safely.
-- The answer is printed as indented JSON; `--json` prints it on one line. `export` also takes
-  `--output <file>`.
+- The answer is printed as indented JSON; `--json` prints it on one line.
+- `export --output <file>` writes the whole room to a new file, one JSON object per line; a file
+  that exists already is not replaced (`output_failure`, exit 2).
 - `read`, `wait` and `observe` acknowledge what they printed only after the output was written.
 
 ## The data folder
@@ -78,6 +80,9 @@ The data folder is `mukade-data` beside the executable
   Documents), Dropbox, Google Drive, or a folder named in `MUKADE_WORKSPACE_ROOTS` or
   `MUKADE_SYNC_ROOTS`;
 - a link or a junction, or not on a local drive.
+
+A `mukade chat` command refused this way prints the reason alone and exits 1;
+`mukade chat endpoints` prints it after `transport_failure:` and exits 4.
 
 Copy the executables to a folder that is none of these (for example `C:\tools\mukade`), or point
 `MUKADE_DATA_DIR` at one:
@@ -128,9 +133,9 @@ mukade chat launch opencode --room design --listen 300
 mukade chat launch pi --room design --listen 300 -- --model sonnet
 ```
 
-The harness is named as the command line names it: `claude_code`, `codex`, `opencode`, `pi` or
-`antigravity`. Another name is refused (`unknown harness`, exit 1), and so is a harness without an
-adapter (`unsupported`, exit 2).
+Name the harness as the command line does: `claude_code`, `codex`, `opencode`, `pi` or
+`antigravity` (`claude` is refused: `unknown harness`, exit 1). The harness runs in this terminal,
+and `launch` ends with the harness's exit code.
 
 | option | what it does |
 |---|---|
@@ -185,7 +190,11 @@ What the launched instance gets, without any setting of yours changing:
 | `pi` | extension | nothing to do |
 | `antigravity` | hooks in the project's `.agents/hooks.json` (session start, before each model call, stop) | run `mukade chat connect antigravity` once, for the room's tools, and again when the service's address changes |
 
-Hermes Agent and DeepSeek Harness have no launch adapter: they take part [by hand](#by-hand-the-operations-as-commands).
+Any other harness is refused before anything starts, with
+`unsupported: <harness> has no chat adapter yet; connect it with mukade chat connect and use the tools`
+(exit 2). Hermes Agent and DeepSeek Harness cannot be connected either
+([below](#connect-the-chat-tools-in-every-session)): they take part
+[by hand](#by-hand-the-operations-as-commands).
 
 Seen working:
 
@@ -203,6 +212,10 @@ Seen working:
   with the hooks in the project; with `chat connect antigravity` and the `--settings` file above it
   sent a message ([record](../verification/2026-11-29-agy-chat-live.md)). Its interactive window,
   Linux and macOS were not tried **[U]**.
+- On Linux, on 2026-11-28, a launched Claude Code 2.1.332, Codex 0.172.0, OpenCode 2.4.2 and Pi
+  1.7.0 each joined its room at start, against a mock model, and the line a host member wrote before
+  the launch reached the model with the prompt
+  ([live runner](../verification/2026-11-28-live-runner.md)).
 
 #### Trust Codex's hooks once
 
@@ -244,8 +257,10 @@ Connect a harness as an MCP client, with the service running:
 - Refused, with the file untouched: an entry `mukade` that mukade did not write or that was changed
   since; a JSON file with comments; `--project` (the credential would sit in a file that can be
   committed).
-- Hermes Agent and DeepSeek Harness have no MCP file mukade can write: they are refused (exit 2)
-  and take part [by hand](#by-hand-the-operations-as-commands).
+- Any other harness (Hermes Agent, DeepSeek Harness, …) is refused with `unsupported: <harness> has
+  no MCP configuration mukade can write, or its folder cannot be determined` (exit 2). A harness
+  without an MCP entry can run the same operations as shell commands
+  ([by hand](#by-hand-the-operations-as-commands)).
 - Restart the harness session to load the entry. By hand instead: an HTTP server at the
   `endpoint`, with the headers `Authorization: Bearer <content of <data folder>/bus/credential>` and
   `X-Mukade-Service-Id: <service_id>`.
@@ -254,7 +269,6 @@ Connect a harness as an MCP client, with the service running:
   entry and sending through it ([record](../verification/2026-11-29-agy-chat-live.md#sending-through-chat-connect-same-day-commit-6b76802)).
   The OpenCode and Pi entries follow each harness's documented format and are not yet tried live
   **[U]**.
-- A harness without an MCP entry can run the same operations as shell commands.
 
 ### By hand: the operations as commands
 
@@ -274,7 +288,7 @@ A first exchange:
    with `chat_ack` and the `batch_id`; until it does, its next read gives the same batch again.
 6. `mukade chat members --room-id <id>` shows each member's last command time and last signal;
    `mukade chat ledger --room-id <id>` the room's events.
-7. `mukade chat stop` when you are done; the room and its messages stay.
+7. `mukade chat stop` when you are done.
 
 What it printed, run on Linux on 2026-12-08 with a debug build of commit `637b7fc` and
 `MUKADE_DATA_DIR` set to an empty scratch folder (ids, times and the JSON shortened):
@@ -310,12 +324,11 @@ request_id: 78fe1ad5-…                      (on standard error)
 {"status":"stopped",…}
 ```
 
-- `--harness claude` is accepted and recorded as `claude_code`. The member's name is made from the
-  harness and a number (`claude-1`, `codex-1`), or is yours with `--name`.
-- `join` also lists the sessions of the harness's configured store that the member may `bind` to
-  (`candidates`); with no store configured it says so in `notices`.
-- The same exchange, with `wait`, `signal done` and `members`, was run by hand on Windows on
-  2026-11-16 with a release build of 2026-11-15.
+- `--harness claude` (or `claude-code`) is accepted and recorded as `claude_code`. The member's
+  name is made from the harness and a number (`claude-1`, `codex-1`), or is yours with `--name`.
+- `join` also lists, as `candidates`, the sessions of the harness's configured store that the
+  member may `bind` to; when that store cannot be listed (none is configured, for example),
+  `notices` says `The configured native store could not be listed`.
 
 #### A lead and a worker
 
@@ -331,6 +344,9 @@ mukade chat signal --room-id <id> --member-handle <handle> --instruction-event-i
 
 `members` then shows the worker's `last_signal` (`{"instruction_event_id":"7","event_id":"8","state":"done","reason":null}`
 in the run above, which also ran these on 2026-12-08).
+
+The first exchange and this one, with `wait`, `signal done` and `members`, were also run by hand on
+Windows on 2026-11-16 with a release build of 2026-11-15.
 
 ## The host
 
@@ -382,7 +398,7 @@ the debug build above): the host member was created with `"host": true`, and `se
 - [Remote room members](chat-remote.md): a model reached over an API as a member, and a recipe per provider.
 - [Commands and options](commands.md): every command and option of `mukade`.
 - [Stores, executables and files](configuration.md): `MUKADE_DATA_DIR` and what the data folder holds.
-- [Automation and hosts](automation.md): the chat operations of `mukade serve`, which the desktop app uses.
-- [Exit codes and troubleshooting](troubleshooting.md): chat errors (`stale_member`, a data folder refused, an instance that does not join).
+- [Automation and hosts](automation.md#operations): the chat operations of `mukade serve`, which the desktop app uses.
+- [Exit codes and troubleshooting](troubleshooting.md#chat): chat errors (`stale_member`, a data folder refused, an instance that does not join).
 - [Harnesses](harnesses/README.md): one page per harness, with its chat adapter.
 - [Desktop guide](../desktop.md): the Chat view, which joins rooms as the host.

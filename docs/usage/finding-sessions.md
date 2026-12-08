@@ -2,9 +2,10 @@
 
 Use this page to find which harnesses are installed and where their stores are, to find a session's
 id, and to read a session: as one listing row, as a whole document, or piece by piece when it is too
-large to hold. Their store reads are read-only.
+large to hold. These commands read stores without changing them.
 
-Examples are Windows PowerShell; [the conventions](README.md) say what changes on macOS and Linux.
+Examples are Windows PowerShell; [How to read the examples](README.md#how-to-read-the-examples) says
+what changes on macOS and Linux.
 
 ## Examples
 
@@ -64,11 +65,11 @@ codex (Codex CLI) - installed
 | `binary:` | the **one** resolved executable, not every copy on disk, and in brackets where it came from: the `MUKADE_*_EXE` variable, `PATH`, `catalog location`, or `not on PATH, no catalog location` (then only the plain command name is shown) |
 | `version:` | the version it reports: the version of the npm package a launcher starts, else the first `x.y.z` of its answer to `--version`; `unknown` otherwise |
 | `store:` | the store path, its variable, and `environment` (the variable is set) or `default` |
-| `config:` | the folder the harness keeps its settings, plugins and MCP servers in, its variable, and `environment` or `default`; `unknown` where the catalog has not established it |
+| `config:` | the folder the harness keeps its settings, plugins and MCP servers in, its variable where it has one, and `environment` or `default`; `unknown` where the catalog has not established it |
 | `status:` | the store's state (below) |
-| `sessions:`, `forks:` | counts; `unknown` when they could not be counted, `unknown (not recorded)` for forks where the format records no lineage |
+| `sessions:`, `forks:` | counts; `unknown` when they could not be counted (for forks, `unknown (<reason>)` when counting failed), `unknown (not recorded)` for forks where the format records no lineage |
 | `lineage:` | `recorded:` and the fields that record it, or `not recorded (<why>)` |
-| `layout:` | the store's file layout; alternatives are separated by a vertical bar |
+| `layout:` | the files of the store's layout, separated by a vertical bar |
 
 Unknown is shown as unknown, never guessed.
 
@@ -77,15 +78,14 @@ Unknown is shown as unknown, never guessed.
 | state | meaning |
 |---|---|
 | `recognized` | the store holds files in that harness's own layout and mukade listed them |
-| `recognized, read error: <reason>` | the layout is right but counting failed |
-| `present, layout not recognized` | the path exists but no file matches that harness's layout. An explicit store variable skips this check and is read directly (failures show as a read error). `mukade detect <dir>` prints the evidence |
-| `read error: <reason>` | the harness reader could not be opened at all |
+| `recognized, read error: <reason>` | the layout is right, or a store variable named the store, but the harness reader could not open it or count its sessions |
+| `present, layout not recognized` | the path exists but no file matches that harness's layout. An explicit store variable skips this check and is read directly: its failures show as `recognized, read error: <reason>`. `mukade detect <dir>` prints the evidence |
 | `not found` | no store at the default or the configured path |
 | `non-persistent (:memory:)` | OpenCode's `OPENCODE_DB` points at an in-memory database |
 
 - It reads store files without modifying them and asks a discovered executable for its version.
-- It is the only command that falls back to default store locations: `list`, `dump`, `write` and
-  `hop` keep their explicit-root behavior.
+- It is the only command that falls back to default store locations: `list`, `overview`, `dump`,
+  `write` and `hop` keep their explicit-root behavior ([Stores](configuration.md#stores)).
 - The locations it consults are the [harness catalog](../reference/harness-catalog.md)
   ([`catalog/harnesses.json`](../../catalog/harnesses.json)), which ships inside the executable.
 - The text form covers every harness. To ask about one harness, use the JSON form:
@@ -143,7 +143,7 @@ On POSIX, run `command -v <name>` for each name. For package-managed installs us
 ## `mukade scan`
 
 Finds **every** installation below a folder, portable and custom ones included. It takes only
-`--depth` (any other option is refused: `scan takes only --depth`).
+`--depth`; any other option is refused (exit 1).
 
 1. Scan: `mukade scan D:\` or `mukade scan D:\Apps --depth 4`.
 2. Read the JSON: `path`, `depth`, `visited` (folders read), `truncated`, and `installations`, one
@@ -157,6 +157,8 @@ mukade scan 'D:\Apps'
 mukade list --root 'D:\Apps\JanuraCode'
 mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --dest-root 'D:\Apps\JanuraCode' --cwd 'C:\work\my-project'
 ```
+
+The scan prints:
 
 ```json
 {
@@ -176,7 +178,9 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --dest-root 'D:\Apps\Janu
 ```
 
 A portable JanuraCode copy is an OpenCode installation: store `<app>\data\share\opencode\opencode.db`,
-executable `<app>\resources\opencode-cli\opencode.exe`.
+executable `<app>\resources\opencode-cli\opencode.exe`. A hop into OpenCode also needs a project ID
+and a model: mukade looks for them in OpenCode's sessions and configuration, or you name them
+([OpenCode](harnesses/opencode.md)).
 
 How it walks:
 
@@ -185,7 +189,8 @@ How it walks:
   `.venv`, `$RECYCLE.BIN` and `System Volume Information` (ignoring case), and does not enter a
   store's own session folders.
 - It reads at most 100,000 folders; `"truncated": true` says the depth or that budget stopped it.
-- An installation is recognized by its store: a copy never started has no sessions and is not reported.
+- An installation is recognized by its store, the files [`detect`](#mukade-detect) names as evidence:
+  a copy never started has no sessions and is not reported.
 
 ## `mukade detect`
 
@@ -209,7 +214,7 @@ Prints which harness stores one folder holds, with the evidence.
 
 The evidence is what the harness's own layout leaves: its session records, Pi's `models.json`,
 Codex's `session_index.jsonl`, Hermes's `state.db`, Antigravity's conversation databases and
-`conversation_summaries.db`, VS Code Copilot's `chatSessions` files, or OpenCode's `opencode.db`.
+`conversation_summaries.db`, VS Code Copilot's chat session files, or OpenCode's `opencode.db`.
 
 - It can return zero or several candidates. An empty folder tree infers nothing: a newly created
   store has no reliable session layout. A folder that does not exist gives no candidates either.
@@ -223,10 +228,7 @@ Codex's `session_index.jsonl`, Hermes's `state.db`, Antigravity's conversation d
 Prints one JSON line per session.
 
 1. Set the harness's store variable ([Stores and
-   executables](configuration.md#stores-and-executables)) or pass `--root`. Every harness needs an
-   explicit root; without one `list` is refused, for example `CLAUDE_CONFIG_DIR is not set: no Claude
-   Code store to list` (exit 1). `list opencode` needs `OPENCODE_DB` or `--root`: it never falls back
-   to OpenCode's configured store. It reads the database read-only, without starting OpenCode.
+   executables](configuration.md#stores-and-executables)) or pass `--root`.
 2. Run `mukade list <harness>`.
 3. Take the `id` of the session you want.
 
@@ -237,9 +239,18 @@ mukade list codex --archived false                        # without the archived
 mukade list claude_code --children                        # with the subagent sessions
 ```
 
-With `--root` and no harness, the harness is inferred from the folder's own layout. A folder that is
-not a store itself must hold exactly one installation; a folder that holds several is refused with
-the list of their stores (exit 1): name the harness, or pass one of those stores.
+- **Every harness needs an explicit root**, even a standard installation. Without one `list` is
+  refused (exit 1), for example `CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`.
+- `list opencode` needs `OPENCODE_DB` or `--root`: it never falls back to OpenCode's configured
+  store. It reads the database read-only, without starting OpenCode.
+- With `--root` and no harness, the harness is inferred from the folder's own layout. A folder that
+  is not a store itself must hold exactly one installation; a folder that holds several is refused
+  with the list of their stores (exit 1): name the harness, or pass one of those stores.
+- A store that cannot be read stops `list` with its reason (exit 1). A path that does not exist is
+  not always refused: Hermes and OpenCode cannot open their database (exit 1), the other harnesses
+  list nothing (exit 0). Check the path when the list is empty.
+- Let the reader take the whole output: one that closes the pipe early (`head -n 1`) makes `list`
+  fail with exit 101 ([Rules for every command](commands.md#rules-for-every-command)).
 
 ### The list output
 
@@ -282,11 +293,11 @@ A harness forgets transcripts long before it forgets sessions, so `list` reports
 | Antigravity CLI, Antigravity IDE | a legacy `.pb` conversation with no database beside it (encrypted with a key that is agy's own), or a conversation database that cannot be read |
 | VS Code Copilot | a session file that cannot be parsed |
 
-`dump` and `hop` refuse an `unreadable` session. A session that is gone or kept elsewhere (a Codex
-thread without its rollout, a chat hosted by ChatGPT, a Claude Code session known only from
-`history.jsonl`) is refused with exit 2, `not found: …`, and the same reason. A file that cannot be
-read (a DeepSeek Harness log with no session header) is refused with exit 5, `could not read the
-source: …`.
+`dump` and `hop` refuse an `unreadable` session, with the reason in their own words. A session that
+is gone or kept elsewhere (a Codex thread without its rollout, a chat hosted by ChatGPT, a Claude
+Code session known only from `history.jsonl`) is refused with exit 2, `not found: …`. A file that
+cannot be read (a DeepSeek Harness log with no session header) is refused with exit 5, `could not
+read the source: …`.
 
 A project is the distinct `cwd` of the rows. To count only what can be hopped, drop the rows with an
 `unreadable` reason; to count every project a harness remembers, keep them all:
@@ -313,7 +324,8 @@ cleaner must read `null` as "not known", not as "not running".**
 `--children` lists every session the store holds, subagent sessions included (Hermes, DeepSeek
 Harness and Antigravity too). `dump`, `hop` and `write` take it too ([Carry the subagent
 sessions](what-travels.md#carry-the-subagent-sessions)); any other command given it is a
-command-line mistake (exit 1). `dump` and `hop` read a child by its `id` as listed.
+command-line mistake (exit 1, `--children is supported only by list, dump, hop and write`). `dump`
+and `hop` read a child by its `id` as listed.
 
 | harness | `--children` adds | child `id` | `parent` |
 |---|---|---|---|
@@ -379,13 +391,14 @@ mukade overview claude_code c45db7bc-542c-4201-89de-b590c6fdb797
   does not grow with the session. The other harnesses list their store and pick the row.
 - The row has the keys of a `list` row, and the same values: `overview` equals the row `list` prints
   for that id (a subagent's row, with `--children`, too). A session the listing marks `unreadable`
-  is printed like any row, with its reason.
+  is printed like any row, with its reason (exit 0).
 - The id is the **whole id** a listing shows; a subagent session is named by its qualified id,
   `<parent>.<agent>`. A prefix is refused like a missing session (`dump` takes an unambiguous prefix
   where the store's file names allow it; `overview` does not).
-- Exit 2: no session with that id, an id that names several sessions, or the store variable not set.
-  Exit 5: the store or the session's file cannot be read, as for `dump`.
-- It does not take `--from-file` (exit 1).
+- Exit 2: no session with that id (`not found: no claude_code session with id "…"`), an id that
+  names several sessions, or the store variable not set (`list` exits 1 for that). Exit 5: the store
+  or the session's file cannot be read, as for `dump`.
+- It does not take `--from-file` or `--children` (exit 1).
 
 ## `mukade dump`
 
@@ -411,7 +424,7 @@ The document holds `meta`, `library` and `messages`, and `children` with `--chil
   any of the seven destination harnesses gives the result a hop would.
 - It exports the session as it is, interrupted turns included; what is left out is decided at write.
 - It takes `--compaction portable|summary` and `--intent`
-  ([Choose what travels](what-travels.md#make-a-long-session-smaller)); `native` is refused,
+  ([Make a long session smaller](what-travels.md#make-a-long-session-smaller)); `native` is refused,
   because the document is harness-neutral. It does not take `--interrupted` or `--without-tools`
   (exit 1).
 - `--children` adds the session's subagent sessions to the document, in `children`
@@ -426,10 +439,12 @@ id and do not take `--from-file`, `--children`, `--all-branches` or a compaction
 
 **`mukade dump <harness> <session-id> --clip <bytes>`**: the document `dump` prints, with every
 string longer than `<bytes>` cut to a prefix (at least 1024; a smaller number is raised to it). The
-messages are the full dump's, in its order. A `clipped` key says what was cut.
+messages are the full dump's, in its order. A `clipped` key says what was cut: the limit, how many
+strings were cut, the bytes they lost, and `streamed`, whether the file was decoded one record at a
+time.
 
 ```powershell
-mukade dump claude_code YOUR_ID --clip 4096 --output C:\work\view.json
+mukade dump claude_code YOUR_CLAUDE_SESSION_ID --clip 4096 --output C:\work\view.json
 ```
 
 ```json
@@ -437,9 +452,9 @@ mukade dump claude_code YOUR_ID --clip 4096 --output C:\work\view.json
  "clipped":{"max_string_bytes":4096,"strings":81,"bytes_dropped":189497,"streamed":false}}
 ```
 
-`write` refuses a document with a `clipped` key (`unsupported: this is a clipped document (dump
---clip): use a full export to import the session`): its strings are cut, so it is not a session to
-put in a harness.
+`write` refuses a document with a `clipped` key, and writes nothing: its strings are cut, so it is
+not a session to put in a harness (exit 1, `<file>: unsupported: this is a clipped document (dump
+--clip): use a full export to import the session`).
 
 **`mukade dump <harness> <session-id> --stream`**: the entries of the session in full, in the order
 of a full read, **one JSON object per line** (`id`, `kind`, `raw`: the source records), then a last
@@ -447,7 +462,7 @@ line `{"meta": …}`. Each entry is written as soon as it is built. Use it to se
 word of a huge session. `--output <file>` writes the lines to a file.
 
 ```powershell
-mukade dump claude_code YOUR_ID --stream --output C:\work\entries.jsonl
+mukade dump claude_code YOUR_CLAUDE_SESSION_ID --stream --output C:\work\entries.jsonl
 ```
 
 ```json
@@ -456,14 +471,17 @@ mukade dump claude_code YOUR_ID --stream --output C:\work\entries.jsonl
 {"meta":{"harness":"claude_code","id":"c45db7bc-…","source_sha256":"…"}}
 ```
 
-Both work for every harness. Which ones do it without holding the session whole:
+Both work for every harness, but only some harnesses spare the memory:
 
-| option | without holding the session | read whole first |
+| option | the session is never held whole | the session is read whole first |
 |---|---|---|
-| `--clip` | Claude Code, Codex and Pi: up to 16 MiB the file is read whole and clipped; above it, it is decoded one record at a time and its text is never held | the other harnesses, then clipped |
-| `--stream` | Claude Code and Pi | Codex, a Pi session that rewrote earlier text (`context_edit`), and the other harnesses |
+| `--clip` | Claude Code, Codex and Pi, for a file over 16 MiB: it is decoded one record at a time. A smaller file is read whole and clipped | the other harnesses, then clipped |
+| `--stream` | Claude Code and Pi | Codex, a Pi session with `context_edit` records (they rewrite earlier text), and the other harnesses |
 
 - `--clip` and `--stream` go with `dump` only (exit 1 elsewhere), and not with each other.
+- Piped into a reader that stops early, `--stream` ends with `could not read the source: Broken pipe
+  (os error 32)` (exit 5): the pipe failed, not the session
+  ([Rules for every command](commands.md#rules-for-every-command)). Write to a file with `--output`.
 - A bad line in the middle of the file is an error naming it (`<file>:<line>`); a last line cut off
   by a hard kill is kept as text. Neither is a size refusal.
 

@@ -11,11 +11,11 @@ reads and writes it are on the [technical page](../../harnesses/pi.md).
 |---|---|
 | CLI name | `pi` |
 | Source, destination | both |
-| Store | `PI_CODING_AGENT_DIR`, or `--root`: required by `list`, `overview`, `dump`, `write` and `hop`, even for a standard install (an empty variable is no root). Default, which only `mukade harnesses` falls back to: `%USERPROFILE%\.pi\agent` on Windows, `~/.pi/agent` on macOS and Linux. Only its `sessions` folder is read |
-| Executable | `--pi-exe <path>` or `MUKADE_PI_EXE` (a `.cmd` launcher works), else `pi` on `PATH`, else `%USERPROFILE%\.pi\agent\bin\pi.cmd` or `%APPDATA%\npm\pi.cmd` (Windows), `~/.pi/agent/bin/pi`, else the bare name `pi` |
-| Written by | mukade: a new JSONL file below `<PI_CODING_AGENT_DIR>\sessions`, in the folder Pi itself uses for the project |
-| Session id | a UUID; `--dest-id` reserves one, `--dest-path` the file |
-| Tool calls | translated into `read`, `bash`, `edit`, `write`. A shell call stays a call only in the dialect Pi runs: the one `--dest-shell` names, else Pi's `shellPath` setting, else POSIX; `grep`, `find` and `ls` travel as text unless `--tool-map` binds them |
+| Store | `PI_CODING_AGENT_DIR`, or `--root`: required by `list`, `overview`, `dump`, `write` and `hop`, even for a standard install (an empty variable is no root). Default, which only `mukade harnesses` falls back to: `%USERPROFILE%\.pi\agent` on Windows, `~/.pi/agent` on macOS and Linux |
+| Executable | `--pi-exe <path>` or `MUKADE_PI_EXE` (a `.cmd` launcher works), else `pi` on `PATH`, else `%USERPROFILE%\.pi\agent\bin\pi.cmd`, `%APPDATA%\npm\pi.cmd` or `%APPDATA%\npm\pi` (Windows), `~/.pi/agent/bin/pi`, else the bare name `pi` |
+| Written by | mukade, a JSONL file ([Notes](#notes)) |
+| Session id | a UUID; `--dest-id` reserves one, `--dest-path` the file, inside `PI_CODING_AGENT_DIR` ([Host and automation options](../automation.md#host-and-automation-options)) |
+| Tool calls | translated into `read`, `bash`, `edit`, `write`, and `powershell` where Pi's `defaultTools` setting turns that tool on. A shell call stays a call only in the dialect Pi runs: the one `--dest-shell` names, else Pi's `shellPath` setting, else POSIX. A PowerShell call becomes `bash` toward a `shellPath` of PowerShell, else Pi's own `powershell` tool where it is on, else text. `grep`, `find` and `ls` travel as text unless `--tool-map` binds them |
 | Reasoning | a signature, or an Anthropic encrypted payload written as a `redacted: true` thinking block. Pi speaks whatever provider it is configured with, so without `--dest-protocol` every reasoning block toward it is dropped |
 | Native compaction | ✅ `compaction` with `firstKeptEntryId` (`--compaction native`) |
 | Resume | the receipt's `pi -p --session <file>`, with a prompt added; interactive `pi --session <file>`. It names the file, not the id. Run it from the session's folder with `PI_CODING_AGENT_DIR` still set |
@@ -24,7 +24,7 @@ reads and writes it are on the [technical page](../../harnesses/pi.md).
 | Forks | a fork is linked to its origin's copy through the header's `parentSession`, when the origin was hopped into the same Pi store first |
 | Chat | `launch`: one extension for that run (`pi -e`), nothing to do first. `connect`: `~/.pi/agent/mcp.json` (`$PI_CODING_AGENT_DIR`), key `mcpServers`. `trust`: not needed (`not_needed`) |
 | Ask, models | `ask`: yes, through `pi -p --mode json`. `models`: `pi --list-models` (`--offline`) |
-| Handoff | not a destination: refused (exit 2) |
+| Handoff | not a destination: Pi cannot be started with a first prompt yet, so `handoff` refuses it (exit 2, `unsupported: pi cannot be started with a first prompt yet …`) |
 
 ## Examples
 
@@ -48,8 +48,14 @@ pi -p --session 'C:\Users\you\.pi\agent\sessions\--C--work-my-project--\2026-10-
 # Start Pi already in a chat room; arguments after -- go to Pi
 mukade chat launch pi --room design --listen 300 -- --model sonnet
 # Ask it with a provider and a model, the prompt from a file; list the models it can use
-Get-Content .\prompt.md -Raw | mukade ask pi --provider openrouter --model anthropic/claude-haiku-5.5 -
+Get-Content .\prompt.md -Raw | mukade ask pi --provider openrouter --model YOUR_MODEL -
 mukade models pi
+```
+
+The prompt from a file, in a POSIX shell:
+
+```bash
+mukade ask pi --provider openrouter --model YOUR_MODEL - < prompt.md
 ```
 
 ## Notes
@@ -64,8 +70,8 @@ mukade models pi
   (`--session-dir`, `PI_CODING_AGENT_SESSION_DIR`, the `sessionDir` setting) are not found.
 - Sessions written this way were run against Pi 1.2.0 and 1.4.0
   ([verification](../../verification/pi-session-and-reasoning-verification.md)); every other
-  harness's fixture was also hopped into Pi 1.7.0 and read back, without a model
-  ([live runner](../../verification/2026-11-28-live-runner.md)).
+  harness's fixture was also hopped into Pi 1.7.0 and read back, and Pi's fixture hopped out to the
+  other five, without a model ([live runner](../../verification/2026-11-28-live-runner.md)).
 
 ## Pi on the other pages
 
@@ -81,10 +87,10 @@ The rules shared by every harness stay on their topic pages. What they say about
   header; Pi records no archived flag, so `--archived false` leaves nothing out
   ([The list output](../finding-sessions.md#the-list-output),
   [Archived sessions](../finding-sessions.md#archived-sessions)).
-- **Large sessions.** `overview`, `dump --clip` and `dump --stream` read the one file without holding
-  the session ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
-- **Handoff.** Pi cannot be started with a first prompt yet, so `handoff` refuses it
-  ([`mukade handoff`](../work-and-handoff.md#mukade-handoff)).
+- **Large sessions.** `overview` reads only the two ends of the file; `dump --clip` (for a file over
+  16 MiB) and `dump --stream` never hold the session whole, except that `--stream` reads a session
+  with `context_edit` records whole first
+  ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
 - **Ask and models.** `--provider` goes with `--model`, `--effort` is `--thinking`, `--ephemeral` is
   `--no-session` (a continued session is forked into the run's folder), `--no-tools` is `--no-tools`;
   `--session` is given to Pi as the session's file, so it continues from any folder
@@ -92,36 +98,35 @@ The rules shared by every harness stay on their topic pages. What they say about
 - **Chat.** The extension gives the room's messages with the turn, waits before the run settles, and a
   prompt you type or Escape ends the wait ([Local chat](../chat.md)).
 - **Compaction.** `portable` needs a Pi compaction in the source
-  ([`portable`](../what-travels.md#portable-reuse-the-sources-compaction)); `native` writes Pi's own
-  `compaction` entry ([`native`](../what-travels.md#native-keep-everything-add-a-native-boundary)); Pi
-  is the only source whose summary can be made from `--from-file`, because it forks from a file
+  ([`portable`](../what-travels.md#portable-reuse-the-sources-compaction)); `native` writes the record
+  above ([`native`](../what-travels.md#native-keep-everything-add-a-native-boundary)); Pi is the only
+  source whose summary can be made from `--from-file`, because it forks from a file
   ([`summary`](../what-travels.md#summary-the-sources-own-model-writes-one)).
 - **Interrupted turns.** The sign is an assistant message with `stopReason: "aborted"`
   ([A session with interrupted turns](../what-travels.md#a-session-with-interrupted-turns)).
-- **Branches and forks.** A session navigated in `/tree` keeps its abandoned entries; `--all-branches`
-  carries them, written in one file whose last entry is the leaf; a `/fork` is linked through
-  `parentSession` ([rewound or branched](../what-travels.md#a-session-that-was-rewound-or-branched)).
-- **Children written into Pi** are not linked ([Carry the subagent sessions](../what-travels.md#carry-the-subagent-sessions)).
+- **Branches.** A session navigated in `/tree` keeps its abandoned entries; `--all-branches` carries
+  them, written in one file whose last entry is the leaf
+  ([rewound or branched](../what-travels.md#a-session-that-was-rewound-or-branched)).
 - **Shell calls and reasoning**, and `--dest-protocol` to keep reasoning
   ([Tool calls and reasoning](../what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)).
-- **Reserved id and file.** `--dest-id` takes a UUID; `--dest-path` a file inside
-  `PI_CODING_AGENT_DIR` ([Host and automation options](../automation.md#host-and-automation-options)).
 - **Speed.** Pi's `--version` takes about half a second, so mukade reads the version from the npm
   package the launcher starts ([Speed](../troubleshooting.md#speed)).
 - **Long paths on Windows.** Pi files a session under a folder named after the whole project path,
-  which can pass 260 characters: use a shorter `--cwd` ([Troubleshooting](../troubleshooting.md)).
+  which can pass 260 characters: use a shorter `--cwd` ([Troubleshooting](../troubleshooting.md#writing)).
 
 ## Not verified
 
-From this guide and the [technical page's open points](../../harnesses/pi.md#open-points):
+From the [technical page's open points](../../harnesses/pi.md#open-points), [next.md](../../../next.md)
+and [Local chat](../chat.md):
 
 - The `connect` entry for Pi follows its documented format and has not been tried live **[U]**.
 - The launch extension follows the plugin API of Pi 1.5.2 and runs, under Node, against a real
   service in the test suite; a launched Pi 1.4.0 has joined, answered and woken while listening on
   Windows ([run 10](../../verification/2026-11-12-chat-live.md#run-10-a-launched-opencode-pi-and-claude-code-real-models-on-windows)),
-  but 1.5.2 itself has not been run live **[U]**.
-- Pi's `powershell` tool as a destination: mukade writes a PowerShell call as `bash`, and only toward
-  a `shellPath` of PowerShell.
+  and a launched 1.7.0 joined its room against a mock model
+  ([live runner](../../verification/2026-11-28-live-runner.md)), but 1.5.2 itself has not been run
+  live **[U]**.
+- A real Pi session navigated with `/tree` has not been hopped yet **[U]**.
 - The tool schemas of 1.4.0 beyond `read`, shell-command hooks, the events of the web extensions, and
   whether the `/latest` documentation matches 1.2.0 **[U]**.
 

@@ -38,11 +38,11 @@ number of parallel Rust jobs.
 
 `build-release.sh` builds `release/` only. Chat refuses a data folder inside the clone: use the
 installed copy, or set `MUKADE_DATA_DIR` for every new process
-([how](usage.md#local-chat-between-harness-instances)). The app needs the WebView2 runtime (part of
+([how](usage/chat.md)). The app needs the WebView2 runtime (part of
 Windows 11).
 
 **The window and the command line.** `mukade-ui` links nothing of Mukade. It starts the `mukade` beside it
-once, as [`mukade serve`](usage.md#mukade-serve), and every command of the page that reads a store, writes a
+once, as [`mukade serve`](usage/automation.md#mukade-serve), and every command of the page that reads a store, writes a
 session, asks a harness, opens a terminal or talks to the chat service is a request to that process, its
 answer JSON (`apps/desktop/src-tauri/src/cli.rs`). The window keeps only its own: the command line it was
 started with, the native dialogs, the hop or import it waits for, and quitting. One process for the
@@ -113,7 +113,7 @@ session that cannot be read. Its conversation is not read, and the text is not i
 **Work on disk.** Any session with a folder has a "Work on disk" section in its detail panel: the folder's
 path and one row for each repository in it (the folder itself, the repository that holds it when it is a
 subfolder, or else each direct child that is a git repository, the first 20 with a note when there are
-more). It is the same read as [`mukade work`](usage.md#mukade-work) and runs the same git commands,
+more). It is the same read as [`mukade work`](usage/work-and-handoff.md#mukade-work) and runs the same git commands,
 none of which changes a repository or fetches. A row is `<branch> · <upstream> · <state>`, with `no
 upstream` when there is none and a state of `clean`, `N commits on no remote`, `N ahead` or
 `N uncommitted`. A repository is marked `at risk` when it has uncommitted paths or commits on no remote:
@@ -131,7 +131,7 @@ the last fetch.
 **Start in….** For a session that cannot be read and has a folder, `Start in…` (key `s`) is the primary
 button. It opens a dialog with the destination (every installation of Claude Code and Codex CLI the
 window knows, the session's own included) and the note, composed from the same template as
-[`mukade handoff`](usage.md#mukade-handoff) (`handoff-prompts/continue.md` beside the executable) and
+[`mukade handoff`](usage/work-and-handoff.md#mukade-handoff) (`handoff-prompts/continue.md` beside the executable) and
 editable before anything happens. A session with no folder is not offered `Start in…` at all.
 
 `Start` (ctrl+⏎) saves the note you edited as `mukade-data/handoffs/<harness>-<id>.md`, never in the

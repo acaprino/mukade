@@ -16,12 +16,7 @@ mukade list claude_code                                     # find the session I
 mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'   # continue it in Pi: prints the receipt
 ```
 
-On macOS or Linux the store variables are set like this:
-
-```sh
-export CLAUDE_CONFIG_DIR="$HOME/.claude"
-export PI_CODING_AGENT_DIR="$HOME/.pi/agent"
-```
+On macOS or Linux, steps 3 and 6 of the [Quick start](#quick-start) show the lines that differ.
 
 ## Get it
 
@@ -32,7 +27,8 @@ nothing to install beside it.
 [Releases](https://github.com/acaprino/mukade/releases) and extract it to a plain local folder, for
 example `C:\tools\mukade`. It holds `mukade.exe`, the command line, and `mukade-ui.exe`, the
 [desktop app](../desktop.md). `Mukade-<version>-setup.exe`, on the same page, installs them instead.
-More in the [README](../../README.md#quickstart).
+The programs are not signed: Windows SmartScreen may ask before the first run (**More info**, then
+**Run anyway**). More in the [README](../../README.md#quickstart).
 
 **Any platform: build it** with Rust, then copy it anywhere (a folder, a USB stick):
 
@@ -57,7 +53,7 @@ Good to know:
 - For chat, keep it out of a git checkout and of a synchronized folder such as OneDrive (on
   Windows 11 often the Desktop and Documents): its data folder is beside it, and chat refuses one
   there. `target\release\` is inside the clone: copy the executable out, as above, or set
-  `MUKADE_DATA_DIR` ([chat](chat.md)).
+  `MUKADE_DATA_DIR` ([The data folder](chat.md#the-data-folder)).
 - `mukade help`, `-h` or `--help` prints the usage text; `mukade models --help`, `mukade ask --help`
   and `mukade chat --help` print their own options.
 - `mukade --identity` prints `{"name","version","commit","target"}` as JSON.
@@ -84,7 +80,10 @@ Continue a Claude Code session in Pi.
    export PI_CODING_AGENT_DIR="$HOME/.pi/agent"
    ```
 
-   Every harness has its variable: [Stores and executables](configuration.md#stores-and-executables).
+   Set them even for a standard installation: mukade does not look for these stores in their
+   standard locations (only `mukade harnesses` does). Without the variable, `mukade list claude_code` answers
+   `CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`. Every harness has its variable,
+   and its standard location: [Stores and executables](configuration.md#stores-and-executables).
 4. Find the session ID, then hop:
 
    ```powershell
@@ -114,7 +113,10 @@ store](moving-sessions.md#rehearse-first).
 
 ### Always true
 
-- The destination session is **new**; the source is never touched.
+- The destination session is **new**; the source is never touched (one exception: a
+  `--compaction summary` of an OpenCode source can leave a fork in its store when mukade cannot
+  delete it, and the receipt names the command that removes it:
+  [A leftover fork](what-travels.md#summary-the-sources-own-model-writes-one)).
 - The order is the harness's **native order**, never timestamps.
 - **No loss is silent**: whatever was left behind or changed is a line in the receipt's manifest.
 - Without `--resume-prompt` mukade only writes the session and gives you the command; with it, mukade

@@ -39,10 +39,11 @@ mukade overview claude_code YOUR_CLAUDE_SESSION_ID; echo $?
 | code | meaning |
 |---|---|
 | 0 | done |
-| 1 | a command-line mistake (unknown option, a flag without its value, an unexpected argument, an option the command does not take, a bad value), or another error outside the codes below (a document that cannot be read or parsed, a `MUKADE_DATA_DIR` that is not absolute, a `--root` that holds several installations, a `list` whose store is not named, a `--manifest` that could not be saved after the session was written) |
-| 2 | refused with a reason; nothing was written: the session is not there, the store is not configured, the ID is ambiguous, the source changed (`--expect-sha256`), the request is not supported (a resume prompt starting with `-`, `--compaction portable` on a source that never compacted, `--all-branches` on a harness other than Claude Code, Codex and Pi, …), or an endpoint profile refuses what was asked (a rule of `chat endpoints add`, a remote member's `--max-tokens` above half the profile's window) |
-| 4 | failed and nothing changed: the plan would be refused by a provider, the source's model could not write the summary, the write failed before starting the destination import, or a [remote member](chat-remote.md)'s provider refused it (`provider_failure`) |
+| 1 | a command-line mistake (unknown option, a flag without its value, an unexpected argument, most options a command does not take, a bad value; some options a command does not take are not checked and are ignored: [Rules for every command](commands.md#rules-for-every-command)), or another error outside the codes below, such as a document that cannot be read or parsed, a `MUKADE_DATA_DIR` that is not absolute, a `list` whose store is not named, a refused `--root` (it holds several installations, or no harness is named and it holds none mukade recognizes), a `--manifest` that could not be saved after the session was written, or a refused chat data folder |
+| 2 | refused with a reason; nothing was written: the session is not there, the source's store is not configured, the ID is ambiguous, the source changed (`--expect-sha256`), the request is not supported (a resume prompt starting with `-`, `--compaction portable` on a source that never compacted, `--all-branches` on a harness other than Claude Code, Codex and Pi, …), or an endpoint profile refuses what was asked (a rule of `chat endpoints add`, a remote member's `--max-tokens` above half the profile's window) |
+| 4 | failed and nothing changed: the plan would be refused by a provider, the source's model could not write the summary, the write failed before starting the destination import (a destination store that is not named, a destination version or OpenCode provider that is not known), or a [remote member](chat-remote.md)'s provider refused it (`provider_failure`) |
 | 5 | recovery is needed: the source could not be read, an external import has an uncertain outcome, the session was written but the resume failed, or `--children` wrote the session but not all its subagent sessions. A failed resume or child still prints its receipt and saves `--manifest`; an uncertain import names its destination ID |
+| 101 | a crash. The common one: the program reading the output closed the pipe early (`head`, for example), and stderr says `failed printing to stdout: Broken pipe (os error 32)`. `write` and `hop` have then written the session but not saved `--manifest`; `dump --stream` reports the same case as `could not read the source: Broken pipe (os error 32)`, with exit 5 ([Rules for every command](commands.md#rules-for-every-command)) |
 
 [`mukade ask`](ask-and-models.md#mukade-ask) and [`mukade models`](ask-and-models.md#mukade-models)
 use the same codes: 2 an option the harness cannot honour or a harness without a list, nothing
@@ -58,10 +59,17 @@ refusal or a failure on stderr, and its first words tell the code:
 | 4 | `write failed:`, `the plan would be refused by a provider:`, `summary failed:` |
 | 5 | `could not read the source:`, `write outcome unknown for session <id>`, `resume failed:`, `a subagent session was not written:` |
 
-Apart from a usage mistake (exit 1), a `mukade chat` command that fails prints
-`<code>: <message>` on stderr (`key_missing: environment variable … is not set`). The codes
-`storage_failure`, `storage_low`, `not_implemented`, `server_stopping`, `transport_failure`,
-`protocol_failure` and `provider_failure` exit 4; every other code exits 2.
+A `mukade chat` command that fails prints `<code>: <message>` on stderr
+(`key_missing: environment variable … is not set; …`). The codes `storage_failure`, `storage_low`,
+`not_implemented`, `server_stopping`, `transport_failure`, `protocol_failure` and
+`provider_failure` exit 4; every other code exits 2. Two failures print the message alone and exit
+1 instead:
+
+- a usage mistake (`unknown chat command bogus; see mukade chat --help`);
+- a data folder refused before the command runs (`MUKADE_DATA_DIR must be absolute`,
+  `Chat data directory is inside a project; …`, `Cannot safely access chat storage; …`).
+  `mukade chat endpoints` prints the same refusal after `transport_failure:` and exits 4
+  ([The data folder](chat.md#the-data-folder)).
 
 ## Troubleshooting
 
@@ -72,56 +80,58 @@ explains the topic.
 
 | symptom | cause and fix | see |
 |---|---|---|
-| No store or session found (exit 2; `list` exits 1): `CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`, `not found: no claude_code session with id "…"` | check the variable, `--root`, source ID and whether the project/store holds that session; `mukade detect <path>` prints evidence | [Stores](configuration.md#stores-and-executables), [`detect`](finding-sessions.md#mukade-detect) |
-| Detection ambiguous or empty | name the harness explicitly; a newly created empty store has no layout to infer. A folder that holds several installations is refused with the list of their stores (exit 1): pass one of them as `--root` | [`detect`](finding-sessions.md#mukade-detect), [`scan`](finding-sessions.md#mukade-scan) |
+| No store or session found: `CLAUDE_CONFIG_DIR is not set: no Claude Code store to list` (`list`, exit 1), `not found: no claude_code session with id "…"` (exit 2), `write failed: PI_CODING_AGENT_DIR is not set: nowhere to write the Pi session` (a hop's destination, exit 4) | check the variable, `--root`, source ID and whether the project/store holds that session; `mukade detect <path>` prints evidence. A store path that does not exist lists nothing (exit 0), except for Hermes and OpenCode, which cannot open their database (exit 1): check the path when a list is empty | [Stores](configuration.md#stores), [`list`](finding-sessions.md#mukade-list), [`detect`](finding-sessions.md#mukade-detect) |
+| Detection ambiguous or empty | name the harness explicitly; a newly created empty store has no layout to infer (`no harness store recognized in <dir>: state the harness explicitly`, exit 1). A folder that holds several installations is refused with the list of their stores (exit 1): pass one of them as `--root` | [`detect`](finding-sessions.md#mukade-detect), [`scan`](finding-sessions.md#mukade-scan) |
 | Cannot run the executable | verify the launcher path, runtime and permissions. A custom OpenCode source needs `MUKADE_OPENCODE_EXE`; a destination uses its flag or variable. `mukade harnesses` shows the executable it finds and where it came from | [Executables](configuration.md#executables) |
-| Codex version or OpenCode project/model missing | pass `--dest-version`, `--project-id`, `--model-provider`, `--model` | [Codex CLI](harnesses/codex.md), [OpenCode](harnesses/opencode.md) |
+| Codex version or OpenCode project/model missing: ``write failed: Codex needs the destination's cli_version (`--dest-version`) …``, ``write failed: OpenCode needs the destination's provider id (`--model-provider`) …`` (exit 4) | pass `--dest-version`, `--project-id`, `--model-provider`, `--model` | [Codex CLI](harnesses/codex.md), [OpenCode](harnesses/opencode.md) |
 
 ### Work and handoff
 
 | symptom | cause and fix | see |
 |---|---|---|
-| "this session has no folder on this machine: there is nothing local to continue from" (exit 2) | the session's row has no folder, so there is nothing local to read or start on | [`work`](work-and-handoff.md#mukade-work), [`handoff`](work-and-handoff.md#mukade-handoff) |
-| `<dest> cannot be started with a first prompt yet (verified: claude_code, codex, antigravity)` (exit 2) | only a destination whose catalog entry has `interactive_start` is offered. Hop into the other harness instead, if the session can be read | [`handoff`](work-and-handoff.md#mukade-handoff), [`hop`](moving-sessions.md#mukade-hop) |
+| `unsupported: this session has no folder on this machine: there is nothing local to continue from` (exit 2) | the session's row has no folder, so there is nothing local to read or start on | [`work`](work-and-handoff.md#mukade-work), [`handoff`](work-and-handoff.md#mukade-handoff) |
+| `unsupported: <dest> cannot be started with a first prompt yet (verified: claude_code, codex, antigravity)` (exit 2) | only a destination whose catalog entry has `interactive_start` is offered. Hop into the other harness instead, if the session can be read | [`handoff`](work-and-handoff.md#mukade-handoff), [`hop`](moving-sessions.md#mukade-hop) |
 | `no git repository in <folder>` where the work should be | the folder is inside no repository and its direct children hold no `.git`: a repository two levels down is not looked for | [`work`](work-and-handoff.md#mukade-work) |
-| a hosted chat is missing from `list codex` | its project has no local folder, or `sqlite/codex.db` or `state_<n>.sqlite` is missing, locked or laid out by another Codex version: nothing is listed from it, and the rest of the listing is as it was | [The list output](finding-sessions.md#the-list-output), [chats hosted by ChatGPT](../harnesses/codex.md#chats-hosted-by-chatgpt) |
+| a hosted chat is missing from `list codex` | its project has no local folder, or `sqlite/codex.db` or `state_<n>.sqlite` is missing, locked or laid out by another Codex version: nothing is listed from it, and the rest of the listing is as it was | [The list output](finding-sessions.md#the-list-output), [Codex CLI](harnesses/codex.md#chats-hosted-by-chatgpt) |
 
 ### Writing
 
 | symptom | cause and fix | see |
 |---|---|---|
-| "mukade could not create its temporary directory" (exit 4, hop to OpenCode) | the data folder cannot be written; nothing was imported. Set `MUKADE_DATA_DIR` to an absolute writable folder | [Where its files go](configuration.md#where-its-files-go) |
+| `write failed: mukade could not create its temporary directory …` (exit 4, a hop to OpenCode or Hermes; a summary and an `ask` say the same after `summary failed:` and `could not prepare the run:`) | the data folder cannot be written; nothing was written. Set `MUKADE_DATA_DIR` to an absolute writable folder | [When the data folder cannot be written](configuration.md#when-the-data-folder-cannot-be-written) |
 | External OpenCode import uncertain (exit 5) | the error names the attempted session ID: check it and its provenance in the selected database before retrying; a zero exit from the underlying command does not prove the import | [OpenCode](harnesses/opencode.md), [host options](automation.md#host-and-automation-options) |
-| A child write failed (`hop --children`, exit 5) | the session and the children before the failed one are written; the receipt on stdout and `--manifest` list them, and each later child is a `not written, an earlier child failed` loss line. Fix the cause the error names, then hop again with a fresh `--dest-id`: the id of the session already written is refused, so reusing it never overwrites. Without `--dest-id` a repeated hop writes the session and its children again under new ids | [Carry the subagent sessions](what-travels.md#carry-the-subagent-sessions) |
-| Manifest could not be saved (`the session was written (<location>), but its manifest could not be saved to <path>`, exit 1) | the session was still written, its receipt is on stdout: save the receipt's `manifest` field, do not run again | [Reading the receipt and the manifest](moving-sessions.md#reading-the-receipt-and-the-manifest) |
+| A child write failed (`hop --children`, exit 5) | the session and the children before the failed one are written; the receipt on stdout and `--manifest` list them, and each later child is a `not written, an earlier child failed` loss line. Fix the cause the error names, then hop again with a fresh `--dest-id`. A file already written is never overwritten, but only Claude Code and DeepSeek Harness (in the same project folder) and Antigravity CLI refuse a reused ID: into Codex or Pi a reused ID writes a second session with that ID ([Retrying safely](automation.md#host-and-automation-options)). Without `--dest-id` a repeated hop writes the session and its children again under new ids | [Carry the subagent sessions](what-travels.md#carry-the-subagent-sessions) |
+| Manifest could not be saved: `the session was written (<location>), but its manifest could not be saved to <path>` (exit 1) | the session was still written, its receipt is on stdout: save the receipt's `manifest` field, do not run again | [Reading the receipt and the manifest](moving-sessions.md#reading-the-receipt-and-the-manifest) |
 | Path problem on Windows | Pi files a session under a folder named after the whole project path, which can pass 260 characters: use a shorter `--cwd` | [Pi](harnesses/pi.md) |
 
 ### Summary
 
 | symptom | cause and fix | see |
 |---|---|---|
-| "summary failed: …" (exit 4) | nothing was written. The message names the command (prompt shown as `<summary prompt v1>`), its exit status and output: a login or quota problem of the source harness, an unreachable model (`--summary-model`), a run past `--summary-timeout`, or a model that called a tool. If OpenCode's fork could not be deleted, it ends with the command that removes it | [`summary`](what-travels.md#summary-the-sources-own-model-writes-one) |
-| "the summary prompt cannot be passed through the batch launcher …" (exit 2) | `intent-prompts/<name>.md` holds a line break or a character a `.cmd` shim cannot carry: name the harness's native executable | [Choose what the summary emphasizes](what-travels.md#choose-what-the-summary-emphasizes) (the characters) |
+| `summary failed: …` (exit 4) | nothing was written. The message names the command (prompt shown as `<summary prompt v1>`), its exit status and output: a login or quota problem of the source harness, an unreachable model (`--summary-model`), a run past `--summary-timeout`, or a model that called a tool. If OpenCode's fork could not be deleted, it ends with the command that removes it | [`summary`](what-travels.md#summary-the-sources-own-model-writes-one) |
+| `unsupported: the summary prompt cannot be passed through the batch launcher …` (exit 2) | `intent-prompts/<name>.md` holds a character a `.cmd` shim cannot carry, or starts with `-`: only ASCII letters, digits, spaces and `.,;:()` pass (line breaks are folded to spaces first). Name the harness's native executable, or edit the prompt to that subset | [Choose what the summary emphasizes](what-travels.md#choose-what-the-summary-emphasizes) (the characters) |
 
 ### Resume and interrupted turns
 
 | symptom | cause and fix | see |
 |---|---|---|
-| Resume fails after a successful write (exit 5) | the session exists; its receipt is on stdout and `--manifest` is saved: use its `id` and `location`, since retrying creates another session. Check configuration and credentials in the process environment | [Resume](configuration.md#resume) |
+| Resume fails after a successful write (`resume failed: …`, exit 5) | the session exists; its receipt is on stdout and `--manifest` is saved: use its `id` and `location`, since retrying creates another session. Check configuration and credentials in the process environment | [Resume](configuration.md#resume) |
 | The destination carries on from a half-written answer | the interrupted turn's work travelled (the default): hop again with `--interrupted drop`; the first session stays | [Interrupted turns](what-travels.md#a-session-with-interrupted-turns) |
 | `--interrupted drop` kept a reply that was cut | no sign of the interruption in the source, or the document came from `dump`: hop from the source itself, check `dropped_interrupted_steps` | [Interrupted turns](what-travels.md#a-session-with-interrupted-turns) |
-| "unknown --interrupted …" (exit 1) · "--interrupted is supported only by hop, write and document" | the mode is `keep` or `drop`; `dump` and `list` do not take it | [Interrupted turns](what-travels.md#a-session-with-interrupted-turns) |
+| `unknown --interrupted … (keep, drop)` or `--interrupted is supported only by hop, write and document` (exit 1) | the mode is `keep` or `drop`; `dump` and `list` do not take it | [Interrupted turns](what-travels.md#a-session-with-interrupted-turns) |
 
 ### Chat
 
+How each failure is printed, and its exit code: [Exit codes](#exit-codes).
+
 | symptom | cause and fix | see |
 |---|---|---|
-| "Chat data directory is inside a project; set an external MUKADE_DATA_DIR" | the data folder is inside a git checkout, typically `target/release/mukade-data` or `release/mukade-data` of a source build: copy the executables out of the clone, or set `MUKADE_DATA_DIR` to an absolute folder outside it, the same for every command | [The data folder](chat.md#the-data-folder) |
-| "Chat data directory is inside a native harness store" | the data folder is inside a harness's own store: move it out | [The data folder](chat.md#the-data-folder) |
-| "Chat data directory is inside a configured workspace or synchronized folder" | the data folder is under OneDrive, Dropbox, Google Drive, or a folder of `MUKADE_WORKSPACE_ROOTS` or `MUKADE_SYNC_ROOTS`. On Windows 11 the Desktop and Documents are often in OneDrive: use a folder such as `C:\mukade-data` | [The data folder](chat.md#the-data-folder) |
-| "Cannot safely access chat storage; select an owned local MUKADE_DATA_DIR …" | the data folder or its `bus` folder is a link or a junction, is not on a local drive, or cannot be read: pick a plain folder on a local drive | [The data folder](chat.md#the-data-folder) |
-| "Chat storage entry … is unknown, a link, or not private to this user …" | the data folder is fine, but one entry inside its `bus` folder failed its check: a file or folder Mukade does not keep there, a link or junction, a file with more than one name, or one owned by another user. Mukade's own `adapters` (hook state, launch files) and `backups` folders are accepted at every depth. Remove the entry named, or give it back to your user | [The data folder](chat.md#the-data-folder) |
-| `storage_low`, "less than 1 GiB free on the disk of …" (exit 4) | the disk of the data folder has less than 1 GiB free: free space there, or set `MUKADE_DATA_DIR` to a folder on another disk | [The data folder](chat.md#the-data-folder) |
+| `Chat data directory is inside a project; set an external MUKADE_DATA_DIR` | the data folder is inside a git checkout, typically `target/release/mukade-data` or `release/mukade-data` of a source build: copy the executables out of the clone, or set `MUKADE_DATA_DIR` to an absolute folder outside it, the same for every command | [The data folder](chat.md#the-data-folder) |
+| `Chat data directory is inside a native harness store` | the data folder is inside a harness's own store: move it out | [The data folder](chat.md#the-data-folder) |
+| `Chat data directory is inside a configured workspace or synchronized folder` | the data folder is under OneDrive, Dropbox, Google Drive, or a folder of `MUKADE_WORKSPACE_ROOTS` or `MUKADE_SYNC_ROOTS`. On Windows 11 the Desktop and Documents are often in OneDrive: use a folder such as `C:\mukade-data` | [The data folder](chat.md#the-data-folder) |
+| `Cannot safely access chat storage; select an owned local MUKADE_DATA_DIR …` | the data folder or its `bus` folder is a link or a junction, is not on a local drive, or cannot be read: pick a plain folder on a local drive | [The data folder](chat.md#the-data-folder) |
+| `transport_failure: Chat storage entry … is unknown, a link, or not private to this user …` (exit 4, from the command that starts the service) | the data folder is fine, but one entry inside its `bus` folder failed its check: a file or folder Mukade does not keep there, a link or junction, a file with more than one name, or one owned by another user. Mukade's own `adapters` (hook state, launch files) and `backups` folders are accepted at every depth. Remove the entry named, or give it back to your user | [The data folder](chat.md#the-data-folder) |
+| `storage_low: less than 1 GiB free on the disk of …` or `storage_low: The bus folder has less than 1 GiB free` (exit 4) | the disk of the data folder has less than 1 GiB free: free space there, or set `MUKADE_DATA_DIR` to a folder on another disk | [The data folder](chat.md#the-data-folder) |
 | `chat status` says `stopped` while another terminal started the service | the two use different data folders: different `MUKADE_DATA_DIR` values or, with the variable unset, two copies of the executable, each with its own `mukade-data` beside it. Compare the `data_dir` each `chat status` prints | [The service and its commands](chat.md#the-service-and-its-commands) |
 | A launched Codex never joins the room | Codex has not trusted mukade's hooks: run `mukade chat trust codex` once, and again after the executable moves | [Trust Codex's hooks once](chat.md#trust-codexs-hooks-once) |
 | `not_host` | `set-role` or `retire` was given the handle of a member the host did not create; or a `rejoin` with the member credential named a member the host created: the host recovers it with `rejoin … --host` | [The host](chat.md#the-host) |
@@ -147,8 +157,8 @@ explains the topic.
 
 | symptom | cause and fix | see |
 |---|---|---|
-| Slower than the [Speed](#speed) table | run with `--timing`: a large `probe …` line is a harness started to ask its version or project; pass `--dest-version` (and `--project-id`) | [Speed](#speed) |
-| "The paging file is too small" / "memory allocation failed" | out of memory (a 30 MB session needs about 300 MB): close other programs and retry; nothing is half-written, because a session is written to a temporary file and renamed into place | [Speed](#speed), [a session of any size](finding-sessions.md#a-session-of-any-size) |
+| Slower than the [Speed](#speed) table | run with `--timing`: a large `probe …` line is a harness started to ask its version or project; pass `--dest-version` (and `--project-id`) | [What makes it fast](#what-makes-it-fast-and-what-you-can-do) |
+| "The paging file is too small" / "memory allocation failed" | out of memory (a 30 MB session needs about 300 MB): close other programs and retry; nothing is half-written, because a session is written to a temporary file and renamed into place | [Speed](#speed), [A session of any size](finding-sessions.md#a-session-of-any-size) |
 
 ## Speed
 
@@ -191,14 +201,15 @@ A phase prints when it ends, so a nested one comes first:
 - `serialize + write file` is inside `write files`;
 - `resumed branch`, `entries` and `finish` are inside `build entries`;
 - `fingerprint (parallel)` runs on a second thread while the file is parsed;
-- the current build also prints `read source` after `build entries`: it holds the whole read of
-  the source, from `read file` to `build entries`.
+- builds made after this recording also print `read source` after `build entries`: it spans the
+  whole read of the source, from `read file` to `build entries`.
+
+With `--dest-version` the `probe destination version` line is gone: the version is not asked.
 
 ### A session too large to read whole
 
-A session too large to read whole is read with
-[`dump --clip` or `--stream`](finding-sessions.md#a-session-of-any-size). Measured on a synthetic
-Claude Code session of 229 MiB, release build, one process per read:
+[`dump --clip` or `--stream`](finding-sessions.md#a-session-of-any-size) reads it. Measured on a
+synthetic Claude Code session of 229 MiB, release build, one process per read:
 
 | read | time | memory |
 |---|---|---|
@@ -224,9 +235,9 @@ Claude Code session of 229 MiB, release build, one process per read:
 ## See also
 
 - [Stores, executables and files](configuration.md): the variables, the executables, and what mukade writes where.
+- [Commands and options](commands.md): which options each command takes, and the rules every command follows.
 - [Finding and reading sessions](finding-sessions.md): `harnesses`, `scan`, `detect`, `list`, and reading a session of any size.
 - [Moving a session](moving-sessions.md): `hop`, the receipt and the manifest.
 - [Choose what travels](what-travels.md): compaction, summaries, interrupted turns, subagents.
 - [Local chat](chat.md) and [Remote room members](chat-remote.md): the chat service and its members.
 - [Asking a harness](ask-and-models.md): the exit codes of `ask` and `models` in detail.
-- [Commands and options](commands.md): which options each command takes.
