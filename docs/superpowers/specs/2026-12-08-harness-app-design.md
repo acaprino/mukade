@@ -1,14 +1,21 @@
-# Vago: a separate app for the harnesses themselves
+# Vago: find, install and keep the coding-agent harnesses
 
-Status: proposed. Decided by the owner on 2026-12-08: "Io farei proprio un altro applicativo invece", after the
-question "an app only to install and identify the harnesses on the system, install them also as portable copies,
-or start them in a sandbox". Nothing is built. The owner named it **Vago** on 2026-12-08, after Vago Biotech in Oni,
-the lab where the simulated-life dolls are built and repaired and the failed prototypes recycled: what this app does
-with the agents' programs (install, update and roll back, remove).
+Status: proposed, nothing is built.
 
-Reviewed on 2026-12-08 against Mukade, Muro and Shinatama by four readers (the extraction from Mukade, Muro, Shinatama
-and the suite's rules, the facts of a box); their findings are folded in below. A fifth reading, for completeness,
-was stopped before it ended.
+- 2026-12-08, the owner decided on a separate app ("Io farei proprio un altro applicativo invece") and named it
+  **Vago**, after Vago Biotech in Oni, the lab where the simulated-life dolls are built, repaired and recycled.
+- 2026-12-08, the owner narrowed the first version: no security sandbox for now; "un semplice installer e finder di
+  sistema delle harness, a riga di comando ma anche interfaccia grafica, che permette di installare, ripristinare,
+  pulire, resettare o installare in un formato portable con un launcher suo, un ambiente autonomo, isolato, dove per
+  isolato intendo non a livello di sistema ma in una cartella portable". This document is that version.
+- The facts per harness (install methods, how to tell them apart on disk, uninstall, repair, updates and their
+  switches, what a home holds and what of it is disposable, portable recipes, open questions) are in
+  [2026-12-08-vago-harness-facts.md](2026-12-08-vago-harness-facts.md), collected on 2026-12-08 from the vendors' pages
+  and from Mukade's, Muro's and Shinatama's records. A rule below that names a harness's file or switch takes it
+  from there; a fact marked [U] there is unverified, and Vago does not act on it until a recorded run verifies it.
+- An earlier draft (boxes with the system program, Shinatama's placement, `vago-box.json`) was reviewed by four
+  readers against Mukade, Muro and Shinatama; what still applies (the extraction from Mukade, Muro's bundling, the
+  repository's rules) is kept below.
 
 ## Problem Statement
 
@@ -16,344 +23,437 @@ Four places in the suite each hold a part of what a computer's coding-agent prog
 
 - Mukade finds harness programs and their stores (`catalog/harnesses.json`, `src/exe.rs`, `src/detect/`) because it
   must find the stores to move sessions. Its desktop app also installs them (`src/serve/sandbox.rs`: the vendor's
-  installer in a terminal, or an npm "sandbox" with a home of its own), although its guide says it installs none
-  (`docs/usage.md:72-73`) and the installs were never run for real (`next.md:64`). Nothing pins a version, turns a
-  self-updater off, updates or uninstalls.
-- Mukade's live runner (`tests/live/run.mjs`, `tests/live/harnesses.json`) is the only tested install engine of the
-  suite: exact versions, side by side, on Linux. Its harness runs redirect every home variable; its installs
-  redirect only the caches. It is test tooling and ships to nobody.
+  installer in a terminal, or an unpinned npm "sandbox" with a home of its own), although its guide says it installs
+  none (`docs/usage.md:72-73`) and the installs were never run for real (`next.md:64`). Nothing pins a version, turns a
+  self-updater off, repairs, cleans, resets or uninstalls.
+- Mukade's live runner (`tests/live/run.mjs`) is the only tested install engine of the suite: exact versions, side by
+  side, on Linux. It is test tooling and ships to nobody.
 - Muro manages plugins and calls itself "Harness manager", but installs no agent (Muro `README.md:102`). It finds
-  harnesses, resolves Claude Code's and Codex's executables and reads Claude Code's default folder only through the
-  `mukade.exe` it bundles (Muro `crates/muro-desktop-runtime/src/cli.rs:108-131`).
-- Shinatama has its own program discovery (`crates/adapter/src/catalog.rs`, `KNOWN_PROGRAMS`) and runs Claude Code's
-  system program in a box of its own (System + Box, built). Its own copies of the programs (ADR-0012 v2,
-  `program = own`: npm `--prefix` side by side, rollback, self-update blocked) are designed and partly proved on
-  Windows (D15 to D19), not built. It leaves store layouts to Mukade.
+  harnesses only through the `mukade.exe` it bundles (Muro `crates/muro-desktop-runtime/src/cli.rs:108-131`).
+- Shinatama has its own program discovery (`crates/adapter/src/catalog.rs`, `KNOWN_PROGRAMS`) and a designed, not
+  built, private copy of a program (ADR-0012 v2, `program = own`).
 
-So where a harness's program lives, how it is installed and how it is kept apart from the user's own copy exist in
-four places with no test that keeps them equal, and what a user asks for ("install Claude Code as a portable copy,
-keep it updated, put my plugins in it, move my sessions into it") has no home.
+What a user asks for ("which agents do I have and where", "install Codex", "Claude Code is broken, fix it", "free the
+space its logs take", "start Pi from zero", "give me a Claude Code in a folder of its own, with its own login, that
+never touches my main one") has no home.
 
-## Solution
+## Scope of the first version
 
-A new app of the suite, with one purpose: **the coding-agent programs on this computer**. It tells which harness
-programs there are, where and in which version; it installs them on the system (through the vendor's own installer)
-or in a box; it updates, rolls back and removes the programs it installed; and it runs any of them in a box.
+In:
 
-| app | about | one sentence |
+- **Find** every harness installation on the computer: the copies on the system (each with its install method,
+  version, executable and home) and the portable copies Vago knows or finds.
+- **On the system**, through the vendor's own method: install, update, repair, clean, reset, uninstall.
+- **Portable**: install a harness into one folder that holds its program, its runtime when it needs one, its home and
+  a launcher; then update, roll back, repair, clean, reset and remove it. The folder works without Vago.
+- A command line and a window, the window being a client of the command line.
+
+Out, each a later decision:
+
+- A security sandbox (confining what an agent may read, write or reach). A portable copy is kept apart by its
+  variables, not confined: the programs the agent runs (git, ssh, the shell, npm) see the user's real profile.
+- A portable copy that runs the system program with a private home (Shinatama's "System + Box").
+- Shinatama's use of Vago.
+- Moving a portable folder to another place or computer: Vago detects it and says what breaks (below).
+- Background update checks: updates are looked up when the user asks.
+
+## Words
+
+- **Harness**: a coding agent known to the catalog (Claude Code, Codex, OpenCode, Pi, Hermes, DeepSeek Harness,
+  Antigravity CLI), by Mukade's ids (`claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness`,
+  `antigravity`).
+- **Installation**: one copy of a harness's program, with the home it uses. A **system** installation was put there by
+  a vendor method (native installer, npm global, WinGet, Homebrew, a package repository, a vendor's managed or source
+  installer); several can exist for one harness and share one home. A **portable** installation is a folder made by
+  Vago.
+- **Home**: the folder (and for Claude Code the `.claude.json` beside it) where a harness keeps its login,
+  configuration, sessions, plugins, caches and logs.
+- **Repair** is what the owner called "ripristinare": the program is reinstalled at the same version, the home is not
+  touched. Bringing back a reset home is `reset --undo`; going back to the previous version of a portable is
+  `rollback`.
+
+## Operations
+
+| operation | on a system installation | on a portable installation |
 |---|---|---|
-| Vago | programs | which agents you have, and boxes to install, update and run them apart |
-| Mukade | sessions | continue a coding-agent session in a different harness |
-| Muro | plugins | one plugin list for all your coding agents |
-| Shinatama | work | run the agents side by side in tiled terminals |
+| install | the vendor's method for this OS (a choice when there are several), at the latest or a given version | a version folder in a new folder, plus runtime, home, launcher and marker |
+| update | the vendor's update for the method found (`claude update`, `npm install -g <package>@latest`, the standalone script again, `pi update`, `hermes update`, `agy update`, `winget upgrade`, `brew upgrade`) | the new version beside the current one, checked, then switched |
+| repair | the same version again by the same method | the current version reinstalled into a fresh folder, checked, then swapped |
+| rollback | no: the vendor keeps no previous version Vago can name | back to the previous version folder |
+| clean | delete what the catalog marks disposable and verified, in the home and outside it | the same, plus the portable's caches, temporary folder and versions older than the previous one |
+| reset | move the home aside and leave a fresh one, keeping the login if asked; never delete | the same inside the folder |
+| reset --undo | put a home moved aside back (the current one is moved aside in turn) | the same |
+| uninstall | the vendor's uninstall for the method found; the home stays | delete the folder |
+| run | start it in a terminal | start its launcher in a terminal |
 
-Like Mukade and Muro, Vago is a library, a command line and a desktop window, in that order: the window is a client
-of the command line, and the command line of the library.
+Every operation that changes something follows the same rules:
 
-What stays where:
+- **A plan first.** The command computes what it will run, write, move and delete, with sizes, and prints it;
+  `--dry-run` stops there, `--json` prints it as JSON for the window. Without `--yes` it asks before acting.
+- **Not while it runs.** It refuses while a process of that installation is running (its executable path, or under a
+  portable's folder; Claude Code's `sessions/<pid>.json`; a shared home in use by another program, such as the Codex
+  desktop app or the Antigravity IDE) and names the processes.
+- **One at a time.** A lock per system harness in Vago's data folder, and one per portable in its `.vago\` folder.
+- **User data is never deleted** except by `clean` (verified disposable entries only) and by removing a portable or a
+  home moved aside, each after its own confirmation. Reset moves, never deletes.
+- **No elevation.** Vago runs nothing as administrator or with sudo. A method that needs it (apt, dnf) is shown as a
+  command for the user to run.
+- **The vendor's command is shown before it runs.** Installers run as `irm … | iex` or `curl … | sh` with whatever the
+  vendor serves that day; Vago shows the command and the address and runs it in a terminal the user sees.
+- **A journal.** Each operation is appended to `journal.jsonl` in Vago's data folder (what, when, plan, outcome), from
+  which the window lists what can be undone.
 
-- **Programs** (where a harness's executable is, its version, its vendor installer, its npm package, the variables
-  that move its whole home and turn its updates off, its background services): Vago.
-- **Stores** (where the sessions are inside a home, their layout, how a store is recognised on disk, lineage,
-  resume): Mukade. Recognising a store needs its sessions (`src/detect/` counts `projects/*/*.jsonl`, opens Hermes's
-  and agy's databases with rusqlite), so `src/detect/`, `scan`, `locate` and ADR-0001 stay in Mukade.
-- **Plugins**: Muro. **Panes and placement**: Shinatama.
+## Finding the harnesses
 
-## What a box is
+For each harness of the catalog, `vago list` gathers:
 
-A **box** is a folder with a home of its own (store, configuration, login, caches) and, if the user chose so, the
-harness's own program in several versions. It is the meaning Shinatama's "box" has (ADR-0012 v2), and what Mukade's
-desktop calls a "sandbox" today. It is not a security sandbox: confining what an agent may read, write or reach on
-the network is a later decision (Open decisions). Vago does not call it an "instance": in Shinatama an instance is a
-running agent in one pane.
+- every copy on `PATH` (`where.exe` / `which -a` semantics, in order), the catalog's known locations that are not on
+  `PATH`, and the copies a vendor bundles elsewhere (the VS Code extension's Claude Code, the agy the Antigravity IDE
+  starts), shown as "bundled, not managed";
+- the **method** of each copy, from its signature on disk: for example Claude Code's native launcher is a byte-equal
+  copy of `~/.local/share/claude/versions/<version>` (a symlink on macOS and Linux); a path under the npm global
+  prefix's `node_modules` is npm; `WinGet\Links` or `WinGet\Packages` is WinGet; a Caskroom or Cellar path is
+  Homebrew; Codex's standalone install is a junction (a symlink on Unix) into `<CODEX_HOME>\packages\standalone`; Pi's
+  managed install has `install/managed-install.json`; a Hermes script install is a git checkout in its home. The
+  rules per harness are in the facts reference, and a copy no rule matches is shown with method `unknown`;
+- the **version** (the package's `package.json` for npm copies, without running anything; otherwise `--version` with a
+  timeout), and whether a newer one exists when the user asks (`--check-updates`: the npm registry, the vendor's
+  release feed or manifest);
+- the **home** it uses (the catalog's variable if set in Vago's environment, else the default), the home's size and
+  whether a login is present (by file, never read);
+- the **status**: `ok`; `shadowed` (an earlier copy on `PATH` wins); `broken` (the executable fails `--version`, or is
+  the placeholder npm 12 leaves when it skips Claude Code's postinstall), with repair offered; `running`.
 
-Two kinds, following Shinatama's two choices per agent:
+The portable copies are the folders in Vago's list (in its data folder), and those `vago scan <folder>` finds by their
+marker. Mukade's sandboxes (`mukade-data/sandboxes/<harness>-<name>`) are found too and shown as "made by Mukade",
+until Vago adopts them (phase 8).
 
-- **System program, own home**: the user's own installation runs in the box. Shinatama's default.
-- **Own program, own home**: Vago installs the program into the box.
-- Own program with the system home is never made, and never returned: `vago env`, `vago list` and `vago run` never
-  give a box's own program without the box's variables (Shinatama ADR-0012 v2, INV-001).
+Detection opens no database and needs no login: it reads paths, links, `package.json` files and version output.
+
+## What a home holds, and what clean and reset do
+
+The catalog lists each harness's home as entries (a path, its kind: `login`, `config`, `sessions`, `plugins`,
+`program`, `state`, `cache`, `log`, `temp`, `old-version`, `history`; whether it is disposable; its source), and the
+disposable places outside the home. They come from the facts reference.
+
+- **Clean** deletes the disposable entries of kinds `cache`, `log`, `temp` and `old-version` whose fact is verified.
+  `--deep` adds `history` (for Claude Code `plans/`, `todos/`, `backups/`, `downloads/`, which the vendor calls
+  disposable but a user may still want). Where the vendor has its own command for a part, Vago runs it (Hermes's
+  `hermes pm gc` for its dependency environments: the vendor says never to delete them by hand). Clean shows each
+  entry with its size before it deletes.
+- **Reset** moves the home aside (`<home>.vago-reset-<stamp>` beside it, for a portable `.vago\resets\<stamp>\`),
+  creates an empty home with what the catalog writes into a new one, and puts back:
+  - the `program` entries, which are the program and not data (Codex's standalone `packages\standalone`, Pi's managed
+    `bin`, `install` and `win-git-bash`, Hermes's `hermes-agent`, `bin` and `installs`);
+  - with `--keep-login` (the default), the `login` entries.
+
+| harness | login kept by `--keep-login` | program inside the home | clean (verified, default kinds) | reset notes |
+|---|---|---|---|---|
+| Claude Code | `.credentials.json` (macOS: the Keychain, untouched) | none | `debug/`, `shell-snapshots/`, `child-logs/`, `session-env/`, `logs/`, `image-cache/`, the plugin and skill `.trash/`, stale `sessions/<pid>.json`; outside: `%TEMP%\claude\`, the MCP logs in `%LOCALAPPDATA%\claude-cli-nodejs\Cache` | the system home is two places: `~/.claude/` and `~/.claude.json`, both moved |
+| Codex | `auth.json` and `.sandbox-secrets/` (a login kept in the OS keyring is untouched) | `packages\standalone` | `log/`, `.sandbox/`, standalone releases other than the current one, `.staging.*` | the Codex desktop app shares the home: refused while it runs |
+| OpenCode | `auth.json`; provider logins kept in the database's credential table are not kept [U] | none | `log/`, the cache folder | the four `XDG_*` folders are one home |
+| Pi | `auth.json`, `mcp-auth.json` | `bin/`, `install/`, `win-git-bash/` | `tmp/extensions/`, `install/staging/`, releases other than the current one | `settings.json`'s `shellPath` is carried into the new one [U] |
+| Hermes | `.env`, `auth.json` | `hermes-agent/`, `bin/`, `installs/` | `logs/`, `cache/`, `hermes pm gc` | the gateway is stopped first |
+| DeepSeek Harness | `.credentials.yaml`, `.env` | none | nothing: no part of the home is known to be disposable, so clean refuses | a running dsh is not detectable yet [U]: reset asks the user to close it |
+| Antigravity CLI | none: the login is in the OS keyring, shared by every copy | none | `cache/`, `updater/`, plugin `.install-<n>/` staging | only `~/.gemini/antigravity-cli` moves; `~/.gemini/antigravity` and `~/.gemini/config` are shared with the Antigravity IDE and app |
+
+## The portable copy
+
+A **portable copy** is one folder that holds everything the harness needs to run apart from the system installation:
 
 ```
 D:\Agents\claude-work\
-  vago-box.json             what this is (relative paths, typed variables)
-  versions\2.1.332\         own program only: one folder per version (npm --prefix, or the vendor's binary)
+  claude.exe                  the launcher (Vago's, named after the harness's command)
+  vago-portable.json          what this is: program, versions, variables, guards
+  versions\2.1.332\           one folder per installed version (npm --prefix, or the vendor's binary)
   versions\2.1.340\
-  home\                     store, configuration, login, plugins
-  cache\  tmp\              npm cache, NODE_COMPILE_CACHE, TEMP and TMP
-  claude.cmd  (claude)      the launcher: clears inherited relocating variables, sets the box's, runs the program
+  runtime\node-v24.x\         only when the harness needs Node or Python at run time
+  home\                       login, configuration, sessions, plugins
+  cache\  tmp\                npm cache, NODE_COMPILE_CACHE, TEMP and TMP
+  .vago\                      lock, database copies taken before an update, homes moved aside by reset
 ```
 
-`vago-box.json`, schema `vago.box/1`:
+### The launcher
+
+`vago-launch` is a small native program of the Vago repository, copied into the folder under the harness's command
+name (`claude.exe`, `codex.exe`, `opencode.exe`, `pi.exe`, `dsh.exe`, `hermes.exe`, `agy.exe`; without `.exe` on macOS
+and Linux). It reads `vago-portable.json` beside it, clears the inherited variables the marker lists (names and
+prefixes), sets the marker's variables with paths resolved against its own folder, refuses the guarded subcommands,
+then starts the current version's program with the arguments it was given, passes the console through, and exits with
+its exit code (on Windows the child is in a job object, so closing the launcher ends it).
+
+- It is native and not a `.cmd` because Muro refuses `.cmd`, `.bat` and `.ps1` as a harness executable, `cmd.exe`
+  caps a command line at 8,191 characters, and batch quoting breaks arguments.
+- The folder needs no Vago to run: adding it to `PATH` gives a `claude` that is the portable one. Vago is needed to
+  install, update, repair, clean, reset and remove.
+- Hosts start the launcher as the harness's executable (Mukade's resume, Muro's plugin commands), so they need not
+  compose the variables themselves; `vago env` remains for a host that must start the program directly.
+- **Guards** are the second line against self-updates, after the variables: the launcher refuses `claude update` and
+  `claude install`, `codex update`, `opencode upgrade` and `opencode uninstall`, `pi update` for Pi itself,
+  `hermes update`, `agy update`, and prints `vago update <folder>` instead. Run from a portable npm copy, `codex update`
+  installs into the user's global npm prefix, and an unguarded OpenCode updater finds the user's global copy with
+  `npm list -g` and updates that.
+
+### The marker
+
+`vago-portable.json`, schema `vago.portable/1`:
 
 ```json
 {
-  "schema": "vago.box/1",
-  "requires": ["program", "env", "unset"],
+  "schema": "vago.portable/1",
+  "requires": ["env", "unset", "guards"],
   "harness": "claude_code",
   "name": "claude-work",
-  "home": "home",
+  "made_by": "vago 0.1.0",
   "last_location": "D:\\Agents\\claude-work",
+  "home": "home",
   "program": {
-    "kind": "own",
+    "source": "npm",
+    "package": "@anthropic-ai/claude-code",
     "current": "2.1.340",
-    "versions": ["2.1.332", "2.1.340"],
-    "argv": ["versions/2.1.340/node_modules/@anthropic-ai/claude-code/bin/claude.exe"],
+    "previous": "2.1.332",
+    "versions": {
+      "2.1.332": { "argv": ["versions/2.1.332/node_modules/@anthropic-ai/claude-code/bin/claude.exe"] },
+      "2.1.340": { "argv": ["versions/2.1.340/node_modules/@anthropic-ai/claude-code/bin/claude.exe"] }
+    },
     "runtime": null
   },
   "env": {
     "CLAUDE_CONFIG_DIR": { "path": "home" },
     "CLAUDE_CODE_TMPDIR": { "path": "tmp" },
-    "TEMP": { "path": "tmp" }, "TMP": { "path": "tmp" },
+    "TEMP": { "path": "tmp" },
+    "TMP": { "path": "tmp" },
     "NODE_COMPILE_CACHE": { "path": "cache/node" },
     "npm_config_cache": { "path": "cache/npm" },
-    "npm_config_update_notifier": { "value": "false" },
     "DISABLE_AUTOUPDATER": { "value": "1" },
-    "DISABLE_UPDATES": { "value": "1" },
-    "CLAUDE_CODE_SKIP_MCP_DEBUG_LOG_FILES": { "value": "1" }
+    "DISABLE_UPDATES": { "value": "1" }
   },
-  "unset": ["CLAUDE_SECURESTORAGE_CONFIG_DIR"],
-  "home_files": [],
+  "unset": ["CLAUDE_SECURESTORAGE_CONFIG_DIR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
+  "unset_prefixes": ["CLAUDECODE", "CLAUDE_CODE_"],
+  "guards": [
+    { "args": ["update"], "say": "vago update <folder>" },
+    { "args": ["install"], "say": "vago update <folder>" }
+  ],
+  "login": ["home/.credentials.json"],
   "services": []
 }
 ```
 
-- `program.kind` is `own` or `system`. A `system` box names no executable: a host resolves the system program with
-  `vago list --system <harness>` at launch, and Vago never writes to it.
-- `argv` is the program and its leading arguments, relative to the folder: the native executable alone for Claude Code
-  (`bin\claude.exe`, put there by the package's postinstall, so never `--ignore-scripts`; D16), Codex (the one
-  `codex.exe` found under the version after the install, recorded then) and OpenCode (`opencode.exe`, copied by its
-  postinstall); `node` and the package's script for Pi and DeepSeek Harness, with `runtime` naming the Node they need.
-- `env` values are typed: `{"path": …}` is resolved against the folder, `{"value": …}` is literal. `unset` lists
-  inherited variables a host clears first (the live runner's `STRIP_PREFIXES` does the same).
-- `home_files` records what Vago wrote into the home that variables cannot say: Codex's `config.toml` keys
-  (`cli_auth_credentials_store = "file"`, so the login is `home\auth.json` and not the Windows Credential Manager;
-  `check_for_update_on_startup = false`), OpenCode's plugin that gives the programs it starts back the user's `XDG_*`
-  (D17).
-- `services` names what the harness leaves running after its command exits and how to stop it (OpenCode's
-  `serve --service`, Codex's app-server daemon with its own update loop, Hermes's gateway).
-- A reader refuses a box whose `requires` names a key it does not know, rather than ignoring a launch key. Other new
-  keys are ignored.
-- The variables come from one per-harness recipe in Vago's catalog, taken from Shinatama's box (functional design
-  5.14 and its launch code), not from Mukade's sandbox, which sets fewer. Whether `HOME`, `USERPROFILE`, `APPDATA` and
-  `LOCALAPPDATA` are redirected follows Shinatama's recipe per harness. `CLAUDE_CODE_SKIP_MCP_DEBUG_LOG_FILES` is
-  untested (Shinatama D19), and what Codex's `codex.js` wrapper sets (`CODEX_MANAGED_BY_NPM`, the `PATH` entry for
-  `rg.exe`) is to be copied into `env` once read.
+- The variables are written from the catalog's recipe when the folder is made, so the folder runs without Vago.
+  `vago repair <folder>` rewrites them from the current catalog.
+- `env` values are typed: `{"path": …}` is resolved against the folder, `{"value": …}` is literal.
+- `argv` is kept per version, because where a version puts its executable can change (Codex's native binary inside
+  the npm package is found after the install and recorded then).
+- Credential variables that outrank the portable's own login are cleared, so a key exported in the user's shell does
+  not silently replace it. `vago describe` lists what is cleared.
+- A reader refuses a marker whose `requires` names a key it does not know; other new keys are ignored.
 
-Rules of a box:
+### What making one does
 
-- **Private.** `vago new` makes the folder with a current-user-only ACL (0700 on macOS and Linux) before it writes a
-  file: the home holds the login as a plain-text file. `describe`, `list` and `run` report `"private": false` for a
-  broader ACL, and `run` then refuses and names the fix (Shinatama INV-006 refuses such a home too).
-- **Short.** Each harness has a `home_path_limit` in the catalog. Codex's daemon socket must stay under about 108
-  characters (Shinatama D15: a 163-character path broke it), so `new` refuses a folder that is too deep.
-- **Not movable yet.** The marker's paths are relative, but the harness writes absolute ones into its home: Claude Code
-  records each plugin's folder (Muro then shows them missing), a local marketplace keeps its path, macOS names
-  Claude's Keychain entry after the folder, Codex's thread index keeps rollout paths [unverified: absolute], a Pi fork
-  names its parent's file. A box therefore stays where it was made. `describe` compares `last_location` and reports
-  `"moved": true`. A `vago move` comes later, per harness, after a test of plugins, resume and login. A copied folder
-  is a new box holding a copy of the login and of every session id.
-- **Some logins live outside.** Codex's MCP OAuth tokens always go to the keyring (`Codex MCP Credentials`); on macOS
-  Claude Code's login is in the Keychain. Vago lists these as known, outside the box.
+`vago install <harness> --portable <folder> [--version <v>]`:
+
+1. Refuses a folder that is not empty, or whose path is longer than the harness's `home_path_limit` (Codex's daemon
+   socket must stay under about 108 characters; Shinatama D15 saw a 163-character path break it).
+2. Creates the folder with an owner-only ACL (0700 on macOS and Linux) before it writes anything: the login is a
+   plain-text file in `home\`. `describe`, `list` and the launcher report a broader ACL, and the launcher refuses to
+   start until it is fixed.
+3. Installs the runtime when the harness needs one at run time (Node for Pi and DeepSeek Harness, and for Codex until
+   its native binary is started without `codex.js`; Python through uv for Hermes), from the vendor's official archive,
+   checked against the vendor's published checksums.
+4. Installs the program: npm with `--prefix versions\<v>`, the folder's `npm_config_cache`, exact versions only, run
+   by the Node of Vago's tools folder so that no system Node is needed (Claude Code's postinstall is allowed by name:
+   npm 12 skips it by default and leaves a placeholder); or the vendor's binary or archive where that is the source
+   (Antigravity's manifest, checked against its SHA-512).
+5. Writes the home files the recipe needs (Codex's `config.toml` with `cli_auth_credentials_store = "file"` and
+   `check_for_update_on_startup = false`; OpenCode's `opencode.json` with `"update": "disable"`; the empty folders
+   some harnesses want before their first start), the marker and the launcher.
+6. Runs `<launcher> --version` and checks that it names the version.
+
+Login happens at the first start, inside the portable, with the harness's own command.
+
+### Rules and limits
+
+- **Updates.** `vago update <folder> [--to <v>]` installs beside the current version, checks it, copies the databases
+  the harness migrates (`opencode.db`, Codex's `state_*.sqlite`, Hermes's `state.db`) into `.vago\`, then switches
+  `current`. `rollback` switches back; `--restore-data` also puts the copied databases back (losing what was written
+  since), for a harness whose older version cannot open a migrated store. Two versions are kept; older ones are left
+  to `clean`. A running version is never replaced (Windows locks a running `claude.exe`: npm over it exits 0 and
+  leaves it half written, Shinatama D16).
+- **Not movable.** The marker's paths are relative, but the harnesses write absolute ones into their homes: Claude
+  Code records each plugin's folder and a local marketplace's path, Hermes's dependency key comes from its checkout
+  path, a Pi fork names its parent session by path. The launcher compares `last_location` with where it is and, when
+  they differ, says what may break and starts anyway; `vago describe` reports `"moved": true`. A `vago relocate`, per
+  harness, comes after a test of plugins, resume and login. A copied folder holds a copy of the login.
+- **What stays outside.** Known writes and reads outside the folder are recorded per harness and shown by `describe`
+  and in the window: Claude Code's MCP logs under `%LOCALAPPDATA%\claude-cli-nodejs\Cache` (its switch is untested)
+  and its macOS Keychain login; Codex's MCP OAuth tokens in the keyring unless the file store is chosen, and its
+  `~\.sbx-denybin`; Antigravity's login in the keyring, shared with every copy; the user skills Pi, OpenCode and
+  DeepSeek Harness read unless their switches are set; and the user's git, ssh and shell configuration, which every
+  harness's tools read.
+- **Services.** What a harness leaves running after its command exits (OpenCode's `serve --service` on a fixed port,
+  the same for every copy; Codex's app-server daemon and its own update loop; Hermes's gateway) is named in the
+  marker, stopped before an update, repair, reset or removal, and avoided where a flag allows it (the launcher adds
+  `--standalone` to OpenCode's commands that accept it).
+
+## Support per harness in the first version
+
+| harness | find | system install / update / uninstall | repair | clean | reset | portable |
+|---|---|---|---|---|---|---|
+| Claude Code | yes | native installer, npm, WinGet, Homebrew | same version: native script with the version, npm `@<v>` | yes | yes | yes: proved on Windows 2.1.311 and 2.1.312 (Shinatama D15, D16, D19), npm on Linux 2.1.332 |
+| Codex | yes | standalone script, npm, Homebrew; uninstall of the standalone by Vago's steps [U] (the vendor has none) | `CODEX_RELEASE=<v>` script, npm `@<v>` | partial list | yes | behind its gate: no switch turns all three update channels off |
+| OpenCode | yes | npm, script, Homebrew | npm `@<v>` | yes | yes | phase 7: the service's fixed port, the update switch, 1.1 GB per version |
+| Pi | yes | managed installer, npm | npm `@<v>`; managed: only the latest | yes | yes | phase 7, with its own Node (22.19 or later) |
+| DeepSeek Harness | yes | npm | npm `@<v>` | refused | yes | phase 7, with its own Node (24.9 or later) |
+| Hermes | yes | vendor script; `hermes update`, `hermes uninstall` | `hermes pm repair` for its dependencies | yes | yes | later: the recipe (git tag + `uv sync`) is verified on Linux only |
+| Antigravity CLI | yes | script, WinGet; `agy update` | no: the manifest serves only the current build | yes | `antigravity-cli` only | later: whether `USERPROFILE` moves its store is disputed, and its login cannot be per copy |
 
 ## The command line
 
 | command | what it does |
 |---|---|
-| `vago list [<harness>] [--system] [--json]` | the programs and boxes: the system installation of every harness of the catalog (one record each, even when not installed), and the boxes Vago knows. `--system` gives the system records only |
-| `vago describe <dir> [--json]` | one box, from its folder alone |
-| `vago versions <harness> [--json]` | the versions the source offers (npm registry, release tags), and `install_tested`: the one Vago's own install check passed. Each host keeps its own qualified range (Shinatama runs other versions Degraded) |
-| `vago install <harness> --system` | shows the vendor's install command and, asked, runs it in a terminal. Vago never replaces, updates or removes a system install |
-| `vago new <dir> <harness> [--own [--version <v>]]` | makes a box; with `--own` installs the program in it, running npm with the box's whole environment (OpenCode's postinstall runs `opencode --version`) |
-| `vago update <dir> [--to <v>]` | stops the box's services, installs the version beside the others, runs `<program> --version` in the box's environment and checks it names the version, copies the home's databases (`opencode.db`, Codex's `state_*.sqlite`, Hermes's `state.db`) beside the old version, then switches `current`. It shows the size of the versions kept |
-| `vago rollback <dir>` | back to the previous version, restoring the databases copied before the switch, or saying that the older version may not open a home the newer one migrated |
-| `vago remove <dir> [--version <v>]` | refuses `current` and any version a process is running (Windows locks it: D16); the whole box after a confirmation, saying that hosts listing it (Muro) keep it until removed there |
-| `vago run <installation> [-- <args>]` | starts it in a terminal in its box (OpenCode with `run --standalone` where it can) |
-| `vago env <installation> --json` | the variables a host sets to run it: absolute values, without the home variable, which a host such as Muro sets from the root itself |
+| `vago list [<harness>] [--check-updates] [--json]` | every installation: the system copies of every harness of the catalog (one record per copy, and one per harness when none is found), and the portable copies |
+| `vago describe <target> [--json]` | one installation: program, method, version, home and its parts with sizes, login present, what stays outside, services, status |
+| `vago scan <folder>... ` | finds portable copies by their marker and adds them to the list |
+| `vago versions <harness> [--json]` | the versions the source offers, and the one Vago's own install check last passed |
+| `vago install <harness> [--method <m>] [--version <v>]` | on the system, by the vendor's method |
+| `vago install <harness> --portable <folder> [--version <v>]` | a portable copy |
+| `vago update <target> [--to <v>]` | |
+| `vago repair <target>` | |
+| `vago rollback <folder> [--restore-data]` | |
+| `vago clean <target> [--deep]` | |
+| `vago reset <target> [--keep-login \| --all]`, `vago reset <target> --undo [<stamp>]`, `vago reset <target> --forget <stamp>` | `--forget` deletes a home moved aside |
+| `vago uninstall <target>` | a system copy by its method, or a portable folder |
+| `vago run <target> [-- <args>]` | in a terminal |
+| `vago env <target> --json` | the variables a host sets to start the program itself, absolute |
 | `vago --identity [--json]` | `{name, version}`, as Muro's build checks a bundled tool |
 
-`list --json` answers `vago.installations/1`. A record holds `harness` (Mukade's ids), `kind` (`system` or `box`),
-`name` (a box's included, e.g. "Claude Code (claude-work)"), `box` (its folder, or null), `executable` {path} (null
-when absent, or for a box with the system program before it is resolved), `version`, `home`, `config` {path, source,
-default}, `env`. `config.path` is the plugin configuration folder: for Antigravity, `<home>/.gemini/config`. A new key
-is not a breaking change; a removed or renamed one is a new schema.
+A `<target>` is a harness id (its system installation; `claude_code@npm` when there are several), or a portable's
+folder or name. Commands that change something take `--dry-run`, `--yes` and `--json` (the plan, then progress events,
+one JSON object per line).
+
+`list --json` answers `vago.installations/1`: per installation `harness`, `kind` (`system` or `portable`), `method`,
+`name` (e.g. "Claude Code (claude-work)"), `folder` (a portable's, or null), `executable` {path} (a portable's
+launcher), `version`, `home`, `config` {path, source, default} (the plugin configuration folder: for Antigravity
+`<home>/.gemini/config`), `active` (first on `PATH`), `status`. A new key is not a breaking change; a removed or
+renamed one is a new schema.
 
 ## The library and who uses it
 
-The repository is one Cargo workspace:
+One Cargo workspace:
 
-- `vago-core`: the catalog of programs (display name; binary name, locations per OS and beside a store; the `config`
-  folder; a `home` section with the variables that move the whole home; the vendor install command; the npm package;
-  `install_tested`; the box recipe; services; `home_path_limit`), executable resolution and version reading, and
-  reading a box. It recognises a program by its executable and a box by `vago-box.json`; it opens no database and
-  needs no rusqlite. No network, no install, a small dependency set. It keys harnesses by string ids and parses an id
-  it does not know without failing.
-- `vago-install`: making boxes, installing, updating, rolling back and removing, with its own process runner, error,
-  terminal and lock code.
+- `vago-core`: the catalog (programs, methods and their signatures, homes and their parts, the portable recipes,
+  `home_path_limit`, services), finding installations, reading versions, reading a marker. No network, no install, no
+  database, a small dependency set. Harnesses are keyed by string ids, and an unknown id parses.
+- `vago-ops`: the operations, with their plans, process runner, locks, journal and downloads.
+- `vago-launch`: the launcher. It depends only on the marker reader of `vago-core`, and stays small.
 - `vago` (the command line) and `apps/desktop` (the window, `vago-ui`).
 
 | consumer | takes | how |
 |---|---|---|
-| Mukade | `vago-core` | a Cargo dependency pinned by tag, moved by hand on `develop` once Mukade has adapted (below). Mukade keeps `HarnessId`, `mukade::catalog` (its store half and today's functions), `mukade::harnesses`, `harness_json` and `mukade.harnesses/1`. It re-exports the `vago-core` it was built with as `mukade::vago` |
-| Muro | the `vago` command line | bundled as it bundles `mukade.exe` today (the latest production release, taken when Muro is built, Muro ADR-0023), in place of Mukade |
-| Shinatama | `vago-core`, `vago-install` | through `mukade::vago`, or pinned at the same reference as Mukade's, both pins moved in one commit; Cargo treats two references of one git crate as two crates |
+| Mukade | `vago-core` | a Cargo dependency pinned by tag, moved by hand on `develop` once Mukade has adapted. Mukade keeps `HarnessId`, `mukade::catalog` (its store half), `mukade::harnesses`, `harness_json` and `mukade.harnesses/1`, and re-exports the `vago-core` it was built with as `mukade::vago` |
+| Muro | the `vago` command line | bundled as it bundles `mukade.exe` today (Muro ADR-0023), in place of Mukade |
 
-The repository is public, like Mukade and Muro: Mukade's Verify fetches `vago-core` from git without credentials,
-`suite.mjs` reads releases with each repository's own token, and Muro's build downloads `vago.exe`.
-
-`vago-core` is not a suite library: `.github/scripts/suite.mjs` stays as it is (its Cargo half moves `imago-shell`
-only, and must stay the same file in every app), and Mukade moves its pin by hand. Automating it later means a
-coordinated rewrite of `suite.mjs`, `suite.yml` and the AGENTS.md rule in every repository, moving within one major
-version and skipping a repository with no readable release.
+The repository is public, like Mukade and Muro: Mukade's Verify fetches `vago-core` from git without credentials, and
+Muro's build downloads `vago.exe`. `vago-core` is not a suite library: `.github/scripts/suite.mjs` stays as it is (it
+moves Sigrid, Imago and `imago-shell` only, and is the same file in every app), and Mukade moves its pin by hand.
 
 ## What moves out of Mukade
 
 | Mukade today | where it goes |
 |---|---|
-| `catalog/harnesses.json`: `display`, `binary.name`, `binary.locations`, `binary.beside_store`, `config`, plus a new `home` section (today `SandboxInstall.env`), the npm package and the updater switches | Vago's catalog |
-| the same file: `store.*` (`env`, `default`, `default_on`, `root_is_a_file`, `env_is_mukades_own`, `layout`), `binary.flag`, `binary.env`, `lineage`, `resume`, `interactive_*` | stays in Mukade. `mukade::catalog` reads both halves. A Mukade test checks that each harness's store default lies inside Vago's home default, and both directions of the ids: every `HarnessId` has a Vago program entry, and every Vago id parses or is on Mukade's "unsupported" list. Adding a harness to Vago never requires a Mukade change |
-| `src/exe.rs`: `binary_name`, `on_path`, `spawnable`, `is_batch`, `first_version`, npm `package_version`, `resolve_source` | `vago-core`, with the override variable as a parameter (`MUKADE_*_EXE` stays Mukade's, reported as source `environment`) and `version_of_in(exe, cache)` where the caller names its cache folder |
+| `catalog/harnesses.json`: `display`, `binary.name`, `binary.locations`, `binary.beside_store`, `config`, plus the home variables (today `SandboxInstall.env`), the npm package and the update switches | Vago's catalog |
+| the same file: `store.*`, `binary.flag`, `binary.env`, `lineage`, `resume`, `interactive_*` | stays in Mukade; `mukade::catalog` reads both halves. A Mukade test checks that each store default lies inside Vago's home default, and both directions of the ids |
+| `src/exe.rs`: `binary_name`, `on_path`, `spawnable`, `is_batch`, `first_version`, npm `package_version`, `resolve_source` | `vago-core`, with the override variable as a parameter (`MUKADE_*_EXE` stays Mukade's) |
 | `src/exe.rs`: `run_*`, `stop_on_signals`, `kill_tree`; `src/cache.rs`, `src/portable.rs` | stay in Mukade |
-| `src/detect/`, `scan`, `locate`, ADR-0001 | stay in Mukade. A scan counts `vago-box.json` as evidence through `vago-core` |
-| `Harness::sandbox_install` and `system_install_command` (six adapters), `src/serve/sandbox.rs` | leave the trait and Mukade in phase 5. `sandbox.rs` is built on Mukade's serve layer and its layout (`app\` + `home\`) is not a box's, so Vago writes its install anew. Sandboxes recorded in `mukade-data/sandboxes.json` are listed as before until then, then shown with a note to make them again in Vago |
-| `src/serve/inventory.rs` | keeps binary, version and store, reading `vago-core`; loses `install_command` and `sandbox_package` in phase 5 (and the desktop's `types.ts` fields and Install dialog). Scan this computer stays: it finds stores |
-| the live runner's install half and its pins | stay in Mukade: the pins are the versions Mukade's readers and writers were proved against. When Vago installs all six harnesses on Linux and Windows, the runner calls `vago new --own --version <Mukade's pin>` with the pin passed explicitly, and `tests/live_table.rs` checks its variables against `vago-core`'s home section |
+| `src/detect/`, `scan`, `locate`, ADR-0001 | stay in Mukade: recognising a store needs its sessions. A scan counts `vago-portable.json` as evidence |
+| `Harness::sandbox_install`, `system_install_command`, `src/serve/sandbox.rs`, the desktop's Install dialog | leave Mukade in phase 8. Its sandboxes are adopted by Vago (`vago adopt`: the marker, the full recipe, `app\` moved to `versions\<v>\`) |
+| the live runner's install half and its pins | stay in Mukade: the pins are the versions its readers and writers were proved against |
 
-## Mukade and a box
+## Mukade, Muro and a portable copy
 
-A hop into a box must write into the box's store and resume with the box's program and variables. Today
-`--dest-root <box>` with an empty home finds nothing, takes the folder itself as the store, finds no
-`versions\…\claude.exe` beside it and resumes with the system program (`src/cli.rs:1836-1881`, `src/detect/engine.rs`).
-So, released before the box gate (phase 3): `locate_root` and the hop destination first ask `vago-core` to describe the
-path and its parent. When a box is there:
-
-- the store is the harness's store inside `home` (Mukade's store default made relative to Vago's home default);
-- the engine is the box's program (`argv`), or the system program for a `system` box;
-- every spawn of that installation (resume, ask, models, project lookup) gets the box's `env` and `unset`.
-
-Mukade's Harnesses page keeps the box folders the user added in Mukade's data folder, so a box is a hop destination
-before its first session.
-
-## Muro and a box
-
-- Muro reads two forms: `vago list --system [<harness>] --json`, one record per harness kind, for `discover_one`,
-  `resolve_executable` and the MCP placement (which judges `config.default`); and `vago list --json`, every
-  installation, for Add harness. Its AI runs (adaptation, project runs, simulate) keep using the system installation;
-  letting them run in a box is a later decision.
-- A target of a box stores the box folder. Before each operation Muro takes the executable, root and variables from
-  `vago describe <dir> --json`, so an update, a rollback or a removal is followed without editing the target. Muro
-  never reads `vago-box.json` itself: it talks to a suite tool only through the JSON the tool prints (Muro
-  AGENTS.md:711-717).
-- Muro composes a target's environment in one function of `muro-registry` (the kind's variable, then the target's
-  `env`), used by `native::run`, the Hermes install and `mcp_server::run`; `validate_target` accepts only string
-  values with absolute paths; `target_identity` includes `env`. Targets keep their keys: two Claude Code targets
-  (system and box) already fit.
-- A target whose root no longer exists is shown as "folder missing", and the overlap check skips it: today one missing
-  root makes `save_target` fail for every target (`service.rs:1016-1038`).
-- Bundling: Vago's release carries `Vago-<version>-windows-x64.zip` with `Vago/vago.exe`, `Vago/vago-ui.exe` and
-  `Vago/LICENSE`. Muro's `desktop_tools.py` and `desktop_package.py` take `vago.exe` in place of `mukade.exe` and probe
-  `vago list --system claude_code --json`. Muro's AGENTS.md, ADR-0023 (an amendment), README and
-  `docs/desktop-cli.md` name Vago as the bundled tool.
-
-## Shinatama and a box
-
-- Shinatama keeps its placement per agent and its per-instance plugin sets (one set per tab, on one home).
-  `agents.<agent>.home` can name one Vago box, registered as a new store-root kind (`vago`, read and write).
-- That is code, not only an ADR amendment: `crates/state/src/store_roots.rs` (where a box lives, the check of its base
-  folder) and `crates/engine/src/launch.rs` (placement); `crates/adapter/src/catalog.rs` gives way to `vago-core`;
-  `program = own` becomes `vago-install`.
-- More than one box per agent in Shinatama needs the owner to reopen ADR-0012's "home and write destination are per
-  agent, not per instance".
+- **Mukade.** A hop into a portable must write into its store and resume with its program. `locate_root` and the hop
+  destination first ask `vago-core` to describe the path; when it is a portable copy, the store is the harness's store
+  inside `home` and the engine is the launcher. Mukade's Harnesses page keeps the portable folders the user added.
+- **Muro.** Muro reads `vago list --json` for Add harness and its discovery. A target of a portable copy stores the
+  folder; before each operation Muro takes the launcher, root and variables from `vago describe <folder> --json`, so
+  an update or a rollback is followed without editing the target. Muro never reads the marker itself. A target whose
+  folder no longer exists is shown as missing and skipped by the overlap check (today one missing root makes
+  `save_target` fail for every target, Muro `service.rs:1016-1038`). Muro's release takes
+  `Vago-<version>-windows-x64.zip` (`vago.exe`, `vago-launch.exe`, `vago-ui.exe`, `LICENSE`) and probes
+  `vago list claude_code --json`.
 
 ## The window
 
-An Imago app on Sigrid's components only. A grid of harness cards (the system installation, the boxes), an inspector
-(program, version, home, variables, the versions kept and their size, Update, Roll back, Remove, Run, Open folder),
-Install (system: the vendor's command, shown and run on request), New box (harness, folder, system or own program,
-version). Updates are looked up when the user asks.
+An Imago app on Sigrid's components only. One card per harness, listing its installations (system copies with their
+method and status, portable copies); an inspector for the selected installation (program, method, version, home and
+its parts with sizes, login present, what stays outside, versions kept); actions Install (system or portable), Check
+for updates, Update, Repair, Roll back, Clean, Reset, Undo reset, Uninstall, Run, Open folder. Every action that
+changes something shows the command line's plan first (what runs, what is deleted or moved, the sizes) and runs after
+the user confirms, with the progress events streamed. A History view lists the journal and what can be undone.
 
 ## Phases
 
-Each phase ends with something usable and a check; none adds a heavy job to Verify, and what only Windows can prove is
-a manual run recorded under `docs/verification`.
+Each phase ends with something usable and a check. None adds a heavy job to Verify: Verify runs the catalog, finder,
+plan and marker tests on fixture homes and fixture `PATH`s, without network; what only Windows or a real install can
+prove is a manual run recorded under Vago's `docs/verification`. Operations that change a real home are tried on a
+separate Windows user account, not the owner's daily one.
 
-1. **The repository.** The owner creates `acaprino/vago`, public. Take `release-plan.yml`, `release-desktop.yml`,
-   `release-publish.yml`, `verify.yml`, `build.mjs` and `release.mjs` from `acaprino/suite-ci`'s template, and
-   `suite.yml` and `suite.mjs` byte-identical from any app. Write Vago's own `release.json`, `verify.json` (the
-   `checks` job on ubuntu-latest, the `windows` clippy job), `suite.json` and the build list of `release.yml`. Create
-   `main` and `develop` with `main`'s ruleset. Add the `imago` block to `package.json` and `sigrid-check.config.json`
-   with `own-class`. Add Vago to the app lists of `suite.yml`, `suite.mjs` and every app's AGENTS.md, and to the
-   repositories a Sigrid or Imago release dispatches `suite-release` to [unverified: that list lives in Sigrid and
-   Imago]. Publish v0.1.0 from `main` before anything pins or bundles Vago.
-2. **`vago-core`, no behaviour change.** The program half of the catalog and of `exe.rs` move to `vago-core`; Mukade
-   depends on it. Gate:
-   - before the move, a golden test in Mukade's `tests/cli.rs` runs `harnesses --json` with a fixed `PATH`, `HOME`, a
-     `MUKADE_CLAUDE_EXE` launcher and `MUKADE_DATA_DIR`, compares the whole output, and is extended to the fields Muro
-     reads for the six harnesses it manages; it passes unchanged after the move;
-   - Mukade's integration tests pass with only `use` paths changed, except `ADAPTER_FILES` in `tests/architecture.rs`
-     and `tests/live_table.rs`, changed in the same commit and named in its message; unit tests move with their code;
-     `docs/architecture.md`, "Adding a harness", is rewritten for the two repositories;
-   - Shinatama builds and passes its tests at the new Mukade revision;
-   - after Mukade's release, a `dev-<commit>` pre-release of Muro is started by hand and its `request discover` run
-     once on Windows, recorded in Muro (no CI runs Muro's Windows test of the released Mukade).
-3. **Boxes for Claude Code and Codex.** `vago new` (system and own program), `describe`, `list`, `env`, `run`, the
-   ACL and path checks, Codex's `home_files`; and Mukade's change above, released first. Gate, a manual Windows run
-   with pre-releases, recorded under Vago's `docs/verification`:
-   - make a box of each on another drive; the folder's ACL lists only the current user (icacls);
-   - sign in per box, restart, check `auth status` / `login status`, and list Credential Manager entries before and
-     after;
-   - add each to the released, unchanged Muro by hand (root and executable) and apply one plugin, with `muroctl`
-     started from a shell holding `vago env` without the home variable;
-   - hop a session in with Mukade and resume it;
-   - run `codex update` from the box: `%LOCALAPPDATA%\Programs\OpenAI\Codex`, `~\.codex` and the global npm prefix
-     stay unchanged;
-   - diff `%USERPROFILE%`, `%LOCALAPPDATA%`, `%TEMP%` and the global npm prefix around `vago run` and around Muro's
-     apply separately.
-
-   Stop, or keep boxes without own updates, on an unknown write outside the folder, or any write that touches
-   credentials, sessions or the user's configuration. Known leaks are recorded and shown, and the box stays usable
-   (Shinatama INV-011): Claude Code's MCP logs under `%LOCALAPPDATA%\claude-cli-nodejs\Cache` (D19), Claude's
-   fswatch probe without `TEMP`, Codex's `~\.sbx-denybin`.
-4. **Updates, and more harnesses.** `versions`, `update`, `rollback`, `remove`, services stopped first. OpenCode once
-   its service and its `XDG_*` plugin are handled (its native launch is settled); Pi as `node` and its script (D16);
-   DeepSeek Harness likewise. Hermes needs uv, a Python kept in the folder (`UV_PYTHON_INSTALL_DIR`),
-   `HERMES_DISABLE_LAZY_INSTALLS=1` and its gateway stopped: the live runner's recipe (git tag + `uv sync --frozen
-   --no-dev`, Python 3.14) is verified on Linux only. Antigravity CLI waits for one recorded run: Mukade (verified)
-   and Muro (a probe of agy 1.5.19) disagree on whether `USERPROFILE` moves its store, and a box made by `USERPROFILE`
-   also hides the user's git, ssh and npm configuration from the programs agy runs.
-5. **The window.** Vago's desktop. Mukade drops its Install dialog, its sandbox operations, `sandbox_install` and
-   `system_install_command`, and corrects `docs/usage.md:72-73`.
-6. **Muro and Shinatama.** Starts once a production release of Vago answers `vago.installations/1`: Muro and Shinatama
-   as described above.
+1. **The repository.** The owner creates `acaprino/vago`, public, with the suite's release and verify workflows,
+   `suite.yml` and `suite.mjs` byte-identical from any app, `main` and `develop` and `main`'s ruleset, the `imago`
+   block and `sigrid-check.config.json`. v0.1.0 is published from `main` before anything pins or bundles Vago.
+2. **`vago-core`, no behaviour change in Mukade.** The program half of the catalog and of `exe.rs` move; Mukade depends
+   on it. Gate: a golden test in Mukade's `tests/cli.rs` runs `harnesses --json` with a fixed environment and passes
+   unchanged after the move; Mukade's tests pass with only `use` paths changed; Shinatama builds at the new Mukade
+   revision; a Muro `dev-<commit>` runs `request discover` once on Windows.
+3. **The finder.** `list`, `describe`, `scan`, `versions` for all seven harnesses, read-only. Gate: fixtures for every
+   method signature in the facts reference; one run on the owner's Windows computer, its output checked by hand and
+   recorded.
+4. **System operations for Claude Code and Codex.** install, update, repair, clean, reset with `--undo`, uninstall,
+   run, the journal. Gate, on the separate account: each operation by each method Vago offers, with the plan compared
+   to what changed on disk (a listing of the home, the npm prefix and the install folders before and after).
+5. **Portable copies of Claude Code, then Codex.** The launcher, the marker, Vago's Node, update, rollback, repair,
+   clean, reset, remove; Mukade's hop into a portable, released first. Gate: make one on another drive; the ACL lists
+   only the user; sign in, restart, `auth status`; hop a session in with Mukade and resume it; add it to the released
+   Muro by hand and apply one plugin; diff `%USERPROFILE%`, `%LOCALAPPDATA%`, `%TEMP%` and the npm global prefix
+   around a day of use. For Codex also: `codex update` refused, and the global prefix,
+   `%LOCALAPPDATA%\Programs\OpenAI\Codex` and `~\.codex` unchanged after the daemon has run; if the daemon still
+   updates itself or writes outside, Codex portable is not offered.
+6. **The window**, over what phases 3 to 5 made.
+7. **More harnesses.** OpenCode, Pi and DeepSeek Harness, system and portable (with their own Node); then Hermes and
+   Antigravity CLI on the system, and as portable copies once their open questions are answered by a recorded run.
+8. **Muro and Mukade.** Muro bundles Vago; Mukade drops its install dialog, its sandboxes (adopted by Vago),
+   `sandbox_install` and `system_install_command`, and corrects `docs/usage.md:72-73`.
 
 ## Risks
 
-- **Releases in a chain.** A change to where a harness lives reaches Muro after a Vago release and Muro's next build;
-  where Mukade is affected, after Mukade's pin move and release too. Recipes and tested versions move within weeks
-  (Claude Code 2.1.312 in D16, 2.1.332 in Mukade's live pins, 2.1.322 tried in Shinatama).
-- **Mukade builds against another repository.** A breaking change of `vago-core` stops Mukade's build until Mukade
-  adapts; the pin moves by hand for that reason.
-- **Three windows for one task**: a box in Vago, plugins in Muro, sessions in Mukade. Accepted by the owner.
-- **Node.** Installing and updating need npm (Node 22 or later). Claude Code, Codex and OpenCode then run their native
-  binary without Node; Pi needs Node 22.19.0 or later at run time, DeepSeek Harness `^22.19.0 || >=24`.
-- **Self-updates.** Claude Code is off only with both `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES` (D16). Codex has
-  three channels (a startup check, `codex update`, the daemon's loop) and none is proven off. A Codex run without its
-  `codex.js` wrapper may take the standalone update route [unverified]. OpenCode's switch is uncertain: D16 saw
-  `OPENCODE_DISABLE_AUTOUPDATE=1`, the live runner writes `"autoupdate": false`; one is chosen and the runner matched.
-- **Leaks.** Known writes outside a box are listed in phase 3. Pi, OpenCode and DeepSeek Harness read the user's
-  skills unless their switches are set (Shinatama D15). Codex's elevated Windows sandbox is never offered in a box.
-- **Store migration.** A newer version may migrate the home's store on first open (OpenCode 2.x migrates its v1
-  tables once); D16 proved rollback only between adjacent versions of Claude Code, Codex and Pi.
-- **Supply chain.** The vendor's installers run with `irm | iex` and `ExecutionPolicy Bypass`, and npm runs install
-  scripts (Claude Code's postinstall is needed). Boxes install exact versions only, and record the package's
-  integrity from the lockfile; nothing updates without a user action.
+- **Changing the user's real installation.** Reset, clean and uninstall act on the home the user works in every day.
+  The rules above (a plan, refusal while running, moving instead of deleting, verified entries only, a journal) are
+  the answer; the facts behind each list are recorded with their source, and an unverified one is not acted on.
+- **Vendor installers change without notice.** The scripts are live URLs; their options and what they write change
+  between releases (Claude Code's npm 12 postinstall, Codex's Windows asset names). Vago records the version of each
+  install check and says when an installer's output no longer matches.
+- **Self-updates.** Claude Code is off only with both `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES`. Codex has three
+  channels and none is proven off. OpenCode's switch differs between Shinatama's run and the vendor's V2 docs. Pi and
+  Hermes have no switch for their own update command. The launcher's guards cover the commands, not a background
+  loop.
+- **Store migration.** A newer version may migrate the home's store on first open; rollback is proved only between
+  adjacent versions of Claude Code, Codex and Pi (Shinatama D16).
+- **Disk.** An OpenCode version takes about 1.1 GB through npm; two versions are kept per portable.
+- **Supply chain.** Installers run with `irm | iex`; npm runs install scripts (Claude Code's is needed). Portable
+  copies take exact versions and record the package's integrity from the lockfile; runtimes are checked against the
+  vendor's checksums; nothing updates without a user action.
+- **Releases in a chain.** A change to where a harness lives reaches Muro after a Vago release and Muro's next build,
+  and Mukade after its pin moves.
 - **Names.** Muro's tagline "Harness manager" names what Vago now is.
 
 ## Open decisions for the owner
 
-1. A security sandbox later (what an agent may touch on the system), or boxes only?
-2. Must a Pi or DeepSeek Harness box run on a computer without Node (Vago would bundle a Node runtime)?
-3. Updates only on request, or a background check (Vago then needs a tray and autostart, or Muro's tray asks `vago`)?
-4. Muro's AI runs inside a box (AI settings per target), or on the system installation only?
-5. More than one box per agent in Shinatama (reopening ADR-0012's per-agent rule)?
+1. Reset's default: keep the login (proposed), or everything aside?
+2. Portable copies of Pi and DeepSeek Harness carry their own Node (proposed, so a portable is autonomous), or use
+   the system's?
+3. Codex portable: offered only if phase 5's gate passes (proposed), or offered with the known risk shown?
+4. Moving a portable folder: detected and reported in the first version (proposed), or must it work from the start
+   (a USB stick, another computer)? The second needs `vago relocate` per harness and a test of plugins, resume and
+   login for each.
+5. Homes moved aside by reset: kept until the user forgets them (proposed), or deleted after a set time?
 6. Muro's tagline once Vago exists.
