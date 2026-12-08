@@ -56,6 +56,7 @@ Records of single runs, not guarantees for later versions, in [verification/](ve
 
 **Hops and reasoning:**
 
+- [Ask and models live](verification/ask-and-models-live.md): `mukade ask` with every option, and `mukade models`, against the six pinned harnesses and the mock; the design is [ask and models](superpowers/specs/2026-12-08-ask-and-models-design.md) (2026-12-08).
 - [The live runner, first runs](verification/2026-11-28-live-runner.md): all 36 pairs and four chat launches against pinned installs, no model (2026-11-28).
 - [Live hops and provider reasoning](verification/live-hops-and-provider-reasoning.md): Claude Code, Codex, OpenCode (2026-10-28).
 - [Codex encrypted reasoning live](verification/codex-encrypted-reasoning-live.md): Codex → Codex (2026-11-04), with negative control.

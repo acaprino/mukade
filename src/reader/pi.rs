@@ -920,7 +920,7 @@ fn read_in(id: &str, roots: &StoreRoots, branches: bool) -> Result<Session> {
 
 /// The session file `id` names: the whole file stem, the id after its timestamp, or the start of
 /// that id.
-fn locate(id: &str, roots: &StoreRoots) -> Result<PathBuf> {
+pub(crate) fn locate(id: &str, roots: &StoreRoots) -> Result<PathBuf> {
     {
         let Some(sessions) = roots.pi_sessions() else {
             return Err(super::Lookup::NoStore(

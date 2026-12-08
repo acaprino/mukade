@@ -39,6 +39,8 @@ folders.
 | chat | `user_origin`, `chat_hook_output`, `chat_launch`, `chat_mcp_target` | who produced a user entry (`Typed`, `Injected`, `Unknown`); what a chat hook prints in the harness's own hook format (OpenCode and Pi: mukade's plugin format, which their launch plugin hands over); the command that starts the harness as a member of a chat room, after writing its launch kit (`None`: no chat adapter for it); where the harness keeps its user-scope MCP servers (`None`: mukade writes none for it) |
 | resume | `resume_refusal` | why a listed session cannot be opened in the harness's own interface (`None`: it can): a Claude subagent, any DeepSeek Harness session |
 | summary | `summary_command`, `parse_summary_reply`, `after_summary`, `summarizes_from_file` | the command that asks its binary for a summary, the reply, the cleanup. A harness with no run that leaves the session untouched refuses with its reason (Hermes, DeepSeek Harness) |
+| ask | `can_ask`, `ask_command`, `parse_ask_reply`, `after_ask` | whether it has a headless run; the command that sends it one prompt with the options asked for (each one it cannot honour refused with its reason), what the prompt goes in by (stdin, or an argument), the files and variables the run needs; the answer, session, model and usage its output says, or why it failed; what an ephemeral run must remove after (OpenCode's session) |
+| models | `models`, `parse_models` | how its models are listed (`Listing`: its own command, with what `--offline` adds; mukade's catalog; or the reason there is none), and that command's output read |
 
 `Destination`, what only a harness mukade writes answers:
 
@@ -79,6 +81,7 @@ and from `writer::for_harness` a writer that refuses every write (exit 2) withou
 |---|---|
 | `src/tools.rs` | the canonical dispatch (`translate_with`), the accepted-keys check, the L11 offered-set safety net, the text form, the shared argument readers (`edit_call`, `grep_call`, …) and shared reasons |
 | `src/summary.rs` | running and timing the summary command, trimming and refusing an empty reply |
+| `src/ask.rs`, `src/models.rs` | `mukade ask` and `mukade models`: checking what the caller asked for (no empty prompt, no value that reads as an option), the run's folder under `mukade-data/tmp`, running the command with its stdin and deadline, the error kinds and exit codes, the shapes `AskReply` and `ModelList`. They name no harness ([design](superpowers/specs/2026-12-08-ask-and-models-design.md)) |
 | `src/hop.rs` | the pipeline: read, compact, plan, write, resume |
 | `src/registry.rs` | the hop registry in `mukade-data/registry`: what each hop and write wrote where, block fingerprints and record ids, read back to link a fork to its origin's copy and to name an earlier copy |
 | `src/children.rs` | a session's subagent sessions: finding and reading them through the reader, `dump --children`, `hop --children`, `write --children` (`Destination::links_children`, `Writer::child_id` say what a destination does with one) |

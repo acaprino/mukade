@@ -1497,7 +1497,7 @@ pub fn read_with(id: &str, roots: &StoreRoots, branches: Branches) -> Result<Ses
 
 /// The rollout file that holds thread `id` (an unambiguous prefix is enough): the latest page of a
 /// paginated thread, or the file the state database points at.
-fn locate(id: &str, roots: &StoreRoots) -> Result<PathBuf> {
+pub(crate) fn locate(id: &str, roots: &StoreRoots) -> Result<PathBuf> {
     let Some(sessions) = roots.codex_sessions() else {
         return Err(
             super::Lookup::NoStore("CODEX_HOME is not set: no Codex store to read".into()).into(),
