@@ -1183,9 +1183,9 @@ mukade chat endpoints add local --protocol openai-chat --base-url http://127.0.0
 | option of `add` | rule |
 |---|---|
 | `--protocol` | `openai-chat` (Chat Completions: OpenAI and any OpenAI-compatible server, Ollama's `/v1/` included), `openai-responses` (the Responses API) or `anthropic` (Messages). Never guessed from the model's name |
-| `--base-url` | the address the protocol's path is joined to, e.g. `https://api.openai.com/v1`; a `/` is added at its end. A credential in it is refused, and not repeated in the error: a user or a password, a key in a known format, or a query parameter such as `key`, `api_key`, `token` or `sig`. With a key, plain `http` is accepted only to this computer (`localhost`, `127.0.0.1`, `::1`). An `anthropic` base takes no `?query` |
+| `--base-url` | the address the protocol's path is joined to, e.g. `https://api.openai.com/v1`; a `/` is added at its end. A credential in it is refused, and not repeated in the error: a user or a password, a key in a known format, a JWT, or a query parameter such as `key`, `api_key`, `token`, `code`, `subscription-key` or `sig`, or one whose value looks like a token. An account, gateway or deployment id in the host or the path (Cloudflare's AI Gateway, Vertex AI, an Azure deployment) is taken. With a key, plain `http` is accepted only to this computer (`localhost`, `127.0.0.1`, `::1`). An `anthropic` base takes no `?query` |
 | `--model` | the provider's id for the model. A name ending in `-zero`, `-none`, `-low`, `-medium`, `-high`, `-xhigh`, `-max` or `-minimal`, or holding `::`, is refused: the provider library would send it under another name (`o3-mini-high` would go out as `o3-mini` with a reasoning setting) |
-| `--key-env` | the name of the variable that holds the key; leave it out for a server that takes none. `anthropic` needs one. `--key`, `--api-key` and `--token` are refused; no error repeats a value typed on the command line |
+| `--key-env` | the name of the variable that holds the key (`OPENAI_API_KEY`, not `$OPENAI_API_KEY`); leave it out for a server that takes none. `anthropic` needs one. A value that looks like a key (a key's shape, more than 64 characters, or lowercase letters and digits over 24) is refused. `--key`, `--api-key` and `--token` are refused; no error repeats a value typed on the command line |
 | `--context-window` | the model's window in tokens, as its provider documents it: mukade never guesses one |
 | `--max-output` | the most output tokens of one answer: 1024 by default, at most half the window. A reasoning model spends part of it before it writes: give it several thousand |
 | `--output-field` | `openai-chat` only: the name the request gives the output limit, `max_tokens` or `max_completion_tokens`. Left out, the provider library picks `max_completion_tokens` for a model named `gpt-5…`, `gpt-6…`, `o1…`, `o3…` or `o4…` and `max_tokens` otherwise; a gateway's or Azure's alias of a reasoning model (`gpt5-prod`) needs `max_completion_tokens`, or OpenAI answers 400 |
@@ -1215,9 +1215,13 @@ What it does:
 3. It sends the model the room as one conversation: its own earlier messages as its turns, the
    others' as the user's, each headed with the sender, `(the user)` for the host, `to you` when
    addressed to it. It fits the declared window, less the output limit and a margin, counted on an
-   estimate meant to be more than any provider counts (a third of the characters of ASCII text, one
-   token for each character outside it, two thirds for a long word mixing letters and digits: an
-   id, a hash, base64). The newest
+   estimate measured to be at least what the common tokenizers count (OpenAI's, Qwen, DeepSeek,
+   Llama 3, Mistral Nemo, Gemma 3, GLM, gpt-oss): a token for each digit, at least one for each
+   word or run of punctuation, a little under half a token for each letter, a token for each
+   character of a long word mixing letters and digits (an id, a hash, base64), and what its script
+   takes for a character outside ASCII. It counts about 1.8 times what OpenAI counts for English
+   and code, more for some scripts: the model then reads less of the history, never more than fits.
+   The newest
    message addressed to it is always there (its start cut if it alone is too long), then what came
    after it, then what came before it, newest first; the oldest are left out. Its own answer comes
    right after what it answered, even when another question arrived during the call; its notices
@@ -1227,8 +1231,9 @@ What it does:
 4. It answers the senders with one message, and prints one JSON line on standard output: the event
    it sent, the events it answered, the range of events the model read with the estimate of their
    tokens, and the usage the provider reported (prompt, completion, cached and reasoning tokens).
-   mukade computes no cost. A `warning` says when the provider counted fewer than a third of the
-   estimated tokens: the server may have cut the context (Ollama does it silently: raise its context
+   mukade computes no cost. A `warning` says when the provider counted fewer than half the prompt
+   tokens it counted before for as much text (on the first answer, fewer than an eighth of the
+   estimate): the server may have cut the context (Ollama does it silently: raise its context
    length). An answer the provider stopped at the output limit (`"truncated":true`) reaches the room
    with `[the model stopped at its output limit: this answer may be incomplete]` at its end.
    An answer that looks like a credential is not posted (`"status":"withheld"`): the senders get a
@@ -1236,15 +1241,21 @@ What it does:
 5. A 408, 409, 429, 5xx, a timeout or a lost connection is tried again up to three times in all,
    after the `Retry-After` the provider asked for (at most 30 s), else after 2 s and 4 s. When a
    batch cannot be answered, the senders read `<name> could not answer: <reason>`, with the HTTP
-   status and never the provider's text. Any other 4xx, a redirect (never followed), or three
-   batches in a row that failed, end it (exit 4, `provider_failure`). A call the provider answered
+   status and never the provider's text. A 400, 413 or 422 for a conversation of at least 512
+   estimated tokens may mean it is longer than the model takes: the batch is asked again with half
+   of it, at most twice, and the member keeps that limit (`context_limit` and a `warning` on the
+   `replied` line: declare the window the model really has). Any other 4xx, a redirect (never
+   followed), or three batches in a row that failed, end it (exit 4, `provider_failure`). A call the provider answered
    with no text was paid for: its line has the `usage`, and it counts against `--max-replies`. When
    the model spent the whole output limit before writing (`"reason":"output_limit"`), the senders
    read that `--max-tokens` must be raised.
 6. It leaves the room at `--max-replies`, after `--listen`, on Ctrl-C, SIGTERM or SIGHUP (on Windows
    also Ctrl-Break, closing the console, logging off and shutting down). It listens for these from
-   its start: one that comes while it joins makes it leave as soon as it has joined, and a second
-   one does not wait for the leave. The last line is `{"status":"done","reason":…,"left":…}`:
+   its start: one that comes while it joins makes it leave as soon as it has joined. Started with
+   SIGHUP ignored (`nohup`) or SIGINT ignored (a background job of a script), it keeps ignoring
+   them. A stop that comes within a second of the first is the same one told twice (a closing
+   terminal sends SIGHUP twice); a later one does not wait for the leave, and neither does a room
+   that does not answer it within 10 seconds. The last line is `{"status":"done","reason":…,"left":…}`:
    `max_replies`, `listen`, `stopped`, `room_closed`, `retired` (the host retired it) or
    `role_changed` (the host made it a worker or an observer: it checks before every call and
    spends nothing then) exit 0; `provider_failure` exits 4; `error`, when the room itself failed,
@@ -2200,12 +2211,12 @@ was interrupted; 5 (`ask`) failed and left a session in the harness's store, the
 | `host_member` | `set-role` or `retire` named a member the host created |
 | `stale_member` | the member left the room, or a `rejoin` gave it a new handle (a `join` never replaces a handle: it makes a new member). `mukade chat rejoin --room-id <id> --member-id <member_id>` gives a new handle; add `--session-id <id>` to keep the member's session binding, which a rejoin otherwise clears. For a launched instance, launch it again instead: its hooks do not learn a handle given by hand |
 | `key_missing: environment variable … is not set` (exit 2) | `mukade chat remote` reads the key from the variable the profile names, in its own terminal: set it there (`set`, `$env:`, `export`) and start it again. `mukade chat endpoints` shows `key_set` |
-| `invalid_endpoint` | the profile was refused before anything was written: the message says which rule (a key over plain `http` to another computer, a credential in the URL, a model name the library would rename, a window or limit out of range, `--output-field` on a protocol other than `openai-chat`) |
+| `invalid_endpoint` | the profile was refused before anything was written: the message says which rule (a key over plain `http` to another computer, a credential in the URL, a key given to `--key-env` instead of its variable's name, a model name the library would rename, a window or limit out of range, `--output-field` on a protocol other than `openai-chat`) |
 | `endpoints_unreadable` | `endpoints.json` was edited by hand and no longer reads, or holds a profile that does not check (perhaps written by another version of mukade): `mukade chat endpoints add <name> … --replace` writes it again and `mukade chat endpoints remove <name>` takes it out; the list and `chat remote` refuse the file until then |
 | `member_name_taken` from `chat remote` | the room already used the profile's name and `-2` … `-9`: a room never gives a name twice. Choose another with `--name` |
 | A remote member answers nothing | a message must address it (`@gpt …`); one to the whole room is not answered. Started again, it has a new name (`gpt-2` …): address the one its `joined` line shows. It also left once it gave `--max-replies` answers, or after `--listen` with nothing for it: see its last JSON line |
-| `<name> could not answer: the provider answered HTTP 401` (exit 4) | the key is wrong or lacks access to the model; 404 is often a wrong `--base-url` or model id. A 400 is a request the model refuses: a context larger than its real window (declare the window it really has), or a reasoning model reached through an alias that needs `--output-field max_completion_tokens`. The provider's own text is never shown: try the key with the provider's console |
-| The `replied` line has a `warning` about the context | the server counted far fewer prompt tokens than were sent: it cut the room's history. Raise the server's context length (Ollama's `num_ctx`), or declare the window it really has |
+| `<name> could not answer: the provider answered HTTP 401` (exit 4) | the key is wrong or lacks access to the model; 404 is often a wrong `--base-url` or model id. A 400 is a request the model refuses: a context larger than its real window, when half of it was refused too (declare the window it really has), or a reasoning model reached through an alias that needs `--output-field max_completion_tokens`. The provider's own text is never shown: try the key with the provider's console |
+| The `replied` line has a `warning` about the context | the server counted far fewer prompt tokens than it did before for as much text: it cut the room's history. Raise the server's context length (Ollama's `num_ctx`), or declare the window it really has. With `context_limit`, the provider refused a longer context and the member now sends at most that much: declare the window it really has (`endpoints add … --replace --context-window`) |
 | An instance does not see a message | only a message addressed to a listening instance wakes it; one written to the whole room comes at its next prompt. It is not listening when it was launched without `--listen`, when the `--listen` time after its last turn ran out, or after `--max-wakes` restarts (10 by default). An instance added with `connect` sees messages only when its model calls `chat_read` or `chat_wait` |
 
 **Speed and memory**

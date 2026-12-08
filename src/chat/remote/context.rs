@@ -134,40 +134,146 @@ pub fn system_text(name: &str, room: &str, role: &str, model: &str) -> String {
     )
 }
 
-/// The fewest characters a word that mixes letters and digits has before it counts as an id, a
-/// hash or base64.
+/// The estimate counts in 120ths of a token, so that every weight below is a whole number.
+const PART: u64 = 120;
+/// An ASCII letter. Tokenizers give a word of English a token for about every four letters; a
+/// little under a half covers the words they know less, in the languages written in ASCII
+/// (Swahili, Turkish, Polish).
+const LETTER: u64 = 54;
+/// An ASCII mark: punctuation or a symbol.
+const MARK: u64 = 90;
+/// The mark right before a word, which tokenizers join to it (`.name`, `(self`).
+const MARK_JOINED: u64 = 60;
+/// An ASCII digit: Qwen, Mistral and Gemma give every digit a token of its own.
+const DIGIT: u64 = PART;
+/// A run of whitespace, unless it is one space before a word or a mark, which joins it.
+const SPACE: u64 = PART;
+/// Every further character of a run of whitespace.
+const SPACE_MORE: u64 = 15;
+/// The fewest ASCII letters and digits a word that mixes them has before it counts as an id, a
+/// hash or base64: a token a character, as Gemma counts a UUID.
 const MIXED_WORD: usize = 12;
+/// The characters outside ASCII by script, first to last, with their weight: what the tokenizer
+/// that knows the script least gives a character of it. A character in none of them weighs
+/// [`OTHER_BMP`] or, beyond the first 65,536 (emoji), [`OTHER_ASTRAL`].
+const SCRIPTS: [(u32, u32, u64); 15] = [
+    (0x80, 0x2FF, 120),    // Latin with accents
+    (0x300, 0x3FF, 150),   // Greek
+    (0x400, 0x52F, 90),    // Cyrillic
+    (0x530, 0x7FF, 150),   // Armenian, Hebrew, Arabic and the other two-byte scripts
+    (0x900, 0xDFF, 192),   // the scripts of India
+    (0xE00, 0xEFF, 132),   // Thai and Lao
+    (0x1100, 0x11FF, 150), // Hangul jamo
+    (0x1200, 0x139F, 360), // Ethiopic
+    (0x3000, 0x30FF, 150), // CJK punctuation and kana
+    (0x3130, 0x318F, 150), // Hangul compatibility jamo
+    (0x3400, 0x4DBF, 150), // CJK
+    (0x4E00, 0x9FFF, 150), // CJK
+    (0xAC00, 0xD7AF, 150), // Hangul
+    (0xF900, 0xFAFF, 150), // CJK
+    (0xFF00, 0xFFEF, 150), // full-width forms
+];
+/// Any other character of the first 65,536: symbols, arrows, box drawing, other scripts.
+const OTHER_BMP: u64 = 240;
+/// A character beyond the first 65,536: emoji, rarer CJK.
+const OTHER_ASTRAL: u64 = 480;
 
-/// An upper bound on the tokens `text` takes for the tokenizers in use in 2026 (OpenAI's o200k,
-/// Anthropic's, Llama's and Qwen's): ASCII text at a third of its characters, every character
-/// outside ASCII as one token (Japanese is about 0.6 a character), and a word of at least
-/// [`MIXED_WORD`] letters and digits mixed (a UUID, a commit hash, base64: up to 0.66 a character)
-/// at two thirds of its characters. Characters ÷ 3 alone undercounts those by up to two times, and
-/// the context would overflow the window the profile declares.
-pub fn estimate(text: &str) -> u64 {
-    let mut thirds = 0u64;
-    let mut tokens = 0u64;
-    for word in text.split_inclusive(char::is_whitespace) {
-        let (mut ascii, mut alphanumeric, mut digits, mut letters) = (0u64, 0usize, false, false);
-        for c in word.chars() {
-            if c.is_ascii() {
-                ascii += 1;
-                if c.is_ascii_alphanumeric() {
-                    alphanumeric += 1;
-                    digits |= c.is_ascii_digit();
-                    letters |= c.is_ascii_alphabetic();
-                }
+/// The weight of a character outside ASCII.
+fn wide(c: char) -> u64 {
+    let code = u32::from(c);
+    SCRIPTS
+        .iter()
+        .find(|(first, last, _)| (*first..=*last).contains(&code))
+        .map_or(
+            if code <= 0xFFFF {
+                OTHER_BMP
             } else {
-                tokens += 1;
+                OTHER_ASTRAL
+            },
+            |(_, _, weight)| *weight,
+        )
+}
+
+/// Where the run of characters like `chars[at]` (by `same`) ends.
+fn run_end(chars: &[char], at: usize, same: impl Fn(char) -> bool) -> usize {
+    chars[at..]
+        .iter()
+        .position(|c| !same(*c))
+        .map_or(chars.len(), |n| at + n)
+}
+
+/// What a word (no whitespace in it) weighs, in [`PART`]s: every digit a token; every run of
+/// letters, and every run of marks, at least one.
+fn word_parts(word: &[char]) -> u64 {
+    let alphanumeric = word.iter().filter(|c| c.is_ascii_alphanumeric()).count();
+    if alphanumeric >= MIXED_WORD
+        && word.iter().any(char::is_ascii_digit)
+        && word.iter().any(char::is_ascii_alphabetic)
+    {
+        return word
+            .iter()
+            .map(|c| if c.is_ascii() { PART } else { wide(*c) })
+            .sum();
+    }
+    let weight = |c: char| match c {
+        c if c.is_ascii_alphabetic() => LETTER,
+        c if c.is_ascii() => MARK,
+        c => wide(c),
+    };
+    let mut parts = 0;
+    let mut at = 0;
+    while at < word.len() {
+        if word[at].is_ascii_digit() {
+            parts += DIGIT;
+            at += 1;
+            continue;
+        }
+        let letters = word[at].is_alphabetic();
+        let end = run_end(word, at, |c| {
+            c.is_alphabetic() == letters && !c.is_ascii_digit()
+        });
+        let mut run: u64 = word[at..end].iter().map(|c| weight(*c)).sum();
+        if !letters && word.get(end).is_some_and(|c| c.is_alphabetic()) && word[end - 1].is_ascii()
+        {
+            run = run - MARK + MARK_JOINED;
+            if end - at == 1 {
+                parts += run;
+                at = end;
+                continue;
             }
         }
-        if alphanumeric >= MIXED_WORD && digits && letters {
-            tokens += (ascii * 2).div_ceil(3);
-        } else {
-            thirds += ascii;
-        }
+        parts += run.max(PART);
+        at = end;
     }
-    tokens + thirds.div_ceil(3)
+    parts
+}
+
+/// An upper bound on the tokens `text` takes, measured against the tokenizers of OpenAI (o200k,
+/// cl100k), Qwen 2.5 and 3, DeepSeek V3, Llama 3, Mistral Nemo, Gemma 3, GLM 4.5 and gpt-oss on
+/// prose in twenty languages, code, logs, numbers, hashes, base64 and emoji: within a few in a
+/// hundred of the one that counts most, which the window's margin covers. It counts as they cut
+/// text: a digit is a token, a run of letters or of marks at least one, a letter a little under
+/// half of one, a character outside ASCII what its script takes. For English and code it is
+/// about 1.8 times what o200k counts, and up to six times what Gemma counts for the scripts of
+/// India: what it gives away is room for history, never a context that does not fit.
+pub fn estimate(text: &str) -> u64 {
+    let chars: Vec<char> = text.chars().collect();
+    let mut parts = 0u64;
+    let mut at = 0;
+    while at < chars.len() {
+        let space = chars[at].is_whitespace();
+        let end = run_end(&chars, at, |c| c.is_whitespace() == space);
+        if !space {
+            parts += word_parts(&chars[at..end]);
+        } else if !(end - at == 1
+            && !matches!(chars[at], '\n' | '\r')
+            && chars.get(end).is_some_and(|c| !c.is_ascii_digit()))
+        {
+            parts += SPACE + (end - at - 1) as u64 * SPACE_MORE;
+        }
+        at = end;
+    }
+    parts.div_ceil(PART)
 }
 
 /// The end of `text` that fits `tokens` once headed by [`CUT_MARK`]; empty when nothing does.
@@ -178,10 +284,10 @@ fn cut_start(text: &str, tokens: u64) -> String {
             .get(starts.len() - kept)
             .copied()
             .unwrap_or(text.len())..];
-        estimate(CUT_MARK) + estimate(tail) <= tokens
+        estimate(&format!("{CUT_MARK}{tail}")) <= tokens
     };
-    // The estimate only grows as characters are added in front, so the longest end that fits is
-    // found by halving.
+    // The estimate never shrinks as characters are added in front, so the longest end that fits
+    // is found by halving.
     let (mut low, mut high) = (0usize, starts.len());
     while low < high {
         let mid = (low + high).div_ceil(2);
@@ -233,16 +339,27 @@ fn fitted(text: &str, left: u64, floor: u64) -> Option<String> {
     Some(cut_start(text, left - TURN_OVERHEAD))
 }
 
+/// The tokens the system text takes in a call, its framing included: what a context estimates
+/// beyond its conversation.
+pub fn system_tokens(system: &str) -> u64 {
+    cost(system)
+}
+
 /// The context for one answer, within [`history_budget`]. `history` is in the order the member
 /// read it, its own answers right after what they answered.
+pub fn build(system: String, history: &[Said], window: u32, max_tokens: u32) -> Context {
+    let budget = history_budget(&system, window, max_tokens);
+    build_within(system, history, budget)
+}
+
+/// The context for one answer, its conversation within `budget` estimated tokens.
 ///
 /// The newest message addressed to the member (the question) is always there, its start cut if it
 /// alone does not fit. What came after it is kept next, newest first, each cut to what is left or
 /// left out; then what came before it, newest first, until one does not fit. The conversation
 /// starts and ends with the user's turn: the member's own answers at either end are left out.
-pub fn build(system: String, history: &[Said], window: u32, max_tokens: u32) -> Context {
+pub fn build_within(system: String, history: &[Said], budget: u64) -> Context {
     let system_cost = cost(&system);
-    let budget = history_budget(&system, window, max_tokens);
     // The question: the newest message addressed to the member, else the newest from another.
     let anchor = history
         .iter()
@@ -396,7 +513,7 @@ mod tests {
     /// The newest messages are kept; the oldest go first; an answer never opens the conversation.
     #[test]
     fn the_window_keeps_the_newest() {
-        let long = "x".repeat(3_000); // about 1,000 tokens
+        let long = "x".repeat(3_000); // 1,350 tokens
         let history = said(&[
             event(1, ("m-a", "a"), false, &long, &[ME]),
             event(2, (ME, "gpt"), false, &long, &["m-a"]),
@@ -431,13 +548,13 @@ mod tests {
 
     #[test]
     fn the_budget_sets_aside_output_margin_and_system() {
-        // 8,192 − 1,024 − 409 (a twentieth) − (2 + 4) for "system".
+        // 8,192 − 1,024 − 409 (a twentieth) − (3 + 4) for "system".
         assert_eq!(
             history_budget("system", 8_192, 1_024),
-            8_192 - 1_024 - 409 - 6
+            8_192 - 1_024 - 409 - 7
         );
         // A small window keeps a margin of 256, and never goes below nothing.
-        assert_eq!(history_budget("system", 1_024, 512), 1_024 - 512 - 256 - 6);
+        assert_eq!(history_budget("system", 1_024, 512), 1_024 - 512 - 256 - 7);
         assert_eq!(history_budget(&"x".repeat(3_000), 1_024, 512), 0);
     }
 
@@ -515,23 +632,85 @@ mod tests {
         );
     }
 
-    /// Ids, hashes, base64 and text outside ASCII count more than characters ÷ 3; prose does not.
+    /// The estimate against what the tokenizers count: for each text, the estimate and the most
+    /// any of o200k, cl100k, Qwen 2.5 and 3, DeepSeek V3, Llama 3, Mistral Nemo, Gemma 3, GLM 4.5
+    /// and gpt-oss counted for it (December 2026), with which one.
     #[test]
     fn the_estimate_bounds_what_a_tokenizer_counts() {
+        let measured: [(&str, u64, u64); 18] = [
+            (
+                "The plan is sound, but the tests do not cover the closed room.",
+                24,
+                15,
+            ), // o200k
+            (
+                "Il piano è valido, ma i test non coprono la stanza chiusa: lo correggo domattina.",
+                34,
+                26,
+            ), // cl100k
+            (
+                "Mpango huu ni mzuri, lakini majaribio hayashughulikii chumba kilichofungwa.",
+                32,
+                30,
+            ), // DeepSeek
+            (
+                "fn main() {\n    let total: u64 = values.iter().map(|v| v.len() as u64).sum();\n    println!(\"{total}\");\n}",
+                55,
+                40,
+            ), // Gemma
+            (
+                "412.538105,-77.003121,0.000412,93811.250000\n-5.125000,880.993811,17.000001,-0.333333",
+                83,
+                82,
+            ), // Qwen
+            (
+                "[123456, 7890, 42, 999999, 314159, 2718, 16180, 4669201, 1, 0]",
+                62,
+                62,
+            ), // Qwen
+            ("0x1f, 0x2a, 0xff, 0x00, 0x7e, 0x80, 0x3c, 0xd9", 44, 43), // Qwen
+            ("1f 2a ff 00 7e 80 3c d9 4b 11 e0 05", 31, 31),            // Qwen
+            ("192.168.10.254\n10.0.0.1\n172.16.254.3\n8.8.4.4", 44, 44), // Qwen
+            ("550e8400-e29b-41d4-a716-446655440000", 36, 36),           // Gemma
+            ("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b", 40, 36),       // Qwen
+            (
+                "QmFzZTY0IGVuY29kZWQgdGV4dCB3aXRoIHNvbWUgZGlnaXRzIDEyMzQ1Ng==",
+                60,
+                47,
+            ), // Nemo
+            ("ship it 🚀🔥✅ nice 👍🏽 done 👨‍💻", 35, 29),                 // Nemo
+            (
+                "計画はおおむね妥当ですが、テストが閉じた部屋を扱っていません。",
+                39,
+                35,
+            ), // cl100k
+            ("这个计划大体合理，但测试没有覆盖已关闭的房间。", 29, 24), // cl100k
+            ("हमने जो योजना तय की वह ज़्यादातर ठीक है।", 52, 44),           // cl100k
+            ("ያወጣነው እቅድ በአብዛኛው ትክክል ነው።", 63, 63),                      // cl100k
+            ("회의에서 결정한 계획은 대체로 타당합니다.", 24, 19),      // cl100k
+        ];
+        for (text, estimated, counted) in measured {
+            assert_eq!(estimate(text), estimated, "{text}");
+            assert!(estimated >= counted, "{text}");
+        }
         assert_eq!(estimate(""), 0);
-        assert_eq!(estimate("system"), 2);
-        assert_eq!(estimate(&"x".repeat(3_000)), 1_000);
-        let prose = "The plan is sound, but the tests do not cover the closed room.";
-        assert_eq!(estimate(prose), (prose.len() as u64).div_ceil(3));
-        // A UUID: 36 characters, about 23 tokens for o200k.
-        assert_eq!(estimate("550e8400-e29b-41d4-a716-446655440000"), 24);
-        // A commit hash and base64 count two thirds of their characters.
-        let hash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b";
-        assert_eq!(estimate(hash), 27);
-        // Japanese: one token a character.
-        assert_eq!(estimate("計画は妥当です"), 7);
-        // A short word with digits is still prose.
-        assert_eq!(estimate("u64 v2"), 2);
+        assert_eq!(estimate("system"), 3);
+        assert_eq!(estimate(&"x".repeat(3_000)), 1_350);
+    }
+
+    /// Adding text in front never lowers the estimate: the cut is found by halving.
+    #[test]
+    fn the_estimate_grows_with_what_comes_before() {
+        let text = "a .b (c) 0x1f -x\n\n  1 計 🚀 550e8400-e29b-41d4-a716-446655440000 ab1 \t";
+        let chars: Vec<char> = text.chars().collect();
+        for from in (1..chars.len()).rev() {
+            let longer: String = chars[from - 1..].iter().collect();
+            let shorter: String = chars[from..].iter().collect();
+            assert!(
+                estimate(&longer) >= estimate(&shorter),
+                "{longer:?} {shorter:?}"
+            );
+        }
     }
 
     /// A message cut to fit keeps an end that fits, whatever it holds.

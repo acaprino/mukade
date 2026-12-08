@@ -548,6 +548,140 @@ async fn a_refusal_sends_a_notice_and_ends_the_member() {
     f.done().await;
 }
 
+/// A refusal that may mean the context is too long (400) is asked again with half of it, and the
+/// member keeps that limit; a small context refused the same way ends the member as any refusal.
+#[tokio::test]
+async fn a_context_refused_as_too_long_is_sent_again_with_half() {
+    let f = fixture("too-long").await;
+    let (mock, base) = Mock::start().await;
+    mock.script(
+        400,
+        None,
+        json!({"error": {"message": "context_length_exceeded provider-body-marker"}}),
+    );
+    let codex = f.other().await;
+    let mut member = f.member(&base, f.settings(10, 2)).await;
+    f.send(
+        &codex,
+        &format!("{} @gpt which one failed?", "run passed; ".repeat(1_500)),
+    )
+    .await;
+    let mut out = Vec::new();
+    assert_eq!(member.serve(&mut out).await.unwrap(), Outcome::Idle);
+    assert_eq!(mock.count(), 2, "refused once, then answered");
+    let first = mock.conversation(0)[0].1.clone();
+    let second = mock.conversation(1)[0].1.clone();
+    assert!(
+        second.len() < first.len() / 2 + 100,
+        "{} {}",
+        first.len(),
+        second.len()
+    );
+    assert!(second.starts_with("[the start of this message was cut by mukade]"));
+    assert!(second.ends_with("@gpt which one failed?"));
+    let report = lines(&out);
+    assert_eq!(report[0]["status"], "replied", "{report:?}");
+    assert_eq!(report[0]["attempts"], 2);
+    let limit = report[0]["context_limit"].as_u64().unwrap();
+    assert!(report[0]["context"]["estimated_tokens"].as_u64().unwrap() < limit + 600);
+    let warning = report[0]["warning"].as_str().unwrap();
+    assert!(
+        warning.contains("(HTTP 400)") && warning.contains("--context-window"),
+        "{warning}"
+    );
+    assert!(!String::from_utf8_lossy(&out).contains("provider-body-marker"));
+    // The limit stays: the next batch is sent within it at once.
+    f.send(
+        &codex,
+        &format!("{} @gpt and now?", "still running; ".repeat(1_500)),
+    )
+    .await;
+    let mut out = Vec::new();
+    assert_eq!(member.serve(&mut out).await.unwrap(), Outcome::Idle);
+    assert_eq!(mock.count(), 3);
+    let report = lines(&out);
+    assert_eq!(report[0]["attempts"], 1, "{report:?}");
+    assert!(report[0]["context"]["estimated_tokens"].as_u64().unwrap() < limit + 600);
+    member.leave().await.unwrap();
+
+    f.done().await;
+
+    // A short question refused with 400 is not asked again.
+    let f = fixture("too-long-small").await;
+    mock.script(400, None, json!({"error": {"message": "bad request"}}));
+    let codex = f.other().await;
+    let mut member = f.member(&base, f.settings(10, 2)).await;
+    f.send(&codex, "@gpt is the plan sound?").await;
+    let mut out = Vec::new();
+    assert_eq!(
+        member.serve(&mut out).await.unwrap(),
+        Outcome::ProviderFailure("the provider answered HTTP 400".into())
+    );
+    assert_eq!(mock.count(), 4, "no second call for a small context");
+    member.leave().await.unwrap();
+    f.done().await;
+}
+
+/// A server that cuts the context silently counts far fewer prompt tokens than it counted before
+/// for as much text: the report says so. Before any call to compare with, only a count far under
+/// the estimate does.
+#[tokio::test]
+async fn a_context_cut_by_the_server_is_reported() {
+    let f = fixture("cut").await;
+    let (mock, base) = Mock::start().await;
+    let counted = |prompt: u64| {
+        json!({"id": "c1", "object": "chat.completion", "created": 0, "model": "mock-model",
+               "choices": [{"index": 0, "message": {"role": "assistant", "content": "Done."},
+                            "finish_reason": "stop"}],
+               "usage": {"prompt_tokens": prompt, "completion_tokens": 2, "total_tokens": prompt + 2}})
+    };
+    mock.script(200, None, counted(150));
+    mock.script(200, None, counted(160));
+    let codex = f.other().await;
+    let mut member = f.member(&base, f.settings(10, 1)).await;
+    f.send(&codex, "@gpt is the plan sound?").await;
+    let mut out = Vec::new();
+    member.serve(&mut out).await.unwrap();
+    // The same text again, ten times over: the server counted barely more.
+    f.send(
+        &codex,
+        &format!("@gpt {}", "the plan is sound, the tests pass. ".repeat(40)),
+    )
+    .await;
+    member.serve(&mut out).await.unwrap();
+    let report = lines(&out);
+    assert!(report[0].get("warning").is_none(), "{report:?}");
+    let warning = report[1]["warning"].as_str().unwrap();
+    assert!(
+        warning.starts_with("the provider counted 160 prompt tokens"),
+        "{warning}"
+    );
+    member.leave().await.unwrap();
+
+    // The first call of a member: a count under an eighth of the estimate.
+    mock.script(200, None, counted(10));
+    let mut member = f.member(&base, f.settings(10, 1)).await;
+    f.send(
+        &codex,
+        &format!(
+            "@gpt-2 {}",
+            "the plan is sound, the tests pass. ".repeat(40)
+        ),
+    )
+    .await;
+    let mut out = Vec::new();
+    member.serve(&mut out).await.unwrap();
+    let report = lines(&out);
+    assert!(
+        report[0]["warning"]
+            .as_str()
+            .unwrap()
+            .contains("may have cut the context")
+    );
+    member.leave().await.unwrap();
+    f.done().await;
+}
+
 /// EX-006, INV-005: after its last allowed answer the member stops; what comes later is not sent.
 #[tokio::test]
 async fn the_member_stops_after_its_last_answer() {
@@ -1304,6 +1438,37 @@ fn the_command_line_keeps_the_key_out() {
         assert_eq!(refused.status.code(), Some(2), "{url}");
         let said = format!("{refused:?}");
         assert!(!said.contains("AbCdEf0123456789"), "{said}");
+    }
+    // The key typed, or expanded by the shell, where its variable's name goes: refused, never
+    // repeated, never saved.
+    for key in [
+        "sk-proj-AbCdEf0123456789AbCdEf0123456789",
+        "gsk_AbCdEf0123456789AbCdEf0123456789",
+    ] {
+        let refused = cli(
+            &data,
+            &[
+                "endpoints",
+                "add",
+                "groq",
+                "--protocol",
+                "openai-chat",
+                "--base-url",
+                "https://api.groq.com/openai/v1",
+                "--model",
+                "m",
+                "--key-env",
+                key,
+                "--context-window",
+                "8192",
+            ],
+            &[],
+        );
+        assert_eq!(refused.status.code(), Some(2), "{key}");
+        let said = format!("{refused:?}");
+        assert!(!said.contains("AbCdEf0123456789"), "{said}");
+        let file = std::fs::read_to_string(data.join("endpoints.json")).unwrap();
+        assert!(!file.contains("AbCdEf0123456789"), "{file}");
     }
     let listed = cli(
         &data,

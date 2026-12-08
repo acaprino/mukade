@@ -10,6 +10,7 @@ scope:
     - src/cli/chat.rs
     - src/chat/lifecycle.rs
     - src/bus/chat_domain.rs
+    - src/bus/secrets.rs
     - Cargo.toml
     - .github/verify.json
   modules:
@@ -91,7 +92,12 @@ creates a native session in a harness, and the harness calls its own provider; t
    answers the senders with one message per batch, and leaves the room when it stops: at its bounds,
    on Ctrl-C, SIGTERM or SIGHUP (on Windows also Ctrl-Break, the console's close, the log-off and
    the shutdown), which it listens for from its start, so that one coming while it joins is kept;
-   the last line says whether it could leave (`"left"`). The service it starts is detached from the
+   the last line says whether it could leave (`"left"`). A SIGHUP or SIGINT the process started
+   with ignored (`nohup`, a background job of a script) stays ignored. The stops are counted: one
+   that comes within a second of the first is the same one told twice (a closing terminal sends
+   SIGHUP from the shell and again from the kernel, a fraction of a millisecond apart) and does not
+   cut the leave; a later one does, and a leave the room does not answer within 10 seconds is given
+   up. Nothing written to a terminal that is gone stops the leave. The service it starts is detached from the
    terminal on every platform (its own process group on Unix, as `CREATE_NO_WINDOW` already did
    on Windows): a Ctrl-C sent to the terminal's group would otherwise stop the service every room
    shares before the member could leave. The room
@@ -115,8 +121,14 @@ creates a native session in a harness, and the harness calls its own provider; t
    the output limit. The window and the limit are declared by the user: mukade never guesses a
    window and computes no cost. A key is refused over plain `http` to a host that is not this
    computer, and a base URL that holds a credential is refused without being repeated: a user or a
-   password, a recognized key format, or a query parameter that names one (`key`, `api_key`,
-   `token`, `sig`, …). A key is trimmed when read; one with a control character inside is refused
+   password, a recognized key format at the start of a word, a JWT or a bearer token, a query
+   parameter that names one (`key`, `api_key`, `token`, `code`, `subscription-key`, `sig`, …), or a
+   query value that looks like a token. A long mix of letters and digits in the host or the path is
+   not refused: Cloudflare's AI Gateway, Workers AI, Vertex AI and Azure put account, gateway and
+   deployment ids there. A `--key-env` value that looks like a key (a key's shape, more than 64
+   characters, or lowercase letters mixed with digits over 24) is refused, never repeated and never
+   written: a key typed there, or expanded by the shell from `$OPENAI_API_KEY`, would otherwise be
+   saved as a variable's name and printed with the profile. A key is trimmed when read; one with a control character inside is refused
    (`key_unusable`). A file holding a profile that no longer checks is refused whole for a member and
    for the list, but `endpoints add --replace` and `endpoints remove` can still mend it.
 4. **What the model reads is built from the room's messages and signals.** The member's own messages
@@ -124,11 +136,25 @@ creates a native session in a harness, and the harness calls its own provider; t
    is addressed to the member or comes from the user. Every text passes through
    `bus::secrets::mask` and loses its control characters. It fits the declared window minus the
    output limit, a margin (a twentieth of the window, at least 256 tokens) and the system text,
-   counted on an estimate meant as an upper bound for the tokenizers of 2026: ASCII text at a third
-   of its characters, a character outside ASCII as one token, a word of twelve or more letters and
-   digits mixed (an id, a hash, base64) at two thirds of its characters. Characters ÷ 3 alone, the
-   estimate the rest of mukade uses, undercounts Japanese or a list of hashes by up to two times,
-   and the real window would overflow (a 400 that ends the member). The newest message addressed to the member (the question) is always in it, its start cut if it alone
+   counted on an estimate measured as an upper bound (`context::estimate`). It cuts text as the
+   tokenizers do: every ASCII digit is a token (Qwen, Mistral and Gemma give each its own), every
+   run of letters and every run of punctuation at least one, an ASCII letter 0.45 of one, a mark
+   0.75 (0.5 right before a word, which it joins), a run of whitespace one unless it is a single
+   space before a word, every ASCII character of a word of twelve or more letters and digits mixed
+   (an id, a hash, base64) one, and a character outside ASCII what its script takes in the
+   tokenizer that knows it least (0.75 for Cyrillic, 1 for accented Latin, 1.25 for Greek, Hebrew,
+   Arabic and CJK, 1.6 for the scripts of India, 3 for Ethiopic, 2 for other symbols, 4 beyond the
+   first 65,536, emoji). Measured on 2026-12-08 against o200k, cl100k, Qwen 2.5 and 3, DeepSeek V3,
+   Llama 3, Mistral Nemo, Gemma 3, GLM 4.5 and gpt-oss, on prose in twenty-four languages, code,
+   YAML, diffs, logs, CSV and JSON numbers, hex, IP addresses, UUIDs, hashes, base64, tables, paths,
+   URLs and emoji, cut in pieces of 600 characters: no piece passes it by more than 3 in a hundred,
+   which the margin covers; only random letters with no digit, random printable characters and
+   hundreds of emoji in a row pass it by more (up to 1.6 times). The older 32k vocabularies
+   (Mistral 7B v0.3, Anthropic's published Claude 2 one) pass it by up to 1.7 times on Thai and 1.3
+   on Tamil, Vietnamese, Urdu and Korean, and Anthropic's current tokenizer is not public: for those
+   the second try of decision 6 is the bound. The estimate before it (a third of the ASCII
+   characters) undercounted numbers, hex and emoji by up to three times. The newest message
+   addressed to the member (the question) is always in it, its start cut if it alone
    is too long; what came after it follows, newest first, each cut to what is left or left out; then
    what came before it, newest first, until one does not fit. The member's own answer is placed
    right after what it answered, even when the room put it after a question that came during the
@@ -146,7 +172,12 @@ creates a native session in a harness, and the harness calls its own provider; t
    4 s. When a batch cannot be answered, the senders get a short notice with the reason (the status,
    never the provider's body) and the batch stays acknowledged. A refusal (any other 4xx, a redirect,
    which is never followed, or a call the library refuses) or three failed batches in a row end the
-   member: it leaves and exits 4 (`provider_failure`). An answer with no text that stopped at the
+   member: it leaves and exits 4 (`provider_failure`), except a 400, 413 or 422 for a conversation
+   of at least 512 estimated tokens, which may mean the context is longer than the model takes (a
+   window declared larger than the server's, or text the estimate undercounts): the batch is asked
+   again with half of what was sent, at most twice, and the member keeps that limit for the batches
+   after it; the `replied` line carries `context_limit` and a warning. The body that would say why
+   is never read. An answer with no text that stopped at the
    output limit (a reasoning model that spent it all before writing) is told apart
    (`output_limit`): the senders read that `--max-tokens` must be raised. A missing key stops it
    before it joins (exit 2, EX-004).
@@ -157,8 +188,11 @@ creates a native session in a harness, and the harness calls its own provider; t
    `unsent` when the room refused it otherwise; a failed call the provider answered carries its
    usage. An answer the provider stopped at the output limit reaches the room with a mark that says
    it may be incomplete. A final line gives the reason it stopped, `error` when the room itself
-   failed. When the provider counts fewer than half the estimated prompt
-   tokens, a warning says the server may have cut the context (Ollama does that silently).
+   failed. A warning says the server may have cut the context (Ollama does that silently) when the
+   provider counts fewer than half the prompt tokens it counted before for as much estimated text,
+   which is what its tokenizer gives the room's text; on the first answer, when it counts fewer
+   than an eighth of the estimate, which can be six times what a tokenizer counts (the scripts of
+   India with Gemma). A fixed fraction of the estimate would warn about every Hindi room.
 8. **TLS is reqwest's `native-tls`**: SChannel on Windows, OpenSSL on Linux. The proxy variables
    (`HTTPS_PROXY`, `NO_PROXY`) are honoured for a remote host. An endpoint on this computer is
    reached directly, never through a proxy: reqwest does not exempt the loopback address, and a key
@@ -242,6 +276,12 @@ creates a native session in a harness, and the harness calls its own provider; t
   answering -> the second call reads `first`, `gpt`'s answer, `second`, in that order.
 - **EX-010** (boundary): the host makes `gpt` an observer, then `codex-1` writes `@gpt …` -> no call;
   `{"status":"done","reason":"role_changed",…}`, exit 0.
+- **EX-011** (boundary): a profile declares 32,000 tokens for a server that takes 8,192, and a log of
+  6,000 tokens addressed to `gpt` -> the provider answers 400; the batch is asked again with half of
+  it and answered; the `replied` line has `"attempts":2`, `context_limit` and a warning naming
+  `--context-window`; the next batch is sent within the limit at once.
+- **EX-012** (error): `--key-env "$GROQ_API_KEY"` (the shell put the key there) -> exit 2: the value
+  looks like a key; the message does not repeat it and `endpoints.json` is not written.
 
 ## Consequences
 
@@ -269,6 +309,9 @@ creates a native session in a harness, and the harness calls its own provider; t
   senders a notice instead, and the answer counts against the limit.
 - Several messages addressed to the member in one batch get one answer, to all their senders. An
   answer longer than a room message (65,536 bytes) is cut, with a mark.
+- The estimate counts about 1.8 times what o200k counts for English and code, and up to six times
+  what Gemma counts for the scripts of India: a member reads less of a long room than its window
+  could hold. That is the price of a bound that holds for a tokenizer mukade cannot know.
 - The desktop app does not launch remote members yet; it shows one with the generic mark of an
   unknown harness.
 
@@ -278,26 +321,33 @@ Run on GitHub Actions (`cargo test --locked --no-fail-fast -p mukade`, Ubuntu; `
 --workspace --all-targets`, Windows):
 
 - `src/chat/remote/profile.rs`: names, protocols, URLs (slash, query, credentials in the user part,
-  the host or a query parameter, plain `http`, EX-008), this computer's addresses, model names genai
-  would rewrite, windows and limits, the key trimmed or refused, and the private atomic file
+  the path or a query parameter or value, plain `http`, EX-008; gateway, Vertex and Azure ids
+  taken), a key given to `--key-env` refused unrepeated, this computer's addresses, model names
+  genai would rewrite, windows and limits, the key trimmed or refused, and the private atomic file
   (INV-001).
 - `src/chat/remote/context.rs`: roles, senders, the user's mark, masking (INV-002), the window, the
   cut of an oversized message, the question kept when a long message follows it, an answer kept
-  after a later question, the estimate on ids, hashes and Japanese, and a cut that fits.
+  after a later question, the estimate against eighteen texts with the most any of ten tokenizers
+  counted for them (prose, code, numbers, hex, IP addresses, a UUID, a hash, base64, emoji,
+  Japanese, Chinese, Hindi, Amharic, Korean), an estimate that never shrinks as text is added in
+  front, and a cut that fits.
 - `tests/chat_remote.rs`, against an in-process service and a local mock provider: an answer to an
   addressed message, with the room as the provider received it, the key only in its header, never
   in the body, the room or any output, and the member marked `remote` (EX-002, INV-001, INV-003); no call for an unaddressed
   message (EX-003, INV-004); a retry after 429; a refusal with its notice and no provider text
   anywhere (EX-005, INV-008); the reply limit (EX-006, INV-005); a question asked during a call
   (EX-009); a notice left out of the next conversation; three failed batches; an answer that looks
-  like a key, withheld; a member made an observer (EX-010), retired, or in a closed room; the wait
+  like a key, withheld; a context refused as too long and sent again with half, then the limit
+  kept, and a short one refused once (EX-011); a context cut by the server, reported against the
+  earlier count and, on a first answer, against the estimate; a member made an observer (EX-010),
+  retired, or in a closed room; the wait
   `Retry-After` asked for, and the member's own wait without one; the output limit under the field
   a profile names; a limit spent on reasoning and an answer cut by the limit; an answer sent to the
   room when its sender left; the room closed during a call (`unsent`, then `room_closed`); several
   batches read in a row; an answer cut to one room message; numbered names; the failures of a call
   (no connection, a timeout, broken JSON, HTML, an error object) and what they lead to; Anthropic
   and the Responses API carrying the limit and the key in its header; the program itself for
-  EX-001, EX-004, EX-007 and EX-008 (`CARGO_BIN_EXE_mukade`, no service); the command
+  EX-001, EX-004, EX-007, EX-008 and EX-012 (`CARGO_BIN_EXE_mukade`, no service); the command
   lines of `chat remote` and `chat endpoints` (`--key`, `--api-key=…` and `--token` are refused, and
   no error repeats a key typed in the wrong place). The room refuses a credential in a message, so
   masking (INV-002) is shown on the context in `context.rs`.
@@ -314,6 +364,15 @@ Run on GitHub Actions (`cargo test --locked --no-fail-fast -p mukade`, Ubuntu; `
   the terminal, SIGHUP and SIGTERM each made the member leave (`"left":true`) while the service it
   had started kept running; with `HTTP_PROXY` and `ALL_PROXY` naming a recording server, a keyed
   profile on `127.0.0.1` sent its one request to the endpoint and none to the proxy.
+- Run by hand on Linux on 2026-12-08, after the second review: two SIGHUPs back to back, a SIGHUP to
+  a member started with SIGHUP ignored (then a SIGTERM), a SIGINT to one started with SIGINT
+  ignored (then a SIGTERM), and a SIGHUP with standard error a closed pipe: the ignored signals left
+  the member running, and every stop made it leave (`"left":true`, exit 0). The estimate's Rust code
+  gave the same count as the model it was measured with on 8,445 texts and pieces of them.
+- Windows: `cargo clippy --workspace --all-targets` compiled the Windows code (Verify, run
+  48133681010, before this change) with no warning in these files; the program was not linked or
+  run there.
 - Not verified at the time of this record [U]: a real provider (OpenAI, Anthropic, OpenRouter, a local
-  server), the Windows build linking schannel and its Ctrl-Break, console-close, log-off and
-  shutdown handling, and a run behind a corporate proxy.
+  server), and so which status and which counts a real server gives an overflow; Anthropic's
+  current tokenizer; the Windows program linking schannel and its Ctrl-Break, console-close,
+  log-off and shutdown handling; and a run behind a corporate proxy.

@@ -164,20 +164,55 @@ pub fn is_local(base_url: &str) -> bool {
     reqwest::Url::parse(base_url).is_ok_and(|url| local_host(&url))
 }
 
-/// Query parameters that carry a credential: the key goes in its environment variable instead.
-const CREDENTIAL_PARAMETERS: [&str; 11] = [
+/// Query parameters that carry a credential, `-` read as `_`: the key goes in its environment
+/// variable instead.
+const CREDENTIAL_PARAMETERS: [&str; 16] = [
     "key",
     "api_key",
     "apikey",
+    "x_api_key",
+    "access_key",
     "access_token",
     "token",
     "secret",
+    "client_secret",
+    "subscription_key",
+    "code",
     "password",
     "passwd",
     "auth",
     "sig",
     "signature",
 ];
+
+/// Whether `text` holds a credential by its shape: a provider's key prefix at the start of a word,
+/// a bearer token, a JWT, a private key, an assignment, a user and password. A long mix of letters
+/// and digits is not one here: account ids, gateway ids and deployment names look like that.
+fn shaped_credential(text: &str) -> bool {
+    secrets::find_shaped(text)
+        .iter()
+        .any(|finding| match finding.kind {
+            // A prefix inside a word ("tasks-runner") is no key.
+            secrets::SecretKind::ProviderKey => text
+                .lines()
+                .nth(finding.line - 1)
+                .and_then(|line| line[..finding.start].chars().next_back())
+                .is_none_or(|before| !before.is_ascii_alphanumeric()),
+            _ => true,
+        })
+}
+
+/// Whether a `--key-env` value is a key rather than a variable's name: a shape of key, longer
+/// than any name, or lowercase letters mixed with digits over 24 characters, which no shell
+/// variable is named and most keys are.
+fn looks_like_a_key(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    shaped_credential(name)
+        || bytes.len() > 64
+        || (bytes.len() >= 24
+            && bytes.iter().any(u8::is_ascii_lowercase)
+            && bytes.iter().any(u8::is_ascii_digit))
+}
 
 /// The base URL checked and made to end with `/`, before its query: the protocol's path is joined
 /// to it, and without the slash `…/v1` would lose `v1` or become `…/v1messages`. A URL that holds a
@@ -188,7 +223,7 @@ fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
             "the base URL holds what looks like a credential; the key goes in its environment variable (--key-env)",
         )
     };
-    if !secrets::find(text).is_empty() {
+    if shaped_credential(text) {
         return Err(holds_credential());
     }
     let mut url = reqwest::Url::parse(text.trim())
@@ -207,9 +242,11 @@ fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
     if url.fragment().is_some() {
         return Err(invalid("the base URL may not have a #fragment"));
     }
-    if url.query_pairs().any(|(name, _)| {
+    // A query value is checked whole, a long mix of letters and digits included: a base URL's
+    // query holds a version or a deployment, never anything like a token.
+    if url.query_pairs().any(|(name, value)| {
         let name = name.to_ascii_lowercase().replace('-', "_");
-        CREDENTIAL_PARAMETERS.contains(&name.as_str())
+        CREDENTIAL_PARAMETERS.contains(&name.as_str()) || !secrets::find(&value).is_empty()
     }) {
         return Err(holds_credential());
     }
@@ -228,12 +265,18 @@ fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
 impl Endpoint {
     /// The profile checked, with its base URL ending in `/`.
     pub fn checked(mut self) -> Result<Self, ChatError> {
-        if let Some(env) = &self.key_env
-            && !valid_key_env(env)
-        {
-            return Err(invalid(format!(
-                "{env} is not the name of an environment variable (letters, digits and _)"
-            )));
+        // The value is never repeated: it may be the key itself, typed or expanded by the shell.
+        if let Some(env) = &self.key_env {
+            if looks_like_a_key(env) {
+                return Err(invalid(
+                    "the --key-env value looks like a key: --key-env takes the name of the environment variable that holds the key, such as OPENAI_API_KEY",
+                ));
+            }
+            if !valid_key_env(env) {
+                return Err(invalid(
+                    "the --key-env value is not the name of an environment variable (letters, digits and _, not starting with a digit)",
+                ));
+            }
         }
         if self.protocol == Protocol::Anthropic && self.key_env.is_none() {
             return Err(invalid("an anthropic endpoint needs --key-env"));
@@ -517,6 +560,58 @@ mod tests {
         assert!(!error.message.contains("sk-proj"), "{}", error.message);
         assert!(is_local("http://127.0.0.1:8000/v1/") && is_local("http://[::1]:1/"));
         assert!(is_local("https://localhost/v1/") && !is_local("https://api.example.com/v1/"));
+    }
+
+    /// Gateway, account and deployment ids in the host or the path are no credential; a key in a
+    /// query value is one, whatever its parameter is called.
+    #[test]
+    fn gateway_and_deployment_urls_are_taken() {
+        for url in [
+            "https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/my-gw/openai",
+            "https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1",
+            "https://us-central1-aiplatform.googleapis.com/v1/projects/my-project-4821/locations/us-central1/endpoints/openapi",
+            "https://contoso.openai.azure.com/openai/deployments/gpt5-prod-westeurope-2026/?api-version=2024-10-21",
+            "https://api.example.com/tasks-runner-prod-01/v1",
+        ] {
+            endpoint(url, Some("KEY")).checked().unwrap();
+        }
+        for url in [
+            "https://api.example.com/v1?q=aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5",
+            "https://api.example.com/v1/sk-proj-aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5",
+            "https://fn.example.com/api/v1?code=abc123",
+            "https://api.example.com/v1?subscription-key=abc123",
+        ] {
+            let error = endpoint(url, Some("KEY")).checked().unwrap_err();
+            assert!(!error.message.contains("abc123") && !error.message.contains("aB3dE"));
+        }
+    }
+
+    /// A key given where its variable's name goes is refused, and never repeated.
+    #[test]
+    fn a_key_given_as_the_variable_is_refused_unrepeated() {
+        for key in [
+            "sk-proj-aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5",
+            "gsk_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5oQ7sU9wY1",
+            "aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI",
+            "0f3c9a7d2e1b4c6a8f0e2d4c6b8a0f1e3d5c7b9a1f3e5d7c9b1a3f5e7d9c1b3a",
+            "hf_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM",
+        ] {
+            let error = endpoint("https://api.example.com/v1", Some(key))
+                .checked()
+                .unwrap_err();
+            assert_eq!(error.code, "invalid_endpoint", "{key}");
+            assert!(!error.message.contains(&key[..8]), "{}", error.message);
+        }
+        for name in [
+            "OPENAI_API_KEY",
+            "AZURE_OPENAI_API_KEY_WESTEUROPE_2026_PROD",
+            "openai_api_key_v2",
+            "_KEY",
+        ] {
+            endpoint("https://api.example.com/v1", Some(name))
+                .checked()
+                .unwrap();
+        }
     }
 
     /// A model that genai would send under another name is refused rather than silently changed.

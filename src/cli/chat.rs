@@ -1281,43 +1281,99 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
     }
 }
 
-/// Listens, from the moment it is called, for the user stopping this process: Ctrl-C, SIGTERM and
-/// SIGHUP (its terminal closing); on Windows Ctrl-C, Ctrl-Break, the console's close, the log-off
-/// and the shutdown. From then on these no longer end the process at once: one that comes while
-/// the member joins is kept, and the member leaves first. A closing Windows console gives the
-/// process about five seconds, enough to leave a room on this computer.
+/// The stops the user asked for, counted from the moment [`Stops::listen`] is called: Ctrl-C,
+/// SIGTERM and SIGHUP (its terminal closing); on Windows Ctrl-C, Ctrl-Break, the console's close,
+/// the log-off and the shutdown. From then on these no longer end the process at once: one that
+/// comes while the member joins is kept, and the member leaves first. A closing Windows console
+/// gives the process about five seconds, enough to leave a room on this computer.
 #[cfg(feature = "remote")]
-fn stop_listener() -> std::sync::Arc<tokio::sync::Notify> {
-    let stop = std::sync::Arc::new(tokio::sync::Notify::new());
-    macro_rules! watch {
-        ($signal:expr) => {
-            if let Ok(mut signal) = $signal {
-                let stop = stop.clone();
-                tokio::spawn(async move {
-                    while signal.recv().await.is_some() {
-                        stop.notify_one();
-                    }
-                });
+struct Stops {
+    count: tokio::sync::watch::Receiver<u64>,
+    /// Kept so that the count never closes, whichever signals could be listened to.
+    _sender: std::sync::Arc<tokio::sync::watch::Sender<u64>>,
+}
+
+/// After the first stop, the stops that come within this long are the same one told twice (a
+/// closing terminal sends SIGHUP from the shell and from the kernel): they do not cut the leave.
+#[cfg(feature = "remote")]
+const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+/// The longest a leave may take before the member gives it up.
+#[cfg(feature = "remote")]
+const LEAVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Whether this process started with `signal` ignored: `nohup` ignores SIGHUP, and a shell
+/// ignores SIGINT for what it starts in the background. That choice is kept.
+#[cfg(all(feature = "remote", unix))]
+fn ignored_at_start(signal: libc::c_int) -> bool {
+    let mut current = std::mem::MaybeUninit::<libc::sigaction>::zeroed();
+    // SAFETY: with no new action, sigaction only writes the current one into `current`, which is
+    // large enough for it and zeroed beforehand.
+    unsafe {
+        libc::sigaction(signal, std::ptr::null(), current.as_mut_ptr()) == 0
+            && current.assume_init().sa_sigaction == libc::SIG_IGN
+    }
+}
+
+#[cfg(feature = "remote")]
+impl Stops {
+    fn listen() -> Self {
+        let (sender, count) = tokio::sync::watch::channel(0u64);
+        let sender = std::sync::Arc::new(sender);
+        macro_rules! watch {
+            ($signal:expr) => {
+                if let Ok(mut signal) = $signal {
+                    let sender = sender.clone();
+                    tokio::spawn(async move {
+                        while signal.recv().await.is_some() {
+                            sender.send_modify(|count| *count += 1);
+                        }
+                    });
+                }
+            };
+        }
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            if !ignored_at_start(libc::SIGINT) {
+                watch!(signal(SignalKind::interrupt()));
             }
-        };
+            watch!(signal(SignalKind::terminate()));
+            if !ignored_at_start(libc::SIGHUP) {
+                watch!(signal(SignalKind::hangup()));
+            }
+        }
+        #[cfg(windows)]
+        {
+            use tokio::signal::windows;
+            watch!(windows::ctrl_c());
+            watch!(windows::ctrl_break());
+            watch!(windows::ctrl_close());
+            watch!(windows::ctrl_logoff());
+            watch!(windows::ctrl_shutdown());
+        }
+        Self {
+            count,
+            _sender: sender,
+        }
     }
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        watch!(signal(SignalKind::interrupt()));
-        watch!(signal(SignalKind::terminate()));
-        watch!(signal(SignalKind::hangup()));
+
+    /// How many stops came so far.
+    fn seen(&self) -> u64 {
+        *self.count.borrow()
     }
-    #[cfg(windows)]
-    {
-        use tokio::signal::windows;
-        watch!(windows::ctrl_c());
-        watch!(windows::ctrl_break());
-        watch!(windows::ctrl_close());
-        watch!(windows::ctrl_logoff());
-        watch!(windows::ctrl_shutdown());
+
+    /// Wait for a stop beyond the `seen` first ones; at once when one came already.
+    async fn after(&mut self, seen: u64) {
+        // The sender is kept: the count never closes.
+        let _ = self.count.wait_for(|count| *count > seen).await;
     }
-    stop
+}
+
+/// A line for whoever runs the command. A terminal that is gone does not stop the member: the
+/// leave still goes out.
+#[cfg(feature = "remote")]
+fn tell(message: std::fmt::Arguments<'_>) {
+    let _ = writeln!(io::stderr(), "mukade: {message}");
 }
 
 /// Run a remote member until it reaches a bound or the user stops it; it leaves the room then.
@@ -1341,19 +1397,19 @@ async fn run_remote(paths: &lifecycle::Paths, remote: &Remote) -> Result<(), Cha
         listen: std::time::Duration::from_secs(remote.listen),
     };
     member::check_window(&endpoint, &settings, &endpoint.model)?;
-    let stop = stop_listener();
+    let mut stops = Stops::listen();
     // Until the member joins, a stop ends the command: nothing is in the room yet.
     let client = tokio::select! {
         client = async {
             lifecycle::start(paths, None).await?;
             ChatClient::connect(&lifecycle::client_config(paths)?).await
         } => client?,
-        () = stop.notified() => {
-            eprintln!("mukade: stopped before joining the room");
+        () = stops.after(0) => {
+            tell(format_args!("stopped before joining the room"));
             return Ok(());
         }
     };
-    let result = serve_remote(&client, &endpoint, model, settings, &stop).await;
+    let result = serve_remote(&client, &endpoint, model, settings, &mut stops).await;
     client.close().await;
     result
 }
@@ -1364,48 +1420,61 @@ async fn serve_remote(
     endpoint: &crate::chat::remote::Endpoint,
     model: crate::chat::remote::Model,
     mut settings: crate::chat::remote::Settings,
-    stop: &tokio::sync::Notify,
+    stops: &mut Stops,
 ) -> Result<(), ChatError> {
     use crate::chat::remote::{Member, Outcome};
     settings.room_id = tokio::select! {
         room = room_id_of(client, &settings.room) => room?,
-        () = stop.notified() => {
-            eprintln!("mukade: stopped before joining the room");
+        () = stops.after(0) => {
+            tell(format_args!("stopped before joining the room"));
             return Ok(());
         }
     };
     let room = settings.room.clone();
-    // A join is never cut short: a stop that comes meanwhile is kept, and the member leaves.
+    // A join is never cut short: a stop that comes meanwhile is counted, and the member leaves.
     let mut member = Member::join(client, endpoint, model, settings).await?;
     let stdout = &mut io::stdout();
     // From here the member is in the room: whatever happens, it leaves, and the report ends with
     // a line that counts what was spent.
     let outcome = match print_value(stdout, &member.joined_line()) {
         Ok(()) => {
-            eprintln!(
-                "mukade: {} ({}, remote) is in room {room}: what is addressed to it goes to {}; Ctrl-C makes it leave",
+            tell(format_args!(
+                "{} ({}, remote) is in room {room}: what is addressed to it goes to {}; Ctrl-C makes it leave",
                 member.name(),
                 endpoint.model,
                 endpoint.base_url
-            );
+            ));
             tokio::select! {
                 outcome = member.serve(stdout) => outcome,
-                () = stop.notified() => Ok(Outcome::Stopped),
+                () = stops.after(0) => Ok(Outcome::Stopped),
             }
         }
         Err(error) => Err(error),
     };
-    // A second stop does not wait for the leave.
-    let left = tokio::select! {
-        left = member.leave() => left,
-        () = stop.notified() => Err(failed("interrupted", "stopped again before it left")),
+    // A stop that comes later than STOP_GRACE does not wait for the leave; nor does a room that
+    // does not answer it.
+    let left = {
+        let leave = async {
+            tokio::time::timeout(LEAVE_TIMEOUT, member.leave())
+                .await
+                .unwrap_or_else(|_| Err(failed("timeout", "the room did not answer in time")))
+        };
+        let again = async {
+            tokio::time::sleep(STOP_GRACE).await;
+            let seen = stops.seen();
+            stops.after(seen).await;
+        };
+        tokio::select! {
+            left = leave => left,
+            () = again => Err(failed("interrupted", "stopped again before it left")),
+        }
     };
     if let Err(error) = &left {
-        eprintln!(
-            "mukade: {} could not leave room {room} ({}): it stays listed until the host retires it or the room is closed",
+        tell(format_args!(
+            "{} could not leave room {room} ({}): it stays listed until the host retires it or the room is closed",
             member.name(),
             error.code
-        );
+        ));
     }
     let mut last = match &outcome {
         Ok(outcome) => member.done_line(outcome),

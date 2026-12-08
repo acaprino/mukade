@@ -5,7 +5,8 @@
 //! provider is called only when a batch holds a message or a signal addressed to the member by
 //! another member (INV-004). Spending has a bound (`max_replies`, `max_tokens`) and so do failures:
 //! a call is tried at most [`ATTEMPTS`] times, a refusal ends the member, and so do
-//! [`FAILED_BATCHES`] batches in a row that could not be answered.
+//! [`FAILED_BATCHES`] batches in a row that could not be answered. A refusal that may mean the
+//! context was too long is first asked again, at most [`SHRINKS`] times, with half of it.
 
 use super::context::{self, Said};
 use super::profile::Endpoint;
@@ -43,6 +44,15 @@ const AT_LIMIT: &str = "\n\n[the model stopped at its output limit: this answer 
 const KEPT_PER_TOKEN: usize = 4;
 /// The fewest tokens the conversation must have left in the window.
 pub const MIN_HISTORY: u64 = 256;
+/// How many times one batch is asked again with half the conversation after a refusal that may
+/// mean it was too long.
+pub const SHRINKS: u32 = 2;
+/// A call whose prompt the provider counted at less than a part in this of what it counted
+/// before for as much estimated text has lost some of its context.
+const CUT_FALL: u128 = 2;
+/// Before any call to compare with, a cut shows as a count under a part in this of the estimate,
+/// which can be six times what a tokenizer counts (the scripts of India with Gemma).
+const FIRST_CUT: u64 = 8;
 
 /// What the command line decided for this member.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +145,11 @@ pub struct Member<'c> {
     replies: u32,
     failed_in_row: u32,
     left: bool,
+    /// The most estimated tokens the conversation may take, once the provider refused a longer one.
+    limit: Option<u64>,
+    /// The prompt tokens the provider counted, and the estimate, of the call where it counted the
+    /// most for each estimated token: what a later count is compared with to see a cut.
+    counted: Option<(u64, u64)>,
 }
 
 fn request_id() -> String {
@@ -213,6 +228,14 @@ pub fn check_window(
     Ok(())
 }
 
+/// What a context holds, for the report.
+fn covered(context: &context::Context) -> Value {
+    json!({"first_event": context.first_event.map(|n| n.to_string()),
+           "last_event": context.last_event.map(|n| n.to_string()),
+           "events": context.events,
+           "estimated_tokens": context.estimated_tokens})
+}
+
 fn write_line(out: &mut impl Write, value: &Value) {
     // The report is for whoever runs the member: a closed output does not stop the member.
     let _ = writeln!(out, "{value}").and_then(|_| out.flush());
@@ -262,6 +285,8 @@ impl<'c> Member<'c> {
                         replies: 0,
                         failed_in_row: 0,
                         left: false,
+                        limit: None,
+                        counted: None,
                     });
                 }
                 Err(error) if error.code == "member_name_taken" => last = Some(error),
@@ -461,21 +486,41 @@ impl<'c> Member<'c> {
             &self.role,
             self.model.name(),
         );
-        let context = context::build(system, &self.history, self.window, self.settings.max_tokens);
-        let covered = json!({"first_event": context.first_event.map(|n| n.to_string()),
-                             "last_event": context.last_event.map(|n| n.to_string()),
-                             "events": context.events,
-                             "estimated_tokens": context.estimated_tokens});
+        let mut context = self.context(&system);
         if context.turns.is_empty() {
             // Nothing to ask: the window holds no message. Never a call without a question.
             write_line(
                 out,
-                &json!({"status": "skipped", "answered": addressed.events, "context": covered,
-                        "reason": "empty_context"}),
+                &json!({"status": "skipped", "answered": addressed.events,
+                        "context": covered(&context), "reason": "empty_context"}),
             );
             return Ok(None);
         }
-        let (result, attempts) = self.ask(&context).await;
+        let (mut result, mut attempts) = self.ask(&context).await;
+        // A refusal that may mean the context is longer than the model takes (a window declared
+        // larger than the server's, or text the estimate undercounts): the same batch is asked
+        // again with half of what was sent, and the member keeps that limit.
+        let mut refused = None;
+        for _ in 0..SHRINKS {
+            let Err(error) = &result else { break };
+            let sent = context
+                .estimated_tokens
+                .saturating_sub(context::system_tokens(&context.system));
+            if !error.may_be_too_long() || sent / 2 < MIN_HISTORY {
+                break;
+            }
+            self.limit = Some(sent / 2);
+            let smaller = self.context(&system);
+            if smaller.turns.is_empty() {
+                break;
+            }
+            refused.get_or_insert((context.estimated_tokens, error.status().unwrap_or(0)));
+            context = smaller;
+            let (again, more) = self.ask(&context).await;
+            result = again;
+            attempts += more;
+        }
+        let covered = covered(&context);
         let reply = match result {
             Ok(reply) => reply,
             Err(error) => {
@@ -502,9 +547,7 @@ impl<'c> Member<'c> {
                         "{FAILED_BATCHES} batches in a row could not be answered; the last: {error}"
                     ))));
                 }
-                return Ok(
-                    (self.replies >= self.settings.max_replies).then_some(Outcome::MaxReplies)
-                );
+                return Ok(self.at_most());
             }
         };
         self.failed_in_row = 0;
@@ -522,19 +565,18 @@ impl<'c> Member<'c> {
         if let Some(model) = &reply.provider_model {
             line["provider_model"] = json!(context::masked(model));
         }
-        // A server that cuts the context silently (Ollama does) counts far fewer tokens than the
-        // estimate, which is an upper bound: under a third is more than the estimate's own excess.
-        if let Some(prompt) = reply.usage.prompt_tokens
-            && prompt.saturating_mul(3) < context.estimated_tokens
-        {
+        // Every answer counts towards what a later one is compared with, even one sent smaller.
+        let cut = self.cut_warning(&reply, context.estimated_tokens);
+        if let (Some((estimated, status)), Some(limit)) = (refused, self.limit) {
+            line["context_limit"] = json!(limit);
             line["warning"] = json!(format!(
-                "the provider counted {prompt} prompt tokens for about {} sent: it may have cut the context; check the server's context length",
+                "the provider refused a context of about {estimated} estimated tokens (HTTP {status}) and took one of {}: the member now sends at most {limit} of conversation; declare the model's real window (chat endpoints add --replace --context-window)",
                 context.estimated_tokens
             ));
+        } else if let Some(warning) = cut {
+            line["warning"] = json!(warning);
         }
-        let sent = self.send(&text, &addressed.senders).await;
-        let mut end = None;
-        match sent {
+        match self.send(&text, &addressed.senders).await {
             Ok(sent) => {
                 line["event_id"] = sent["event_id"].clone();
                 if let Some(id) = sent["event_id"].as_str().and_then(|id| id.parse().ok()) {
@@ -547,17 +589,20 @@ impl<'c> Member<'c> {
                         text: context::masked(&text),
                     });
                 }
+                write_line(out, &line);
             }
             Err(error) if error.code == "secret_refused" => {
-                // The model wrote something that looks like a credential: it is not posted.
+                // The model wrote something that looks like a credential: it is not posted. The
+                // line, with what the call spent, comes first: the notice may fail.
                 line["status"] = json!("withheld");
                 line["error"] = json!(error.message);
+                write_line(out, &line);
                 let notice = format!(
                     "{}'s answer was not posted: {}; it looked like a credential",
                     self.name, error.message
                 );
                 if let Err(outcome) = ended(self.notice(&addressed.senders, &notice).await)? {
-                    end = Some(outcome);
+                    return Ok(Some(outcome));
                 }
             }
             Err(error) => {
@@ -571,11 +616,48 @@ impl<'c> Member<'c> {
                 };
             }
         }
-        write_line(out, &line);
-        if end.is_some() {
-            return Ok(end);
+        Ok(self.at_most())
+    }
+
+    /// The context for the next call, within the window and the limit a refusal set.
+    fn context(&self, system: &str) -> context::Context {
+        let budget = context::history_budget(system, self.window, self.settings.max_tokens)
+            .min(self.limit.unwrap_or(u64::MAX));
+        context::build_within(system.to_string(), &self.history, budget)
+    }
+
+    /// The end once `--max-replies` answers are spent.
+    fn at_most(&self) -> Option<Outcome> {
+        (self.replies >= self.settings.max_replies).then_some(Outcome::MaxReplies)
+    }
+
+    /// A warning when the provider counted far fewer prompt tokens than the context holds: a
+    /// server that cuts the context silently (Ollama does) answers without part of it. The count
+    /// is compared with what the provider counted before for as much estimated text, which is
+    /// what its tokenizer gives the room's text; before any, with the estimate itself.
+    fn cut_warning(&mut self, reply: &Reply, estimated: u64) -> Option<String> {
+        let prompt = reply.usage.prompt_tokens.filter(|n| *n > 0)?;
+        let estimated = estimated.max(1);
+        let cut = match self.counted {
+            Some((before, for_estimated)) => {
+                u128::from(prompt) * u128::from(for_estimated) * CUT_FALL
+                    < u128::from(before) * u128::from(estimated)
+            }
+            None => prompt.saturating_mul(FIRST_CUT) < estimated,
+        };
+        if cut {
+            return Some(format!(
+                "the provider counted {prompt} prompt tokens for about {estimated} estimated: it may have cut the context; check the server's context length"
+            ));
         }
-        Ok((self.replies >= self.settings.max_replies).then_some(Outcome::MaxReplies))
+        let more = self.counted.is_none_or(|(before, for_estimated)| {
+            u128::from(prompt) * u128::from(for_estimated)
+                > u128::from(before) * u128::from(estimated)
+        });
+        if more {
+            self.counted = Some((prompt, estimated));
+        }
+        None
     }
 
     /// Post `text` to the senders; to the room alone when one of them has left.

@@ -72,6 +72,26 @@ impl ProviderError {
         }
     }
 
+    /// Whether the refusal may mean the context is longer than the model takes: 400, 413 or 422,
+    /// the statuses providers give it. The body that would say so is never read.
+    pub fn may_be_too_long(&self) -> bool {
+        matches!(
+            self,
+            ProviderError::Http {
+                status: 400 | 413 | 422,
+                ..
+            }
+        )
+    }
+
+    /// The HTTP status of a refusal or a failure, when the provider answered with one.
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            ProviderError::Http { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+
     /// The wait the provider asked for, at most [`MAX_RETRY_AFTER`].
     pub fn retry_after(&self) -> Option<Duration> {
         match self {
