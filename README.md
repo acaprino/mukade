@@ -37,7 +37,7 @@ OneDrive folder (on Windows 11 often the Desktop and Documents): [chat refuses t
 | file | what it is |
 | --- | --- |
 | `mukade.exe` | the command line: `list`, `hop`, `dump`, `write`, `chat` … |
-| `mukade-ui.exe` | the [desktop app](docs/desktop.md); needs the WebView2 runtime, part of Windows 11 |
+| `mukade-ui.exe` | the [desktop app](docs/desktop.md); needs the WebView2 runtime, part of Windows 11, and `mukade.exe` beside it |
 
 The programs are not signed: Windows SmartScreen may ask before the first run (**More info** →
 **Run anyway**). `Mukade-<version>-setup.exe`, on the same page, installs them instead.
@@ -89,7 +89,7 @@ Use `--children` to include supported subagent sessions, `--interrupted drop` to
 
 ## Desktop app
 
-`mukade-ui.exe` browses every installation's sessions and reads them, then hops, exports, imports or resumes them in a terminal, and runs the chat rooms: who wrote to whom, writing as you, launching agents. Use `--scan <directory>` to discover additional installations. [Desktop guide](docs/desktop.md)
+`mukade-ui.exe` browses every installation's sessions and reads them, then hops, exports, imports or resumes them in a terminal, and runs the chat rooms: who wrote to whom, writing as you, launching agents. Use `--scan <directory>` to discover additional installations. Everything the window does is a request to the `mukade.exe` beside it ([`mukade serve`](docs/usage.md#mukade-serve)): the command line is the one implementation, and the window is a client of it. [Desktop guide](docs/desktop.md)
 
 ## Local MCP chat
 

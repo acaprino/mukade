@@ -44,6 +44,7 @@ mukade hop   <src-harness> <session-id> <dst-harness> [options]
 mukade detect <dir>
 mukade scan  <dir> [--depth <n>]
 mukade chat  start|status|stop|<operation> [options]    (mukade chat --help)
+mukade serve                                            (the desktop window's requests, JSON lines)
 
 `harnesses` lists every supported harness with the executable and store mukade finds on this
 machine, its version, session/fork counts and lineage support. Store reads are read-only; discovered
@@ -77,6 +78,12 @@ a time and never held whole. A clipped document is for showing and searching: `w
 (`id`, `kind`, `raw`), each with its full text, then a last line `{\"meta\": ...}`; the session is
 not held whole. Both read a session of the store by id; they cannot go with --from-file, --children,
 --all-branches or a compaction.
+
+`serve` answers requests, one JSON object a line on stdin, with one JSON object a line on stdout: first
+{\"schema\": \"mukade.serve/1\", \"version\"}, then for each {\"id\", \"op\", \"args\"} its
+{\"id\", \"ok\": true, \"result\"} or {\"id\", \"ok\": false, \"error\": {\"kind\", \"message\", \"exit_code\"}},
+in the order the work ends. It is how the desktop window does all its work (docs/usage.md, mukade
+serve, lists the operations). At the end of its input it finishes what it was asked and exits.
 
 `intents` lists the editable summary prompts (name, path, builtin/custom) as JSON, without reading a
 session or starting a harness.
@@ -225,6 +232,10 @@ pub fn run(args: &[String]) -> Result<()> {
     // once, and a file already there is never replaced.
     if let Err(error) = crate::intent::install_defaults() {
         eprintln!("mukade: {error}");
+    }
+    if command == "serve" {
+        anyhow::ensure!(rest.is_empty(), "serve takes no arguments\n\n{USAGE}");
+        return crate::serve::run();
     }
     let mut positional: Vec<&str> = Vec::new();
     let mut flags = Flags::default();

@@ -4,9 +4,9 @@
 //! sessions. A launcher in the folder sets the store's variable and runs the harness; each sandbox
 //! is recorded in `mukade-data/sandboxes.json` and listed as an installation.
 
-use crate::error::{CmdError, CmdResult};
-use mukade::harnesses::{self, SandboxInstall};
-use mukade::model::HarnessId;
+use crate::harnesses::{self, SandboxInstall};
+use crate::model::HarnessId;
+use crate::serve::error::{CmdError, CmdResult};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,9 +15,17 @@ use std::time::Duration;
 /// The terminal command that runs `line` and keeps the window open to read what it said.
 pub fn terminal_argv(line: &str) -> Vec<String> {
     if cfg!(windows) {
-        ["powershell", "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", line]
-            .map(String::from)
-            .to_vec()
+        [
+            "powershell",
+            "-NoExit",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            line,
+        ]
+        .map(String::from)
+        .to_vec()
     } else {
         vec![
             "sh".into(),
@@ -29,14 +37,16 @@ pub fn terminal_argv(line: &str) -> Vec<String> {
 
 /// Run the system install of a harness in a new terminal; answers the command.
 pub fn install_system(harness: HarnessId) -> CmdResult<Vec<String>> {
-    let line = harnesses::get(harness).system_install_command().ok_or_else(|| {
-        CmdError::refused(format!(
-            "{} installs with its own script: see docs/harnesses",
-            harness.as_str()
-        ))
-    })?;
+    let line = harnesses::get(harness)
+        .system_install_command()
+        .ok_or_else(|| {
+            CmdError::refused(format!(
+                "{} installs with its own script: see docs/harnesses",
+                harness.as_str()
+            ))
+        })?;
     let argv = terminal_argv(line);
-    crate::terminal::launch(&argv, None, &[]).map_err(CmdError::failed)?;
+    crate::serve::terminal::launch(&argv, None, &[]).map_err(CmdError::failed)?;
     Ok(argv)
 }
 
@@ -54,7 +64,7 @@ pub struct Sandbox {
 }
 
 fn registry() -> CmdResult<PathBuf> {
-    Ok(mukade::portable::data_dir()
+    Ok(crate::portable::data_dir()
         .ok_or_else(|| CmdError::failed("no mukade-data folder beside the executable"))?
         .join("sandboxes.json"))
 }
@@ -71,34 +81,50 @@ pub fn list() -> Vec<Sandbox> {
 fn save(all: &[Sandbox]) -> CmdResult<()> {
     let path = registry()?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| CmdError::failed(format!("{}: {error}", parent.display())))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|error| CmdError::failed(format!("{}: {error}", parent.display())))?;
     }
-    let text = serde_json::to_string_pretty(all).map_err(|error| CmdError::failed(error.to_string()))?;
-    std::fs::write(&path, text).map_err(|error| CmdError::failed(format!("{}: {error}", path.display())))
+    let text =
+        serde_json::to_string_pretty(all).map_err(|error| CmdError::failed(error.to_string()))?;
+    std::fs::write(&path, text)
+        .map_err(|error| CmdError::failed(format!("{}: {error}", path.display())))
 }
 
 /// A sandbox's name: what its folder is called.
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 32
-        && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_')
+        && name.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
+        })
 }
 
 /// The launcher's text: set each variable under `home`, then run the harness from `app`.
 fn launcher(spec: &SandboxInstall, display: &str, binary: &str) -> String {
     if cfg!(windows) {
-        let mut text = format!("@echo off\r\nrem A sandboxed {display}, installed by Mukade: its own store in home\\.\r\n");
+        let mut text = format!(
+            "@echo off\r\nrem A sandboxed {display}, installed by Mukade: its own store in home\\.\r\n"
+        );
         for (name, relative) in spec.env {
-            text.push_str(&format!("set \"{name}=%~dp0home\\{}\"\r\n", relative.replace('/', "\\")));
+            text.push_str(&format!(
+                "set \"{name}=%~dp0home\\{}\"\r\n",
+                relative.replace('/', "\\")
+            ));
         }
-        text.push_str(&format!("\"%~dp0app\\node_modules\\.bin\\{binary}.cmd\" %*\r\n"));
+        text.push_str(&format!(
+            "\"%~dp0app\\node_modules\\.bin\\{binary}.cmd\" %*\r\n"
+        ));
         text
     } else {
-        let mut text = format!("#!/bin/sh\n# A sandboxed {display}, installed by Mukade: its own store in home/.\nhere=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\n");
+        let mut text = format!(
+            "#!/bin/sh\n# A sandboxed {display}, installed by Mukade: its own store in home/.\nhere=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\n"
+        );
         for (name, relative) in spec.env {
             text.push_str(&format!("export {name}=\"$here/home/{relative}\"\n"));
         }
-        text.push_str(&format!("exec \"$here/app/node_modules/.bin/{binary}\" \"$@\"\n"));
+        text.push_str(&format!(
+            "exec \"$here/app/node_modules/.bin/{binary}\" \"$@\"\n"
+        ));
         text
     }
 }
@@ -110,22 +136,38 @@ const NPM_DEADLINE: Duration = Duration::from_secs(15 * 60);
 /// make its store, and record it. Blocks while npm runs.
 pub fn install(harness: HarnessId, name: &str) -> CmdResult<Sandbox> {
     let spec = harnesses::get(harness).sandbox_install().ok_or_else(|| {
-        CmdError::refused(format!("{} is not an npm package: it has no sandbox", harness.as_str()))
+        CmdError::refused(format!(
+            "{} is not an npm package: it has no sandbox",
+            harness.as_str()
+        ))
     })?;
     let package = spec.package;
     if !valid_name(name) {
-        return Err(CmdError::refused("a sandbox's name: lowercase letters, digits, - and _ (up to 32)"));
+        return Err(CmdError::refused(
+            "a sandbox's name: lowercase letters, digits, - and _ (up to 32)",
+        ));
     }
-    let data = mukade::portable::data_dir().ok_or_else(|| CmdError::failed("no mukade-data folder beside the executable"))?;
-    let root = data.join("sandboxes").join(format!("{}-{name}", harness.as_str()));
+    let data = crate::portable::data_dir()
+        .ok_or_else(|| CmdError::failed("no mukade-data folder beside the executable"))?;
+    let root = data
+        .join("sandboxes")
+        .join(format!("{}-{name}", harness.as_str()));
     if root.exists() {
-        return Err(CmdError::refused(format!("{} exists already", root.display())));
+        return Err(CmdError::refused(format!(
+            "{} exists already",
+            root.display()
+        )));
     }
-    let npm = mukade::exe::spawnable("npm");
+    let npm = crate::exe::spawnable("npm");
     let app = root.join("app");
-    std::fs::create_dir_all(&app).map_err(|error| CmdError::failed(format!("{}: {error}", app.display())))?;
+    std::fs::create_dir_all(&app)
+        .map_err(|error| CmdError::failed(format!("{}: {error}", app.display())))?;
     let mut command = Command::new(&npm);
-    command.args(["install", "--prefix"]).arg(&app).args(["--no-fund", "--no-audit", "--loglevel=error"]);
+    command.args(["install", "--prefix"]).arg(&app).args([
+        "--no-fund",
+        "--no-audit",
+        "--loglevel=error",
+    ]);
     if spec.ignore_scripts {
         command.arg("--ignore-scripts");
     }
@@ -136,31 +178,57 @@ pub fn install(harness: HarnessId, name: &str) -> CmdResult<Sandbox> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let finished = mukade::exe::run_within(&mut command, NPM_DEADLINE).map_err(|error| {
+    let finished = crate::exe::run_within(&mut command, NPM_DEADLINE).map_err(|error| {
         let _ = std::fs::remove_dir_all(&root);
-        CmdError::failed(format!("npm could not start ({error}): install Node.js 22 or later"))
+        CmdError::failed(format!(
+            "npm could not start ({error}): install Node.js 22 or later"
+        ))
     })?;
     if !finished.status.is_some_and(|status| status.success()) {
         let _ = std::fs::remove_dir_all(&root);
         let said = String::from_utf8_lossy(&finished.stderr);
-        let tail: Vec<&str> = said.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
+        let tail: Vec<&str> = said
+            .lines()
+            .rev()
+            .take(6)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         return Err(CmdError::failed(match finished.status {
             None => "npm did not finish within 15 minutes; nothing was kept".to_string(),
-            Some(_) => format!("npm install {package} failed; nothing was kept: {}", tail.join(" · ")),
+            Some(_) => format!(
+                "npm install {package} failed; nothing was kept: {}",
+                tail.join(" · ")
+            ),
         }));
     }
-    let binary = mukade::exe::binary_name(harness);
-    let store = spec.store.split('/').fold(root.join("home"), |path, part| path.join(part));
-    let folder = if mukade::catalog::store_is_file(harness) { store.parent().map(Path::to_path_buf) } else { Some(store.clone()) };
+    let binary = crate::exe::binary_name(harness);
+    let store = spec
+        .store
+        .split('/')
+        .fold(root.join("home"), |path, part| path.join(part));
+    let folder = if crate::catalog::store_is_file(harness) {
+        store.parent().map(Path::to_path_buf)
+    } else {
+        Some(store.clone())
+    };
     if let Some(folder) = folder {
         for sub in spec.store_folders {
-            std::fs::create_dir_all(folder.join(sub)).map_err(|error| CmdError::failed(format!("{}: {error}", folder.display())))?;
+            std::fs::create_dir_all(folder.join(sub))
+                .map_err(|error| CmdError::failed(format!("{}: {error}", folder.display())))?;
         }
-        std::fs::create_dir_all(&folder).map_err(|error| CmdError::failed(format!("{}: {error}", folder.display())))?;
+        std::fs::create_dir_all(&folder)
+            .map_err(|error| CmdError::failed(format!("{}: {error}", folder.display())))?;
     }
-    let exe = root.join(if cfg!(windows) { format!("{binary}.cmd") } else { binary.to_string() });
-    let script = launcher(&spec, &mukade::catalog::entry(harness).display, binary);
-    std::fs::write(&exe, script).map_err(|error| CmdError::failed(format!("{}: {error}", exe.display())))?;
+    let exe = root.join(if cfg!(windows) {
+        format!("{binary}.cmd")
+    } else {
+        binary.to_string()
+    });
+    let script = launcher(&spec, &crate::catalog::entry(harness).display, binary);
+    std::fs::write(&exe, script)
+        .map_err(|error| CmdError::failed(format!("{}: {error}", exe.display())))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -201,10 +269,16 @@ pub fn forget(root: &str) -> CmdResult<()> {
 /// folder is replaced, not doubled.
 pub fn restore(sandbox: Sandbox) -> CmdResult<()> {
     if !Path::new(&sandbox.root).is_dir() {
-        return Err(CmdError::not_found(format!("no folder at {}", sandbox.root)));
+        return Err(CmdError::not_found(format!(
+            "no folder at {}",
+            sandbox.root
+        )));
     }
     if sandbox.harness.parse::<HarnessId>().is_err() {
-        return Err(CmdError::refused(format!("{} is not a harness", sandbox.harness)));
+        return Err(CmdError::refused(format!(
+            "{} is not a harness",
+            sandbox.harness
+        )));
     }
     let mut all = list();
     all.retain(|one| one.root != sandbox.root);
@@ -214,25 +288,32 @@ pub fn restore(sandbox: Sandbox) -> CmdResult<()> {
 
 /// Open a sandbox's harness in a new terminal, in its folder.
 pub fn run(root: &str) -> CmdResult<Vec<String>> {
-    let sandbox = list().into_iter().find(|sandbox| sandbox.root == root).ok_or_else(|| CmdError::not_found(format!("no sandbox at {root}")))?;
+    let sandbox = list()
+        .into_iter()
+        .find(|sandbox| sandbox.root == root)
+        .ok_or_else(|| CmdError::not_found(format!("no sandbox at {root}")))?;
     let argv = vec![sandbox.exe.clone()];
-    crate::terminal::launch(&argv, Some(Path::new(&sandbox.root)), &[]).map_err(CmdError::failed)?;
+    crate::serve::terminal::launch(&argv, Some(Path::new(&sandbox.root)), &[])
+        .map_err(CmdError::failed)?;
     Ok(argv)
 }
 
 /// The sandboxes whose store exists, as installations the window lists (an OpenCode database
 /// appears at the first run).
-pub fn installations() -> Vec<mukade::detect::Installation> {
+pub fn installations() -> Vec<crate::detect::Installation> {
     list()
         .into_iter()
         .filter_map(|sandbox| {
             let harness: HarnessId = sandbox.harness.parse().ok()?;
             let store = PathBuf::from(&sandbox.store);
-            store.exists().then(|| mukade::detect::Installation {
+            store.exists().then(|| crate::detect::Installation {
                 harness,
                 store,
                 exe: Some(PathBuf::from(&sandbox.exe)),
-                evidence: vec![format!("a sandbox installed by Mukade ({})", sandbox.package)],
+                evidence: vec![format!(
+                    "a sandbox installed by Mukade ({})",
+                    sandbox.package
+                )],
             })
         })
         .collect()
@@ -244,13 +325,22 @@ mod tests {
 
     #[test]
     fn a_launcher_sets_the_store_and_runs_the_npm_binary() {
-        let claude = harnesses::get(HarnessId::ClaudeCode).sandbox_install().unwrap();
+        let claude = harnesses::get(HarnessId::ClaudeCode)
+            .sandbox_install()
+            .unwrap();
         let text = launcher(&claude, "Claude Code", "claude");
         assert!(text.contains("CLAUDE_CONFIG_DIR"), "{text}");
         assert!(text.contains("claude"), "{text}");
-        let spec = harnesses::get(HarnessId::OpenCode).sandbox_install().unwrap();
+        let spec = harnesses::get(HarnessId::OpenCode)
+            .sandbox_install()
+            .unwrap();
         let opencode = launcher(&spec, "OpenCode", "opencode");
-        for var in ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"] {
+        for var in [
+            "XDG_DATA_HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_STATE_HOME",
+            "XDG_CACHE_HOME",
+        ] {
             assert!(opencode.contains(var), "{var}");
         }
     }
@@ -295,7 +385,11 @@ mod tests {
                 _ => true,
             };
             assert_eq!(adapter.sandbox_install().is_some(), packaged, "{harness:?}");
-            assert_eq!(adapter.system_install_command().is_some(), command, "{harness:?}");
+            assert_eq!(
+                adapter.system_install_command().is_some(),
+                command,
+                "{harness:?}"
+            );
         }
         assert!(valid_name("try-1"));
         assert!(!valid_name("Try"));

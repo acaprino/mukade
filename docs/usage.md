@@ -129,6 +129,7 @@ Always true:
 | `mukade write <harness> <document.json> [options]` | import a document as a new session | receipt |
 | `mukade hop <src-harness> <session-id> <dst-harness> [options]` | read the source and write the destination in one process | receipt |
 | `mukade document opencode <src-harness> <session-id> [options]` | OpenCode's import document, nothing written | JSON |
+| `mukade serve` | the desktop window's work, request by request, until its input ends | JSON lines |
 
 - Harness names: `claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness`, `antigravity`. Store variables per harness:
   [section 7](#7-stores-and-executables).
@@ -565,6 +566,66 @@ takes no options.
     {"name": "security", "path": "D:\\tools\\intent-prompts\\security.md", "builtin": false, "custom": true}
   ]
 }
+```
+
+### `mukade serve`
+
+The machine interface the desktop window uses: `mukade-ui` links nothing of Mukade and asks the `mukade`
+beside it for everything it shows and does ([desktop](desktop.md)). Any program can use it the same way.
+It takes no options; the stores, the data folder and the executables come from the variables, as for
+every command.
+
+1. Start `mukade serve` with its standard input and output as pipes.
+2. Read the first line: `{"schema": "mukade.serve/1", "version": "<mukade's version>"}`. A change that
+   breaks a reader changes the number; a new operation or a new key does not.
+3. Write one request a line: `{"id": <number>, "op": "<operation>", "args": {…}}`.
+4. Read the answers, one a line, each with the id of its request, in the order the work ends:
+   `{"id": 1, "ok": true, "result": …}` or `{"id": 1, "ok": false, "error": {"kind", "message", "exit_code"}}`.
+   `kind` is `refused` (nothing changed), `not_found`, `failed` or `unreachable` (the chat service);
+   `exit_code` is the one the command line would have exited with, where there is one.
+5. Close its input when done: it finishes every request it has, a hop or an import included, and exits 0.
+
+The process keeps what it listed and the session it read last, so a large session is read once for its
+transcript, its turn limits and its raw pages; requests run at the same time, each on a thread of its
+own. A line that is not a request is answered with the id `null`. An argument an operation does not take
+is refused before anything is done. The arguments are the operation's, by name; the forms of the results
+are the window's (`apps/desktop/src/types.ts`).
+
+| operation | arguments | answers |
+|---|---|---|
+| `installations` | `scan`: folders to scan | the standard store of each harness, then what the folders and the sandboxes hold, each with its session count or why it could not be listed; `scans`: what each folder added. It reads every store again |
+| `sessions` | `installation`: a key `installations` gave | the sessions it listed, children and forks included |
+| `transcript` | `installation`, `id`, `turns` (0: all), `fresh` (read the file again) | the conversation as rows, the last `turns` user turns |
+| `session_stamp` | `installation`, `id` | `size:modified-ms` of the session's file, or null |
+| `raw` | `installation`, `id`, `offset`, `limit` (at most 200) | the native records of those entries |
+| `hop_options` | `source`, `id` | the destinations, compactions, intents, subagents and forks of a hop |
+| `hop` | `args`: `source`, `id`, `dest`, `compaction` and the options of the hop dialog | the receipt; the manifest is saved under `mukade-data/manifests/` |
+| `export` | `installation`, `id`, `to` (none: `mukade-data/exports/`) | the path and the message count |
+| `import` | `document`, `into`, `prompt` | the receipt |
+| `resume` | `installation`, `id` | opens the interactive resume in a new terminal; with a refusal, the command that continues it instead |
+| `work` | `installation`, `id` | [`mukade work`](#mukade-work) as JSON |
+| `handoff_options` | `installation`, `id` | the destinations and the composed note, or why not |
+| `handoff` | `installation`, `id`, `dest`, `note` | saves the note and starts the destination in a new terminal |
+| `harness_inventory` | none | each harness's binary, version, store, variables and install commands |
+| `system_roots` | none | the folders a system scan reads |
+| `scan_folder` | `dir` | the installations found below it |
+| `install_system` | `harness` | runs the harness's own installer in a new terminal |
+| `sandboxes` | none | the sandboxes recorded in `mukade-data/sandboxes.json` |
+| `sandbox_install` | `harness`, `name` | installs the harness with npm into a sandbox; answers when npm is done |
+| `sandbox_forget`, `sandbox_run` | `root` | unlists a sandbox; opens one in a new terminal |
+| `sandbox_restore` | `sandbox`: a record `sandboxes` gave | lists it again |
+| `chat_status` | none | the chat service: `running`, `stopped` or `unreachable` |
+| `chat_rooms`, `chat_members`, `chat_ledger` | `cursor`; `room_id`; `room_id`, `cursor`, `since`, `text` | a page of the service's answer |
+| `chat_write` | `operation` (open, close, reopen, delete, join, rejoin, leave, send), `args` | the service's answer, written as the room's host |
+| `chat_start`, `chat_stop` | none | starts the service with this `mukade`, or stops it |
+| `chat_launch` | `harness`, `room`, `role`, `listen`, `cwd` | runs `mukade chat launch` in a new terminal; answers its command |
+
+```text
+{"schema":"mukade.serve/1","version":"0.0.1"}
+{"id":1,"op":"sessions","args":{"installation":"codex"}}
+{"id":1,"ok":true,"result":[{"id":"01a17e07-…","path":"C:\\Users\\you\\.codex\\sessions\\…","archived":false}]}
+{"id":2,"op":"transcript","args":{"installation":"nowhere","id":"x","turns":0}}
+{"id":2,"ok":false,"error":{"kind":"not_found","message":"no installation nowhere: reload the list","exit_code":2}}
 ```
 
 ### `mukade dump`

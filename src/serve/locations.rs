@@ -2,13 +2,13 @@
 //! (portable or custom ones, with the engine kept beside each store).
 //!
 //! A location only carries what the library reported: recognizing an installation is
-//! `mukade::detect`'s job, never this crate's (ADR-0001).
+//! `crate::detect`'s job, never this module's (ADR-0001).
 
-use mukade::catalog;
-use mukade::detect::Installation;
-use mukade::exe;
-use mukade::model::HarnessId;
-use mukade::roots::StoreRoots;
+use crate::catalog;
+use crate::detect::Installation;
+use crate::exe;
+use crate::model::HarnessId;
+use crate::roots::StoreRoots;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -45,7 +45,7 @@ impl Location {
     }
 
     pub fn is_destination(&self) -> bool {
-        mukade::harnesses::get(self.harness).destination().is_some()
+        crate::harnesses::get(self.harness).destination().is_some()
     }
 }
 
@@ -97,7 +97,7 @@ impl From<&Location> for InstallationView {
 /// The stores this process's variables name, each missing one at the catalog's default location.
 pub fn standard_roots() -> StoreRoots {
     let mut roots = StoreRoots::from_env();
-    for harness in mukade::harnesses::all() {
+    for harness in crate::harnesses::all() {
         let root = harness.store_root_mut(&mut roots);
         if root.is_none() {
             *root = catalog::store_default(harness.id());
@@ -166,7 +166,7 @@ pub struct ScanNote {
     pub stopped_early: bool,
 }
 
-/// Scan each folder (through `mukade::detect`) and add the installations found.
+/// Scan each folder (through `crate::detect`) and add the installations found.
 pub fn scan_folders(
     locations: &mut Vec<Location>,
     folders: &[PathBuf],
@@ -175,8 +175,7 @@ pub fn scan_folders(
     folders
         .iter()
         .map(|folder| {
-            let scan =
-                mukade::detect::scan_installations(folder, mukade::detect::DEFAULT_SCAN_DEPTH);
+            let scan = crate::detect::scan_installations(folder, crate::detect::DEFAULT_SCAN_DEPTH);
             ScanNote {
                 dir: folder.display().to_string(),
                 added: add_installations(locations, &scan.installations, standard),
@@ -328,7 +327,7 @@ mod tests {
         assert!(
             found
                 .iter()
-                .all(|l| mukade::harnesses::get(l.harness).destination().is_some())
+                .all(|l| crate::harnesses::get(l.harness).destination().is_some())
         );
     }
 }

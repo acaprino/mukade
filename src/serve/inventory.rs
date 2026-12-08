@@ -1,11 +1,11 @@
 //! The harnesses page: each harness's binary as the window would run it (and where it came from),
 //! its version and its standard store; and the folders a system scan reads. Read only: finding an
-//! installation is `mukade::detect`'s job (ADR-0001), the scan itself is `locations::scan_folders`.
+//! installation is `crate::detect`'s job (ADR-0001), the scan itself is `locations::scan_folders`.
 
-use mukade::catalog;
-use mukade::exe::{self, Source};
-use mukade::model::HarnessId;
-use mukade::roots::StoreRoots;
+use crate::catalog;
+use crate::exe::{self, Source};
+use crate::model::HarnessId;
+use crate::roots::StoreRoots;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -43,12 +43,12 @@ pub struct HarnessView {
 /// Every harness, in the catalog's order. A version costs a `--version` the first time a binary
 /// is seen; the library keeps it after that.
 pub fn inventory(standard: &StoreRoots) -> Vec<HarnessView> {
-    let cache = mukade::cache::dir();
+    let cache = crate::cache::dir();
     HarnessId::ALL
         .into_iter()
         .map(|harness| {
             let entry = catalog::entry(harness);
-            let adapter = mukade::harnesses::get(harness);
+            let adapter = crate::harnesses::get(harness);
             let (binary, source) = exe::resolve_source(harness, None);
             let found = source != Source::Name;
             let store = standard.root(harness).map(Path::to_path_buf);
@@ -98,7 +98,7 @@ const SYSTEM_FOLDERS: [&str; 8] = [
 ];
 
 /// The folders a system scan reads: the user's home, then every top-level folder of every drive
-/// (the system's own left out). Each is walked by `mukade::detect` with its depth and folder
+/// (the system's own left out). Each is walked by `crate::detect` with its depth and folder
 /// budget, so a scan is bounded however large the disk.
 pub fn system_roots() -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
@@ -139,7 +139,9 @@ fn skipped(path: &Path, roots: &[PathBuf]) -> bool {
         .map(|name| name.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     SYSTEM_FOLDERS.contains(&name.as_str())
-        || roots.iter().any(|root| root.starts_with(path) || path.starts_with(root))
+        || roots
+            .iter()
+            .any(|root| root.starts_with(path) || path.starts_with(root))
 }
 
 #[cfg(windows)]
@@ -209,8 +211,14 @@ mod tests {
     #[test]
     fn a_system_folder_and_a_folder_read_through_another_root_are_skipped() {
         let home = PathBuf::from("C:/Users/me");
-        assert!(skipped(Path::new("C:/Windows"), std::slice::from_ref(&home)));
+        assert!(skipped(
+            Path::new("C:/Windows"),
+            std::slice::from_ref(&home)
+        ));
         assert!(skipped(Path::new("C:/Users"), std::slice::from_ref(&home)));
-        assert!(!skipped(Path::new("D:/Software"), std::slice::from_ref(&home)));
+        assert!(!skipped(
+            Path::new("D:/Software"),
+            std::slice::from_ref(&home)
+        ));
     }
 }

@@ -11,7 +11,7 @@ import { createState, currentInstallation, selectedRow, visiblePlaces, type Read
 import { Store } from './store.ts';
 import { toTranscript } from './transcript.ts';
 import { ancestors } from './tree.ts';
-import type { Exported, HarnessView, Installation, Resumed, SessionRow, Work } from './types.ts';
+import type { Exported, HarnessView, Installation, Resumed, SessionRow, Startup, Work } from './types.ts';
 import { canStartIn, workCache } from './work.ts';
 
 /** What the one open dialog is. A dialog holds its own form; the controller only says which one is open and what it was opened for. */
@@ -142,8 +142,34 @@ export class Controller extends Store {
       this.startupScan = [...startup.scan];
       this.state.scan = [...new Set([...startup.scan, ...keptFolders()])];
       this.programVersion = startup.version;
+      if (this.commandLineFailed(startup.cli)) return;
     } catch (error) {
       this.report(errorText(error), true);
+    }
+    await this.loadInventory();
+    await this.recoverWrite();
+  }
+
+  /** Whether the command line cannot be used: the page then says why once, in place of the view, and reads nothing. */
+  private commandLineFailed(problem: Startup['cli']): boolean {
+    this.state.commandLine = problem ? problem.message : null;
+    if (problem) {
+      // The row's state, not a second message: the note in the view says why.
+      this.state.status = 'Not connected to the command line';
+      this.state.statusError = true;
+    }
+    this.changed();
+    return Boolean(problem);
+  }
+
+  /** «Retry» of that note: the window asks for the command line again, and reads the stores once it answers. */
+  async retryCommandLine(): Promise<void> {
+    try {
+      if (this.commandLineFailed((await api.startup()).cli)) return;
+    } catch (error) {
+      this.state.commandLine = errorText(error);
+      this.changed();
+      return;
     }
     await this.loadInventory();
     await this.recoverWrite();

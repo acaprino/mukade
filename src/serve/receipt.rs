@@ -1,8 +1,8 @@
 //! The receipt of a hop or an import, as the window shows it (spec F6): plain records the
-//! TypeScript side mirrors by hand (`src/types.ts`). Pure, so the tests need no window.
+//! window mirrors by hand (`apps/desktop/src/types.ts`). Pure, so the tests need no window.
 
-use crate::locations::Location;
-use mukade::reader::SessionInfo;
+use crate::reader::SessionInfo;
+use crate::serve::locations::Location;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -38,7 +38,7 @@ pub struct ChildLine {
 }
 
 pub fn receipt(
-    receipt: &mukade::Receipt,
+    receipt: &crate::Receipt,
     dest_key: &str,
     dest: &Location,
     manifest_path: Option<String>,
@@ -49,11 +49,11 @@ pub fn receipt(
         path: receipt.location.clone(),
         ..Default::default()
     };
-    let refusal = mukade::harnesses::get(dest.harness).resume_refusal(&info);
+    let refusal = crate::harnesses::get(dest.harness).resume_refusal(&info);
     let interactive = if refusal.is_some() {
         Vec::new()
     } else {
-        mukade::catalog::interactive_resume(
+        crate::catalog::interactive_resume(
             dest.harness,
             &dest.engine(),
             &info.id,

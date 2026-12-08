@@ -3,11 +3,11 @@
 //! The library answers (`reader`, `hop::export`); this only shapes. Every per-harness fact comes
 //! from there (ADR-0001).
 
-use crate::error::{CmdError, CmdResult};
-use crate::locations::Location;
-use mukade::hop::SessionRef;
-use mukade::model::{Entry, Kind, ParentKind, Session};
-use mukade::reader::{self, SessionInfo};
+use crate::hop::SessionRef;
+use crate::model::{Entry, Kind, ParentKind, Session};
+use crate::reader::{self, SessionInfo};
+use crate::serve::error::{CmdError, CmdResult};
+use crate::serve::locations::Location;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -68,7 +68,7 @@ pub fn list_info(location: &Location) -> CmdResult<Vec<SessionInfo>> {
 
 /// One session, read by its native id from the location's store.
 pub fn read(location: &Location, id: &str) -> CmdResult<Session> {
-    mukade::export(&SessionRef::id(location.harness, id), &location.roots).map_err(CmdError::from)
+    crate::export(&SessionRef::id(location.harness, id), &location.roots).map_err(CmdError::from)
 }
 
 /// What a session says about itself, for the header of the reader.
@@ -353,9 +353,9 @@ pub fn raw_page(session: &Session, offset: usize, limit: usize) -> RawPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::roots::StoreRoots;
     use crate::scratch::Scratch;
-    use crate::testing::{CLAUDE_FIXTURE, claude, claude_store};
-    use mukade::roots::StoreRoots;
+    use crate::serve::testing::{CLAUDE_FIXTURE, claude, claude_store};
 
     #[test]
     fn a_record_time_in_epoch_milliseconds_reads_as_rfc3339() {

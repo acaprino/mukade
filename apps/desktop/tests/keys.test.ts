@@ -1,5 +1,5 @@
 // The table of the window's own keys (src/keys.ts). The commands themselves are Sigrid's `useCommand` (src/screens/commands.tsx);
-// how Sigrid runs a key is its own test, and the browser proves the two together (smoke.mjs).
+// how Sigrid runs a key is its own test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COMMANDS, FOOTER } from '../src/keys.ts';

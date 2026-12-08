@@ -2,11 +2,11 @@
 //! creates and migrates the store, and the service owns that file. The window writes as the
 //! room's host (`docs/usage.md`, The host): a room's administration, and its own member's joining,
 //! leaving and messages. It starts and stops the service, and launches an agent in a terminal,
-//! with the command line beside it, as `mukade chat` does.
+//! with this command line, as `mukade chat` does.
 
-use crate::error::{CmdError, CmdResult};
-use mukade::chat::client::{ChatClient, ClientConfig};
-use mukade::chat::lifecycle::{self, Paths};
+use crate::chat::client::{ChatClient, ClientConfig};
+use crate::chat::lifecycle::{self, Paths};
+use crate::serve::error::{CmdError, CmdResult};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
@@ -111,22 +111,14 @@ async fn request(config: &ClientConfig, operation: &str, args: Value) -> CmdResu
     reply?.map_err(|error| CmdError::failed(format!("{}: {}", error.code, error.message)))
 }
 
-/// The command line beside this program: it serves the chat and runs a launched agent.
+/// This program: `mukade serve` is the command line, which serves the chat and runs a launched
+/// agent.
 fn command_line() -> CmdResult<PathBuf> {
-    let exe = std::env::current_exe().map_err(|error| CmdError::failed(error.to_string()))?;
-    let cli = exe.with_file_name(if cfg!(windows) { "mukade.exe" } else { "mukade" });
-    if cli.is_file() {
-        Ok(cli)
-    } else {
-        Err(CmdError::not_found(format!(
-            "{} is not beside this program; run `mukade chat start` in a terminal",
-            cli.display()
-        )))
-    }
+    std::env::current_exe().map_err(|error| CmdError::failed(error.to_string()))
 }
 
-/// Start the service with the command line beside this program, as `mukade chat start` does. It
-/// blocks while the service comes up: the command runs it off the async threads.
+/// Start the service with this program, as `mukade chat start` does. It blocks while the service
+/// comes up: the request's own thread waits for it.
 pub async fn start() -> CmdResult<Value> {
     let paths = paths()?;
     let cli = command_line()?;
@@ -201,7 +193,7 @@ pub fn launch(
         .map(|dir| (OsString::from("MUKADE_DATA_DIR"), Some(dir)))
         .into_iter()
         .collect();
-    crate::terminal::launch(&argv, cwd, &env).map_err(CmdError::failed)?;
+    crate::serve::terminal::launch(&argv, cwd, &env).map_err(CmdError::failed)?;
     Ok(argv)
 }
 

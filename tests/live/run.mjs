@@ -5,7 +5,7 @@
 //
 // It installs the harness versions pinned in tests/live/harnesses.json into `.live/` at the root of
 // the repository (gitignored), fetches the mukade that the latest green Verify run of `develop`
-// built, seeds every source store from fixtures/, hops every source into every destination, reads
+// built (on Windows, the latest release's: Verify builds on Linux only), seeds every source store from fixtures/, hops every source into every destination, reads
 // each result back with mukade, and has each destination harness open what was written: with a
 // command of its own that needs no model where one exists, otherwise by a resume against the local
 // mock model (mock-model.mjs). It prints a matrix of pass, fail and not checked per pair, and saves
@@ -58,9 +58,10 @@ const USAGE = `node tests/live/run.mjs [options]
   every destination in stores of their own, and prints a pass/fail matrix. No model is called.
 
   --mukade <path>      test this mukade binary instead of the one CI built
-  --release <tag>      test the mukade of a GitHub Release (Windows: the portable zip); "latest" too
-  --run-id <id>        the Verify run whose mukade artifact to take (default: the latest green one
-                       of develop)
+  --release <tag>      test the mukade of a GitHub Release (Windows: the portable zip); "latest" too,
+                       the default on Windows
+  --run-id <id>        the Verify run whose mukade artifact to take, on Linux (default: the latest
+                       green one of develop)
   --repo <owner/name>  where runs and releases are looked up (default ${DEFAULT_REPO})
   --latest             install the newest version of each harness instead of the pinned one, and
                        report both
@@ -463,6 +464,8 @@ async function resolveMukade(opts) {
     return { path: p, source: `given: ${p}` };
   }
   const repo = opts.repo || DEFAULT_REPO;
+  // Verify builds mukade on Linux only: on Windows the default is the latest release.
+  if (IS_WIN && !opts['run-id']) opts.release ??= 'latest';
   if (opts.release) {
     if (!IS_WIN) throw new Error('releases carry Windows binaries only: pass --mukade <path> or use the CI artifact');
     const tagArgs = opts.release === 'latest' ? [] : [opts.release];
@@ -481,8 +484,8 @@ async function resolveMukade(opts) {
     }
     return { path: bin, source: `release ${opts.release} of ${repo}` };
   }
-  const osName = IS_WIN ? 'Windows' : process.platform === 'linux' ? 'Linux' : null;
-  if (!osName) throw new Error(`CI builds mukade for Windows and Linux only: pass --mukade <path> on ${process.platform}`);
+  const osName = process.platform === 'linux' ? 'Linux' : null;
+  if (!osName) throw new Error(`Verify builds mukade for Linux only: pass --release <tag> or --mukade <path> on ${process.platform}`);
   let runId = opts['run-id'];
   let sha = null;
   if (!runId) {

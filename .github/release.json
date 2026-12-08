@@ -15,5 +15,17 @@
     "mukade",
     "mukade-desktop"
   ],
-  "prepare": []
+  "prepare": [],
+  "npm": ".",
+  "build": [
+    "cargo build --release --locked -p mukade --bin mukade",
+    "cd apps\\desktop && ..\\..\\node_modules\\.bin\\tauri.cmd build --no-bundle --features custom-protocol -- --locked"
+  ],
+  "release": [
+    "target/release/mukade-ui.exe",
+    "target/release/mukade.exe",
+    "docs/desktop.md -> README-desktop.md",
+    "LICENSE"
+  ],
+  "exe": "mukade-ui.exe"
 }

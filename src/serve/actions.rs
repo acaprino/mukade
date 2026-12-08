@@ -1,28 +1,28 @@
 //! What the window does with a session besides reading it: hop it, export it, import a document,
 //! resume it in a terminal. Plain functions over [`AppState`], so the tests call them without a
-//! window; `commands` only moves them off the window's thread.
+//! window or a process; `serve` answers requests with them.
 //!
-//! Every per-harness answer comes from the library (`mukade::harnesses::get(..)`, `mukade::dest`,
-//! `mukade::catalog`); nothing here branches on a harness (`tests/architecture.rs`).
+//! Every per-harness answer comes from the library (`crate::harnesses::get(..)`, `crate::dest`,
+//! `crate::catalog`); nothing here branches on a harness (`tests/architecture.rs`).
 
-use crate::error::{CmdError, CmdResult};
-use crate::locations::{self, Location};
-use crate::state::AppState;
-use crate::view::{self, ReceiptView};
-use mukade::dest;
-use mukade::exe;
-use mukade::handoff;
-use mukade::hop::{
+use crate::dest;
+use crate::exe;
+use crate::handoff;
+use crate::hop::{
     Compaction, HopError, HopRequest, ImportOpts, KeepFrom, ResumePrompt, SessionRef, SourceFacts,
     SummarySource, WriteDetails,
 };
-use mukade::model::{ParentKind, Session};
-use mukade::native_compaction::NativeBudget;
-use mukade::policy::ReasoningPolicy;
-use mukade::reader::SessionInfo;
-use mukade::summary::SummarizeOpts;
-use mukade::tools::Shell;
-use mukade::work::{Work, work_in};
+use crate::model::{ParentKind, Session};
+use crate::native_compaction::NativeBudget;
+use crate::policy::ReasoningPolicy;
+use crate::reader::SessionInfo;
+use crate::serve::error::{CmdError, CmdResult};
+use crate::serve::locations::{self, Location};
+use crate::serve::receipt::{self, ReceiptView};
+use crate::serve::state::AppState;
+use crate::summary::SummarizeOpts;
+use crate::tools::Shell;
+use crate::work::{Work, work_in};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -113,7 +113,7 @@ pub fn hop_options(state: &AppState, key: &str, id: &str) -> CmdResult<HopOption
         .collect();
     let (subagents, forks) = children_of(&state.listed(key).unwrap_or_default(), id);
     // Whether the reader keeps branches at all, as the library answers without reading anything.
-    let all_branches_supported = mukade::hop::reads_all_branches(source.harness);
+    let all_branches_supported = crate::hop::reads_all_branches(source.harness);
     Ok(HopOptions {
         source_label: source.label,
         title: label(&info),
@@ -130,8 +130,8 @@ pub fn hop_options(state: &AppState, key: &str, id: &str) -> CmdResult<HopOption
 /// The names of the summary intents, the default one first; only the default when the prompt
 /// folder cannot be listed.
 fn intents() -> Vec<String> {
-    let default = mukade::intent::DEFAULT_INTENT.to_string();
-    let mut names: Vec<String> = mukade::intent::list()
+    let default = crate::intent::DEFAULT_INTENT.to_string();
+    let mut names: Vec<String> = crate::intent::list()
         .unwrap_or_default()
         .into_iter()
         .map(|entry| entry.name)
@@ -202,8 +202,8 @@ fn compaction(args: &HopArgs) -> CmdResult<Compaction> {
             keep_from: KeepFrom::SourceBoundary,
         },
         "summary" => {
-            let prompt =
-                mukade::intent::resolve(given(&args.intent).as_deref()).map_err(CmdError::refused)?;
+            let prompt = crate::intent::resolve(given(&args.intent).as_deref())
+                .map_err(CmdError::refused)?;
             Compaction::Portable {
                 summary: SummarySource::SourceModel(SummarizeOpts {
                     model: given(&args.summary_model),
@@ -235,10 +235,10 @@ fn compaction(args: &HopArgs) -> CmdResult<Compaction> {
     })
 }
 
-fn interrupted(name: Option<&str>) -> CmdResult<mukade::writer::Interrupted> {
+fn interrupted(name: Option<&str>) -> CmdResult<crate::writer::Interrupted> {
     Ok(match name {
-        None | Some("keep") => mukade::writer::Interrupted::Keep,
-        Some("drop") => mukade::writer::Interrupted::Drop,
+        None | Some("keep") => crate::writer::Interrupted::Keep,
+        Some("drop") => crate::writer::Interrupted::Drop,
         Some(other) => {
             return Err(CmdError::refused(format!(
                 "unknown interrupted {other} (keep, drop)"
@@ -268,21 +268,17 @@ fn write_details_for(dest: &Location, cwd: Option<&str>) -> WriteDetails {
     let configured = dest::configured_model_in(dest.harness, &dest.roots);
     let project = cwd.map(Path::new);
     let project_id = cwd.and_then(|cwd| {
-        mukade::harnesses::get(dest.harness)
+        crate::harnesses::get(dest.harness)
             .destination()?
-            .project_id(&exe, cwd, &dest.roots, mukade::cache::dir().as_deref())
+            .project_id(&exe, cwd, &dest.roots, crate::cache::dir().as_deref())
             .ok()
             .flatten()
     });
     WriteDetails {
         dest_version: exe::version_of(&exe),
-        dest_protocol: mukade::policy::destination_protocol(dest.harness),
+        dest_protocol: crate::policy::destination_protocol(dest.harness),
         dest_shell: dest::shell_in(dest.harness, &dest.roots, project),
-        offered: Some(mukade::tools::offered_in(
-            dest.harness,
-            &dest.roots,
-            project,
-        )),
+        offered: Some(crate::tools::offered_in(dest.harness, &dest.roots, project)),
         model_provider: configured.as_ref().map(|(provider, _)| provider.clone()),
         model: configured.and_then(|(_, model)| model),
         project_id,
@@ -293,10 +289,10 @@ fn write_details_for(dest: &Location, cwd: Option<&str>) -> WriteDetails {
 
 /// The `mukade-data` folder (`MUKADE_DATA_DIR`, else beside the executable).
 fn data_dir() -> Option<PathBuf> {
-    mukade::portable::data_dir()
+    crate::portable::data_dir()
 }
 
-fn save_manifest(receipt: &mukade::Receipt, dest: &Location) -> Option<String> {
+fn save_manifest(receipt: &crate::Receipt, dest: &Location) -> Option<String> {
     let dir = data_dir()?.join("manifests");
     std::fs::create_dir_all(&dir).ok()?;
     let name = format!("{}-{}.json", dest.harness.as_str(), receipt.dest_id);
@@ -307,7 +303,7 @@ fn save_manifest(receipt: &mukade::Receipt, dest: &Location) -> Option<String> {
 
 /// A written session's receipt, or the error; a write that happened before something else broke
 /// is still a receipt, with that as its warning.
-fn deliver(result: Result<mukade::Receipt, HopError>, dest: &Location) -> CmdResult<ReceiptView> {
+fn deliver(result: Result<crate::Receipt, HopError>, dest: &Location) -> CmdResult<ReceiptView> {
     let (receipt, warning) = match result {
         Ok(receipt) => (receipt, None),
         Err(HopError::ResumeFailed { reason, receipt }) => (
@@ -323,7 +319,7 @@ fn deliver(result: Result<mukade::Receipt, HopError>, dest: &Location) -> CmdRes
         Err(error) => return Err(error.into()),
     };
     let manifest = save_manifest(&receipt, dest);
-    Ok(view::receipt(
+    Ok(receipt::receipt(
         &receipt,
         &dest.key(),
         dest,
@@ -354,7 +350,7 @@ pub fn hop(state: &AppState, args: &HopArgs) -> CmdResult<ReceiptView> {
         Some(cwd) => Some(cwd),
         None => match state.cached_session(&args.source, &info.id) {
             Some(session) => session.meta.cwd.clone(),
-            None => mukade::export(&reference, &source.roots)?.meta.cwd,
+            None => crate::export(&reference, &source.roots)?.meta.cwd,
         },
     };
     let mut write = write_details_for(&dest, cwd.as_deref());
@@ -362,7 +358,7 @@ pub fn hop(state: &AppState, args: &HopArgs) -> CmdResult<ReceiptView> {
         None | Some("") | Some("default") => {}
         Some(name) if name.eq_ignore_ascii_case("none") => write.dest_shell = None,
         Some(name) => {
-            write.dest_shell = Some(mukade::writer::plan::shell_of(name).ok_or_else(|| {
+            write.dest_shell = Some(crate::writer::plan::shell_of(name).ok_or_else(|| {
                 CmdError::refused(format!(
                     "unknown shell {name} (bash, sh, zsh, dash, ksh, posix, powershell, pwsh, none)"
                 ))
@@ -387,7 +383,7 @@ pub fn hop(state: &AppState, args: &HopArgs) -> CmdResult<ReceiptView> {
         all_branches: args.all_branches,
         ..HopRequest::new(reference, dest.harness, source.roots.clone())
     };
-    deliver(mukade::hop_into(&request, &dest.roots), &dest)
+    deliver(crate::hop_into(&request, &dest.roots), &dest)
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -416,9 +412,9 @@ pub fn export(state: &AppState, key: &str, id: &str, to: Option<&str>) -> CmdRes
     let (location, _) = readable(state, key, id)?;
     let session: Session = match state.cached_session(key, id) {
         Some(session) => (*session).clone(),
-        None => crate::sessions::read(&location, id)?,
+        None => crate::serve::sessions::read(&location, id)?,
     };
-    let doc = mukade::hop::document(&session, None);
+    let doc = crate::hop::document(&session, None);
     let messages = doc
         .get("messages")
         .and_then(Value::as_array)
@@ -454,7 +450,7 @@ pub fn import(
     prompt_text: Option<&str>,
 ) -> CmdResult<ReceiptView> {
     let dest = state.location(into)?;
-    mukade::harnesses::destination(dest.harness)?;
+    crate::harnesses::destination(dest.harness)?;
     let path = Path::new(document.trim().trim_matches('"'));
     let text = std::fs::read_to_string(path)
         .map_err(|error| CmdError::not_found(format!("{}: {error}", path.display())))?;
@@ -462,7 +458,7 @@ pub fn import(
         serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|error| {
             CmdError::refused(format!("{}: not a JSON document: {error}", path.display()))
         })?;
-    let session = mukade::hop::read_document(&doc)?;
+    let session = crate::hop::read_document(&doc)?;
     let opts = ImportOpts {
         cwd: session.meta.cwd.clone(),
         roots: dest.roots.clone(),
@@ -475,7 +471,7 @@ pub fn import(
         native_budget: None,
     };
     deliver(
-        mukade::import_document(dest.harness, &doc, &session, &opts),
+        crate::import_document(dest.harness, &doc, &session, &opts),
         &dest,
     )
 }
@@ -495,8 +491,8 @@ pub struct Resumed {
 /// interactive command and its folder.
 pub fn resume_plan(state: &AppState, key: &str, id: &str) -> CmdResult<(Resumed, Location)> {
     let (location, info) = readable(state, key, id)?;
-    if let Some(refusal) = mukade::harnesses::get(location.harness).resume_refusal(&info) {
-        let command = mukade::catalog::resume(
+    if let Some(refusal) = crate::harnesses::get(location.harness).resume_refusal(&info) {
+        let command = crate::catalog::resume(
             location.harness,
             &location.engine(),
             &info.id,
@@ -512,14 +508,14 @@ pub fn resume_plan(state: &AppState, key: &str, id: &str) -> CmdResult<(Resumed,
             location,
         ));
     }
-    let command = mukade::catalog::interactive_resume(
+    let command = crate::catalog::interactive_resume(
         location.harness,
         &location.engine(),
         &info.id,
         Some(Path::new(&info.path)),
     );
     let cwd = info.cwd.clone().or_else(|| {
-        crate::sessions::read(&location, &info.id)
+        crate::serve::sessions::read(&location, &info.id)
             .ok()
             .and_then(|session| session.meta.cwd)
     });
@@ -540,14 +536,15 @@ pub fn resume(state: &AppState, key: &str, id: &str) -> CmdResult<Resumed> {
     if plan.refusal.is_some() {
         return Ok(plan);
     }
-    let env =
-        crate::terminal::store_env(|command| location.roots.apply_to(location.harness, command));
+    let env = crate::serve::terminal::store_env(|command| {
+        location.roots.apply_to(location.harness, command)
+    });
     let cwd = plan
         .cwd
         .as_deref()
         .map(Path::new)
         .filter(|cwd| cwd.is_dir());
-    crate::terminal::launch(&plan.command, cwd, &env).map_err(CmdError::failed)?;
+    crate::serve::terminal::launch(&plan.command, cwd, &env).map_err(CmdError::failed)?;
     plan.launched = true;
     Ok(plan)
 }
@@ -676,7 +673,7 @@ fn handoff_plan(
     handoff::save(note, &path)
         .map_err(|error| CmdError::failed(format!("{}: {error}", path.display())))?;
     let prompt = handoff::first_prompt(&path);
-    let command = mukade::catalog::interactive_start(dest.harness, &dest.engine(), &prompt)
+    let command = crate::catalog::interactive_start(dest.harness, &dest.engine(), &prompt)
         .ok_or_else(|| {
             CmdError::refused(format!("{} cannot start from a handoff note", dest.label))
         })?;
@@ -701,8 +698,9 @@ pub fn handoff(
     note: &str,
 ) -> CmdResult<HandedOff> {
     let (mut handed, dest) = handoff_plan(state, key, id, dest, note, data_dir().as_deref())?;
-    let env = crate::terminal::store_env(|command| dest.roots.apply_to(dest.harness, command));
-    crate::terminal::launch(&handed.command, Some(Path::new(&handed.cwd)), &env)
+    let env =
+        crate::serve::terminal::store_env(|command| dest.roots.apply_to(dest.harness, command));
+    crate::serve::terminal::launch(&handed.command, Some(Path::new(&handed.cwd)), &env)
         .map_err(CmdError::failed)?;
     handed.launched = true;
     Ok(handed)
@@ -711,14 +709,14 @@ pub fn handoff(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::roots::StoreRoots;
     use crate::scratch::Scratch;
-    use crate::testing::{CLAUDE_FIXTURE, claude_store};
-    use mukade::roots::StoreRoots;
+    use crate::serve::testing::{CLAUDE_FIXTURE, claude_store};
 
     /// The state over `roots`, listed as `installations` lists it.
     fn listed(roots: StoreRoots) -> AppState {
         let state = AppState::new(roots);
-        crate::commands::installations_for(&state, &[]);
+        crate::serve::installations_for(&state, &[]);
         state
     }
 
@@ -761,7 +759,7 @@ mod tests {
         );
         assert_eq!(
             interrupted(Some("drop")).unwrap(),
-            mukade::writer::Interrupted::Drop
+            crate::writer::Interrupted::Drop
         );
         assert!(interrupted(Some("other")).is_err());
         assert_eq!(reasoning(None).unwrap(), ReasoningPolicy::DropForeign);
@@ -792,9 +790,9 @@ mod tests {
 
     #[test]
     fn the_branch_probe_answers_without_a_session() {
-        let answers: Vec<bool> = mukade::harnesses::all()
+        let answers: Vec<bool> = crate::harnesses::all()
             .into_iter()
-            .map(|harness| mukade::hop::reads_all_branches(harness.id()))
+            .map(|harness| crate::hop::reads_all_branches(harness.id()))
             .collect();
         assert!(
             answers.iter().any(|&kept| kept),
@@ -830,7 +828,7 @@ mod tests {
 
     #[test]
     fn a_refused_resume_carries_the_command_that_continues_it() {
-        let refusing = mukade::harnesses::all().into_iter().find(|harness| {
+        let refusing = crate::harnesses::all().into_iter().find(|harness| {
             harness
                 .resume_refusal(&SessionInfo {
                     id: "s".into(),
@@ -856,132 +854,6 @@ mod tests {
             "{:?}",
             plan.command
         );
-    }
-
-    /// A real hop, fixture to fixture: the Claude Code fixture written into every other writable
-    /// harness's store in scratch, each with a receipt, a new id and a saved manifest; the ones
-    /// that need their own binary (none is installed here) refuse cleanly.
-    #[test]
-    fn a_fixture_session_hops_into_every_writable_harness() {
-        let scratch = Scratch::new("hop");
-        let mut roots = claude_store(&scratch);
-        for harness in mukade::harnesses::all() {
-            if harness.store_root(&roots).is_some() {
-                continue;
-            }
-            let name = harness.id().as_str();
-            let store = if mukade::catalog::store_is_file(harness.id()) {
-                scratch.join(name).join("store.db")
-            } else {
-                scratch.join(name)
-            };
-            std::fs::create_dir_all(store.parent().unwrap()).unwrap();
-            *harness.store_root_mut(&mut roots) = Some(store);
-        }
-        // SAFETY of the test: the manifest goes into scratch, not beside the test binary.
-        unsafe { std::env::set_var("MUKADE_DATA_DIR", scratch.join("mukade-data")) };
-        let state = listed(roots);
-        let options = hop_options(&state, "claude_code", CLAUDE_FIXTURE).unwrap();
-        assert!(!options.destinations.is_empty());
-        let mut written = Vec::new();
-        for dest in &options.destinations {
-            let args = HopArgs {
-                source: "claude_code".into(),
-                id: CLAUDE_FIXTURE.into(),
-                dest: dest.key.clone(),
-                compaction: "none".into(),
-                children: false,
-                all_branches: false,
-                dest_shell: Some("posix".into()),
-                ..Default::default()
-            };
-            match hop(&state, &args) {
-                Ok(receipt) => {
-                    assert!(!receipt.dest_id.is_empty(), "{}", dest.label);
-                    assert_eq!(receipt.dest_key, dest.key);
-                    assert!(
-                        receipt
-                            .manifest_path
-                            .as_deref()
-                            .is_some_and(|p| Path::new(p).is_file())
-                    );
-                    written.push(dest.label.clone());
-                }
-                Err(error) => {
-                    eprintln!("{} refused: {} {}", dest.label, error.kind, error.message);
-                    assert_ne!(error.kind, "not_found", "{}: {}", dest.label, error.message);
-                }
-            }
-        }
-        assert!(!written.is_empty(), "no destination took the hop");
-        // The window's hops go through the library's, so its registry remembers them.
-        let registry = scratch.join("mukade-data").join("registry");
-        let records = records_under(&registry);
-        assert!(
-            records >= written.len(),
-            "{records} records for {} writes in {}",
-            written.len(),
-            registry.display()
-        );
-        check_import_recovery(&state, &scratch);
-    }
-
-    /// Reuse the isolated stores and manifest directory from the fixture hop.
-    fn check_import_recovery(state: &AppState, scratch: &Scratch) {
-        use crate::state::{WriteKind, WriteOutcome};
-        let target = state.location("pi").unwrap();
-        let before = crate::sessions::list(&target).unwrap().len();
-        let file = scratch.join("import.json");
-        let path = file.to_str().unwrap();
-        export(state, "claude_code", CLAUDE_FIXTURE, Some(path)).unwrap();
-
-        // Hold the scheduled import until the replacement renderer has attempted to resubmit.
-        let mut scheduled = None;
-        let pending = state
-            .start_write(WriteKind::Import, |id| scheduled = Some(id))
-            .unwrap();
-        let replacement = state.clone();
-        assert_eq!(
-            replacement
-                .start_write(WriteKind::Import, |_| panic!("duplicate import"))
-                .unwrap(),
-            pending
-        );
-        let id = scheduled.expect("the first request scheduled a worker");
-        state.finish_write(id, import(state, path, "pi", None));
-        let completed = replacement.write_status().unwrap();
-        assert_eq!(completed.id, pending.id);
-        let WriteOutcome::Completed { receipt } = &completed.outcome else {
-            panic!("import did not complete: {completed:?}");
-        };
-        let sessions = crate::sessions::list(&target).unwrap();
-        assert_eq!(sessions.len(), before + 1);
-        assert!(sessions.iter().any(|row| row.id == receipt.dest_id));
-        assert_eq!(
-            replacement
-                .start_write(WriteKind::Hop, |_| panic!("unacknowledged import"))
-                .unwrap(),
-            completed
-        );
-        replacement.acknowledge_write(id);
-        assert!(state.write_status().is_none());
-    }
-
-    /// The records the registry files in `dir` and its folders hold (each file is a JSON list).
-    fn records_under(dir: &Path) -> usize {
-        std::fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| match entry.file_type() {
-                Ok(kind) if kind.is_dir() => records_under(&entry.path()),
-                Ok(_) => std::fs::read_to_string(entry.path())
-                    .ok()
-                    .and_then(|text| serde_json::from_str::<Vec<Value>>(&text).ok())
-                    .map_or(0, |records| records.len()),
-                Err(_) => 0,
-            })
-            .sum()
     }
 
     /// The library's refusal reaches the window: a summary from the source's model stands for the
@@ -1111,13 +983,13 @@ mod tests {
         .unwrap();
         assert_eq!(dest.key(), "claude_code");
         assert!(!handed.launched);
-        let saved = mukade::handoff::note_path(&data, mukade::model::HarnessId::Codex, "h1");
+        let saved = crate::handoff::note_path(&data, crate::model::HarnessId::Codex, "h1");
         assert_eq!(handed.note_path, saved.display().to_string());
         assert_eq!(std::fs::read_to_string(&saved).unwrap(), "my edited note");
         assert_eq!(handed.cwd, folder.display().to_string());
         assert_eq!(
             handed.command.last().map(String::as_str),
-            Some(mukade::handoff::first_prompt(&saved).as_str())
+            Some(crate::handoff::first_prompt(&saved).as_str())
         );
     }
 

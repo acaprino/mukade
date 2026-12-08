@@ -1,14 +1,14 @@
 //! Fixtures shared by the unit tests: scratch stores holding the repository's fixture sessions.
 
-use crate::locations::{Location, standard_locations};
+use crate::roots::StoreRoots;
 use crate::scratch::Scratch;
-use mukade::roots::StoreRoots;
+use crate::serve::locations::{Location, standard_locations};
 use std::path::Path;
 
 pub(crate) const CLAUDE_FIXTURE: &str = "c45db7bc-542c-4201-89de-b590c6fdb797";
 
 pub(crate) fn fixtures() -> &'static Path {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../fixtures"))
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures"))
 }
 
 /// A scratch Claude Code store holding the fixture session, and an empty Pi store beside it.
