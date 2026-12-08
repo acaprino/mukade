@@ -373,7 +373,7 @@ mod tests {
         for (op, names) in REQUESTS {
             let args: serde_json::Map<String, Value> = names
                 .iter()
-                .map(|name| (name.to_string(), json!({"__": [true]})))
+                .map(|name| (name.to_string(), json!(true)))
                 .chain(names.is_empty().then(|| ("__".to_string(), json!(1))))
                 .collect();
             let error = cli.request(op, Value::Object(args)).unwrap_err();

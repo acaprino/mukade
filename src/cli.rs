@@ -847,8 +847,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let doc: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
                 .with_context(|| format!("parse {path}"))?;
             crate::hop::validate_import_document(&doc)
-                .map_err(anyhow::Error::msg)
-                .with_context(|| format!("read {path}"))?;
+                .map_err(|error| anyhow::anyhow!("{path}: {error}"))?;
             let session = crate::wire::from_document(&doc)?;
             if !flags.children
                 && let Some(children) = doc["children"].as_array().filter(|c| !c.is_empty())
