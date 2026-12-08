@@ -1656,7 +1656,7 @@ fn overview_of(id: &str, roots: &StoreRoots) -> Result<SessionInfo> {
         (roots.claude_config_dir.as_deref(), roots.claude_projects())
     else {
         return Err(super::Lookup::NoStore(
-            "CLAUDE_CONFIG_DIR is not set: no Claude Code store to list".into(),
+            "CLAUDE_CONFIG_DIR is not set: no Claude Code store to read".into(),
         )
         .into());
     };

@@ -265,6 +265,43 @@ fn an_import_that_failed_or_did_not_confirm_may_have_written_and_says_so() {
     assert!(!seen.handed.exists());
 }
 
+/// An executable that cannot be started ran nothing, so nothing was imported: a failed write
+/// that names the executable, not one whose outcome is unknown.
+#[test]
+fn an_executable_that_cannot_be_started_is_a_failed_write_not_an_unknown_one() {
+    let source = support::read_source(HarnessId::ClaudeCode);
+    let scratch = support::scratch(HERMES, "hermes-not-started");
+    let missing = scratch.join("bin").join(if cfg!(windows) {
+        "missing.exe"
+    } else {
+        "missing"
+    });
+    let opts = opts(&scratch, &missing);
+    let error = for_harness(HERMES).write(&source, &opts).unwrap_err();
+    assert!(
+        error.downcast_ref::<WriteOutcomeUnknown>().is_none(),
+        "{error:#}"
+    );
+    let said = format!("{error:#}");
+    assert!(
+        said.starts_with(&format!(
+            "the Hermes executable {} could not be started: ",
+            missing.display()
+        )),
+        "{said}"
+    );
+    assert!(
+        !opts
+            .roots
+            .hermes_home
+            .clone()
+            .unwrap()
+            .join("state.db")
+            .exists(),
+        "nothing imported"
+    );
+}
+
 #[test]
 fn what_hermes_cannot_take_is_refused_before_anything_runs() {
     let source = support::read_source(HarnessId::ClaudeCode);

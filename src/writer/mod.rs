@@ -181,6 +181,19 @@ impl std::fmt::Display for WriteOutcomeUnknown {
 
 impl std::error::Error for WriteOutcomeUnknown {}
 
+/// The destination's store is not configured (its variable is not set): the write is refused
+/// before anything is written, as a source whose store is not set is refused.
+#[derive(Debug)]
+pub struct StoreNotSet(pub String);
+
+impl std::fmt::Display for StoreNotSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for StoreNotSet {}
+
 /// The CLI validates a reserved ID before it knows the source or starts a process: an id some
 /// destination takes ([`Destination::validate_write`](crate::harnesses::Destination::validate_write)).
 /// An id in a harness's own shape ([`Destination::claims_id`](crate::harnesses::Destination::claims_id))

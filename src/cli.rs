@@ -611,10 +611,11 @@ pub fn run(args: &[String]) -> Result<()> {
             no_more(operands, 0)?;
             let reader = crate::reader::for_harness(harness)?;
             let sessions = if flags.children {
-                reader.list_all(&roots)?
+                reader.list_all(&roots)
             } else {
-                reader.list(&roots)?
-            };
+                reader.list(&roots)
+            }
+            .map_err(refused_listing)?;
             for info in sessions
                 .into_iter()
                 .filter(|info| with_archived || !info.archived)
@@ -828,8 +829,11 @@ pub fn run(args: &[String]) -> Result<()> {
             let text = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
             let doc: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
                 .with_context(|| format!("parse {path}"))?;
-            crate::hop::validate_import_document(&doc)
-                .map_err(|error| anyhow::anyhow!("{path}: {error}"))?;
+            // The refusal keeps its kind (and exit code), naming the file.
+            crate::hop::validate_import_document(&doc).map_err(|error| match error {
+                HopError::Unsupported(what) => HopError::Unsupported(format!("{path}: {what}")),
+                other => other,
+            })?;
             let session = crate::wire::from_document(&doc)?;
             let held = crate::children::count_in_document(&doc);
             if !flags.children && held > 0 {
@@ -1372,6 +1376,23 @@ pub fn exit_code(error: &anyhow::Error) -> i32 {
         return 5;
     }
     1
+}
+
+/// A listing refused because no store is configured (its variable is not set): `not found:`, exit
+/// 2, as `overview`, `dump` and a hop's source refuse it. Any other failure to list is returned as
+/// it is.
+fn refused_listing(error: anyhow::Error) -> anyhow::Error {
+    let refused = error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<crate::reader::Lookup>(),
+            Some(crate::reader::Lookup::NoStore(_))
+        )
+    });
+    if refused {
+        anyhow::Error::new(HopError::NotFound(format!("{error:#}")))
+    } else {
+        error
+    }
 }
 
 /// The value of the flag at `i`. A value that is itself an option means the flag was given none.

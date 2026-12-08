@@ -77,7 +77,10 @@ fn private_storage_lock_and_root_guards() {
     drop(owner);
     assert!(!lifecycle::owner_active(&paths).unwrap());
     std::fs::create_dir(root.join(".git")).unwrap();
-    assert!(lifecycle::Paths::resolve(&root.join("project-data"), &StoreRoots::default()).is_err());
+    let refused = lifecycle::Paths::resolve(&root.join("project-data"), &StoreRoots::default())
+        .expect_err("a data folder inside a project is refused");
+    assert_eq!(refused.code, "data_folder_refused", "{refused}");
+    assert_eq!(refused.exit_code(), 2);
     assert!(!root.join("project-data").exists());
 }
 struct Broken;
@@ -283,6 +286,65 @@ fn launch_takes_the_room_and_passes_the_rest_to_the_harness() {
         let bad: Vec<String> = bad.iter().map(|a| a.to_string()).collect();
         assert!(chat::parse(&bad).is_err(), "{bad:?}");
     }
+}
+
+/// A data folder that is a link to a folder elsewhere. Only where a link needs no privilege to
+/// make (not Windows).
+#[cfg(unix)]
+fn data_folder_link() -> Option<PathBuf> {
+    let elsewhere = scratch().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let link = scratch().join("link");
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+    Some(link)
+}
+
+#[cfg(not(unix))]
+fn data_folder_link() -> Option<PathBuf> {
+    None
+}
+
+/// A data folder the chat refuses (inside a project, or a link) is one refusal on every chat
+/// command that needs the folder, `endpoints` and `remote` included: its own code, its message,
+/// exit 2, and nothing created.
+#[test]
+fn a_refused_data_folder_is_one_refusal_on_every_chat_command() {
+    let project = scratch().join("project");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    let inside = project.join("data");
+    let refused = std::iter::once((
+        inside.clone(),
+        "data_folder_refused: Chat data directory is inside a project; set an external MUKADE_DATA_DIR",
+    ))
+    .chain(data_folder_link().map(|link| {
+        (
+            link,
+            "data_folder_refused: Cannot safely access chat storage; select an owned local MUKADE_DATA_DIR outside projects and native stores",
+        )
+    }));
+    for (data, said) in refused {
+        for args in [
+            vec!["chat", "status"],
+            vec!["chat", "start"],
+            vec!["chat", "stop"],
+            vec!["chat", "rooms"],
+            vec!["chat", "launch", "claude_code", "--room", "r"],
+            vec!["chat", "endpoints"],
+            vec!["chat", "endpoints", "remove", "nothing"],
+            vec!["chat", "remote", "somewhere", "--room", "r"],
+        ] {
+            let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
+                .args(&args)
+                .env("MUKADE_DATA_DIR", &data)
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+            assert_eq!(stderr.trim(), said, "{args:?}");
+            assert!(out.stdout.is_empty(), "{args:?}");
+        }
+    }
+    assert!(!inside.exists(), "nothing created inside the project");
 }
 
 /// Only a harness with an adapter is launched; another is refused before the service starts.

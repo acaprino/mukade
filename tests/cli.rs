@@ -3194,9 +3194,186 @@ fn a_clipped_document_is_not_written_to_a_harness() {
     assert!(ok, "{stderr}");
     let file = scratch.join("clipped.json");
     std::fs::write(&file, doc).unwrap();
-    let (code, _, stderr) = cli_code(&scratch, &["write", "pi", file.to_str().unwrap()]);
-    assert_ne!(code, Some(0));
-    assert!(stderr.contains("is a clipped document"), "{stderr}");
+    let path = file.to_str().unwrap();
+    let (code, stdout, stderr) = cli_code(&scratch, &["write", "pi", path]);
+    // A refusal before anything is written: `unsupported:`, exit 2, naming the file.
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with(&format!("unsupported: {path}: this is a clipped document")),
+        "{stderr}"
+    );
+    assert!(stdout.trim().is_empty(), "{stdout}");
+    assert!(
+        !scratch.join("home").join("sessions").exists(),
+        "nothing written"
+    );
+}
+
+/// Each harness, the variable that names its store, and its name in the refusal.
+const STORE_VARIABLES: [(&str, &str, &str); 9] = [
+    ("claude_code", "CLAUDE_CONFIG_DIR", "Claude Code"),
+    ("codex", "CODEX_HOME", "Codex"),
+    ("opencode", "OPENCODE_DB", "OpenCode"),
+    ("pi", "PI_CODING_AGENT_DIR", "Pi"),
+    ("hermes", "HERMES_HOME", "Hermes"),
+    ("deepseek_harness", "DSH_HOME", "DeepSeek Harness"),
+    ("antigravity", "MUKADE_AGY_HOME", "Antigravity CLI"),
+    ("antigravity_ide", "MUKADE_AGY_IDE_HOME", "Antigravity IDE"),
+    (
+        "vscode_copilot",
+        "MUKADE_VSCODE_COPILOT_HOME",
+        "VS Code Copilot",
+    ),
+];
+
+/// [`cli_code`] with the variable `unset` removed from the environment.
+fn cli_without(scratch: &Path, unset: &str, args: &[&str]) -> (Option<i32>, String, String) {
+    let output = support::cli_command(scratch, scratch, args, &[])
+        .env_remove(unset)
+        .output()
+        .expect("the binary must run");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// A store that is not named is one refusal, whatever reads it: `list` says it as `overview`,
+/// `dump` and a hop's source do (`not found:`, exit 2), and only a listing says "to list".
+#[test]
+fn a_store_that_is_not_named_is_refused_alike_by_every_reading_command() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-no-store");
+    for (harness, variable, label) in STORE_VARIABLES {
+        let (code, stdout, stderr) = cli_without(&scratch, variable, &["list", harness]);
+        assert_eq!(code, Some(2), "list {harness}: {stderr}");
+        assert_eq!(
+            stderr.trim(),
+            format!("not found: {variable} is not set: no {label} store to list"),
+            "list {harness}"
+        );
+        assert!(stdout.is_empty(), "list {harness}: {stdout}");
+
+        let read = format!("not found: {variable} is not set: no {label} store to read");
+        let (code, _, stderr) = cli_without(&scratch, variable, &["overview", harness, "abc"]);
+        assert_eq!(code, Some(2), "overview {harness}: {stderr}");
+        assert_eq!(stderr.trim(), read, "overview {harness}");
+        // With OPENCODE_DB unset, a session is read in the store OpenCode's configuration names.
+        if harness == "opencode" {
+            continue;
+        }
+        for args in [
+            vec!["dump", harness, "abc"],
+            vec!["dump", harness, "abc", "--clip", "1024"],
+            vec!["dump", harness, "abc", "--stream"],
+            vec!["hop", harness, "abc", "pi", "--dest-version", "1.2.0"],
+        ] {
+            let (code, _, stderr) = cli_without(&scratch, variable, &args);
+            assert_eq!(code, Some(2), "{args:?}: {stderr}");
+            assert_eq!(stderr.trim(), read, "{args:?}");
+        }
+    }
+}
+
+/// A destination whose store is not named is refused before anything is written, as a source's
+/// is: `not found:`, exit 2, for every destination that needs its variable.
+#[test]
+fn a_destination_whose_store_is_not_named_is_refused_with_nothing_written() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::Pi, "cli-no-dest-store");
+    let file = scratch.join("document.json");
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+    let path = file.to_str().unwrap();
+    let cwd = scratch.to_str().unwrap();
+    for (dest, variable, what) in [
+        (
+            "claude_code",
+            "CLAUDE_CONFIG_DIR",
+            "the Claude Code session",
+        ),
+        ("codex", "CODEX_HOME", "the Codex rollout"),
+        ("pi", "PI_CODING_AGENT_DIR", "the Pi session"),
+        ("hermes", "HERMES_HOME", "the Hermes session"),
+        (
+            "deepseek_harness",
+            "DSH_HOME",
+            "the DeepSeek Harness session",
+        ),
+        (
+            "antigravity",
+            "MUKADE_AGY_HOME",
+            "the Antigravity conversation",
+        ),
+    ] {
+        let (code, stdout, stderr) = cli_without(
+            &scratch,
+            variable,
+            &["write", dest, path, "--cwd", cwd, "--dest-version", "1.0.0"],
+        );
+        assert_eq!(code, Some(2), "{dest}: {stderr}");
+        assert_eq!(
+            stderr.trim(),
+            format!("not found: {variable} is not set: nowhere to write {what}"),
+            "{dest}"
+        );
+        assert!(stdout.trim().is_empty(), "{dest}: {stdout}");
+    }
+    assert_eq!(
+        support::files_under(&scratch.join("home")),
+        Vec::<PathBuf>::new(),
+        "nothing written"
+    );
+}
+
+/// An OpenCode or Hermes destination whose executable cannot be started at all wrote nothing: the
+/// write failed (exit 4) and names the executable; its outcome is not unknown (exit 5).
+#[test]
+fn an_import_whose_executable_cannot_be_started_failed_with_nothing_written() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::OpenCode, "cli-import-not-started");
+    let file = scratch.join("document.json");
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+    let missing = scratch.join("bin").join(if cfg!(windows) {
+        "missing.exe"
+    } else {
+        "missing"
+    });
+    let exe = missing.to_str().unwrap();
+    let path = file.to_str().unwrap();
+    for (dest, flags, name) in [
+        (
+            "opencode",
+            vec![
+                "--opencode-exe",
+                exe,
+                "--dest-version",
+                "2.1.4",
+                "--project-id",
+                "global",
+                "--model-provider",
+                "h27",
+                "--model",
+                "m1",
+            ],
+            "OpenCode",
+        ),
+        ("hermes", vec!["--hermes-exe", exe], "Hermes"),
+    ] {
+        let mut args = vec!["write", dest, path];
+        args.extend(flags);
+        let (code, stdout, stderr) = cli_code(&scratch, &args);
+        assert_eq!(code, Some(4), "{dest}: {stderr}");
+        assert!(
+            stderr.starts_with(&format!(
+                "write failed: the {name} executable {exe} could not be started: "
+            )),
+            "{dest}: {stderr}"
+        );
+        assert!(!stderr.contains("outcome unknown"), "{dest}: {stderr}");
+        assert!(stdout.trim().is_empty(), "{dest}: {stdout}");
+    }
+    assert!(!scratch.join("home").join("opencode.db").exists());
+    assert!(!scratch.join("home").join("hermes").exists());
 }
 
 #[test]

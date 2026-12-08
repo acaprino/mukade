@@ -449,8 +449,54 @@ fn a_legacy_conversation_is_listed_with_why_it_cannot_be_read() {
     );
     let tools = listed.iter().find(|info| info.id == TOOLS).unwrap();
     assert_eq!(tools.unreadable, None);
-    let refused = read(&roots, legacy).unwrap_err().to_string();
-    assert!(refused.contains("legacy"), "{refused}");
+    let refused = read(&roots, legacy).unwrap_err();
+    assert!(
+        matches!(
+            refused.downcast_ref::<Lookup>(),
+            Some(Lookup::Unsupported(why)) if why.contains("legacy") && why.contains("encrypted")
+        ),
+        "{refused:#}"
+    );
+}
+
+/// A legacy conversation is a certain refusal, not a source that could not be read: `dump` and a
+/// hop out of it refuse it with the listing's reason, exit 2, and write nothing.
+#[test]
+fn the_cli_refuses_a_legacy_conversation_with_the_listing_reason() {
+    let (scratch, _) = hop_scratch("legacy-cli");
+    let legacy = "0d2c1b00-0000-4000-8000-00000000000a";
+    let store = scratch.join("home").join("agy");
+    std::fs::write(
+        store.join("conversations").join(format!("{legacy}.pb")),
+        b"\x8f\x02encrypted",
+    )
+    .unwrap();
+    for args in [
+        vec!["dump", "antigravity", legacy],
+        vec!["dump", "antigravity", legacy, "--clip", "1024"],
+        vec!["dump", "antigravity", legacy, "--stream"],
+        vec![
+            "hop",
+            "antigravity",
+            legacy,
+            "pi",
+            "--dest-version",
+            "1.2.0",
+        ],
+    ] {
+        let (code, stdout, stderr) = support::cli_code(&scratch, &args);
+        assert_eq!(code, Some(2), "{args:?}: {stderr}");
+        assert!(stderr.starts_with("unsupported: "), "{args:?}: {stderr}");
+        assert!(
+            stderr.contains("a legacy Antigravity conversation (.pb)"),
+            "{args:?}: {stderr}"
+        );
+        assert!(stdout.trim().is_empty(), "{args:?}: {stdout}");
+    }
+    assert!(
+        !scratch.join("home").join("sessions").exists(),
+        "nothing written"
+    );
 }
 
 #[test]

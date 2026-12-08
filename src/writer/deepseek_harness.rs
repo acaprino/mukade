@@ -24,7 +24,7 @@ use super::{WriteOpts, Writer, Written, write_bytes};
 use crate::model::{HarnessId, Session};
 use crate::policy::Clock;
 use crate::reader::zstd_frames;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -47,10 +47,11 @@ impl Writer for DeepSeekHarness {
         opts: &WriteOpts,
     ) -> Result<Written> {
         crate::harnesses::destination(HarnessId::DeepSeekHarness)?.validate_write(opts)?;
-        let sessions = opts
-            .roots
-            .dsh_sessions()
-            .context("DSH_HOME is not set: nowhere to write the DeepSeek Harness session")?;
+        let sessions = opts.roots.dsh_sessions().ok_or_else(|| {
+            super::StoreNotSet(
+                "DSH_HOME is not set: nowhere to write the DeepSeek Harness session".into(),
+            )
+        })?;
         let cwd = opts.cwd.clone().or_else(|| session.meta.cwd.clone());
         if let Some(cwd) = &cwd {
             anyhow::ensure!(

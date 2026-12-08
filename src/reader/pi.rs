@@ -876,7 +876,7 @@ impl Reader for Pi {
     fn overview(&self, id: &str, roots: &StoreRoots) -> Result<SessionInfo> {
         let Some(sessions) = roots.pi_sessions() else {
             return Err(super::Lookup::NoStore(
-                "PI_CODING_AGENT_DIR is not set: no Pi store to list".into(),
+                "PI_CODING_AGENT_DIR is not set: no Pi store to read".into(),
             )
             .into());
         };

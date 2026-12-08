@@ -246,7 +246,8 @@ pub struct Receipt {
 /// recovery is needed).
 #[derive(Debug, Clone, PartialEq)]
 pub enum HopError {
-    /// The source is not there, or its store is not configured. Nothing was written.
+    /// The source is not there, or its store or the destination's is not configured. Nothing was
+    /// written.
     NotFound(String),
     /// The captured source does not match the fingerprint reviewed by the caller.
     SourceChanged { expected: String, actual: String },
@@ -454,16 +455,21 @@ pub(crate) fn import_inner(
     let write_span = crate::timing::span("write files");
     let written: Written = dest_writer
         .write_planned(session, &plan, &write_opts)
-        .map_err(
-            |error| match error.downcast_ref::<writer::WriteOutcomeUnknown>() {
-                Some(unknown) => HopError::WriteUncertain {
+        .map_err(|error| {
+            if let Some(unknown) = error.downcast_ref::<writer::WriteOutcomeUnknown>() {
+                return HopError::WriteUncertain {
                     reason: unknown.reason.clone(),
                     dest_id: unknown.id.clone(),
                     location: unknown.location.clone(),
-                },
-                None => HopError::WriteFailed(format!("{error:#}")),
-            },
-        )?;
+                };
+            }
+            // A destination store that is not set is refused as a source's is: nothing was
+            // written.
+            if error.downcast_ref::<writer::StoreNotSet>().is_some() {
+                return HopError::NotFound(format!("{error:#}"));
+            }
+            HopError::WriteFailed(format!("{error:#}"))
+        })?;
     drop(write_span);
     let registry_error = registry.remember(&written);
     let spawn_calls = native_spawn_calls(session, &plan, subagents);
@@ -1274,12 +1280,19 @@ fn check_resume_prompt(prompt: &str, dest: HarnessId, exe: Option<&str>) -> Resu
 /// failure when the harness is configured but what we found is not a session we understand.
 pub(crate) fn classify_read(error: anyhow::Error) -> HopError {
     let message = format!("{error:#}");
-    let refused = error.chain().any(|cause| {
-        cause.downcast_ref::<crate::reader::Lookup>().is_some()
-            || cause
+    let lookup = error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<crate::reader::Lookup>());
+    // A session in a form mukade does not read is there: refused as unsupported, not as missing.
+    if let Some(crate::reader::Lookup::Unsupported(_)) = lookup {
+        return HopError::Unsupported(message);
+    }
+    let refused = lookup.is_some()
+        || error.chain().any(|cause| {
+            cause
                 .downcast_ref::<std::io::Error>()
                 .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
-    });
+        });
     if refused {
         HopError::NotFound(message)
     } else {

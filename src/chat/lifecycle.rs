@@ -17,10 +17,22 @@ pub const DEADLINE: Duration = Duration::from_secs(10);
 fn failure(message: &str) -> ChatError {
     ChatError::new("transport_failure", message)
 }
+const UNSAFE_STORAGE: &str = "Cannot safely access chat storage; select an owned local MUKADE_DATA_DIR outside projects and native stores";
 fn storage(_: std::io::Error) -> ChatError {
-    failure(
-        "Cannot safely access chat storage; select an owned local MUKADE_DATA_DIR outside projects and native stores",
-    )
+    failure(UNSAFE_STORAGE)
+}
+/// The code of a refused data folder ([`Paths::resolve`]).
+const FOLDER_REFUSED: &str = "data_folder_refused";
+/// The data folder is refused before anything is read or written in it: it is not absolute, is a
+/// link, lies inside a project, a native harness store or a synchronized folder, or cannot be
+/// checked safely. A refusal with a code of its own, exit 2 on every chat command: nothing failed
+/// in transport, the folder has to be another.
+fn folder_refused(message: &str) -> ChatError {
+    ChatError::new(FOLDER_REFUSED, message)
+}
+/// [`folder_refused`] for a check of the folder that could not be made.
+fn folder_unsafe(_: std::io::Error) -> ChatError {
+    folder_refused(UNSAFE_STORAGE)
 }
 /// One entry inside the bus folder fails its check. The folder itself is fine, so the error names
 /// the entry instead of sending the user to choose another data folder.
@@ -40,24 +52,24 @@ impl Paths {
     pub fn from_env() -> Result<Self, ChatError> {
         Self::resolve(
             &crate::portable::data_dir()
-                .ok_or_else(|| failure("MUKADE_DATA_DIR must be absolute"))?,
+                .ok_or_else(|| folder_refused("MUKADE_DATA_DIR must be absolute"))?,
             &StoreRoots::from_env(),
         )
     }
     pub fn resolve(data: &Path, roots: &StoreRoots) -> Result<Self, ChatError> {
-        let data_dir = security::resolve(data).map_err(storage)?;
-        let bus_dir = security::resolve(&data_dir.join("bus")).map_err(storage)?;
+        let data_dir = security::resolve(data).map_err(folder_unsafe)?;
+        let bus_dir = security::resolve(&data_dir.join("bus")).map_err(folder_unsafe)?;
         // The private boundary itself must not be a symlink/junction, even if its target is safe.
         for p in [data, &data.join("bus")] {
             if let Ok(m) = fs::symlink_metadata(p) {
                 if m.file_type().is_symlink() {
-                    return Err(storage(std::io::ErrorKind::PermissionDenied.into()));
+                    return Err(folder_unsafe(std::io::ErrorKind::PermissionDenied.into()));
                 }
                 #[cfg(windows)]
                 {
                     use std::os::windows::fs::MetadataExt;
                     if m.file_attributes() & 0x400 != 0 {
-                        return Err(storage(std::io::ErrorKind::PermissionDenied.into()));
+                        return Err(folder_unsafe(std::io::ErrorKind::PermissionDenied.into()));
                     }
                 }
             }
@@ -67,12 +79,12 @@ impl Paths {
             for a in p.ancestors() {
                 match fs::symlink_metadata(a.join(".git")) {
                     Ok(_) => {
-                        return Err(failure(
+                        return Err(folder_refused(
                             "Chat data directory is inside a project; set an external MUKADE_DATA_DIR",
                         ));
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(storage(e)),
+                    Err(e) => return Err(folder_unsafe(e)),
                 }
             }
             for h in crate::HarnessId::ALL {
@@ -83,10 +95,10 @@ impl Paths {
                 {
                     root = crate::harnesses::get(h).store_folder(&root);
                     if !root.is_absolute() {
-                        root = std::path::absolute(root).map_err(storage)?;
+                        root = std::path::absolute(root).map_err(folder_unsafe)?;
                     }
-                    if security::contains(&security::resolve(&root).map_err(storage)?, p) {
-                        return Err(failure(
+                    if security::contains(&security::resolve(&root).map_err(folder_unsafe)?, p) {
+                        return Err(folder_refused(
                             "Chat data directory is inside a native harness store",
                         ));
                     }
@@ -106,16 +118,16 @@ impl Paths {
                         if root.as_os_str().is_empty() {
                             continue;
                         }
-                        let root = security::resolve(&root).map_err(storage)?;
+                        let root = security::resolve(&root).map_err(folder_unsafe)?;
                         if security::contains(&root, p) {
-                            return Err(failure(
+                            return Err(folder_refused(
                                 "Chat data directory is inside a configured workspace or synchronized folder",
                             ));
                         }
                     }
                 }
             }
-            security::ensure_local(p).map_err(storage)?;
+            security::ensure_local(p).map_err(folder_unsafe)?;
         }
         Ok(Self { data_dir, bus_dir })
     }

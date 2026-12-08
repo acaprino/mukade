@@ -880,10 +880,14 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         }
         _ => {}
     }
+    // A refused data folder is said with its code and exit code, as every other chat failure.
+    let paths = match lifecycle::Paths::from_env() {
+        Ok(paths) => paths,
+        Err(error) => std::process::exit(report(&error)),
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let paths = lifecycle::Paths::from_env()?;
     let result: Result<(), ChatError> = runtime.block_on(async {
         match command {
             Command::Start { port } => print_value(stdout, &lifecycle::start(&paths, port).await?),

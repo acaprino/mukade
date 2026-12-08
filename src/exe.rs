@@ -348,6 +348,28 @@ pub fn run_stoppable(
     run(command, input, timeout, true)
 }
 
+/// The error of [`run_within`], [`run_with_input`] or [`run_stoppable`] for a command that could
+/// not be started at all (no such program, not executable): nothing ran. Its kind and message are
+/// the start's own; [`never_started`] tells it apart from a failure once the command ran.
+#[derive(Debug)]
+struct NotStarted(std::io::Error);
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl std::error::Error for NotStarted {}
+
+/// Whether `error`, from [`run_within`], [`run_with_input`] or [`run_stoppable`], is a command that
+/// could not be started at all: nothing ran, so nothing it would have done was done.
+pub fn never_started(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<NotStarted>())
+}
+
 fn run(
     command: &mut Command,
     input: Option<&[u8]>,
@@ -363,7 +385,8 @@ fn run(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()?;
+        .spawn()
+        .map_err(|error| std::io::Error::new(error.kind(), NotStarted(error)))?;
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         let input = input.to_vec();
         std::thread::spawn(move || {
@@ -651,6 +674,29 @@ mod tests {
         }
         // An empty override is not an override: it is the same as none at all.
         assert_eq!(pick(Some(""), None, None, None, "pi"), "pi");
+    }
+
+    /// A program that is not there never started, and its error says so with the start's own kind
+    /// and message; an error of a command that ran is not that one.
+    #[test]
+    fn a_program_that_cannot_be_started_is_told_apart() {
+        let dir = scratch("never-started");
+        let missing = dir.join(if cfg!(windows) {
+            "missing.exe"
+        } else {
+            "missing"
+        });
+        let error = run_within(&mut Command::new(&missing), Duration::from_secs(5))
+            .expect_err("a missing program does not run");
+        assert!(never_started(&error), "{error}");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
+        let direct = Command::new(&missing)
+            .spawn()
+            .expect_err("a missing program does not start");
+        assert_eq!(error.to_string(), direct.to_string());
+        assert!(!never_started(&std::io::Error::other(
+            "the command broke its pipe"
+        )));
     }
 
     fn scratch(tag: &str) -> crate::scratch::Scratch {

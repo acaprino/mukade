@@ -214,10 +214,11 @@ impl Writer for Antigravity {
         opts: &WriteOpts,
     ) -> Result<Written> {
         crate::harnesses::destination(HarnessId::Antigravity)?.validate_write(opts)?;
-        let dir = opts
-            .roots
-            .agy_conversations()
-            .context("MUKADE_AGY_HOME is not set: nowhere to write the Antigravity conversation")?;
+        let dir = opts.roots.agy_conversations().ok_or_else(|| {
+            super::StoreNotSet(
+                "MUKADE_AGY_HOME is not set: nowhere to write the Antigravity conversation".into(),
+            )
+        })?;
         let cwd = opts
             .cwd
             .clone()

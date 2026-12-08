@@ -43,11 +43,9 @@ impl Writer for Hermes {
         opts: &WriteOpts,
     ) -> Result<Written> {
         crate::harnesses::destination(HarnessId::Hermes)?.validate_write(opts)?;
-        let home = opts
-            .roots
-            .hermes_home
-            .clone()
-            .context("HERMES_HOME is not set: nowhere to write the Hermes session")?;
+        let home = opts.roots.hermes_home.clone().ok_or_else(|| {
+            super::StoreNotSet("HERMES_HOME is not set: nowhere to write the Hermes session".into())
+        })?;
         let state_db = home.join("state.db").to_string_lossy().into_owned();
 
         let temp = crate::portable::temp_dir()?;
@@ -112,8 +110,15 @@ impl Writer for Hermes {
             }
             .into()
         };
-        let output = crate::exe::run_within(&mut command, IMPORT_TIMEOUT)
-            .map_err(|error| unknown(format!("could not complete the import process: {error}")))?;
+        let output = crate::exe::run_within(&mut command, IMPORT_TIMEOUT).map_err(|error| {
+            // Nothing ran, so nothing was imported: a failed write, not one whose outcome is
+            // unknown.
+            if crate::exe::never_started(&error) {
+                anyhow::anyhow!("the Hermes executable {exe} could not be started: {error}")
+            } else {
+                unknown(format!("could not complete the import process: {error}"))
+            }
+        })?;
         let Some(status) = output.status else {
             return Err(unknown(format!(
                 "hermes sessions import did not finish within {IMPORT_TIMEOUT:?}"

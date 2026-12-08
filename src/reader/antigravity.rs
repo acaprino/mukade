@@ -893,8 +893,9 @@ fn resolve(dir: &Path, typed: &str, label: &str) -> Result<PathBuf> {
             .collect(),
     };
     match matching.as_slice() {
+        // The listing's reason, refused (exit 2): no read can open it.
         [one] if one.extension().is_some_and(|e| e == "pb") => {
-            bail!("{}: {LEGACY}", one.display())
+            Err(Lookup::Unsupported(format!("{}: {LEGACY}", one.display())).into())
         }
         [one] => Ok((*one).clone()),
         [] => Err(Lookup::NotFound(format!("no {label} conversation {typed:?}")).into()),

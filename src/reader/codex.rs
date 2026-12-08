@@ -1314,9 +1314,12 @@ fn list_in(
     only: Option<&str>,
 ) -> Result<Vec<SessionInfo>> {
     let Some(home) = roots.codex_home.as_deref() else {
-        return Err(
-            super::Lookup::NoStore("CODEX_HOME is not set: no Codex store to list".into()).into(),
-        );
+        // One thread asked for is read, not listed.
+        let what = if only.is_some() { "read" } else { "list" };
+        return Err(super::Lookup::NoStore(format!(
+            "CODEX_HOME is not set: no Codex store to {what}"
+        ))
+        .into());
     };
     // One entry per thread, at its latest file: the active page of a paginated thread. A thread
     // found in both folders is at its copy under `sessions/`.

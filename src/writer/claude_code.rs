@@ -57,10 +57,11 @@ impl Writer for ClaudeCode {
         if let Some(of) = &opts.subagents.of {
             return write_child(session, plan, opts, of);
         }
-        let root =
-            opts.roots.claude_config_dir.clone().context(
-                "CLAUDE_CONFIG_DIR is not set: nowhere to write the Claude Code session",
-            )?;
+        let root = opts.roots.claude_config_dir.clone().ok_or_else(|| {
+            super::StoreNotSet(
+                "CLAUDE_CONFIG_DIR is not set: nowhere to write the Claude Code session".into(),
+            )
+        })?;
         let cwd = opts
             .cwd
             .clone()
