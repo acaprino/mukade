@@ -11,6 +11,8 @@ Status: proposed, nothing is built.
 - 2026-12-08, the owner settled three of its open decisions ("Sì alle prime 3"): reset keeps the login by default;
   portable copies of Pi and DeepSeek Harness carry their own Node; a portable Codex is offered only if phase 5's gate
   passes. They are recorded under "Decided" at the end.
+- 2026-12-08, the owner changed the first of them: "il reset cancella tutto subito, no backup". Reset deletes the
+  home, login included, with no copy kept and no undo.
 - The facts per harness (install methods, how to tell them apart on disk, uninstall, repair, updates and their
   switches, what a home holds and what of it is disposable, portable recipes, open questions) are in
   [2026-12-08-vago-harness-facts.md](2026-12-08-vago-harness-facts.md), collected on 2026-12-08 from the vendors' pages
@@ -72,8 +74,7 @@ Out, each a later decision:
 - **Home**: the folder (and for Claude Code the `.claude.json` beside it) where a harness keeps its login,
   configuration, sessions, plugins, caches and logs.
 - **Repair** is what the owner called "ripristinare": the program is reinstalled at the same version, the home is not
-  touched. Bringing back a reset home is `reset --undo`; going back to the previous version of a portable is
-  `rollback`.
+  touched. Going back to the previous version of a portable is `rollback`. A reset cannot be undone.
 
 ## Operations
 
@@ -84,8 +85,7 @@ Out, each a later decision:
 | repair | the same version again by the same method | the current version reinstalled into a fresh folder, checked, then swapped |
 | rollback | no: the vendor keeps no previous version Vago can name | back to the previous version folder |
 | clean | delete what the catalog marks disposable and verified, in the home and outside it | the same, plus the portable's caches, temporary folder and versions older than the previous one |
-| reset | move the home aside and leave a fresh one, keeping the login if asked; never delete | the same inside the folder |
-| reset --undo | put a home moved aside back (the current one is moved aside in turn) | the same |
+| reset | delete the home, login included, and leave a fresh one; no copy is kept | the same inside the folder |
 | uninstall | the vendor's uninstall for the method found; the home stays | delete the folder |
 | run | start it in a terminal | start its launcher in a terminal |
 
@@ -97,14 +97,14 @@ Every operation that changes something follows the same rules:
   portable's folder; Claude Code's `sessions/<pid>.json`; a shared home in use by another program, such as the Codex
   desktop app or the Antigravity IDE) and names the processes.
 - **One at a time.** A lock per system harness in Vago's data folder, and one per portable in its `.vago\` folder.
-- **User data is never deleted** except by `clean` (verified disposable entries only) and by removing a portable or a
-  home moved aside, each after its own confirmation. Reset moves, never deletes.
+- **User data is deleted only by three operations**, each after its plan is shown and confirmed: `clean` (verified
+  disposable entries only), `reset` (the whole home, no copy kept) and removing a portable. Nothing else deletes.
 - **No elevation.** Vago runs nothing as administrator or with sudo. A method that needs it (apt, dnf) is shown as a
   command for the user to run.
 - **The vendor's command is shown before it runs.** Installers run as `irm … | iex` or `curl … | sh` with whatever the
   vendor serves that day; Vago shows the command and the address and runs it in a terminal the user sees.
-- **A journal.** Each operation is appended to `journal.jsonl` in Vago's data folder (what, when, plan, outcome), from
-  which the window lists what can be undone.
+- **A journal.** Each operation is appended to `journal.jsonl` in Vago's data folder (what, when, plan, outcome), which
+  the window shows as its history.
 
 ## Finding the harnesses
 
@@ -144,21 +144,23 @@ disposable places outside the home. They come from the facts reference.
   disposable but a user may still want). Where the vendor has its own command for a part, Vago runs it (Hermes's
   `hermes pm gc` for its dependency environments: the vendor says never to delete them by hand). Clean shows each
   entry with its size before it deletes.
-- **Reset** moves the home aside (`<home>.vago-reset-<stamp>` beside it, for a portable `.vago\resets\<stamp>\`),
-  creates an empty home with what the catalog writes into a new one, and puts back:
-  - the `program` entries, which are the program and not data (Codex's standalone `packages\standalone`, Pi's managed
-    `bin`, `install` and `win-git-bash`, Hermes's `hermes-agent`, `bin` and `installs`);
-  - with `--keep-login` (the default), the `login` entries.
+- **Reset** deletes every entry of the home, the login included, and writes what the catalog puts into a new home.
+  No copy is kept and it cannot be undone (the owner's decision). It keeps only the `program` entries, because they are
+  the installed program and not data: deleting them would uninstall it (Codex's standalone `packages\standalone`, Pi's
+  managed `bin`, `install` and `win-git-bash`, Hermes's `hermes-agent`, `bin` and `installs`). Where the vendor has a
+  logout that also clears a keyring, reset runs it first (`codex logout`, which removes a login kept in the OS
+  credential store; its MCP OAuth tokens need `codex mcp logout <name>` per server). A login kept only in a keyring
+  with no such command (Claude Code's on macOS, Antigravity's) is not touched, and the plan says so.
 
-| harness | login kept by `--keep-login` | program inside the home | clean (verified, default kinds) | reset notes |
+| harness | login (deleted by reset) | program inside the home (kept by reset) | clean (verified, default kinds) | reset notes |
 |---|---|---|---|---|
-| Claude Code | `.credentials.json` (macOS: the Keychain, untouched) | none | `debug/`, `shell-snapshots/`, `child-logs/`, `session-env/`, `logs/`, `image-cache/`, the plugin and skill `.trash/`, stale `sessions/<pid>.json`; outside: `%TEMP%\claude\`, the MCP logs in `%LOCALAPPDATA%\claude-cli-nodejs\Cache` | the system home is two places: `~/.claude/` and `~/.claude.json`, both moved |
-| Codex | `auth.json` and `.sandbox-secrets/` (a login kept in the OS keyring is untouched) | `packages\standalone` | `log/`, `.sandbox/`, standalone releases other than the current one, `.staging.*` | the Codex desktop app shares the home: refused while it runs |
-| OpenCode | `auth.json`; provider logins kept in the database's credential table are not kept [U] | none | `log/`, the cache folder | the four `XDG_*` folders are one home |
-| Pi | `auth.json`, `mcp-auth.json` | `bin/`, `install/`, `win-git-bash/` | `tmp/extensions/`, `install/staging/`, releases other than the current one | `settings.json`'s `shellPath` is carried into the new one [U] |
+| Claude Code | `.credentials.json` (macOS: the Keychain, not touched) | none | `debug/`, `shell-snapshots/`, `child-logs/`, `session-env/`, `logs/`, `image-cache/`, the plugin and skill `.trash/`, stale `sessions/<pid>.json`; outside: `%TEMP%\claude\`, the MCP logs in `%LOCALAPPDATA%\claude-cli-nodejs\Cache` | the system home is two places: `~/.claude/` and `~/.claude.json`, both deleted |
+| Codex | `auth.json` and `.sandbox-secrets/`, or the OS credential store, cleared by `codex logout` | `packages\standalone` | `log/`, `.sandbox/`, standalone releases other than the current one, `.staging.*` | the Codex desktop app shares the home: refused while it runs |
+| OpenCode | `auth.json`, and the credential table of `opencode.db` | none | `log/`, the cache folder | the four `XDG_*` folders are one home |
+| Pi | `auth.json`, `mcp-auth.json` | `bin/`, `install/`, `win-git-bash/` | `tmp/extensions/`, `install/staging/`, releases other than the current one | the managed install's `shellPath` in `settings.json` is written into the new one [U] |
 | Hermes | `.env`, `auth.json` | `hermes-agent/`, `bin/`, `installs/` | `logs/`, `cache/`, `hermes pm gc` | the gateway is stopped first |
 | DeepSeek Harness | `.credentials.yaml`, `.env` | none | nothing: no part of the home is known to be disposable, so clean refuses | a running dsh is not detectable yet [U]: reset asks the user to close it |
-| Antigravity CLI | none: the login is in the OS keyring, shared by every copy | none | `cache/`, `updater/`, plugin `.install-<n>/` staging | only `~/.gemini/antigravity-cli` moves; `~/.gemini/antigravity` and `~/.gemini/config` are shared with the Antigravity IDE and app |
+| Antigravity CLI | none in the home: the login is in the OS keyring, shared by every copy, not touched | none | `cache/`, `updater/`, plugin `.install-<n>/` staging | only `~/.gemini/antigravity-cli` is deleted; `~/.gemini/antigravity` and `~/.gemini/config` are shared with the Antigravity IDE and app |
 
 ## The portable copy
 
@@ -173,7 +175,7 @@ D:\Agents\claude-work\
   runtime\node-v24.x\         only when the harness needs Node or Python at run time
   home\                       login, configuration, sessions, plugins
   cache\  tmp\                npm cache, NODE_COMPILE_CACHE, TEMP and TMP
-  .vago\                      lock, database copies taken before an update, homes moved aside by reset
+  .vago\                      lock, database copies taken before an update
 ```
 
 ### The launcher
@@ -324,7 +326,7 @@ Login happens at the first start, inside the portable, with the harness's own co
 | `vago repair <target>` | |
 | `vago rollback <folder> [--restore-data]` | |
 | `vago clean <target> [--deep]` | |
-| `vago reset <target> [--keep-login \| --all]`, `vago reset <target> --undo [<stamp>]`, `vago reset <target> --forget <stamp>` | `--forget` deletes a home moved aside |
+| `vago reset <target>` | deletes the home, login included; no copy, no undo |
 | `vago uninstall <target>` | a system copy by its method, or a portable folder |
 | `vago run <target> [-- <args>]` | in a terminal |
 | `vago env <target> --json` | the variables a host sets to start the program itself, absolute |
@@ -390,9 +392,10 @@ moves Sigrid, Imago and `imago-shell` only, and is the same file in every app), 
 An Imago app on Sigrid's components only. One card per harness, listing its installations (system copies with their
 method and status, portable copies); an inspector for the selected installation (program, method, version, home and
 its parts with sizes, login present, what stays outside, versions kept); actions Install (system or portable), Check
-for updates, Update, Repair, Roll back, Clean, Reset, Undo reset, Uninstall, Run, Open folder. Every action that
-changes something shows the command line's plan first (what runs, what is deleted or moved, the sizes) and runs after
-the user confirms, with the progress events streamed. A History view lists the journal and what can be undone.
+for updates, Update, Repair, Roll back, Clean, Reset, Uninstall, Run, Open folder. Every action that changes
+something shows the command line's plan first (what runs, what is deleted, the sizes) and runs after the user
+confirms, with the progress events streamed. Reset's confirmation names what is lost for good (sessions,
+configuration, plugins, the login) and the sizes. A History view lists the journal.
 
 ## Phases
 
@@ -411,7 +414,7 @@ separate Windows user account, not the owner's daily one.
 3. **The finder.** `list`, `describe`, `scan`, `versions` for all seven harnesses, read-only. Gate: fixtures for every
    method signature in the facts reference; one run on the owner's Windows computer, its output checked by hand and
    recorded.
-4. **System operations for Claude Code and Codex.** install, update, repair, clean, reset with `--undo`, uninstall,
+4. **System operations for Claude Code and Codex.** install, update, repair, clean, reset, uninstall,
    run, the journal. Gate, on the separate account: each operation by each method Vago offers, with the plan compared
    to what changed on disk (a listing of the home, the npm prefix and the install folders before and after).
 5. **Portable copies of Claude Code, then Codex.** The launcher, the marker, Vago's Node, update, rollback, repair,
@@ -429,9 +432,10 @@ separate Windows user account, not the owner's daily one.
 
 ## Risks
 
-- **Changing the user's real installation.** Reset, clean and uninstall act on the home the user works in every day.
-  The rules above (a plan, refusal while running, moving instead of deleting, verified entries only, a journal) are
-  the answer; the facts behind each list are recorded with their source, and an unverified one is not acted on.
+- **Changing the user's real installation.** Reset, clean and uninstall act on the home the user works in every day,
+  and a reset deletes it for good: sessions Mukade could still move, plugins Muro placed, the configuration and the
+  login. The rules above (a plan, refusal while running, verified entries only, a journal) are the answer; the facts
+  behind each list are recorded with their source, and an unverified one is not acted on.
 - **Vendor installers change without notice.** The scripts are live URLs; their options and what they write change
   between releases (Claude Code's npm 12 postinstall, Codex's Windows asset names). Vago records the version of each
   install check and says when an installer's output no longer matches.
@@ -453,7 +457,9 @@ separate Windows user account, not the owner's daily one.
 
 Decided by the owner on 2026-12-08:
 
-1. **Reset keeps the login by default.** `--keep-login` is the default; `--all` moves the login aside with the rest.
+1. **Reset deletes everything at once, with no backup** ("il reset cancella tutto subito, no backup", replacing the
+   earlier "keep the login by default"): the whole home, login included, except the program parts that live in it.
+   No copy is kept and there is no undo.
 2. **Portable copies of Pi and DeepSeek Harness carry their own Node**, in `runtime\`, so the folder runs on a
    computer without Node. Vago installs the Node release line the harness's `engines` asks for (22.19 or later for Pi,
    24.9 or later for DeepSeek Harness), from nodejs.org, checked against its published checksums.
@@ -466,5 +472,4 @@ Decided by the owner on 2026-12-08:
 1. Moving a portable folder: detected and reported in the first version (proposed), or must it work from the start
    (a USB stick, another computer)? The second needs `vago relocate` per harness and a test of plugins, resume and
    login for each.
-2. Homes moved aside by reset: kept until the user forgets them (proposed), or deleted after a set time?
-3. Muro's tagline once Vago exists.
+2. Muro's tagline once Vago exists.
