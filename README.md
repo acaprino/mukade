@@ -196,8 +196,8 @@ That leaves `anyhow`, `chrono`, `rusqlite`, `ruzstd`, `serde`, `serde_json`, `to
 
 The remote members of a room are the feature `remote`, also on by default: it adds
 [`genai`](https://crates.io/crates/genai) (pinned exactly) and the operating system's TLS (SChannel
-on Windows, OpenSSL elsewhere, so a Linux build needs `libssl-dev` and `pkg-config`). `features =
-["chat"]` keeps the chat service without them.
+on Windows, Security.framework on macOS, OpenSSL on Linux, so a Linux build needs `libssl-dev` and
+`pkg-config`). `default-features = false, features = ["chat"]` keeps the chat service without them.
 
 
 ## Ecosystem

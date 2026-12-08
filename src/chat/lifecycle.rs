@@ -726,8 +726,13 @@ fn spawn_detached(command: &mut Command) -> std::io::Result<std::process::Child>
     child
 }
 
-/// Elsewhere the child's standard streams replace the parent's, which it does not keep.
+/// Elsewhere the child's standard streams replace the parent's, which it does not keep. The service
+/// gets a process group of its own, as `CREATE_NO_WINDOW` keeps console events from it on Windows: a
+/// Ctrl-C or a hang-up in the terminal that started it stops that command, not the service every
+/// room shares (a remote member stopped by Ctrl-C must still be able to leave its room).
 #[cfg(not(windows))]
 fn spawn_detached(command: &mut Command) -> std::io::Result<std::process::Child> {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
     command.spawn()
 }

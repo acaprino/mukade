@@ -8,6 +8,7 @@ scope:
   paths:
     - src/chat/remote/**
     - src/cli/chat.rs
+    - src/chat/lifecycle.rs
     - src/bus/chat_domain.rs
     - Cargo.toml
     - .github/verify.json
@@ -87,45 +88,82 @@ creates a native session in a harness, and the harness calls its own provider; t
    binds a native session. By default its name is the endpoint profile's name, or that name with
    `-2` … `-9` when the room already used it. It waits for messages addressed to it
    (`wait` with `addressed_only`), reads the room up to its end and acknowledges what it read,
-   answers the senders with one message per batch, and leaves the room when it stops.
+   answers the senders with one message per batch, and leaves the room when it stops: at its bounds,
+   on Ctrl-C, SIGTERM or SIGHUP (on Windows also Ctrl-Break, the console's close, the log-off and
+   the shutdown), which it listens for from its start, so that one coming while it joins is kept;
+   the last line says whether it could leave (`"left"`). The service it starts is detached from the
+   terminal on every platform (its own process group on Unix, as `CREATE_NO_WINDOW` already did
+   on Windows): a Ctrl-C sent to the terminal's group would otherwise stop the service every room
+   shares before the member could leave. The room
+   closed, the member retired by the host, or given a role that cannot send end it with that reason
+   and exit 0; it checks its role before every call, so a member made an observer spends nothing.
 2. **The provider is called through `genai`, pinned to `=0.7.7` with its default features off.** Only
    `src/chat/remote/provider.rs` names it, and no genai type is part of mukade's public API, so an
    upgrade touches one file. Each profile names its protocol and the adapter is set from it, never
    inferred from the model's name: `openai-chat` (Chat Completions, for any OpenAI-compatible server,
    Ollama's `/v1/` included), `openai-responses` and `anthropic` (Messages). One non-streaming call
    per answer, with the profile's output limit and nothing else: no tools, no response format, no
-   temperature, no reasoning setting.
+   temperature, no reasoning setting. On `openai-chat` the library names the limit from the model's
+   name (`max_completion_tokens` for `gpt-5`, `gpt-6`, `o1`, `o3`, `o4`, `max_tokens` otherwise); a
+   profile may name it instead (`--output-field`), for a gateway's or Azure's alias of a reasoning
+   model. Reasoning written before the answer (`<think>…</think>` at its start) is left out by
+   mukade, the same for every protocol; the library's own extraction, which only its OpenAI adapter
+   has and which takes the first pair anywhere in the text, is not used.
 3. **Endpoint profiles live in `<data dir>/endpoints.json`, written private and atomically** by
    `mukade chat endpoints add` and `remove`. A profile holds the protocol, the base URL, the model,
    the *name* of the environment variable that holds the key (never the key), the context window and
    the output limit. The window and the limit are declared by the user: mukade never guesses a
    window and computes no cost. A key is refused over plain `http` to a host that is not this
-   computer, and a URL with credentials in it is refused.
+   computer, and a base URL that holds a credential is refused without being repeated: a user or a
+   password, a recognized key format, or a query parameter that names one (`key`, `api_key`,
+   `token`, `sig`, …). A key is trimmed when read; one with a control character inside is refused
+   (`key_unusable`). A file holding a profile that no longer checks is refused whole for a member and
+   for the list, but `endpoints add --replace` and `endpoints remove` can still mend it.
 4. **What the model reads is built from the room's messages and signals.** The member's own messages
    are the assistant's turns; the others are the user's, each with its sender's name and whether it
    is addressed to the member or comes from the user. Every text passes through
-   `bus::secrets::mask` and loses its control characters. The newest messages are kept within the
-   declared window minus the output limit, a margin (a twentieth of the window, at least 256 tokens)
-   and the system text; the oldest are left out, and one message too long for the window is cut
-   from its start. The conversation starts and ends with the user's turn. A window that leaves
-   fewer than 256 tokens for the conversation is refused before the member joins.
+   `bus::secrets::mask` and loses its control characters. It fits the declared window minus the
+   output limit, a margin (a twentieth of the window, at least 256 tokens) and the system text,
+   counted on an estimate meant as an upper bound for the tokenizers of 2026: ASCII text at a third
+   of its characters, a character outside ASCII as one token, a word of twelve or more letters and
+   digits mixed (an id, a hash, base64) at two thirds of its characters. Characters ÷ 3 alone, the
+   estimate the rest of mukade uses, undercounts Japanese or a list of hashes by up to two times,
+   and the real window would overflow (a 400 that ends the member). The newest message addressed to the member (the question) is always in it, its start cut if it alone
+   is too long; what came after it follows, newest first, each cut to what is left or left out; then
+   what came before it, newest first, until one does not fit. The member's own answer is placed
+   right after what it answered, even when the room put it after a question that came during the
+   call; its notices (a failure, an answer withheld) are not part of the conversation. The
+   conversation starts and ends with the user's turn, and no call is made when nothing is left to
+   send. A window that leaves fewer than 256 tokens for the conversation, with the longest name the
+   member may take and the longer role text, is refused before the member joins.
 5. **Spending is bounded.** At most `--max-replies` answers (10 by default), each with at most
    `--max-tokens` output tokens (the profile's limit by default, at most half the window). The member
    calls the provider only for a batch that holds a message or a signal addressed to it by another
-   member. It leaves after `--listen` seconds with nothing addressed to it (3600 by default).
+   member. A call the provider answered without text was paid for, and counts as one of the
+   answers. It leaves after `--listen` seconds with nothing addressed to it (3600 by default).
 6. **Failures are bounded too.** A 408, 409, 429, 5xx, a timeout or a broken connection is tried
    again up to three times in all, after the `Retry-After` the provider gave (at most 30 s) or 2 s and
    4 s. When a batch cannot be answered, the senders get a short notice with the reason (the status,
-   never the provider's body) and the batch stays acknowledged. A refusal (any other 4xx, or a call
-   the library refuses) or three failed batches in a row end the member: it leaves and exits 4
-   (`provider_failure`). A missing key stops it before it joins (exit 2, EX-004).
+   never the provider's body) and the batch stays acknowledged. A refusal (any other 4xx, a redirect,
+   which is never followed, or a call the library refuses) or three failed batches in a row end the
+   member: it leaves and exits 4 (`provider_failure`). An answer with no text that stopped at the
+   output limit (a reasoning model that spent it all before writing) is told apart
+   (`output_limit`): the senders read that `--max-tokens` must be raised. A missing key stops it
+   before it joins (exit 2, EX-004).
 7. **What it did is reported, not priced.** One JSON line on standard output per answer: the event it
    sent, the events it answered, the range of events the context covered, the estimate of its tokens,
-   and the usage the provider reported (prompt, completion, cached and reasoning tokens). A final line
-   gives the reason it stopped. When the provider counts fewer than half the estimated prompt tokens,
-   a warning says the server may have cut the context (Ollama does that silently).
+   and the usage the provider reported (prompt, completion, cached and reasoning tokens). An answer
+   paid for but not posted is reported too: `withheld` when the room refused it as a credential,
+   `unsent` when the room refused it otherwise; a failed call the provider answered carries its
+   usage. An answer the provider stopped at the output limit reaches the room with a mark that says
+   it may be incomplete. A final line gives the reason it stopped, `error` when the room itself
+   failed. When the provider counts fewer than half the estimated prompt
+   tokens, a warning says the server may have cut the context (Ollama does that silently).
 8. **TLS is reqwest's `native-tls`**: SChannel on Windows, OpenSSL on Linux. The proxy variables
-   (`HTTPS_PROXY`, `NO_PROXY`) are honoured; the Windows system proxy is not read.
+   (`HTTPS_PROXY`, `NO_PROXY`) are honoured for a remote host. An endpoint on this computer is
+   reached directly, never through a proxy: reqwest does not exempt the loopback address, and a key
+   sent over plain `http` to it would otherwise reach the proxy in clear. The Windows system proxy is
+   not read.
 9. **The cargo feature `remote` holds it, and is on by default.** It implies `chat`. Every release and
    CI build uses the default features, so a non-default feature would never reach the shipped
    program; `default-features = false` still builds the session library alone (ADR-0004).
@@ -163,7 +201,8 @@ creates a native session in a harness, and the harness calls its own provider; t
 ## Enforceable Invariants
 
 - **INV-001**: no key value is written to a file, sent to a room, printed or reported: a profile holds
-  the name of an environment variable, and the value is read only in the member's process.
+  the name of an environment variable, a base URL that holds a credential is refused, an error never
+  repeats a value from the command line, and the value is read only in the member's process.
 - **INV-002**: every text sent to a provider has passed through `bus::secrets::mask`.
 - **INV-003**: a remote member joins with harness `remote`, never with `host` and never with a
   `session_id`.
@@ -174,7 +213,9 @@ creates a native session in a harness, and the harness calls its own provider; t
 - **INV-006**: only `src/chat/remote/provider.rs` names the `genai` crate.
 - **INV-007**: nothing outside `src/chat/remote` and `src/cli/chat.rs` uses `chat::remote`: hop,
   summary, native compaction, export and import call no provider.
-- **INV-008**: a provider's response body is never printed, reported or sent to the room.
+- **INV-008**: a provider's response body is never printed, reported or sent to the room. Only the
+  answer's text goes to the room, and the report holds only the token counts and the model name the
+  provider gives, cut to the characters of a model id (at most 128).
 
 ## Examples
 
@@ -195,6 +236,12 @@ creates a native session in a harness, and the harness calls its own provider; t
   no call; after the tenth answer the member left and printed `{"status":"done","reason":"max_replies",…}`.
 - **EX-007** (error): `--base-url http://10.0.0.5:8000/v1 --key-env VLLM_KEY` -> exit 2: a key would
   travel unencrypted to another computer.
+- **EX-008** (error): `--base-url "https://gateway.example/v1?api_key=…"` -> exit 2: the base URL
+  holds what looks like a credential; the message does not repeat it.
+- **EX-009** (boundary): `codex-1` writes `@gpt first`, and `@gpt second` while the provider is still
+  answering -> the second call reads `first`, `gpt`'s answer, `second`, in that order.
+- **EX-010** (boundary): the host makes `gpt` an observer, then `codex-1` writes `@gpt …` -> no call;
+  `{"status":"done","reason":"role_changed",…}`, exit 0.
 
 ## Consequences
 
@@ -207,6 +254,11 @@ creates a native session in a harness, and the harness calls its own provider; t
 - genai rewrites a model name that ends in `-zero`, `-none`, `-low`, `-medium`, `-high`, `-xhigh`,
   `-max` or `-minimal` into a reasoning setting, and strips a `name::` prefix. Such model names are
   refused when a profile is added, so `o3-mini-high` cannot be used as it is named.
+- On `openai-chat` without `--output-field`, genai names the output limit from the model's name, so
+  a reasoning model reached through an alias gets `max_tokens` and OpenAI answers 400: the profile
+  names the field then.
+- A room never gives a member name twice, so each run of a remote member takes the next default
+  name (`gpt`, `gpt-2` … `gpt-9`, then `--name`), and the other members must address the new one.
 - genai may break its API even in a patch release (its CHANGELOG for 0.7.2, 0.7.5, 0.7.7). It is
   pinned exactly and upgraded on purpose, in `provider.rs` alone.
 - A remote member has no native session, so it cannot be observed (`target_unbound`), and its
@@ -225,24 +277,43 @@ creates a native session in a harness, and the harness calls its own provider; t
 Run on GitHub Actions (`cargo test --locked --no-fail-fast -p mukade`, Ubuntu; `cargo clippy --locked
 --workspace --all-targets`, Windows):
 
-- `src/chat/remote/profile.rs`: names, protocols, URLs (slash, query, credentials, plain `http`),
-  model names genai would rewrite, windows and limits, and the private atomic file (INV-001).
+- `src/chat/remote/profile.rs`: names, protocols, URLs (slash, query, credentials in the user part,
+  the host or a query parameter, plain `http`, EX-008), this computer's addresses, model names genai
+  would rewrite, windows and limits, the key trimmed or refused, and the private atomic file
+  (INV-001).
 - `src/chat/remote/context.rs`: roles, senders, the user's mark, masking (INV-002), the window, the
-  cut of an oversized message.
+  cut of an oversized message, the question kept when a long message follows it, an answer kept
+  after a later question, the estimate on ids, hashes and Japanese, and a cut that fits.
 - `tests/chat_remote.rs`, against an in-process service and a local mock provider: an answer to an
-  addressed message, with the room as the provider received it, the key only in its header and in
-  no output, and the member marked `remote` (EX-002, INV-001, INV-003); no call for an unaddressed
+  addressed message, with the room as the provider received it, the key only in its header, never
+  in the body, the room or any output, and the member marked `remote` (EX-002, INV-001, INV-003); no call for an unaddressed
   message (EX-003, INV-004); a retry after 429; a refusal with its notice and no provider text
-  anywhere (EX-005, INV-008); the reply limit (EX-006, INV-005); the command lines of `chat remote`
-  and `chat endpoints` (a `--key` flag is refused). The room refuses a credential in a message, so
+  anywhere (EX-005, INV-008); the reply limit (EX-006, INV-005); a question asked during a call
+  (EX-009); a notice left out of the next conversation; three failed batches; an answer that looks
+  like a key, withheld; a member made an observer (EX-010), retired, or in a closed room; the wait
+  `Retry-After` asked for, and the member's own wait without one; the output limit under the field
+  a profile names; a limit spent on reasoning and an answer cut by the limit; an answer sent to the
+  room when its sender left; the room closed during a call (`unsent`, then `room_closed`); several
+  batches read in a row; an answer cut to one room message; numbered names; the failures of a call
+  (no connection, a timeout, broken JSON, HTML, an error object) and what they lead to; Anthropic
+  and the Responses API carrying the limit and the key in its header; the program itself for
+  EX-001, EX-004, EX-007 and EX-008 (`CARGO_BIN_EXE_mukade`, no service); the command
+  lines of `chat remote` and `chat endpoints` (`--key`, `--api-key=…` and `--token` are refused, and
+  no error repeats a key typed in the wrong place). The room refuses a credential in a message, so
   masking (INV-002) is shown on the context in `context.rs`.
-- `src/chat/remote/provider.rs`: what is tried again, what ends the member, the ceiling on
-  `Retry-After`; `src/chat/remote/member.rs`: names, the window check, an answer cut to one message.
+- `src/chat/remote/provider.rs`: what is tried again, what ends the member (a redirect included),
+  the ceiling on `Retry-After`, reasoning before the answer left out alike, a limit spent on
+  reasoning; `src/chat/remote/member.rs`: names, the window check, an answer cut to one message.
 - Run by hand on Linux on 2026-12-08, the debug build against a mock server: `endpoints add` (EX-001
   shape, EX-007), EX-004, an answer and Ctrl-C (`done`, `stopped`, the member left), a 401 (notice,
   exit 4).
 - INV-006 and INV-007 are held by review: `grep -rnE "genai::|use genai" src` finds only
   `provider.rs` (other files name the library in comments only), and `grep -rn "remote::" src`
   finds only `src/chat/remote` and `src/cli/chat.rs`.
+- Run by hand on Linux on 2026-12-08, after the review: a Ctrl-C sent to the whole process group of
+  the terminal, SIGHUP and SIGTERM each made the member leave (`"left":true`) while the service it
+  had started kept running; with `HTTP_PROXY` and `ALL_PROXY` naming a recording server, a keyed
+  profile on `127.0.0.1` sent its one request to the endpoint and none to the proxy.
 - Not verified at the time of this record [U]: a real provider (OpenAI, Anthropic, OpenRouter, a local
-  server), the Windows build linking schannel, and a run behind a corporate proxy.
+  server), the Windows build linking schannel and its Ctrl-Break, console-close, log-off and
+  shutdown handling, and a run behind a corporate proxy.

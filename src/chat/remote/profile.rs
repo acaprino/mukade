@@ -5,7 +5,7 @@
 //! the output limit of one answer. The window and the limit are what the user declares: mukade
 //! never guesses a window and keeps no price.
 
-use crate::bus::ChatError;
+use crate::bus::{ChatError, secrets};
 use crate::chat::security;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -62,6 +62,32 @@ impl Protocol {
     }
 }
 
+/// The name an `openai-chat` request gives its output limit. The provider library picks one from
+/// the model's name (`max_completion_tokens` for names starting with `gpt-5`, `gpt-6`, `o1`, `o3`
+/// or `o4`, `max_tokens` otherwise); a gateway's or Azure's alias of a reasoning model needs it
+/// named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputField {
+    MaxTokens,
+    MaxCompletionTokens,
+}
+
+impl OutputField {
+    pub const ALL: [OutputField; 2] = [OutputField::MaxTokens, OutputField::MaxCompletionTokens];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OutputField::MaxTokens => "max_tokens",
+            OutputField::MaxCompletionTokens => "max_completion_tokens",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.as_str() == text)
+    }
+}
+
 /// One endpoint profile, as `endpoints.json` holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,6 +105,9 @@ pub struct Endpoint {
     pub context_window: u32,
     /// The most output tokens one answer may take; at most half the window.
     pub max_output: u32,
+    /// How an `openai-chat` request names its output limit; `None`: as the library chooses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_field: Option<OutputField>,
 }
 
 fn invalid(message: impl Into<String>) -> ChatError {
@@ -129,11 +158,41 @@ fn local_host(url: &reqwest::Url) -> bool {
     })
 }
 
+/// Whether a checked base URL names this computer. A request to it never goes through a proxy: a
+/// proxy cannot reach this computer's loopback, and a key would cross it in clear over `http`.
+pub fn is_local(base_url: &str) -> bool {
+    reqwest::Url::parse(base_url).is_ok_and(|url| local_host(&url))
+}
+
+/// Query parameters that carry a credential: the key goes in its environment variable instead.
+const CREDENTIAL_PARAMETERS: [&str; 11] = [
+    "key",
+    "api_key",
+    "apikey",
+    "access_token",
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "auth",
+    "sig",
+    "signature",
+];
+
 /// The base URL checked and made to end with `/`, before its query: the protocol's path is joined
-/// to it, and without the slash `…/v1` would lose `v1` or become `…/v1messages`.
+/// to it, and without the slash `…/v1` would lose `v1` or become `…/v1messages`. A URL that holds a
+/// credential is refused without being repeated.
 fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
-    let mut url =
-        reqwest::Url::parse(text.trim()).map_err(|_| invalid(format!("{text} is not a URL")))?;
+    let holds_credential = || {
+        invalid(
+            "the base URL holds what looks like a credential; the key goes in its environment variable (--key-env)",
+        )
+    };
+    if !secrets::find(text).is_empty() {
+        return Err(holds_credential());
+    }
+    let mut url = reqwest::Url::parse(text.trim())
+        .map_err(|_| invalid(format!("{} is not a URL", secrets::mask(text))))?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err(invalid("the base URL must start with https:// or http://"));
     }
@@ -147,6 +206,12 @@ fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
     }
     if url.fragment().is_some() {
         return Err(invalid("the base URL may not have a #fragment"));
+    }
+    if url.query_pairs().any(|(name, _)| {
+        let name = name.to_ascii_lowercase().replace('-', "_");
+        CREDENTIAL_PARAMETERS.contains(&name.as_str())
+    }) {
+        return Err(holds_credential());
     }
     if url.scheme() == "http" && keyed && !local_host(&url) {
         return Err(invalid(
@@ -206,15 +271,30 @@ impl Endpoint {
                 self.context_window / 2
             )));
         }
+        if self.output_field.is_some() && self.protocol != Protocol::OpenaiChat {
+            return Err(invalid(
+                "--output-field is for openai-chat: the other protocols name their limit one way",
+            ));
+        }
         Ok(self)
     }
 
-    /// The key, read now from the variable the profile names. `Ok(None)`: the endpoint takes none.
+    /// The key, read now from the variable the profile names, without the spaces and line breaks
+    /// around it. `Ok(None)`: the endpoint takes none.
     pub fn key(&self, get: impl Fn(&str) -> Option<String>) -> Result<Option<String>, ChatError> {
         let Some(env) = &self.key_env else {
             return Ok(None);
         };
-        match get(env).filter(|value| !value.trim().is_empty()) {
+        match get(env)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+        {
+            Some(value) if value.chars().any(char::is_control) => Err(ChatError::new(
+                "key_unusable",
+                format!(
+                    "environment variable {env} holds a control character inside the key; set it to the key alone"
+                ),
+            )),
             Some(value) => Ok(Some(value)),
             None => Err(ChatError::new(
                 "key_missing",
@@ -250,6 +330,17 @@ impl Endpoints {
     /// could write, or that does not parse, or that holds a profile that does not check, is refused
     /// whole: its base URLs decide where a key is sent.
     pub fn load(data_dir: &Path) -> Result<Self, ChatError> {
+        Self::read(data_dir, true)
+    }
+
+    /// The profiles to change one of: a profile that no longer checks (edited by hand, or written
+    /// by a mukade with other rules) is kept as it is, so that it can be replaced or removed. What
+    /// is written back is never used before [`Endpoints::load`] checks it again.
+    pub fn load_to_change(data_dir: &Path) -> Result<Self, ChatError> {
+        Self::read(data_dir, false)
+    }
+
+    fn read(data_dir: &Path, strict: bool) -> Result<Self, ChatError> {
         let path = Self::path(data_dir);
         match std::fs::symlink_metadata(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
@@ -260,8 +351,13 @@ impl Endpoints {
         // is the user's own and has one link, as the service does for its own files.
         security::protect_file(&path).map_err(|error| unreadable(&path, error))?;
         let bytes = security::read_private(&path).map_err(|error| unreadable(&path, error))?;
-        let parsed: Endpoints = serde_json::from_slice(&bytes)
+        // A file saved by a Windows editor may start with a byte order mark.
+        let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+        let parsed: Endpoints = serde_json::from_slice(text)
             .map_err(|error| unreadable(&path, format!("it is not a profile file ({error})")))?;
+        if !strict {
+            return Ok(parsed);
+        }
         let mut checked = Endpoints::default();
         for (name, endpoint) in parsed.endpoints {
             if !valid_name(&name) {
@@ -318,7 +414,47 @@ mod tests {
             key_env: key_env.map(str::to_string),
             context_window: 32_000,
             max_output: 1024,
+            output_field: None,
         }
+    }
+
+    /// The name of the output limit is chosen only for openai-chat.
+    #[test]
+    fn the_output_field_is_for_openai_chat() {
+        let mut named = endpoint("https://gw.example.com/v1", Some("KEY"));
+        named.output_field = Some(OutputField::MaxCompletionTokens);
+        named.clone().checked().unwrap();
+        named.protocol = Protocol::Anthropic;
+        assert_eq!(named.checked().unwrap_err().code, "invalid_endpoint");
+        assert_eq!(
+            OutputField::parse("max_completion_tokens"),
+            Some(OutputField::MaxCompletionTokens)
+        );
+        assert_eq!(OutputField::parse("max-tokens"), None);
+    }
+
+    /// A profile that no longer checks can still be removed.
+    #[test]
+    fn a_profile_that_no_longer_checks_can_be_taken_out() {
+        let dir = std::env::temp_dir().join(format!("mukade-endpoints-{}", uuid::Uuid::new_v4()));
+        let mut profiles = Endpoints::default();
+        profiles.endpoints.insert(
+            "good".into(),
+            endpoint("https://api.example.com/v1", Some("KEY")),
+        );
+        let mut bad = endpoint("https://api.example.com/v1", Some("KEY"));
+        bad.model = "o3-mini-high".into();
+        profiles.endpoints.insert("bad".into(), bad);
+        profiles.save(&dir).unwrap();
+        assert_eq!(
+            Endpoints::load(&dir).unwrap_err().code,
+            "endpoints_unreadable"
+        );
+        let mut profiles = Endpoints::load_to_change(&dir).unwrap();
+        profiles.endpoints.remove("bad");
+        profiles.save(&dir).unwrap();
+        assert_eq!(Endpoints::load(&dir).unwrap().endpoints.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The protocol's path is joined to the base: it always ends with a slash, before its query.
@@ -358,12 +494,29 @@ mod tests {
             ("ftp://api.example.com/v1", Some("KEY")),
             ("https://api.example.com/v1#x", Some("KEY")),
             ("not a url", Some("KEY")),
+            ("https://api.example.com/v1?api_key=abc123", Some("KEY")),
+            ("https://api.example.com/v1?Api-Key=abc123", None),
+            ("https://api.example.com/v1?key=abc123", None),
+            (
+                "https://api.example.com/v1?x=sk-proj-aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5",
+                None,
+            ),
         ] {
             let error = endpoint(url, key).checked().unwrap_err();
             assert_eq!(error.code, "invalid_endpoint", "{url}");
         }
         // Without a key, a server elsewhere on the network may be plain http.
         endpoint("http://10.0.0.5:8000/v1", None).checked().unwrap();
+        // A credential in the URL is never repeated in the refusal.
+        let error = endpoint(
+            "https://h/v1?x=sk-proj-aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5",
+            None,
+        )
+        .checked()
+        .unwrap_err();
+        assert!(!error.message.contains("sk-proj"), "{}", error.message);
+        assert!(is_local("http://127.0.0.1:8000/v1/") && is_local("http://[::1]:1/"));
+        assert!(is_local("https://localhost/v1/") && !is_local("https://api.example.com/v1/"));
     }
 
     /// A model that genai would send under another name is refused rather than silently changed.
@@ -432,8 +585,10 @@ mod tests {
         assert_eq!(e.key(none).unwrap_err().code, "key_missing");
         let blank = |_: &str| Some("  ".to_string());
         assert_eq!(e.key(blank).unwrap_err().code, "key_missing");
-        let set = |name: &str| (name == "THE_KEY").then(|| "sk-value".to_string());
-        assert_eq!(e.key(set).unwrap().as_deref(), Some("sk-value"));
+        let set = |name: &str| (name == "THE_KEY").then(|| "sk-value\r\n".to_string());
+        assert_eq!(e.key(set).unwrap().as_deref(), Some("sk-value"), "trimmed");
+        let broken = |_: &str| Some("sk-a\nsk-b".to_string());
+        assert_eq!(e.key(broken).unwrap_err().code, "key_unusable");
         let keyless = endpoint("http://127.0.0.1:8000/v1", None)
             .checked()
             .unwrap();

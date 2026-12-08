@@ -13,6 +13,7 @@ use super::provider::{Model, ProviderError, Reply};
 use crate::bus::ChatError;
 use crate::chat::client::ChatClient;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,8 @@ const BUDGET_CHARS: u64 = 1_048_576;
 const MESSAGE_LIMIT: usize = 65_536;
 /// What ends an answer cut to fit one room message.
 const CUT_ANSWER: &str = "\n\n[mukade cut this answer: it was longer than a room message]";
+/// What ends an answer the provider stopped at the output limit.
+const AT_LIMIT: &str = "\n\n[the model stopped at its output limit: this answer may be incomplete]";
 /// History kept in memory, in characters per token of the window: the context never uses more.
 const KEPT_PER_TOKEN: usize = 4;
 /// The fewest tokens the conversation must have left in the window.
@@ -73,6 +76,10 @@ pub enum Outcome {
     ProviderFailure(String),
     /// The user stopped it.
     Stopped,
+    /// The host retired it, or it is no longer in the room.
+    Retired,
+    /// The host gave it a role that cannot send (worker, observer).
+    RoleChanged,
 }
 
 impl Outcome {
@@ -83,7 +90,31 @@ impl Outcome {
             Outcome::RoomClosed => "room_closed",
             Outcome::ProviderFailure(_) => "provider_failure",
             Outcome::Stopped => "stopped",
+            Outcome::Retired => "retired",
+            Outcome::RoleChanged => "role_changed",
         }
+    }
+
+    /// The end a refusal of the room means, when it means one: the room closed or deleted, the
+    /// member retired, a role that cannot send.
+    pub fn of_refusal(error: &ChatError) -> Option<Self> {
+        match error.code.as_str() {
+            "room_closed" | "resource_deleted" | "room_not_found" => Some(Outcome::RoomClosed),
+            "stale_member" | "member_not_found" => Some(Outcome::Retired),
+            "role_refused" => Some(Outcome::RoleChanged),
+            _ => None,
+        }
+    }
+}
+
+/// A room call's result, or the end its refusal means.
+fn ended<T>(result: Result<T, ChatError>) -> Result<Result<T, Outcome>, ChatError> {
+    match result {
+        Ok(value) => Ok(Ok(value)),
+        Err(error) => match Outcome::of_refusal(&error) {
+            Some(outcome) => Ok(Err(outcome)),
+            None => Err(error),
+        },
     }
 }
 
@@ -98,6 +129,9 @@ pub struct Member<'c> {
     name: String,
     role: String,
     history: Vec<Said>,
+    /// The events this member posted (answers and notices): its answers are already in
+    /// `history`, after what they answered, and its notices are not part of the conversation.
+    posted: HashSet<u64>,
     replies: u32,
     failed_in_row: u32,
     left: bool,
@@ -153,8 +187,20 @@ pub fn check_window(
             ),
         ));
     }
-    let system = context::system_text(&settings.endpoint, &settings.room, &settings.role, model);
-    let left = context::history_budget(&system, endpoint.context_window, settings.max_tokens);
+    // The longest name the member may get and the longer role's rules: the real system text is
+    // never larger than the one checked.
+    let name = names(settings)
+        .into_iter()
+        .max_by_key(String::len)
+        .unwrap_or_default();
+    let left = ["peer", "lead"]
+        .into_iter()
+        .map(|role| {
+            let system = context::system_text(&name, &settings.room, role, model);
+            context::history_budget(&system, endpoint.context_window, settings.max_tokens)
+        })
+        .min()
+        .unwrap_or(0);
     if left < MIN_HISTORY {
         return Err(ChatError::new(
             "invalid_arguments",
@@ -212,6 +258,7 @@ impl<'c> Member<'c> {
                         role: settings.role.clone(),
                         settings,
                         history: Vec::new(),
+                        posted: HashSet::new(),
                         replies: 0,
                         failed_in_row: 0,
                         left: false,
@@ -221,7 +268,19 @@ impl<'c> Member<'c> {
                 Err(error) => return Err(error),
             }
         }
-        Err(last.unwrap_or_else(|| ChatError::new("member_name_taken", "no name was free")))
+        // A room never gives a name twice, so each run takes the next one.
+        Err(match (&settings.name, last) {
+            (None, Some(_)) => ChatError::new(
+                "member_name_taken",
+                format!(
+                    "this room already used the names {0} and {0}-2 … {0}-9; choose another with --name",
+                    settings.endpoint
+                ),
+            ),
+            (_, last) => {
+                last.unwrap_or_else(|| ChatError::new("member_name_taken", "no name was free"))
+            }
+        })
     }
 
     pub fn name(&self) -> &str {
@@ -246,7 +305,8 @@ impl<'c> Member<'c> {
     }
 
     /// Answer what is addressed to the member until a bound is reached, reporting each answer on
-    /// `out`. A failure of the room itself is returned as an error.
+    /// `out`. The room closed, the member retired or given a role that cannot send are ends; any
+    /// other failure of the room is returned as an error.
     pub async fn serve(&mut self, out: &mut impl Write) -> Result<Outcome, ChatError> {
         let mut deadline = Instant::now() + self.settings.listen;
         loop {
@@ -266,14 +326,21 @@ impl<'c> Member<'c> {
                            "addressed_only": true, "timeout_seconds": slice,
                            "budget_chars": BUDGET_CHARS}),
                 )
-                .await?;
+                .await;
+            let staged = match ended(staged)? {
+                Ok(staged) => staged,
+                Err(outcome) => return Ok(outcome),
+            };
             if !staged["batch_id"].is_string() {
                 if staged["status"].as_str() == Some("room_closed") {
                     return Ok(Outcome::RoomClosed);
                 }
                 continue;
             }
-            let items = self.take_whole(staged).await?;
+            let items = match ended(self.take_whole(staged).await)? {
+                Ok(items) => items,
+                Err(outcome) => return Ok(outcome),
+            };
             let Some(addressed) = self.keep(&items) else {
                 continue;
             };
@@ -329,6 +396,9 @@ impl<'c> Member<'c> {
             let Some(said) = Said::from_event(item, &self.member_id) else {
                 continue;
             };
+            if said.mine && self.posted.contains(&said.event_id) {
+                continue;
+            }
             if said.to_me {
                 addressed.events.push(said.event_id.to_string());
                 if let Some(sender) = item["actor"]["name"].as_str()
@@ -339,12 +409,19 @@ impl<'c> Member<'c> {
             }
             self.history.push(said);
         }
-        // What can no longer fit in the window is not kept.
+        // What can no longer fit in the window is not kept, the oldest first; the question this
+        // batch asks never goes.
         let limit = (self.window as usize).saturating_mul(KEPT_PER_TOKEN);
-        let mut total: usize = self.history.iter().map(|s| s.text.len()).sum();
+        let question = self
+            .history
+            .iter()
+            .rposition(|said| said.to_me)
+            .filter(|_| !addressed.events.is_empty())
+            .unwrap_or(self.history.len().saturating_sub(1));
+        let mut total: usize = self.history.iter().map(|s| s.text.chars().count()).sum();
         let mut drop = 0;
-        while total > limit && drop + 1 < self.history.len() {
-            total -= self.history[drop].text.len();
+        while total > limit && drop < question {
+            total -= self.history[drop].text.chars().count();
             drop += 1;
         }
         self.history.drain(..drop);
@@ -374,6 +451,10 @@ impl<'c> Member<'c> {
         addressed: Addressed,
         out: &mut impl Write,
     ) -> Result<Option<Outcome>, ChatError> {
+        // A role that cannot send is no reason to spend: the host may have changed it meanwhile.
+        if !matches!(self.role.as_str(), "peer" | "lead") {
+            return Ok(Some(Outcome::RoleChanged));
+        }
         let system = context::system_text(
             &self.name,
             &self.settings.room,
@@ -385,22 +466,34 @@ impl<'c> Member<'c> {
                              "last_event": context.last_event.map(|n| n.to_string()),
                              "events": context.events,
                              "estimated_tokens": context.estimated_tokens});
+        if context.turns.is_empty() {
+            // Nothing to ask: the window holds no message. Never a call without a question.
+            write_line(
+                out,
+                &json!({"status": "skipped", "answered": addressed.events, "context": covered,
+                        "reason": "empty_context"}),
+            );
+            return Ok(None);
+        }
         let (result, attempts) = self.ask(&context).await;
         let reply = match result {
             Ok(reply) => reply,
             Err(error) => {
                 self.failed_in_row += 1;
-                self.notice(
-                    &addressed.senders,
-                    &format!("{} could not answer: {error}", self.name),
-                )
-                .await?;
-                write_line(
-                    out,
-                    &json!({"status": "failed", "answered": addressed.events, "context": covered,
-                            "reason": error.kind(), "error": error.to_string(),
-                            "attempts": attempts}),
-                );
+                let mut line = json!({"status": "failed", "answered": addressed.events,
+                                      "context": covered, "reason": error.kind(),
+                                      "error": error.to_string(), "attempts": attempts});
+                if let Some(usage) = error.usage() {
+                    // The provider answered, and billed it: it counts against --max-replies.
+                    self.replies += 1;
+                    line["usage"] = json!(usage);
+                    line["replies"] = json!(self.replies);
+                }
+                write_line(out, &line);
+                let notice = format!("{} could not answer: {error}", self.name);
+                if let Err(outcome) = ended(self.notice(&addressed.senders, &notice).await)? {
+                    return Ok(Some(outcome));
+                }
                 if error.refusal() {
                     return Ok(Some(Outcome::ProviderFailure(error.to_string())));
                 }
@@ -409,12 +502,19 @@ impl<'c> Member<'c> {
                         "{FAILED_BATCHES} batches in a row could not be answered; the last: {error}"
                     ))));
                 }
-                return Ok(None);
+                return Ok(
+                    (self.replies >= self.settings.max_replies).then_some(Outcome::MaxReplies)
+                );
             }
         };
         self.failed_in_row = 0;
         self.replies += 1;
-        let text = room_text(&reply.text);
+        // An answer cut by the output limit says so to the room, not only to the report.
+        let text = if reply.truncated {
+            room_text(&format!("{}{AT_LIMIT}", reply.text.trim_end()))
+        } else {
+            room_text(&reply.text)
+        };
         let mut line = json!({"status": "replied", "answered": addressed.events,
                               "to": addressed.senders, "context": covered,
                               "usage": reply.usage, "truncated": reply.truncated,
@@ -422,35 +522,59 @@ impl<'c> Member<'c> {
         if let Some(model) = &reply.provider_model {
             line["provider_model"] = json!(context::masked(model));
         }
-        // A server that cuts the context silently (Ollama does) counts far fewer tokens.
+        // A server that cuts the context silently (Ollama does) counts far fewer tokens than the
+        // estimate, which is an upper bound: under a third is more than the estimate's own excess.
         if let Some(prompt) = reply.usage.prompt_tokens
-            && prompt.saturating_mul(2) < context.estimated_tokens
+            && prompt.saturating_mul(3) < context.estimated_tokens
         {
             line["warning"] = json!(format!(
                 "the provider counted {prompt} prompt tokens for about {} sent: it may have cut the context; check the server's context length",
                 context.estimated_tokens
             ));
         }
-        match self.send(&text, &addressed.senders).await {
+        let sent = self.send(&text, &addressed.senders).await;
+        let mut end = None;
+        match sent {
             Ok(sent) => {
                 line["event_id"] = sent["event_id"].clone();
+                if let Some(id) = sent["event_id"].as_str().and_then(|id| id.parse().ok()) {
+                    // The answer follows what it answered, wherever the room put it.
+                    self.posted.insert(id);
+                    self.history.push(Said {
+                        event_id: id,
+                        mine: true,
+                        to_me: false,
+                        text: context::masked(&text),
+                    });
+                }
             }
             Err(error) if error.code == "secret_refused" => {
                 // The model wrote something that looks like a credential: it is not posted.
                 line["status"] = json!("withheld");
                 line["error"] = json!(error.message);
-                self.notice(
-                    &addressed.senders,
-                    &format!(
-                        "{}'s answer was not posted: {}; it looked like a credential",
-                        self.name, error.message
-                    ),
-                )
-                .await?;
+                let notice = format!(
+                    "{}'s answer was not posted: {}; it looked like a credential",
+                    self.name, error.message
+                );
+                if let Err(outcome) = ended(self.notice(&addressed.senders, &notice).await)? {
+                    end = Some(outcome);
+                }
             }
-            Err(error) => return Err(error),
+            Err(error) => {
+                // What was spent is reported even when the answer could not be posted.
+                line["status"] = json!("unsent");
+                line["error"] = json!(error.code);
+                write_line(out, &line);
+                return match Outcome::of_refusal(&error) {
+                    Some(outcome) => Ok(Some(outcome)),
+                    None => Err(error),
+                };
+            }
         }
         write_line(out, &line);
+        if end.is_some() {
+            return Ok(end);
+        }
         Ok((self.replies >= self.settings.max_replies).then_some(Outcome::MaxReplies))
     }
 
@@ -469,17 +593,23 @@ impl<'c> Member<'c> {
         }
     }
 
-    /// A short notice to the senders; it is not an answer and does not count as one.
-    async fn notice(&self, to: &[String], text: &str) -> Result<(), ChatError> {
-        self.send(&context::masked(text), to).await.map(|_| ())
+    /// A short notice to the senders; it is not an answer, does not count as one, and is not part
+    /// of the conversation the model reads.
+    async fn notice(&mut self, to: &[String], text: &str) -> Result<(), ChatError> {
+        let sent = self.send(&context::masked(text), to).await?;
+        if let Some(id) = sent["event_id"].as_str().and_then(|id| id.parse().ok()) {
+            self.posted.insert(id);
+        }
+        Ok(())
     }
 
-    /// Leave the room, once. A room that is closed or a member already retired is not a failure.
-    pub async fn leave(&mut self) {
+    /// Leave the room, once. A room that is closed or a member already retired is out already: not
+    /// a failure. Any other refusal is returned: the member may still be listed in the room.
+    pub async fn leave(&mut self) -> Result<(), ChatError> {
         if std::mem::replace(&mut self.left, true) {
-            return;
+            return Ok(());
         }
-        let _ = self
+        let left = self
             .client
             .call(
                 "leave",
@@ -487,6 +617,16 @@ impl<'c> Member<'c> {
                        "member_handle": self.member_handle}),
             )
             .await;
+        match left {
+            Err(error) if Outcome::of_refusal(&error).is_none() => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// The final line of the report when the room failed: what was spent is still counted.
+    pub fn failed_line(&self, error: &ChatError) -> Value {
+        json!({"status": "done", "reason": "error", "replies": self.replies, "member": self.name,
+               "error": error.code})
     }
 
     /// The final line of the report.
@@ -543,6 +683,7 @@ mod tests {
             key_env: None,
             context_window: 1_024,
             max_output: 512,
+            output_field: None,
         };
         let mut s = settings("gpt", None);
         s.max_tokens = 512;

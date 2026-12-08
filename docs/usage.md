@@ -1000,7 +1000,7 @@ Copy the executables to a folder that is none of these (for example `C:\tools\mu
 
 | command | what it does |
 |---|---|
-| `mukade chat start [--port <n>]` | start the background service; prints its endpoint as JSON |
+| `mukade chat start [--port <n>]` | start the background service; prints its endpoint as JSON. A command that needs the service starts it the same way. It is detached from the terminal (its own process group on Linux and macOS, no console on Windows): a Ctrl-C there, or closing it, does not stop it |
 | `mukade chat status` | `running`, `stopped` or `unreachable`; writes no file |
 | `mukade chat stop` | stop it; rooms and messages stay |
 | `mukade chat tools` | every operation with its argument schema |
@@ -1183,11 +1183,12 @@ mukade chat endpoints add local --protocol openai-chat --base-url http://127.0.0
 | option of `add` | rule |
 |---|---|
 | `--protocol` | `openai-chat` (Chat Completions: OpenAI and any OpenAI-compatible server, Ollama's `/v1/` included), `openai-responses` (the Responses API) or `anthropic` (Messages). Never guessed from the model's name |
-| `--base-url` | the address the protocol's path is joined to, e.g. `https://api.openai.com/v1`; a `/` is added at its end. A user or a password in it is refused. With a key, plain `http` is accepted only to this computer (`localhost`, `127.0.0.1`, `::1`). An `anthropic` base takes no `?query` |
+| `--base-url` | the address the protocol's path is joined to, e.g. `https://api.openai.com/v1`; a `/` is added at its end. A credential in it is refused, and not repeated in the error: a user or a password, a key in a known format, or a query parameter such as `key`, `api_key`, `token` or `sig`. With a key, plain `http` is accepted only to this computer (`localhost`, `127.0.0.1`, `::1`). An `anthropic` base takes no `?query` |
 | `--model` | the provider's id for the model. A name ending in `-zero`, `-none`, `-low`, `-medium`, `-high`, `-xhigh`, `-max` or `-minimal`, or holding `::`, is refused: the provider library would send it under another name (`o3-mini-high` would go out as `o3-mini` with a reasoning setting) |
-| `--key-env` | the name of the variable that holds the key; leave it out for a server that takes none. `anthropic` needs one. `--key` does not exist |
+| `--key-env` | the name of the variable that holds the key; leave it out for a server that takes none. `anthropic` needs one. `--key`, `--api-key` and `--token` are refused; no error repeats a value typed on the command line |
 | `--context-window` | the model's window in tokens, as its provider documents it: mukade never guesses one |
-| `--max-output` | the most output tokens of one answer: 1024 by default, at most half the window |
+| `--max-output` | the most output tokens of one answer: 1024 by default, at most half the window. A reasoning model spends part of it before it writes: give it several thousand |
+| `--output-field` | `openai-chat` only: the name the request gives the output limit, `max_tokens` or `max_completion_tokens`. Left out, the provider library picks `max_completion_tokens` for a model named `gpt-5…`, `gpt-6…`, `o1…`, `o3…` or `o4…` and `max_tokens` otherwise; a gateway's or Azure's alias of a reasoning model (`gpt5-prod`) needs `max_completion_tokens`, or OpenAI answers 400 |
 
 Then put the model in a room, from a terminal where its variable is set:
 
@@ -1199,7 +1200,7 @@ mukade chat remote claude --room design --name critic --role lead --max-replies 
 | option | what it does |
 |---|---|
 | `--room <name>` | the room to join; opened when there is none. The service is started when it is not running |
-| `--name <name>` | its name in the room; by default the profile's, or the same with `-2` … `-9` when the room used it already |
+| `--name <name>` | its name in the room; by default the profile's, or the same with `-2` … `-9` when the room used it already. A room never gives a name twice, so a member started again has a new name: address the one its `joined` line shows. After `-9`, choose one with `--name` |
 | `--role <role>` | `peer` (default) or `lead`: a remote member answers with messages, so it is never a worker or an observer |
 | `--max-replies <n>` | the answers it gives before it leaves (10 by default) |
 | `--max-tokens <n>` | the output limit of one answer (the profile's `--max-output` by default, at most half the window) |
@@ -1213,27 +1214,48 @@ What it does:
    no reason to call the model: it is read with the next addressed one.
 3. It sends the model the room as one conversation: its own earlier messages as its turns, the
    others' as the user's, each headed with the sender, `(the user)` for the host, `to you` when
-   addressed to it. The newest messages are kept within the declared window, less the output limit
-   and a margin; the oldest are left out. Every text is masked (`[masked: …]`) where it looks like a
-   credential, and loses its control characters.
+   addressed to it. It fits the declared window, less the output limit and a margin, counted on an
+   estimate meant to be more than any provider counts (a third of the characters of ASCII text, one
+   token for each character outside it, two thirds for a long word mixing letters and digits: an
+   id, a hash, base64). The newest
+   message addressed to it is always there (its start cut if it alone is too long), then what came
+   after it, then what came before it, newest first; the oldest are left out. Its own answer comes
+   right after what it answered, even when another question arrived during the call; its notices
+   are not part of it. Every text is masked (`[masked: …]`) where it looks like a credential, and
+   loses its control characters. Reasoning the model writes before its answer
+   (`<think>…</think>`) is left out, whatever the protocol.
 4. It answers the senders with one message, and prints one JSON line on standard output: the event
    it sent, the events it answered, the range of events the model read with the estimate of their
    tokens, and the usage the provider reported (prompt, completion, cached and reasoning tokens).
-   mukade computes no cost. A `warning` says when the provider counted fewer than half the estimated
-   tokens: the server may have cut the context (Ollama does it silently: raise its context length).
+   mukade computes no cost. A `warning` says when the provider counted fewer than a third of the
+   estimated tokens: the server may have cut the context (Ollama does it silently: raise its context
+   length). An answer the provider stopped at the output limit (`"truncated":true`) reaches the room
+   with `[the model stopped at its output limit: this answer may be incomplete]` at its end.
+   An answer that looks like a credential is not posted (`"status":"withheld"`): the senders get a
+   notice. One the room refused otherwise is still reported (`"status":"unsent"`).
 5. A 408, 409, 429, 5xx, a timeout or a lost connection is tried again up to three times in all,
    after the `Retry-After` the provider asked for (at most 30 s), else after 2 s and 4 s. When a
    batch cannot be answered, the senders read `<name> could not answer: <reason>`, with the HTTP
-   status and never the provider's text. Any other 4xx, or three batches in a row that failed, end
-   it (exit 4, `provider_failure`).
-6. It leaves the room at `--max-replies`, after `--listen`, when the room is closed, or on Ctrl-C;
-   the last line is `{"status":"done","reason":…}`.
+   status and never the provider's text. Any other 4xx, a redirect (never followed), or three
+   batches in a row that failed, end it (exit 4, `provider_failure`). A call the provider answered
+   with no text was paid for: its line has the `usage`, and it counts against `--max-replies`. When
+   the model spent the whole output limit before writing (`"reason":"output_limit"`), the senders
+   read that `--max-tokens` must be raised.
+6. It leaves the room at `--max-replies`, after `--listen`, on Ctrl-C, SIGTERM or SIGHUP (on Windows
+   also Ctrl-Break, closing the console, logging off and shutting down). It listens for these from
+   its start: one that comes while it joins makes it leave as soon as it has joined, and a second
+   one does not wait for the leave. The last line is `{"status":"done","reason":…,"left":…}`:
+   `max_replies`, `listen`, `stopped`, `room_closed`, `retired` (the host retired it) or
+   `role_changed` (the host made it a worker or an observer: it checks before every call and
+   spends nothing then) exit 0; `provider_failure` exits 4; `error`, when the room itself failed,
+   exits with that error's code. `"left":false` says it could not leave (the service was stopped
+   first): it stays listed in `members` until the host retires it or the room is closed.
 
 | limit | detail |
 |---|---|
 | what leaves the machine | the room's text, masked, goes to the provider of every remote member in it: everyone in the room should know. The room's members see the `remote` harness in `members` |
 | one call per answer | no streaming, no tools, no response format, no temperature, no reasoning setting |
-| proxy | `HTTPS_PROXY` and `NO_PROXY` are honoured; the Windows system proxy is not read |
+| proxy | `HTTPS_PROXY` and `NO_PROXY` are honoured for a remote host. An endpoint on this computer is reached directly, never through a proxy, so a key sent over plain `http` stays on the machine. The Windows system proxy is not read |
 | desktop | the desktop app does not start remote members yet; it shows one in the room like any member |
 | verified | an in-process service with a mock provider in the test suite, and the command run on Linux against a mock server. A real provider, the Windows build and a corporate proxy are not yet tried **[U]** |
 
@@ -2109,7 +2131,7 @@ Every `hop` and `write` remembers what it wrote, under the session it came from,
 |---|---|
 | 0 | done |
 | 1 | a command-line mistake (unknown option, a flag without its value, an unexpected argument, an option the command does not take, a bad value), or another error outside the codes below (a document that cannot be read or parsed, a `MUKADE_DATA_DIR` that is not absolute) |
-| 2 | refused with a reason; nothing was written: the session is not there, the store is not configured, the ID is ambiguous, the source changed (`--expect-sha256`), or the request is not supported (a resume prompt starting with `-`, `--compaction portable` on a source that never compacted, `--all-branches` on a harness other than Codex, …) |
+| 2 | refused with a reason; nothing was written: the session is not there, the store is not configured, the ID is ambiguous, the source changed (`--expect-sha256`), the request is not supported (a resume prompt starting with `-`, `--compaction portable` on a source that never compacted, `--all-branches` on a harness other than Codex, …), or an endpoint profile refuses what was asked (a rule of `chat endpoints add`, a remote member's `--max-tokens` above half the profile's window) |
 | 4 | failed and nothing changed: the plan would be refused by a provider, the source's model could not write the summary, the write failed before starting the destination import, or a [remote member](#remote-members)'s provider refused it (`provider_failure`) |
 | 5 | recovery is needed: the source could not be read, an external import has an uncertain outcome, the session was written but the resume failed, or `--children` wrote the session but not all its subagent sessions. A failed resume or child still prints its receipt and saves `--manifest`; an uncertain import names its destination ID |
 
@@ -2178,10 +2200,11 @@ was interrupted; 5 (`ask`) failed and left a session in the harness's store, the
 | `host_member` | `set-role` or `retire` named a member the host created |
 | `stale_member` | the member left the room, or a `rejoin` gave it a new handle (a `join` never replaces a handle: it makes a new member). `mukade chat rejoin --room-id <id> --member-id <member_id>` gives a new handle; add `--session-id <id>` to keep the member's session binding, which a rejoin otherwise clears. For a launched instance, launch it again instead: its hooks do not learn a handle given by hand |
 | `key_missing: environment variable … is not set` (exit 2) | `mukade chat remote` reads the key from the variable the profile names, in its own terminal: set it there (`set`, `$env:`, `export`) and start it again. `mukade chat endpoints` shows `key_set` |
-| `invalid_endpoint` | the profile was refused before anything was written: the message says which rule (a key over plain `http` to another computer, a user in the URL, a model name the library would rename, a window or limit out of range) |
-| `endpoints_unreadable` | `endpoints.json` was edited by hand and no longer reads, or holds a profile that does not check: fix or delete the profile the message names |
-| A remote member answers nothing | a message must address it (`@gpt …`); one to the whole room is not answered. It also left once it gave `--max-replies` answers, or after `--listen` with nothing for it: see its last JSON line |
-| `<name> could not answer: the provider answered HTTP 401` (exit 4) | the key is wrong or lacks access to the model; 404 is often a wrong `--base-url` or model id, 400 a model that refuses the request. The provider's own text is never shown: try the key with the provider's console |
+| `invalid_endpoint` | the profile was refused before anything was written: the message says which rule (a key over plain `http` to another computer, a credential in the URL, a model name the library would rename, a window or limit out of range, `--output-field` on a protocol other than `openai-chat`) |
+| `endpoints_unreadable` | `endpoints.json` was edited by hand and no longer reads, or holds a profile that does not check (perhaps written by another version of mukade): `mukade chat endpoints add <name> … --replace` writes it again and `mukade chat endpoints remove <name>` takes it out; the list and `chat remote` refuse the file until then |
+| `member_name_taken` from `chat remote` | the room already used the profile's name and `-2` … `-9`: a room never gives a name twice. Choose another with `--name` |
+| A remote member answers nothing | a message must address it (`@gpt …`); one to the whole room is not answered. Started again, it has a new name (`gpt-2` …): address the one its `joined` line shows. It also left once it gave `--max-replies` answers, or after `--listen` with nothing for it: see its last JSON line |
+| `<name> could not answer: the provider answered HTTP 401` (exit 4) | the key is wrong or lacks access to the model; 404 is often a wrong `--base-url` or model id. A 400 is a request the model refuses: a context larger than its real window (declare the window it really has), or a reasoning model reached through an alias that needs `--output-field max_completion_tokens`. The provider's own text is never shown: try the key with the provider's console |
 | The `replied` line has a `warning` about the context | the server counted far fewer prompt tokens than were sent: it cut the room's history. Raise the server's context length (Ollama's `num_ctx`), or declare the window it really has |
 | An instance does not see a message | only a message addressed to a listening instance wakes it; one written to the whole room comes at its next prompt. It is not listening when it was launched without `--listen`, when the `--listen` time after its last turn ran out, or after `--max-wakes` restarts (10 by default). An instance added with `connect` sees messages only when its model calls `chat_read` or `chat_wait` |
 

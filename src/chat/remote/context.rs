@@ -7,7 +7,6 @@
 //! same history always gives the same context.
 
 use crate::bus::secrets;
-use crate::native_compaction::estimate_tokens;
 use serde_json::Value;
 
 /// Tokens counted for each message's framing on top of its text.
@@ -108,7 +107,7 @@ pub struct Context {
     pub last_event: Option<u64>,
     /// How many events the turns hold.
     pub events: usize,
-    /// The conservative estimate (characters ÷ 3) of what the system text and the turns take.
+    /// The estimate ([`estimate`]) of what the system text and the turns take.
     pub estimated_tokens: u64,
 }
 
@@ -135,16 +134,73 @@ pub fn system_text(name: &str, room: &str, role: &str, model: &str) -> String {
     )
 }
 
-/// The last `keep` characters of `text`, headed by [`CUT_MARK`].
-fn cut_start(text: &str, keep: usize) -> String {
-    let total = text.chars().count();
-    let tail: String = text.chars().skip(total.saturating_sub(keep)).collect();
-    format!("{CUT_MARK}{tail}")
+/// The fewest characters a word that mixes letters and digits has before it counts as an id, a
+/// hash or base64.
+const MIXED_WORD: usize = 12;
+
+/// An upper bound on the tokens `text` takes for the tokenizers in use in 2026 (OpenAI's o200k,
+/// Anthropic's, Llama's and Qwen's): ASCII text at a third of its characters, every character
+/// outside ASCII as one token (Japanese is about 0.6 a character), and a word of at least
+/// [`MIXED_WORD`] letters and digits mixed (a UUID, a commit hash, base64: up to 0.66 a character)
+/// at two thirds of its characters. Characters ÷ 3 alone undercounts those by up to two times, and
+/// the context would overflow the window the profile declares.
+pub fn estimate(text: &str) -> u64 {
+    let mut thirds = 0u64;
+    let mut tokens = 0u64;
+    for word in text.split_inclusive(char::is_whitespace) {
+        let (mut ascii, mut alphanumeric, mut digits, mut letters) = (0u64, 0usize, false, false);
+        for c in word.chars() {
+            if c.is_ascii() {
+                ascii += 1;
+                if c.is_ascii_alphanumeric() {
+                    alphanumeric += 1;
+                    digits |= c.is_ascii_digit();
+                    letters |= c.is_ascii_alphabetic();
+                }
+            } else {
+                tokens += 1;
+            }
+        }
+        if alphanumeric >= MIXED_WORD && digits && letters {
+            tokens += (ascii * 2).div_ceil(3);
+        } else {
+            thirds += ascii;
+        }
+    }
+    tokens + thirds.div_ceil(3)
+}
+
+/// The end of `text` that fits `tokens` once headed by [`CUT_MARK`]; empty when nothing does.
+fn cut_start(text: &str, tokens: u64) -> String {
+    let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+    let fits = |kept: usize| {
+        let tail = &text[starts
+            .get(starts.len() - kept)
+            .copied()
+            .unwrap_or(text.len())..];
+        estimate(CUT_MARK) + estimate(tail) <= tokens
+    };
+    // The estimate only grows as characters are added in front, so the longest end that fits is
+    // found by halving.
+    let (mut low, mut high) = (0usize, starts.len());
+    while low < high {
+        let mid = (low + high).div_ceil(2);
+        if fits(mid) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    let from = starts
+        .get(starts.len() - low)
+        .copied()
+        .unwrap_or(text.len());
+    format!("{CUT_MARK}{}", &text[from..])
 }
 
 /// The tokens the system text takes in a call.
 fn system_cost(system: &str) -> u64 {
-    estimate_tokens(system, None) + TURN_OVERHEAD
+    estimate(system) + TURN_OVERHEAD
 }
 
 /// The tokens left for the conversation in `window` once `max_tokens` of output, a margin (a
@@ -158,48 +214,78 @@ pub fn history_budget(system: &str, window: u32, max_tokens: u32) -> u64 {
         .saturating_sub(system_cost(system))
 }
 
-/// The context for one answer: the newest events of `history` that fit in
-/// [`history_budget`]. The oldest are left out; when even the newest does not fit, its start is
-/// cut. A conversation starts and ends with the user's turn.
-pub fn build(system: String, history: &[Said], window: u32, max_tokens: u32) -> Context {
-    let system_cost = system_cost(&system);
-    let budget = history_budget(&system, window, max_tokens);
+/// The tokens one turn of `text` takes.
+fn cost(text: &str) -> u64 {
+    estimate(text) + TURN_OVERHEAD
+}
 
-    let mut kept: Vec<(&Said, String)> = Vec::new();
-    let mut used = 0u64;
-    for said in history.iter().rev() {
-        let cost = estimate_tokens(&said.text, None) + TURN_OVERHEAD;
-        if used + cost <= budget {
-            used += cost;
-            kept.push((said, said.text.clone()));
-            continue;
-        }
-        if kept.is_empty() && budget > TURN_OVERHEAD + 16 {
-            // Characters ÷ 3 is the estimate, so this many characters fit what is left.
-            let keep = ((budget - TURN_OVERHEAD) * 3) as usize - CUT_MARK.chars().count();
-            let text = cut_start(&said.text, keep);
-            used += estimate_tokens(&text, None) + TURN_OVERHEAD;
-            kept.push((said, text));
-        }
-        break;
+/// The fewest tokens a message is cut to: below that it is left out.
+const MIN_CUT: u64 = 64;
+
+/// `text`, or its end cut to `left` tokens when it does not fit and `left` is worth it.
+fn fitted(text: &str, left: u64, floor: u64) -> Option<String> {
+    if cost(text) <= left {
+        return Some(text.to_string());
     }
-    kept.reverse();
-    // A conversation opens with the user's turn: the member's own answers that lost the message
-    // they answered are left out with it.
-    while kept.first().is_some_and(|(said, _)| said.mine) {
-        let (_, text) = kept.remove(0);
-        used = used.saturating_sub(estimate_tokens(&text, None) + TURN_OVERHEAD);
+    if left <= TURN_OVERHEAD + floor {
+        return None;
     }
-    // The model answers the last turn: one of its own would leave it nothing to answer.
-    while kept.last().is_some_and(|(said, _)| said.mine) {
-        if let Some((_, text)) = kept.pop() {
-            used = used.saturating_sub(estimate_tokens(&text, None) + TURN_OVERHEAD);
+    Some(cut_start(text, left - TURN_OVERHEAD))
+}
+
+/// The context for one answer, within [`history_budget`]. `history` is in the order the member
+/// read it, its own answers right after what they answered.
+///
+/// The newest message addressed to the member (the question) is always there, its start cut if it
+/// alone does not fit. What came after it is kept next, newest first, each cut to what is left or
+/// left out; then what came before it, newest first, until one does not fit. The conversation
+/// starts and ends with the user's turn: the member's own answers at either end are left out.
+pub fn build(system: String, history: &[Said], window: u32, max_tokens: u32) -> Context {
+    let system_cost = cost(&system);
+    let budget = history_budget(&system, window, max_tokens);
+    // The question: the newest message addressed to the member, else the newest from another.
+    let anchor = history
+        .iter()
+        .rposition(|said| said.to_me)
+        .or_else(|| history.iter().rposition(|said| !said.mine));
+
+    let mut kept: Vec<(usize, String)> = Vec::new();
+    let mut left = budget;
+    if let Some(at) = anchor {
+        if let Some(text) = fitted(&history[at].text, left, 16) {
+            left = left.saturating_sub(cost(&text));
+            kept.push((at, text));
         }
+        // What came after the question, newest first: cut rather than lose the question.
+        for at in (at + 1..history.len()).rev() {
+            if let Some(text) = fitted(&history[at].text, left, MIN_CUT) {
+                left = left.saturating_sub(cost(&text));
+                kept.push((at, text));
+            }
+        }
+        // What came before it, newest first, whole, until one does not fit.
+        for at in (0..at).rev() {
+            let text = &history[at].text;
+            if cost(text) > left {
+                break;
+            }
+            left -= cost(text);
+            kept.push((at, text.clone()));
+        }
+    }
+    kept.sort_by_key(|(at, _)| *at);
+    // A conversation opens with the user's turn, and the model answers the last turn: the member's
+    // own answers at either end are left out.
+    while kept.first().is_some_and(|(at, _)| history[*at].mine) {
+        kept.remove(0);
+    }
+    while kept.last().is_some_and(|(at, _)| history[*at].mine) {
+        kept.pop();
     }
 
     let mut turns: Vec<Turn> = Vec::new();
-    for (said, text) in &kept {
-        let role = if said.mine {
+    for (at, text) in &kept {
+        let role = if history[*at].mine {
             TurnRole::Assistant
         } else {
             TurnRole::User
@@ -215,13 +301,14 @@ pub fn build(system: String, history: &[Said], window: u32, max_tokens: u32) -> 
             }),
         }
     }
+    let ids = || kept.iter().map(|(at, _)| history[*at].event_id);
     Context {
         system,
         turns,
-        first_event: kept.first().map(|(said, _)| said.event_id),
-        last_event: kept.last().map(|(said, _)| said.event_id),
+        first_event: ids().min(),
+        last_event: ids().max(),
         events: kept.len(),
-        estimated_tokens: system_cost + used,
+        estimated_tokens: system_cost + kept.iter().map(|(_, text)| cost(text)).sum::<u64>(),
     }
 }
 
@@ -369,6 +456,99 @@ mod tests {
             "{}",
             context.estimated_tokens
         );
+    }
+
+    /// A long message that comes after the question is cut, never the question.
+    #[test]
+    fn the_question_stays_when_a_long_message_follows_it() {
+        let log = format!("{}END OF LOG", "z".repeat(30_000));
+        let history = said(&[
+            event(1, ("m-a", "a"), false, "earlier", &[]),
+            event(2, ("m-u", "desktop-1"), true, "@gpt what failed?", &[ME]),
+            event(3, ("m-b", "b"), false, &log, &[]),
+        ]);
+        let context = build("system".into(), &history, 4_096, 1_024);
+        assert_eq!(context.turns.len(), 1);
+        let text = &context.turns[0].text;
+        assert!(
+            text.contains("desktop-1 (the user) to you: @gpt what failed?"),
+            "{}",
+            &text[..80]
+        );
+        assert!(text.contains(CUT_MARK) && text.ends_with("END OF LOG"));
+        assert!(context.estimated_tokens <= 4_096 - 1_024 - 256);
+        // The question comes before the log, as in the room.
+        assert!(text.find("what failed").unwrap() < text.find(CUT_MARK).unwrap());
+    }
+
+    /// The member's answer follows what it answered even when the room put it after a later
+    /// question: the history's order is the conversation's.
+    #[test]
+    fn an_answer_kept_after_its_question_opens_no_gap() {
+        let history = vec![
+            Said {
+                event_id: 1,
+                mine: false,
+                to_me: true,
+                text: "a to you: q1".into(),
+            },
+            Said {
+                event_id: 3,
+                mine: true,
+                to_me: false,
+                text: "a1".into(),
+            },
+            Said {
+                event_id: 2,
+                mine: false,
+                to_me: true,
+                text: "a to you: q2".into(),
+            },
+        ];
+        let context = build("system".into(), &history, 100_000, 1_024);
+        let roles: Vec<TurnRole> = context.turns.iter().map(|t| t.role).collect();
+        assert_eq!(roles, [TurnRole::User, TurnRole::Assistant, TurnRole::User]);
+        assert_eq!(context.turns[2].text, "a to you: q2");
+        assert_eq!(
+            (context.first_event, context.last_event),
+            (Some(1), Some(3))
+        );
+    }
+
+    /// Ids, hashes, base64 and text outside ASCII count more than characters ÷ 3; prose does not.
+    #[test]
+    fn the_estimate_bounds_what_a_tokenizer_counts() {
+        assert_eq!(estimate(""), 0);
+        assert_eq!(estimate("system"), 2);
+        assert_eq!(estimate(&"x".repeat(3_000)), 1_000);
+        let prose = "The plan is sound, but the tests do not cover the closed room.";
+        assert_eq!(estimate(prose), (prose.len() as u64).div_ceil(3));
+        // A UUID: 36 characters, about 23 tokens for o200k.
+        assert_eq!(estimate("550e8400-e29b-41d4-a716-446655440000"), 24);
+        // A commit hash and base64 count two thirds of their characters.
+        let hash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b";
+        assert_eq!(estimate(hash), 27);
+        // Japanese: one token a character.
+        assert_eq!(estimate("計画は妥当です"), 7);
+        // A short word with digits is still prose.
+        assert_eq!(estimate("u64 v2"), 2);
+    }
+
+    /// A message cut to fit keeps an end that fits, whatever it holds.
+    #[test]
+    fn a_cut_message_fits_what_is_left() {
+        for text in [
+            "y".repeat(30_000),
+            "計".repeat(10_000),
+            "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b ".repeat(500),
+        ] {
+            for left in [20u64, 100, 1_000] {
+                let cut = cut_start(&text, left);
+                assert!(cut.starts_with(CUT_MARK));
+                assert!(estimate(&cut) <= left, "{left}: {}", estimate(&cut));
+                assert!(text.ends_with(&cut[CUT_MARK.len()..]));
+            }
+        }
     }
 
     #[test]
