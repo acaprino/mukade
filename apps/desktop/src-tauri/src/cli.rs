@@ -1,5 +1,5 @@
 //! The window's one way to Mukade: the `mukade` command line beside it, started once with `serve`,
-//! asked one JSON line at a time (`docs/usage.md`, "mukade serve"). The window links nothing of
+//! asked one JSON line at a time (`docs/usage/automation.md`, "mukade serve"). The window links nothing of
 //! Mukade: what it shows and does is an answer of that process. It is started with the window
 //! (`Cli::start`), so a missing program, or one of another release, is said once when the page
 //! opens; each request still says it too.

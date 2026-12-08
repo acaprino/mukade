@@ -487,7 +487,7 @@ fn a_hop_into_claude_code_writes_powershell_calls_where_it_runs_the_tool() {
 }
 
 /// A reserved file the destination cannot take is refused before anything is planned (exit 2, as
-/// docs/usage.md says): OpenCode keeps no file per session, and a file destination keeps its
+/// docs/usage/automation.md says): OpenCode keeps no file per session, and a file destination keeps its
 /// sessions inside its own store.
 #[test]
 fn a_dest_path_the_destination_cannot_take_is_refused() {

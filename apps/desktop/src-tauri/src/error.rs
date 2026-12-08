@@ -1,6 +1,6 @@
 //! What a command answers when it cannot do what it was asked: a kind the interface can act on, the
 //! words of `mukade`, and the exit code its command line would have used. `mukade serve` sends it
-//! in this form (`docs/usage.md`, "mukade serve"); the window passes it on as it came.
+//! in this form (`docs/usage/automation.md`, "mukade serve"); the window passes it on as it came.
 
 use serde::{Deserialize, Serialize};
 

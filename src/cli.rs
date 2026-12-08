@@ -88,8 +88,8 @@ not held whole. Both read a session of the store by id; they cannot go with --fr
 `serve` answers requests, one JSON object a line on stdin, with one JSON object a line on stdout: first
 {\"schema\": \"mukade.serve/1\", \"version\"}, then for each {\"id\", \"op\", \"args\"} its
 {\"id\", \"ok\": true, \"result\"} or {\"id\", \"ok\": false, \"error\": {\"kind\", \"message\", \"exit_code\"}},
-in the order the work ends. It is how the desktop window does all its work (docs/usage.md, mukade
-serve, lists the operations). At the end of its input it finishes what it was asked and exits.
+in the order the work ends. It is how the desktop window does all its work (docs/usage/automation.md,
+mukade serve, lists the operations). At the end of its input it finishes what it was asked and exits.
 
 `intents` lists the editable summary prompts (name, path, builtin/custom) as JSON, without reading a
 session or starting a harness.

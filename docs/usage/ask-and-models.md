@@ -1,0 +1,303 @@
+# Asking a harness
+
+Use this page to send a harness one prompt from a script, headless, and read its answer
+(`mukade ask`), and to list the models a harness can be asked to use (`mukade models`). Read it
+before you script a harness, choose a `--model`, or read the JSON an `ask` prints.
+
+## Examples
+
+```powershell
+# Which harnesses can be asked, and where their models come from (the keys ask and models)
+mukade harnesses --json
+
+# The models Pi can answer with, one per line: the values --model takes
+mukade models pi
+
+# Codex's bundled catalog, without the network
+mukade models codex --offline
+
+# Ask Claude Code one question: only the answer is printed
+mukade ask claude_code "Which files define the CLI?"
+
+# Choose the model and the effort, and read one JSON object
+mukade ask codex --model gpt-6.2-sol --effort high --json "Review the last commit"
+
+# A long prompt from a file
+mukade ask pi --provider openrouter --model anthropic/claude-haiku-5.5 --prompt-file .\prompt.md
+
+# Continue the session a previous ask named, and keep nothing in the store
+mukade ask opencode --session ses_1a2b --ephemeral "And the tests?"
+```
+
+Model names, providers and session IDs are illustrative: `mukade models` lists the ones your
+installation can use.
+
+## Which harnesses can be asked
+
+`mukade harnesses --json` says it for each harness, in two keys
+([`mukade harnesses --json`](finding-sessions.md#mukade-harnesses---json)): `ask`, whether
+`mukade ask` can send it a prompt (a harness with a headless run), and `models`, where
+`mukade models` gets its models (`harness`: its own command; `catalog`: mukade's; `null`: no list).
+
+| harness | `ask` | `models` |
+|---|---|---|
+| Claude Code (`claude_code`) | `true` | `catalog` |
+| Codex CLI (`codex`) | `true` | `harness` |
+| OpenCode (`opencode`) | `true` | `harness` |
+| Pi (`pi`) | `true` | `harness` |
+| Hermes Agent (`hermes`) | `true` | `null` |
+| DeepSeek Harness (`deepseek_harness`) | `true` | `null` |
+| Antigravity CLI (`antigravity`) | `true` | `null` |
+| Antigravity IDE (`antigravity_ide`) | `false` | `null` |
+| VS Code Copilot (`vscode_copilot`) | `false` | `null` |
+
+## `mukade models`
+
+Lists the models a harness can be asked to use, one per line: the value
+[`mukade ask --model`](#mukade-ask) takes.
+
+- Codex, OpenCode and Pi are asked through their own command, so the list is what their catalog
+  and their credentials make usable.
+- Claude Code has no such command: the aliases it documents come from mukade's catalog.
+- With one harness named, a note on stderr says where the list came from.
+
+```powershell
+mukade models pi                 # mock/mock-model, openrouter/anthropic/claude-haiku-5.5, ...
+mukade models codex --offline    # Codex's bundled catalog, no network
+mukade models                    # every installed harness: <harness><TAB><model> per line
+mukade models codex --json       # name, efforts, context window of each
+```
+
+### Where each list comes from
+
+| harness | asked with | the list | `--offline` |
+|---|---|---|---|
+| Claude Code | nothing: mukade's catalog | `default`, `best`, `fable`, `opus`, `sonnet`, `haiku`, `opus[1m]`, `sonnet[1m]`, `opusplan`, each with the efforts of Claude Code's `--effort` (`low`, `medium`, `high`, `xhigh`, `max`); a full model name (`claude-sonnet-5-5`) is taken too | |
+| Codex CLI | `codex debug models` | its catalog's models, for its OpenAI provider (a `model_provider` of your own in `config.toml` serves the models it names); a model Codex's picker hides is left out of the text and marked `hidden` in JSON | `--bundled`: the catalog it ships with |
+| OpenCode | `opencode models --standalone` | `provider/model` for every provider it has credentials or a configuration for | `OPENCODE_DISABLE_MODELS_FETCH=1` |
+| Pi | `pi --list-models` | `provider/model` for every provider it has credentials or a `models.json` entry for | `--offline` |
+| Hermes Agent | refused, exit 2 | Hermes chooses in an interactive picker (`hermes model`): name one with `--model` and `--provider` | |
+| DeepSeek Harness | refused, exit 2 | DeepSeek Harness chooses in its profile (`dsh --profile headless --dump-config` shows it): name one with `--model` and `--provider` | |
+| Antigravity CLI, Antigravity IDE, VS Code Copilot | refused, exit 2 | no command lists their models | |
+
+### Options of `models`
+
+| option | what |
+|---|---|
+| `--json` | one JSON object (below) |
+| `--offline` | no network: the harness answers from the catalog it has (the column `--offline` above) |
+| `--timeout <seconds>` | stop a listing after this long: it bounds a listing that refreshes its catalog first (default 120; `0`: no deadline) |
+| `--root <store>` | the harness's store and configuration: its variable is set for the listing |
+| `--<harness>-exe <path>` | the harness's executable |
+
+- `--root <store>` and `--<harness>-exe` go with one harness: name it (without one, exit 1).
+- Without a harness, every installed harness is listed at the same time. One without a list, or
+  whose listing failed, is named on stderr (in JSON, an entry with `ok: false`), and the command
+  still exits 0.
+- With one harness, a harness without a list is exit 2 and a listing that fails is exit 4
+  ([exit codes](troubleshooting.md#exit-codes)).
+
+### The JSON
+
+`--json` prints `{"schema": "mukade.models/1", "harnesses": [...]}`, one entry per harness:
+
+- `harness`, `ok: true`, `harness_version`, `source` (`harness` or `catalog`), `command` (what
+  printed the list; `null` for the catalog), `note` and `models`;
+- or `harness`, `ok: false` and an `error` (`kind`, `message`).
+
+Each model has `spec` (the value for `--model`), `id`, `provider`, `name`, `description`,
+`efforts` (always there: `[]` when the harness names none), `default_effort`, `context_window`,
+`max_output_tokens`, `reasoning`, `images`, `alias` and `hidden`. A key the harness does not say is
+`null`.
+
+```json
+{"schema":"mukade.models/1","harnesses":[{"harness":"pi","harness_version":"1.7.0","source":"harness",
+ "command":["C:\\Users\\you\\AppData\\Roaming\\npm\\pi.cmd","--list-models"],
+ "models":[{"spec":"mock/mock-model","id":"mock-model","provider":"mock","name":null,"description":null,
+ "efforts":[],"default_effort":null,"context_window":128000,"max_output_tokens":16400,"reasoning":false,
+ "images":true,"alias":false,"hidden":false}],
+ "note":"the models of the providers Pi has credentials or a models.json entry for","ok":true}]}
+```
+
+## `mukade ask`
+
+Sends one prompt to a harness's own program, headless, and prints its answer.
+
+- The harness answers with its own credentials, configuration, tools and permissions, as its print
+  mode would. mukade holds no key and calls no model.
+- One `ask` is one turn. `--session` continues a session, the one a previous `ask` named included.
+
+```powershell
+mukade ask claude_code "Which files define the CLI?"
+mukade ask codex --model gpt-6.2-sol --effort high --json "Review the last commit"
+Get-Content .\prompt.md -Raw | mukade ask pi --provider openrouter --model anthropic/claude-haiku-5.5 -
+mukade ask opencode --session ses_1a2b --ephemeral "And the tests?"      # continue it, keep nothing
+mukade ask hermes --provider custom --model my-model "hi" -- --base-url http://127.0.0.1:8080/v1
+```
+
+On macOS or Linux the piped prompt reads:
+
+```sh
+mukade ask pi --provider openrouter --model anthropic/claude-haiku-5.5 - < prompt.md
+```
+
+### The prompt
+
+- It is the argument, else `--prompt-file <path>`, else what is piped in. `-` reads stdin too, as
+  an argument or as `--prompt-file -`. A prompt given both as an argument and with `--prompt-file`
+  is a command-line mistake (exit 1).
+- It must be UTF-8 text. A file or a pipe that is not (a UTF-16 file saved by an editor) is refused
+  with exit 2 and `kind: invalid`; a file that cannot be read is exit 1. An empty prompt is refused
+  (exit 2).
+- It reaches the harness on stdin, whatever its length, lines or characters, and is never shown in
+  an error or a process list.
+- Antigravity CLI alone takes it as an argument. There it may not start with `-`, and a `.cmd`
+  launcher takes only one plain line (ASCII letters, digits, spaces and `.,;:()`): name agy's
+  native executable for anything else.
+- For every other harness, a prompt that starts with `-` goes through stdin or a file: on the
+  command line it would be read as an option.
+
+### Options of `ask`
+
+| option | what |
+|---|---|
+| `--model <id>` | the model, as the harness names it ([`mukade models`](#mukade-models)) |
+| `--provider <id>` | the provider, for a harness that takes it apart from the model (Codex, OpenCode, Pi, Hermes, DeepSeek Harness) |
+| `--effort <level>` | the reasoning effort or thinking level, in the harness's own words (`low`, `high`, `xhigh`): one word of letters, digits, `-` and `_` |
+| `--session <id>` | continue this session instead of starting one, from any folder (Pi: its id or its file) |
+| `--ephemeral` | keep nothing in the harness's store, a continued session included (Claude Code, Codex, OpenCode, Pi) |
+| `--no-tools` | offer the model no tools, MCP servers' included: it can only answer (Claude Code, OpenCode, Pi) |
+| `--prompt-file <path>` | read the prompt from a file (`-`: stdin) |
+| `--cwd <dir>` | the folder the harness runs in (default: this one; a relative path is resolved against where the command runs) |
+| `--timeout <seconds>` | stop the run, and every process it started, after this long (default 600; `0` none) |
+| `--json` | print one JSON object ([below](#the-json-answer)), a failure too |
+| `--root <store>`, `--<harness>-exe <path>` | the harness's store (its variable is set for the run) and executable; relative, both are resolved against where the command runs, not `--cwd`. A `--root` that names a portable installation also picks the executable kept beside its store, unless `--<harness>-exe` names another |
+| `-- <args>...` | handed to the harness as they are, after mukade's own arguments and before the prompt: any setting mukade has no option for (DeepSeek Harness: a `--patch <file>` is moved first, where its launcher reads it, and before mukade's model patch, so the model asked for wins) |
+
+A model, a provider or a session that is empty, holds a control character, or starts with `-`
+(the harness would read it as an option) is refused (exit 2).
+
+### What each harness takes
+
+An option the harness cannot honour is refused before it starts (exit 2), never dropped. How mukade
+passes the model, the provider and the effort:
+
+| harness | `--model` | `--provider` | `--effort` |
+|---|---|---|---|
+| Claude Code | `--model` | refused: its environment chooses (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_BASE_URL`): set it there | `--effort` |
+| Codex CLI | `-m` | `-c model_provider=…` | `-c model_reasoning_effort=…` |
+| OpenCode | `-m provider/model` | with `--model`, as `provider/model` (alone: refused) | with `--model`, as its `#variant` (alone, or with a model that names its variant already: refused) |
+| Pi | `--model` | `--provider` | `--thinking` |
+| Hermes Agent | `-m` | `--provider` | `--reasoning` |
+| DeepSeek Harness | with `--provider`: both go in a patch of the run's own (one without the other: refused) | with `--model` | refused: set it in a profile patch |
+| Antigravity CLI | refused: mukade knows no switch for a model, a provider or an effort **[U]**; pass agy's own after `--` | refused | refused |
+
+How it continues a session, keeps nothing, and takes the tools away:
+
+| harness | `--session` | `--ephemeral` | `--no-tools` |
+|---|---|---|---|
+| Claude Code | `--resume <id>` | `--no-session-persistence`: a continued transcript stays as it was | `--tools "" --strict-mcp-config`: no built-in tool, no MCP server |
+| Codex CLI | `exec resume <id>` | `--ephemeral`; a continued session is forked (`exec fork --ephemeral`) | refused: limit the tools with `-- -c sandbox_mode="read-only"` |
+| OpenCode | `--session <id>`: an id in none of its databases is refused | the session the run made, or its fork (`--fork`), is deleted after; `-c`, `-s`, `--session` or `--continue` after `--` is refused | every tool denied, MCP tools included, in an agent of mukade's (`OPENCODE_CONFIG_CONTENT`, merged into the caller's own); `--agent` after `--` is refused |
+| Pi | `--session <file>`: the session's own file | `--no-session`; a continued session is forked into the run's folder | `--no-tools` |
+| Hermes Agent | `--resume <id>` | refused: every run is kept | refused: choose its toolsets with `-- -t <toolsets>` |
+| DeepSeek Harness | `--session-id <id>`: a session recorded in another folder is refused | refused: every run is kept | refused: choose a permission preset with `-- --permission-mode <preset>` |
+| Antigravity CLI | `--conversation <id>` | refused: every run records a conversation | refused |
+
+- Antigravity IDE and VS Code Copilot have no headless run: they cannot be asked (exit 2).
+- Antigravity CLI keeps its conversations in its own store and no variable moves it: `--root` or
+  `MUKADE_AGY_HOME` naming another store is refused (exit 2) rather than ignored.
+
+### Continuing a session
+
+`--session` is checked where the harness would not say:
+
+- **OpenCode** makes a new session for an id its store lacks, so an id that is in none of its
+  databases is refused (exit 2) instead of answered in a new conversation.
+- **Pi** is given the session's file, so it continues it from any folder instead of asking on stdin
+  whether to fork it. An id its store lacks is refused (exit 2).
+- **DeepSeek Harness** refuses a session recorded in another folder: run it with the session's
+  `--cwd`.
+
+### The JSON answer
+
+`--json` prints one object, `schema` and `ok` first:
+
+```json
+{"schema":"mukade.ask/1","ok":true,"harness":"pi","harness_version":"1.7.0","text":"The CLI is in src/cli.rs.",
+ "session_id":"01a25647-52a0-75b2-a2e1-6a688db5fd38","ephemeral":false,"model":"claude-haiku-5.5",
+ "provider":"openrouter","reported_model":"anthropic/claude-haiku-5.5","reported_provider":"openrouter",
+ "usage":{"input_tokens":1840,"output_tokens":95,"cache_read_tokens":0,"cost_usd":0.0021},"duration_ms":4210,
+ "leftover":null}
+```
+
+| key | says |
+|---|---|
+| `harness`, `harness_version` | the harness asked, and the version its executable reports |
+| `text` | the harness's final answer (Codex: the whole last message it wrote) |
+| `session_id` | the session the answer was kept in, for `--session` next time; `null` with `--ephemeral` |
+| `ephemeral` | whether the run was `--ephemeral` |
+| `model`, `provider` | what was asked for; `null` for the harness's default |
+| `reported_model`, `reported_provider` | what the harness says answered, where it says (Claude Code: the model; Pi: both; Hermes: the model) |
+| `usage` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `cost_usd`: only those the harness counted, for this run alone; `null` when it counted none. `input_tokens` is the input read neither from nor into the cache, for every harness (Codex counts both in its input: mukade takes them off) |
+| `duration_ms` | how long the run took, cleanup included |
+| `leftover` | the command that removes what an ephemeral run could not (OpenCode's session); also said on stderr |
+
+Without `--json` the answer is printed as it is, nothing else on stdout. A leftover is said on
+stderr: `mukade: the run left a session in <harness>'s store; remove it with: <command>`.
+
+### Failures and exit codes
+
+A failure is `{"schema": "mukade.ask/1", "ok": false, "harness": ..., "error": {"kind", "message", "leftover"}}`,
+the message on stderr too:
+
+| `kind` | exit | when |
+|---|---|---|
+| `unsupported`, `invalid` | 2 | an option the harness cannot honour, an empty prompt or one that is not UTF-8, a value that would be read as an option, a `--cwd` that is not a folder, a session the store lacks; nothing was started |
+| `spawn` | 4 | the executable could not be started (not installed: `mukade harnesses`) |
+| `timeout` | 4 | no answer by the deadline; the harness and what it started were stopped |
+| `interrupted` | 4 | mukade was stopped (Ctrl+C, `SIGTERM`, `SIGHUP`) while the harness ran; it and what it started were stopped |
+| `failed` | 4 | the harness exited with an error: the message is what it said, then its stderr |
+| `answer` | 4 | it exited cleanly but reported a failure (Pi's `stopReason: error`) or gave no answer; what it said on stderr follows, in brackets |
+| any of the above, with `leftover` | 5 | and the run left a session to remove: the command is in `leftover` |
+
+A command-line mistake (an unknown option, a harness that does not exist, a prompt given twice) is
+exit 1 with the reason on stderr, and no JSON: the command was never understood. The codes are those
+of every mukade command ([exit codes](troubleshooting.md#exit-codes)).
+
+### How a run behaves
+
+- Every run uses a folder of its own under `mukade-data/tmp`
+  ([where its files go](configuration.md#where-its-files-go)), removed when it ends.
+- A harness may retry an unreachable provider for minutes (Codex without end): `--timeout` bounds it.
+- **Continued sessions count the run alone.** Codex and Hermes report what the whole session has
+  used; mukade reads what the session had counted before the run (Codex's rollout, Hermes's
+  `state.db`) and takes it off. When it cannot read it, `usage` is `null` rather than the
+  session's total. Claude Code counts the run's tokens but the session's cost and models: a
+  continued session has no `cost_usd`, and `reported_model` only when the session has used one
+  model.
+- **Stopping mukade stops the harness.** On Linux and macOS, `SIGINT`, `SIGTERM` or `SIGHUP` stops
+  the harness and every process it started, cleans up as after any run (an ephemeral OpenCode
+  session is deleted) and ends with `kind: interrupted`; a second signal ends mukade at once. On
+  Linux a harness also dies with mukade killed outright (`SIGKILL`). On Windows Ctrl+C reaches the
+  harness's console as it reaches mukade, but a caller that ends mukade some other way stops the
+  process tree itself (`taskkill /T /PID <pid>`) or relies on `--timeout` **[U]**.
+- What each harness prints, and how it was checked live:
+  [the record](../verification/ask-and-models-live.md); the design:
+  [ask and models](../superpowers/specs/2026-12-08-ask-and-models-design.md).
+
+### From a program
+
+The same two calls are in the Rust library, with no `chat` feature needed: `mukade::ask::ask` and
+`mukade::models::list_models`; `ask_command` and `parse_answer` build a harness's command and read
+its output without running anything. See the [README](../../README.md#asking-a-harness) and
+[Automation and hosts](automation.md#using-mukade-as-a-library).
+
+## See also
+
+- [Commands and options](commands.md#options-of-ask-and-models): the options of `ask` and `models` beside every other command's.
+- [Finding and reading sessions](finding-sessions.md#mukade-harnesses---json): `harnesses --json`, which says what `ask` and `models` can do with each harness.
+- [Stores, executables and files](configuration.md): store variables, `--root`, executables, and the `mukade-data/tmp/ask-*` folders.
+- [Automation and hosts](automation.md): `mukade serve` and the Rust library.
+- [Harnesses](harnesses/README.md): one page per harness, with its `ask` and `models` examples.
+- [Exit codes and troubleshooting](troubleshooting.md): what a refusal or a failure means.

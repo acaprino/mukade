@@ -1,6 +1,6 @@
 //! The chat view's reads and writes, through the running chat service only. Never `Bus::open`: it
 //! creates and migrates the store, and the service owns that file. The window writes as the
-//! room's host (`docs/usage.md`, The host): a room's administration, and its own member's joining,
+//! room's host (`docs/usage/chat.md`, The host): a room's administration, and its own member's joining,
 //! leaving and messages. It starts and stops the service, and launches an agent in a terminal,
 //! with this command line, as `mukade chat` does.
 

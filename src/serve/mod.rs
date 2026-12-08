@@ -1,7 +1,7 @@
 //! `mukade serve`: the window's work as requests and answers, one JSON object a line.
 //!
 //! The desktop program (`mukade-ui`) links none of Mukade: it starts the `mukade` beside it with
-//! `serve` and asks it for everything it shows and does (`docs/usage.md`, "mukade serve"). The
+//! `serve` and asks it for everything it shows and does (`docs/usage/automation.md`, "mukade serve"). The
 //! process lives as long as the window: it keeps the installations it listed and the session the
 //! reader has open, so a large session is read once for its transcript, its turn limits and its
 //! raw pages, and each request runs on a thread of its own, so the chat is polled while a hop
@@ -51,7 +51,7 @@ use std::sync::{Arc, Mutex};
 /// the number (a new operation or a new key does not).
 pub const SCHEMA: &str = "mukade.serve/1";
 
-/// Every operation `serve` answers, in the order `docs/usage.md` describes them.
+/// Every operation `serve` answers, in the order `docs/usage/automation.md` describes them.
 pub const OPERATIONS: [&str; 29] = [
     "installations",
     "sessions",

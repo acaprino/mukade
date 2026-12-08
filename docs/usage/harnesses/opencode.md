@@ -1,0 +1,175 @@
+# OpenCode
+
+The open-source coding agent made by Anomaly, which keeps its sessions in a SQLite database. Mukade
+lists that database directly, reads a session through `opencode session export` and writes one
+through `opencode session import`: it never writes OpenCode's database itself. This page is for a
+person who uses OpenCode with mukade; install, store and how mukade reads and writes it are on the
+[technical page](../../harnesses/opencode.md).
+
+## At a glance
+
+| | |
+|---|---|
+| CLI name | `opencode` |
+| Source, destination | both |
+| Store | `OPENCODE_DB`, the database file, plus the `XDG_*` variables your installation uses. `list opencode` needs `OPENCODE_DB` or `--root` (a folder means its `opencode.db`); the other commands, with it unset, use OpenCode's own configured store. Default, which only `mukade harnesses` falls back to: `%USERPROFILE%\.local\share\opencode\opencode.db` on Windows, `~/.local/share/opencode/opencode.db` on macOS and Linux (`$XDG_DATA_HOME/opencode/opencode.db` when set) |
+| Configuration | `~/.config/opencode` (`$XDG_CONFIG_HOME/opencode`), or the file `OPENCODE_CONFIG` names |
+| Executable | as a destination: `--opencode-exe <path>`, else `MUKADE_OPENCODE_EXE`, else `opencode` on `PATH`, else `%APPDATA%\npm\node_modules\@opencode\cli\bin\opencode.exe`, `%APPDATA%\npm\opencode.cmd` or `%USERPROFILE%\.opencode\bin\opencode.exe` (Windows), `~/.opencode/bin/opencode`, else the bare name `opencode`. As a source, the same without the flag: only `MUKADE_OPENCODE_EXE` names a custom one |
+| Read by | `list` and `overview`: the database, read-only, without starting OpenCode. `dump` and `hop`: `opencode session export <id> --standalone` |
+| Written by | `opencode session import --standalone` of an interchange document mukade writes. It needs a project ID, a provider and a model: `--project-id`, `--model-provider`, `--model`, or found by mukade |
+| Session id | `ses_…`; `--dest-id ses_<id>` reserves one. `--dest-path` is refused: the import allocates the file |
+| Destination only | `--dest-agent` (the primary agent) and `--metadata-file` (JSON session metadata) |
+| Tool calls | translated; one with no OpenCode equivalent travels as text, counted |
+| Reasoning | a signature or an encrypted payload. OpenCode speaks whatever provider it is configured with, so without `--dest-protocol` every reasoning block toward it is dropped |
+| Native compaction | ✅ `compaction` with `metadata.keepID` (`--compaction native`) |
+| Resume | the receipt's `opencode run --standalone --session <id>`, with a prompt added; the desktop app opens `opencode mini --standalone --session <id>`. Run it from the project folder with `OPENCODE_DB` and the `XDG_*` variables still set |
+| Archived | `list` includes the top-level archived sessions; `--archived false` leaves them out |
+| Subagents | `list --children` adds the child sessions; `hop --children` into OpenCode imports each with `info.parentID`, the parent first |
+| Chat | `launch`: a server plugin (OpenCode 2) and the MCP entry in `OPENCODE_CONFIG_CONTENT`, for that run only, nothing to do first. `connect`: `~/.config/opencode/opencode.json` (`$XDG_CONFIG_HOME`), key `mcp.servers`. `trust`: not needed (`not_needed`) |
+| Ask, models | `ask`: yes, through `opencode run --standalone --format json`. `models`: `opencode models --standalone` (`--offline`: `OPENCODE_DISABLE_MODELS_FETCH=1`) |
+| Handoff | not a destination: refused (exit 2) |
+
+## Examples
+
+```powershell
+# Select the store: the database file
+$env:OPENCODE_DB = "$HOME\.local\share\opencode\opencode.db"
+# The sessions, archived ones included; it reads the database without starting OpenCode
+mukade list opencode
+# Another database named directly, without the archived sessions
+mukade list opencode --root 'C:\path\to\opencode.db' --archived false
+# One session's row, and the session as one harness-neutral document
+mukade overview opencode YOUR_OPENCODE_SESSION_ID
+mukade dump opencode YOUR_OPENCODE_SESSION_ID --output C:\work\session.json
+# Out of OpenCode: continue it in Pi
+$env:PI_CODING_AGENT_DIR = Join-Path $HOME '.pi\agent'
+mukade hop opencode YOUR_OPENCODE_SESSION_ID pi --cwd 'C:\work\my-project'
+# Into OpenCode: preview the import document (nothing is written), then hop
+$env:CLAUDE_CONFIG_DIR = Join-Path $HOME '.claude'
+mukade document opencode claude_code YOUR_CLAUDE_SESSION_ID --cwd 'C:\work\my-project' --project-id YOUR_OPENCODE_PROJECT_ID --model-provider YOUR_PROVIDER --model YOUR_MODEL
+mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --cwd 'C:\work\my-project' --project-id YOUR_OPENCODE_PROJECT_ID --model-provider YOUR_PROVIDER --model YOUR_MODEL
+# Resume what was written, from the project folder, OPENCODE_DB still set
+Set-Location 'C:\work\my-project'
+opencode run --standalone --session ses_RETURNED_ID 'where were we?'
+# Start OpenCode already in a chat room
+mukade chat launch opencode --room design --listen 300
+# Continue a session with one question and keep nothing; list the models it can use
+mukade ask opencode --session ses_1a2b --ephemeral "And the tests?"
+mukade models opencode
+```
+
+## Notes
+
+`list opencode` needs the database via `OPENCODE_DB` or `--root`, reads it without starting OpenCode,
+and includes top-level archived sessions (`--archived false` leaves them out). Set the `XDG_*`
+variables your installation uses in the shell as well, if applicable. Without a database `list`
+refuses with `OPENCODE_DB is not set: no OpenCode store to list` (exit 1).
+
+### A custom OpenCode destination
+
+The database, configuration, XDG directories and executable must belong to the intended
+installation; the project ID, provider and model must already be valid for it.
+
+```powershell
+$env:CLAUDE_CONFIG_DIR = 'D:\portable\claude\config'
+$env:OPENCODE_DB = 'D:\portable\opencode\data\opencode.db'
+$env:XDG_DATA_HOME = 'D:\portable\opencode\data'
+$env:XDG_CONFIG_HOME = 'D:\portable\opencode\config'
+$env:XDG_STATE_HOME = 'D:\portable\opencode\state'
+$env:XDG_CACHE_HOME = 'D:\portable\opencode\cache'
+$env:OPENCODE_CONFIG = 'D:\portable\opencode\config\opencode.json'
+mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --cwd 'C:\work\my-project' --opencode-exe 'D:\portable\opencode\opencode.exe' --project-id YOUR_OPENCODE_PROJECT_ID --model-provider YOUR_PROVIDER --model YOUR_MODEL
+```
+
+- OpenCode's import needs a project ID and a complete provider/model reference. Mukade can discover
+  the project from OpenCode's existing sessions (asked of the store the session will be written to),
+  and the provider and model from its configuration. Explicit values avoid relying on discovery and
+  are faster ([Speed](../troubleshooting.md#speed)). When one is neither given nor found, nothing is
+  imported and the error names the option: `write failed: OpenCode needs the destination's provider
+  id (--model-provider): …` or `… project id (--project-id): …` (exit 4 from `hop`; `document`, which
+  writes nothing, exits 1).
+- The receipt's `location` names the database the session was imported into (`OPENCODE_DB`), or
+  says it went to OpenCode's configured store: use the returned ID with that store.
+
+### A custom OpenCode source
+
+Set `MUKADE_OPENCODE_EXE`: an OpenCode source is read with the executable that variable, or the
+default resolution, finds; `--opencode-exe` applies to OpenCode as a destination only
+([Stores and executables](../configuration.md#stores-and-executables)).
+
+## OpenCode on the other pages
+
+The rules shared by every harness stay on their topic pages. What they say about OpenCode:
+
+- **Inventory.** `mukade harnesses` says `non-persistent (:memory:)` when `OPENCODE_DB` points at an
+  in-memory database ([`mukade harnesses`](../finding-sessions.md#mukade-harnesses)).
+- **Detection.** An `opencode.db` can be passed directly; Codex's `state_*.sqlite` is not OpenCode; for
+  a nonstandard filename pass `opencode` and the file path ([`mukade detect`](../finding-sessions.md#mukade-detect)).
+- **Portable copies.** A portable JanuraCode is an OpenCode installation: store
+  `<app>\data\share\opencode\opencode.db`, executable `<app>\resources\opencode-cli\opencode.exe`
+  ([`mukade scan`](../finding-sessions.md#mukade-scan)).
+- **Unreadable rows.** A session in another `opencode*.db` beside the selected one, or one only in the
+  legacy `session` table, which OpenCode cannot export ([The list output](../finding-sessions.md#the-list-output)).
+- **Child sessions and archived ones** ([Subagent sessions](../finding-sessions.md#subagent-sessions),
+  [Archived sessions](../finding-sessions.md#archived-sessions)).
+- **Large sessions.** `dump --clip` and `dump --stream` work for OpenCode but read the session whole
+  first ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
+- **The import document**, printed without writing anything
+  ([`mukade document`](../moving-sessions.md#mukade-document)).
+- **Ask and models.** A model is `provider/model`, an effort its `#variant`; `--ephemeral` deletes the
+  session the run made, or prints the command that removes it; `--no-tools` runs an agent of mukade's
+  with every tool denied; a `--session` id no database holds is refused
+  ([`mukade ask`](../ask-and-models.md#mukade-ask), [`mukade models`](../ask-and-models.md#mukade-models)).
+- **Chat.** The launched instance runs its own private server (`--standalone`; `--server` is refused),
+  joins with its first prompt, and gets the room's messages as a synthetic message
+  ([Local chat](../chat.md)).
+- **Compaction.** A summary by OpenCode's model runs a deny-all fork that is deleted afterwards, and
+  says so when it could not be ([`summary`](../what-travels.md#summary-the-sources-own-model-writes-one));
+  `native` writes OpenCode's `compaction` record
+  ([`native`](../what-travels.md#native-keep-everything-add-a-native-boundary)).
+- **Interrupted turns.** The sign is an assistant row with no `finish`, or `finish: "aborted"`
+  ([A session with interrupted turns](../what-travels.md#a-session-with-interrupted-turns)).
+- **Branches and forks.** OpenCode keeps one conversation: every branch is left out; a fork is not
+  linked yet ([rewound or branched](../what-travels.md#a-session-that-was-rewound-or-branched)).
+- **Subagents.** A report is the `synthetic` message with `metadata.source: "subagent"`; children are
+  linked with `info.parentID` ([Subagents](../what-travels.md#subagents-and-what-they-reported),
+  [Carry the subagent sessions](../what-travels.md#carry-the-subagent-sessions)).
+- **Shell calls and reasoning** ([Tool calls and reasoning](../what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when);
+  the shell OpenCode runs: [technical page](../../harnesses/opencode.md#how-mukade-writes-it)).
+- **IDs and metadata.** `--dest-id` takes `ses_<id>`; with `--dest-id` or `--metadata-file`,
+  `OPENCODE_DB` must name the destination, and an import that cannot be confirmed is exit 5
+  ([Host and automation options](../automation.md#host-and-automation-options)).
+- **Store, executable and `--dest-root`.** `OPENCODE_DB` is passed to the OpenCode processes mukade
+  starts when set and removed otherwise; a configuration beside the store answers for the model; a
+  first hop into a database with no session for the folder needs `--project-id`; a resume by hand
+  needs `XDG_*` and `OPENCODE_CONFIG` too ([Stores and executables](../configuration.md#stores-and-executables)).
+- **Files.** The import document is written to `mukade-data/tmp/mukade-import-*.json` and removed;
+  project IDs are cached in `mukade-data/cache/probes.json`; a data folder that cannot be written stops
+  a hop to OpenCode before anything is written ([Where its files go](../configuration.md#where-its-files-go)).
+- **Troubleshooting.** An uncertain import (exit 5), the temporary folder (exit 4), a missing project
+  or model ([Troubleshooting](../troubleshooting.md)).
+
+## Not verified
+
+From this guide and the [technical page's open points](../../harnesses/opencode.md#open-points):
+
+- The `connect` entry for OpenCode follows its documented format and has not been tried live **[U]**.
+- The launch plugin follows the plugin API of OpenCode 2.2.7 and runs, under Node, against a real
+  service in the test suite; a launched OpenCode 2.2.5 has joined, answered and woken while listening
+  on Windows ([run 10](../../verification/2026-11-12-chat-live.md#run-10-a-launched-opencode-pi-and-claude-code-real-models-on-windows)),
+  but 2.2.7 itself has not been run live **[U]**.
+- Reader, writer and probes were verified end to end on 2.1.4, and every fixture hopped in and out of
+  2.4.2 without a model ([live runner](../../verification/2026-11-28-live-runner.md)); the technical
+  page still lists the versions between as open **[U]**.
+- Signed reasoning toward OpenCode's own `anthropic` provider, OpenAI encrypted reasoning through
+  OpenRouter, and the replay of a kept `reasoningDetails` array to the provider **[U]**.
+- The web access of a headless turn, and OpenCode's managed configuration (`%ProgramData%\opencode`),
+  which mukade does not read **[U]**.
+
+## See also
+
+- [Harnesses](README.md): every harness side by side.
+- [Moving a session](../moving-sessions.md): `hop`, `write`, `document` and the receipt.
+- [Host and automation options](../automation.md#host-and-automation-options): `--dest-id`, `--dest-agent`, `--metadata-file`.
+- [Stores, executables and files](../configuration.md): `OPENCODE_DB`, `XDG_*`, `--dest-root`, resume.
+- [Technical page](../../harnesses/opencode.md): install, store, how mukade reads and writes it.
