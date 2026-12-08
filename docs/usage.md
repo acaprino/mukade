@@ -924,6 +924,8 @@ the message on stderr too:
 | any of the above, with `leftover` | 5 | and the run left a session to remove: the command is in `leftover` |
 
 - Without `--json` the answer is printed as it is, nothing else on stdout.
+- A command-line mistake (an unknown option, a harness that does not exist, a prompt given twice) is exit 1 with
+  the reason on stderr, and no JSON: the command was never understood.
 - Every run uses a folder of its own under `mukade-data/tmp` ([section 10](#10-where-its-files-go)), removed when
   it ends.
 - A harness may retry an unreachable provider for minutes (Codex without end): `--timeout` bounds it.
