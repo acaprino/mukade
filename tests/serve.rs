@@ -419,45 +419,60 @@ fn the_service_explicitly_refuses_chat_when_disabled() {
     );
 }
 
-/// With its output closed, nobody can read an answer: `serve` starts no request it reads after
-/// that, and ends quietly, exit 0, although its input is still open.
 #[test]
-fn a_closed_output_ends_serve_at_the_next_request() {
+fn a_closed_output_ends_serve_with_stdin_still_open() {
     let scratch = support::scratch(HarnessId::ClaudeCode, "serve-closed-output");
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    let mut child = Command::new(support::BIN)
-        .arg("serve")
-        .envs(stores(&scratch))
-        .stdin(Stdio::piped())
-        .stdout(writer)
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = child.stdin.take().unwrap();
-    writeln!(
-        input,
-        "{}",
-        json!({"id": 1, "op": "system_roots", "args": {}})
-    )
-    .unwrap();
-    input.flush().unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
+    for read_hello in [false, true] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        let mut reader = Some(BufReader::new(reader));
+        if !read_hello {
+            drop(reader.take());
         }
-        if std::time::Instant::now() > deadline {
-            let _ = child.kill();
-            panic!("serve went on with its output closed");
+        let mut child = Command::new(support::BIN)
+            .arg("serve")
+            .envs(stores(&scratch))
+            .stdin(Stdio::piped())
+            .stdout(writer)
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        if let Some(mut reader) = reader {
+            let mut hello = String::new();
+            reader.read_line(&mut hello).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&hello).unwrap()["schema"],
+                "mukade.serve/1"
+            );
+            drop(reader);
+            writeln!(
+                input,
+                "{}",
+                json!({"id": 1, "op": "system_roots", "args": {}})
+            )
+            .unwrap();
+            input.flush().unwrap();
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    };
-    drop(input);
-    let mut stderr = String::new();
-    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
-    assert_eq!(status.code(), Some(0), "{stderr}");
-    assert_eq!(stderr, "");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!(
+                    "serve waited for more input after its output closed (hello read: {read_hello})"
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        drop(input);
+        let mut stderr = String::new();
+        std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
+        assert_eq!(status.code(), Some(0), "{stderr}");
+        assert_eq!(stderr, "");
+    }
 }
 
 #[test]

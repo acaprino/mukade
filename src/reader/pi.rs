@@ -952,13 +952,20 @@ pub(crate) fn locate(id: &str, roots: &StoreRoots) -> Result<PathBuf> {
 }
 
 /// The session file of session `id`, the whole id, in the store `roots` name: `<time>_<id>.jsonl` in
-/// any project folder, or a file named by the id alone. `None` when there is none, or no store is
-/// named.
-pub(crate) fn session_file_of(roots: &StoreRoots, id: &str) -> Option<PathBuf> {
-    session_files(&roots.pi_sessions()?)
-        .unwrap_or_default()
-        .into_iter()
-        .find(|file| pi_id(file) == id)
+/// any project folder, or a custom filename with the id in its session header.
+pub(crate) fn session_file_of(roots: &StoreRoots, id: &str) -> Result<Option<PathBuf>> {
+    let Some(sessions) = roots.pi_sessions() else {
+        return Ok(None);
+    };
+    let files = session_files(&sessions)?;
+    if let Some(file) = files.iter().find(|file| pi_id(file) == id) {
+        return Ok(Some(file.clone()));
+    }
+    Ok(files.into_iter().find(|file| {
+        file.is_file()
+            && read_header(file)
+                .is_ok_and(|header| header.get("id").and_then(Value::as_str) == Some(id))
+    }))
 }
 
 /// What a session file's two ends say about it (`super::json::peek_ends`): the header's directory
@@ -1083,24 +1090,34 @@ pub fn forks_in(agent_dir: &Path) -> Result<usize> {
 
 /// Read one session's first line and report whether it names a parent session.
 fn names_a_parent(file: &Path) -> Result<bool> {
-    use std::io::BufRead;
+    Ok(read_header(file)?
+        .get("parentSession")
+        .and_then(Value::as_str)
+        .is_some_and(|parent| !parent.is_empty()))
+}
+
+fn read_header(file: &Path) -> Result<Value> {
+    use std::io::{BufRead, Read};
+    const MAX_HEADER_BYTES: usize = 1024 * 1024;
     let handle = std::fs::File::open(file)
         .with_context(|| format!("open Pi session header {}", file.display()))?;
     let mut header = String::new();
-    std::io::BufReader::new(handle)
+    std::io::BufReader::new(handle.take((MAX_HEADER_BYTES + 1) as u64))
         .read_line(&mut header)
         .with_context(|| format!("read Pi session header {}", file.display()))?;
-    let row: Value = serde_json::from_str(header.trim())
+    anyhow::ensure!(
+        header.len() <= MAX_HEADER_BYTES,
+        "Pi session header is too large in {}",
+        file.display()
+    );
+    let row: Value = serde_json::from_str(header.trim_start_matches('\u{feff}').trim())
         .with_context(|| format!("parse Pi session header {}", file.display()))?;
     anyhow::ensure!(
         row.get("type").and_then(Value::as_str) == Some("session"),
         "missing Pi session header in {}",
         file.display()
     );
-    Ok(row
-        .get("parentSession")
-        .and_then(Value::as_str)
-        .is_some_and(|parent| !parent.is_empty()))
+    Ok(row)
 }
 
 /// Every session file under Pi's `sessions/` directory, whatever project folder it sits in.

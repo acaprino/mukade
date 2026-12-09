@@ -17,12 +17,12 @@ use std::path::{Path, PathBuf};
 /// Why `--compaction summary` is refused for an Antigravity CLI conversation.
 const NO_SUMMARY: &str = "--compaction summary is not available from an Antigravity CLI \
                           conversation: agy has no run that saves nothing (`agy -p` always records \
-                          a conversation). Hop the whole conversation, or use --compaction native";
+                          a conversation). Keep the whole conversation by omitting the compaction options";
 
 /// Why `--compaction summary` is refused for an Antigravity IDE conversation.
 const NO_IDE_SUMMARY: &str = "--compaction summary is not available from an Antigravity IDE \
-                              conversation: Antigravity IDE has no headless summary runner. Hop \
-                              the whole conversation, or use --compaction native";
+                              conversation: Antigravity IDE has no headless summary runner. Keep \
+                              the whole conversation by omitting the compaction options";
 
 pub(super) struct Antigravity;
 
@@ -413,12 +413,16 @@ impl Destination for Antigravity {
                 .map_err(|_| anyhow::anyhow!("invalid destination session ID"))?;
         }
         super::refuse_held_id(opts, "Antigravity already has a conversation", |id| {
-            let dir = opts.roots.agy_conversations()?;
-            ["db", "pb"]
-                .iter()
-                .map(|extension| dir.join(format!("{id}.{extension}")))
-                .find(|file| file.exists())
-                .map(|file| file.display().to_string())
+            let Some(dir) = opts.roots.agy_conversations() else {
+                return Ok(None);
+            };
+            for extension in ["db", "pb"] {
+                let file = dir.join(format!("{id}.{extension}"));
+                if file.try_exists()? {
+                    return Ok(Some(file.display().to_string()));
+                }
+            }
+            Ok(None)
         })
     }
 

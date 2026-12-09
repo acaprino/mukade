@@ -413,9 +413,7 @@ pub(crate) fn import_inner(
         fork_of: None,
     };
     // What the destination does not take is refused before anything is planned.
-    destination
-        .validate_write(&write_opts)
-        .map_err(|error| HopError::Unsupported(format!("{error:#}")))?;
+    check_write_target(dest, &write_opts, false)?;
     if opts.compaction == "native" && opts.native_budget.is_none() {
         return Err(HopError::Unsupported(
             "compaction native needs --context-window and its optional budget flags".into(),
@@ -757,6 +755,7 @@ pub fn hop_into(req: &HopRequest, destination: &StoreRoots) -> Result<Receipt, H
                 .into(),
         ));
     }
+    check_before_summary(req.dest, &req.compaction, destination, &req.write)?;
     let source = if req.all_branches {
         export_all_branches(&req.source, &req.roots)?
     } else {
@@ -855,6 +854,7 @@ pub fn hop_session(
     opts: &ImportOpts,
 ) -> Result<Receipt, HopError> {
     crate::harnesses::destination(dest)?;
+    check_before_summary(dest, compaction, &opts.roots, &opts.write)?;
     let (selection, summary) = compact(source, compaction, &opts.roots)?;
     let opts = ImportOpts {
         native_budget: match compaction {
@@ -874,6 +874,54 @@ pub fn hop_session(
         ),
         None => import(dest, &selection, &opts),
     }
+}
+
+/// Avoid requesting a paid summary when the destination cannot take the result.
+fn check_before_summary(
+    dest: HarnessId,
+    compaction: &Compaction,
+    roots: &StoreRoots,
+    write: &WriteDetails,
+) -> Result<(), HopError> {
+    if matches!(
+        compaction,
+        Compaction::Portable {
+            summary: SummarySource::SourceModel(_),
+            ..
+        }
+    ) {
+        let target = WriteOpts {
+            roots: roots.clone(),
+            dest_id: write.dest_id.clone(),
+            dest_path: write.dest_path.clone(),
+            dest_agent: write.dest_agent.clone(),
+            metadata: write.metadata.clone(),
+            ..WriteOpts::default()
+        };
+        check_write_target(dest, &target, true)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn check_write_target(
+    dest: HarnessId,
+    opts: &WriteOpts,
+    before_summary: bool,
+) -> Result<(), HopError> {
+    let destination = crate::harnesses::destination(dest)?;
+    if before_summary
+        && opts.roots.root(dest).is_none()
+        && !destination.allows_implicit_write_store()
+    {
+        return Err(HopError::NotFound(format!(
+            "{} is not set: choose a destination store before requesting a summary",
+            crate::catalog::store_env(dest)
+        )));
+    }
+    destination
+        .validate_write_store(opts)
+        .and_then(|()| destination.validate_write(opts))
+        .map_err(|error| HopError::Unsupported(format!("{error:#}")))
 }
 
 /// The session a compaction policy hands to the writer, and the summary it carries when the source's

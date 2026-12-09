@@ -432,8 +432,8 @@ impl Destination for Pi {
     fn validate_write(&self, opts: &WriteOpts) -> anyhow::Result<()> {
         super::validate_file_write(self, opts)?;
         super::refuse_held_id(opts, "Pi already has a session", |id| {
-            crate::reader::pi::session_file_of(&opts.roots, id)
-                .map(|file| file.display().to_string())
+            Ok(crate::reader::pi::session_file_of(&opts.roots, id)?
+                .map(|file| file.display().to_string()))
         })
     }
 

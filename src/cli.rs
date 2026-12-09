@@ -157,7 +157,7 @@ hop, write and document, for the destination:
   --dest-id <id>           a reserved destination session ID, one the destination's store does
                            not hold yet (an id it holds is refused, exit 2; DeepSeek Harness writes
                            a bare UUID as session-<uuid>)
-  --dest-path <path>       a reserved file for a file-based destination
+  --dest-path <path>       hop and write: a reserved file for a file-based destination
   --dest-agent <name>      the destination's primary agent (OpenCode only)
   --metadata-file <path>   a JSON object to store as session metadata (OpenCode only)
   --tool-map <path>        explicit source tool bindings from the destination catalog
@@ -964,11 +964,9 @@ pub fn run(args: &[String]) -> Result<()> {
             flags.check_write_flags(dest)?;
             let selection = flags.compaction(harness)?;
             // The writer and optional resume use the destination's environment, or the
-            // installation --dest-root names, never the source override. A --dest-path is held to
-            // that store before the source is read: a refused hop runs nothing, a summarizing
-            // model included.
+            // installation --dest-root names. Check reservations there before reading the source.
             let (destination_roots, engine) = hop_destination(&flags, dest, destination_roots)?;
-            flags.check_dest_path(dest, &destination_roots)?;
+            flags.check_destination(dest, &destination_roots, summary)?;
             // The source is read once, by the same path the library uses: a session that is not
             // there is refused (exit 2), one that cannot be read needs recovery (exit 5).
             let source = match (flags.from_file.as_deref(), flags.all_branches) {
@@ -1140,13 +1138,11 @@ fn inspect_store(harness: HarnessId, roots: &StoreRoots) -> HarnessStoreInfo {
     }
     let stats = crate::harnesses::get(harness).store_stats(roots);
     let oneline = |error: &str| error.replace(['\r', '\n'], " ");
-    // A store the variable names is read even when detection does not recognize it (an OpenCode
-    // database under another name than opencode.db): it is recognized when sessions are read from
-    // it, and otherwise said to be what it is, a configured store whose layout is not this one.
+    // A successful OpenCode count confirms its session table, including an empty one.
     let state = match (&stats.sessions, recognized) {
         (Ok(_), true) => "recognized".to_string(),
         (Err(error), true) => format!("recognized, read error: {}", oneline(error)),
-        (Ok(count), false) if *count > 0 => "recognized".to_string(),
+        (Ok(count), false) if *count > 0 || path.is_file() => "recognized".to_string(),
         (Ok(_), false) => "configured, layout not recognized".to_string(),
         (Err(error), false) => format!(
             "configured, layout not recognized, read error: {}",
@@ -1553,21 +1549,14 @@ const EXE_OPTION: &str = "--<harness>-exe";
 /// `--timing` goes with every command and is in no row.
 const OPTIONS: &[Taken] = &[
     Taken::by(&["--cwd"], WRITERS),
-    Taken::by(&["--dest-version"], WRITERS),
+    Taken::by(&["--dest-version"], &["hop", "write"]),
     Taken::by(&["--dest-protocol"], WRITERS),
     Taken::by(&["--dest-shell"], WRITERS),
     Taken::by(&["--model-provider"], WRITERS),
     Taken::by(&["--model"], WRITERS),
     Taken::by(&["--project-id"], WRITERS),
-    Taken::by(
-        &[
-            "--dest-id",
-            "--dest-path",
-            "--dest-agent",
-            "--metadata-file",
-        ],
-        WRITERS,
-    ),
+    Taken::by(&["--dest-id", "--dest-agent", "--metadata-file"], WRITERS),
+    Taken::by(&["--dest-path"], &["hop", "write"]),
     Taken::by(&["--tool-map"], WRITERS),
     Taken::by(&["--without-tools"], WRITERS),
     Taken::by(&["--interrupted"], WRITERS),
@@ -1961,19 +1950,21 @@ impl Flags {
         })
     }
 
-    /// `--dest-path` held to the destination's own rules in `roots`, the store the write goes to:
-    /// the refusal the import gives (exit 2), given before the source is read.
-    fn check_dest_path(&self, harness: HarnessId, roots: &StoreRoots) -> Result<()> {
-        let Some(path) = self.dest_path.as_deref() else {
-            return Ok(());
+    /// Validate the reservation before a hop reads its source or calls its model.
+    fn check_destination(
+        &self,
+        harness: HarnessId,
+        roots: &StoreRoots,
+        summary: bool,
+    ) -> Result<()> {
+        let opts = WriteOpts {
+            roots: roots.clone(),
+            dest_path: self.dest_path.as_deref().map(std::path::PathBuf::from),
+            dest_id: self.dest_id.clone(),
+            metadata: self.metadata_file.as_ref().map(|_| serde_json::json!({})),
+            ..WriteOpts::default()
         };
-        crate::harnesses::destination(harness)?
-            .validate_write(&WriteOpts {
-                roots: roots.clone(),
-                dest_path: Some(std::path::PathBuf::from(path)),
-                ..WriteOpts::default()
-            })
-            .map_err(|error| anyhow::Error::new(HopError::Unsupported(format!("{error:#}"))))
+        crate::hop::check_write_target(harness, &opts, summary).map_err(anyhow::Error::new)
     }
 
     /// `engine` is the executable the destination installation keeps beside its store: an

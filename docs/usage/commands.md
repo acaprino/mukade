@@ -148,10 +148,11 @@ More in [Host and automation options](automation.md#host-and-automation-options)
 
 | option | commands | what |
 |---|---|---|
-| `--dest-version <v>` | write, hop, document | the destination's own version stamp |
+| `--dest-version <v>` | write, hop | the destination's own version stamp |
 | `--model-provider <id>`, `--model <id>` | write, hop, document | the destination's provider and model |
 | `--project-id <id>` | write, hop, document | the destination's project (OpenCode requires one) |
-| `--dest-id <id>`, `--dest-path <path>` | write, hop, document | a reserved session ID, one the destination's store does not hold yet (an ID it holds is refused, exit 2); a reserved file (file-based destinations) |
+| `--dest-id <id>` | write, hop, document | the destination or preview ID. A write or hop refuses an ID the destination's store already holds (exit 2) |
+| `--dest-path <path>` | write, hop | a reserved file for a file-based destination |
 | `--dest-agent <name>`, `--metadata-file <path>` | write, hop, document | OpenCode only: primary agent; JSON session metadata |
 | `--expect-sha256 <hash>` | hop | refuse when the source's fingerprint changed |
 | `--resume-prompt <text>` | write, hop | resume in the destination and keep its reply in the receipt |

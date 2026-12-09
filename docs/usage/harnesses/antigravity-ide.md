@@ -14,7 +14,7 @@ the [technical page](../../harnesses/antigravity-ide.md).
 | Source, destination | a source only. A `hop` or a `write` into it is refused before anything is written (exit 2): `unsupported: antigravity_ide is a source only: mukade does not write its sessions`. Writing waits for a live check that the IDE opens a database mukade wrote |
 | Store | `MUKADE_AGY_IDE_HOME`, mukade's own variable (the IDE has none): the folder holding `conversations/`, normally `%USERPROFILE%\.gemini\antigravity` (Windows) or `~/.gemini/antigravity` (macOS, Linux). Or `--root`, with `antigravity_ide` named. Required by `list`, `overview` and `dump`, and by a `hop` out of it (an empty variable is no root); only `mukade harnesses` falls back to the default. `~/.gemini/antigravity-ide` holds only a migration marker: it is not the store |
 | Read | `conversations\<id>.db`, one database per conversation, opened read-only with its WAL: schema 1, seven tables, `step_format` 0, read by the same reader as Antigravity CLI's. Prompts, answers, reasoning, tool calls and results, errors, model, folder, forks and subagents. Titles come from `conversation_summaries.db`, else the first prompt |
-| Executable | `--antigravity-ide-exe <path>` or `MUKADE_AGY_IDE_EXE`, else `antigravity-ide` on `PATH`, else `%LOCALAPPDATA%\Programs\Antigravity IDE\bin\antigravity-ide.cmd` (Windows), else the bare name. Mukade only resolves it: `mukade harnesses` shows it and asks its version; no session command starts it, so every one refuses `--antigravity-ide-exe` (exit 1) |
+| Executable inventory | `mukade harnesses` resolves `MUKADE_AGY_IDE_EXE`, `antigravity-ide` on `PATH` or `%LOCALAPPDATA%\Programs\Antigravity IDE\bin\antigravity-ide.cmd` (Windows) |
 | Hop out | into Claude Code, Codex CLI, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI. Tool calls travel as text (agy's argument names are not mapped); reasoning is dropped unless `--reasoning as_text` |
 | Archived | never: the IDE records no archived flag |
 | Subagents, forks | `list --children` adds the subagent conversations; a fork is listed as `kind: fork`, its origin named |
@@ -69,11 +69,10 @@ scratch paths and destination stores in place of the ones shown.
   the whole id, or the start of exactly one id. `--from-file` reads one conversation database by
   path.
 - **Compaction.** The IDE's conversations hold no compaction record mukade reads, so
-  `--compaction portable` is refused (exit 2). `--compaction summary` is refused too: the IDE has no
-  headless summary run (`unsupported: --compaction summary is not available from an Antigravity IDE
-  conversation: Antigravity IDE has no headless summary runner. Hop the whole conversation, or use
-  --compaction native`). Hop the whole conversation, or use `--compaction native` toward a
-  destination that takes it.
+  `--compaction portable` is refused (exit 2). The IDE has no headless summary runner, so
+  `--compaction summary` also exits 2. Omit compaction options to carry the whole conversation.
+  For a destination that supports it, a hop can add a
+  [native compaction boundary](../what-travels.md#native-keep-everything-add-a-native-boundary).
 - **`--all-branches`** is refused (exit 2): an IDE conversation is read as the branch it resumes.
 - **Work and handoff.** They need the conversation's folder on this machine. A conversation with no
   folder is refused by both (exit 2, `this session has no folder on this machine: there is nothing

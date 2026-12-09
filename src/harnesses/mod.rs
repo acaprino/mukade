@@ -25,6 +25,7 @@ use crate::roots::StoreRoots;
 use crate::summary::{Reply, SummarizeOpts, SummaryCommand};
 use crate::tools::{self, Shell, ToolSet, Translation};
 use crate::writer::{WriteOpts, Writer, Written, media::Image, plan::Plan};
+use anyhow::Context;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -349,6 +350,17 @@ pub trait Destination: Send + Sync {
     /// it does not take is refused, never silently ignored.
     fn validate_write(&self, opts: &WriteOpts) -> anyhow::Result<()>;
 
+    /// Validate the selected store for an actual write, after option syntax or a preview can be
+    /// checked on its own.
+    fn validate_write_store(&self, _opts: &WriteOpts) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// Whether a write can use the harness's configured store without selecting a root.
+    fn allows_implicit_write_store(&self) -> bool {
+        false
+    }
+
     /// Whether a subagent session written here is linked to its parent by the harness itself
     /// (`hop --children`). A destination with no such link writes it as a session of its own.
     fn links_children(&self) -> bool {
@@ -596,7 +608,7 @@ fn validate_file_write(harness: &dyn Harness, opts: &WriteOpts) -> anyhow::Resul
 fn refuse_held_id(
     opts: &WriteOpts,
     what: &str,
-    held: impl FnOnce(&str) -> Option<String>,
+    held: impl FnOnce(&str) -> anyhow::Result<Option<String>>,
 ) -> anyhow::Result<()> {
     let Some(id) = opts
         .dest_id
@@ -605,7 +617,9 @@ fn refuse_held_id(
     else {
         return Ok(());
     };
-    match held(id) {
+    let location =
+        held(id).with_context(|| format!("could not check whether --dest-id {id} is available"))?;
+    match location {
         Some(location) => anyhow::bail!(
             "{what} {id} ({location}): --dest-id must name an id its store does not hold"
         ),

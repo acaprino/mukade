@@ -110,11 +110,7 @@ fn path_of_file_uri(uri: &str) -> Option<String> {
     let decoded = percent_decode(rest);
     // `file:///c%3A/work/repo` -> `/c:/work/repo` -> `C:\work\repo`
     let bytes = decoded.as_bytes();
-    if bytes.len() >= 3
-        && bytes[0] == b'/'
-        && bytes[1].is_ascii_alphabetic()
-        && bytes[2] == b':'
-    {
+    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
         let drive = (bytes[1] as char).to_ascii_uppercase();
         let tail = decoded[2..].replace('/', "\\");
         return Some(format!("{drive}{tail}"));
@@ -667,8 +663,8 @@ fn read_file_with_cwd(path: &Path, cwd: Option<String>) -> Result<Session> {
                             .unwrap_or("tool")
                             .to_string();
                         let input = obj.get("toolSpecificData").cloned().unwrap_or_else(|| {
-                            let inv = markdown_value(obj.get("invocationMessage"))
-                                .unwrap_or_default();
+                            let inv =
+                                markdown_value(obj.get("invocationMessage")).unwrap_or_default();
                             json!({ "invocation": inv })
                         });
                         calls.push(ToolCall {
@@ -815,31 +811,29 @@ impl Reader for VsCodeCopilot {
 }
 
 /// The chat `id` names, as the listing names it: the `sessionId` the chat records, else its file's
-/// name ([`peek_file`]). VS Code names a chat's file after its `sessionId`, so a file of that name
-/// that records it is taken without opening the others. A file's own name still finds it when no
-/// chat records that id; then the start of either, when it is one chat's alone.
+/// name ([`peek_file`]). A file's own name still finds it when no chat records that id; then the
+/// start of either, when it is one chat's alone.
 fn find_chat<'a>(files: &'a [Discovered], id: &str) -> Result<&'a Discovered> {
-    let named = files.iter().find(|d| file_id(&d.path) == id);
-    if let Some(named) = named
-        && listed_id(&named.path) == id
-    {
-        return Ok(named);
-    }
-    let listed: Vec<(&Discovered, String)> =
-        files.iter().map(|d| (d, listed_id(&d.path))).collect();
+    let listed: Vec<(&Discovered, String)> = files
+        .iter()
+        .map(|d| (d, peek_file(&d.path, None).0.id))
+        .collect();
     let exact: Vec<&Discovered> = listed
         .iter()
         .filter(|(_, listed)| listed == id)
         .map(|(d, _)| *d)
         .collect();
-    let matching: Vec<&Discovered> = match (exact.is_empty(), named) {
-        (false, _) => exact,
-        (true, Some(named)) => vec![named],
-        (true, None) => listed
-            .iter()
+    let named: Vec<&Discovered> = files.iter().filter(|d| file_id(&d.path) == id).collect();
+    let matching = if !exact.is_empty() {
+        exact
+    } else if !named.is_empty() {
+        named
+    } else {
+        listed
+            .into_iter()
             .filter(|(d, listed)| listed.starts_with(id) || file_id(&d.path).starts_with(id))
-            .map(|(d, _)| *d)
-            .collect(),
+            .map(|(d, _)| d)
+            .collect()
     };
     match matching.as_slice() {
         [one] => Ok(*one),
@@ -850,38 +844,6 @@ fn find_chat<'a>(files: &'a [Discovered], id: &str) -> Result<&'a Discovered> {
         ))
         .into()),
     }
-}
-
-/// The id the listing shows for a chat file: the `sessionId` it records, else its file's name.
-fn listed_id(path: &Path) -> String {
-    recorded_id(path).unwrap_or_else(|| file_id(path))
-}
-
-/// The `sessionId` a chat file records, read as the listing reads it ([`peek_json`],
-/// [`peek_jsonl`]) but no further than the record that holds it: a `.json` snapshot's own key, a
-/// `.jsonl` log's first `kind: 0` state. `None` when it records none, or the file cannot be read.
-fn recorded_id(path: &Path) -> Option<String> {
-    let state = if path.extension().and_then(|e| e.to_str()) == Some("json") {
-        serde_json::from_str::<Value>(&std::fs::read_to_string(path).ok()?).ok()?
-    } else {
-        let mut lines = BufReader::new(File::open(path).ok()?).lines();
-        loop {
-            let line = lines.next()?.ok()?;
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let record: Value = serde_json::from_str(trimmed).ok()?;
-            if record.get("kind").and_then(Value::as_u64) == Some(0) {
-                break record.get("v")?.clone();
-            }
-        }
-    };
-    state
-        .get("sessionId")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-        .map(str::to_owned)
 }
 
 #[cfg(test)]

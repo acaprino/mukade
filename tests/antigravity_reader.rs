@@ -1140,7 +1140,7 @@ fn antigravity_ide_lists_reads_hops_out_and_refuses_writes() {
     );
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stderr.contains("Antigravity IDE"), "{stderr}");
-    assert!(stderr.contains("or use --compaction native"), "{stderr}");
+    assert!(stderr.contains("Keep the whole conversation"), "{stderr}");
     assert!(!stderr.contains("portable"), "{stderr}");
 
     // Hop into Antigravity IDE is refused cleanly (source-only, exit 2).

@@ -55,6 +55,30 @@ fn recording_engine(dir: &Path, capture: &Path) -> PathBuf {
 }
 
 #[test]
+fn a_reserved_import_requires_a_persistent_selected_database() {
+    let scratch = support::scratch(mukade::model::HarnessId::OpenCode, "import-no-db");
+    let observed = scratch.join("observed.txt");
+    let engine = recording_engine(&scratch.join("bin"), &observed);
+    let fixture = fixture();
+    let mut args = import_args(
+        fixture.to_str().unwrap(),
+        scratch.to_str().unwrap(),
+        engine.to_str().unwrap(),
+    );
+    args.extend(["--dest-id", "ses_reserved"]);
+    for db in ["", ":memory:"] {
+        let (code, stdout, stderr) =
+            support::cli_in(&scratch, &scratch, &args, &[("OPENCODE_DB", db)]);
+        assert_eq!(code, Some(2), "{stdout}{stderr}");
+        assert!(
+            stderr.contains("requires a persistent destination database"),
+            "{stderr}"
+        );
+        assert!(!observed.exists());
+    }
+}
+
+#[test]
 fn hop_to_the_same_harness_writes_to_the_destination_store_not_the_source() {
     let scratch = support::scratch(mukade::model::HarnessId::OpenCode, "import-same-harness");
     let source = scratch.join("source.db");

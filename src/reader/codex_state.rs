@@ -98,6 +98,27 @@ pub fn catalogue(home: &Path) -> Catalogue {
     }
 }
 
+/// Check the catalogue for a reserved id. A database that cannot be read is not proof of absence.
+pub(super) fn thread_database(home: &Path, id: &str) -> anyhow::Result<Option<PathBuf>> {
+    use anyhow::Context;
+    let Some(path) = newest_database(home) else {
+        return Ok(None);
+    };
+    let found = (|| -> rusqlite::Result<bool> {
+        let db = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        db.busy_timeout(std::time::Duration::from_secs(2))?;
+        Ok(columns(&db, "threads")?.contains("id")
+            && db
+                .prepare("SELECT 1 FROM threads WHERE id = ?1")?
+                .exists([id])?)
+    })()
+    .with_context(|| format!("read {}", path.display()))?;
+    Ok(found.then_some(path))
+}
+
 fn read_threads(database: &Path, home: &Path) -> rusqlite::Result<Vec<Thread>> {
     let db = Connection::open_with_flags(
         database,

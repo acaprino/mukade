@@ -322,9 +322,10 @@ impl Destination for DeepSeekHarness {
         super::refuse_held_id(opts, "DeepSeek Harness already has a session", |id| {
             use crate::reader::deepseek_harness::session_folder_of;
             let uuid = id.strip_prefix("session-").unwrap_or(id);
-            session_folder_of(&opts.roots, &format!("session-{uuid}"))
-                .or_else(|| session_folder_of(&opts.roots, uuid))
-                .map(|folder| folder.display().to_string())
+            Ok(
+                session_folder_of(&opts.roots, &[&format!("session-{uuid}"), uuid])?
+                    .map(|folder| folder.display().to_string()),
+            )
         })
     }
 

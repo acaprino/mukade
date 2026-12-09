@@ -25,7 +25,9 @@ fn vscode_copilot_reads_jsonl_delta_log_with_tools_thinking_and_splice() {
     assert_eq!(session.meta.models[0].id, "gpt-5");
 
     // Turn 1: user -> step (thinking + tool call + concatenated text) -> tool result.
-    assert!(matches!(&session.entries[0].kind, Kind::User { text, .. } if text.contains("README.md")));
+    assert!(
+        matches!(&session.entries[0].kind, Kind::User { text, .. } if text.contains("README.md"))
+    );
     match &session.entries[1].kind {
         Kind::Step {
             text,
@@ -141,8 +143,7 @@ fn vscode_copilot_cli_lists_dumps_hops_out_and_refuses_writes() {
     );
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stderr.contains("VS Code Copilot"), "{stderr}");
-    // It points at what works: native, never portable, which is refused from this source too.
-    assert!(stderr.contains("or use --compaction native"), "{stderr}");
+    assert!(stderr.contains("Keep the whole session"), "{stderr}");
     assert!(!stderr.contains("portable"), "{stderr}");
     let (code, stdout, stderr) = support::cli_code(
         &scratch,
@@ -167,10 +168,8 @@ fn vscode_copilot_cli_lists_dumps_hops_out_and_refuses_writes() {
 
     // Hop into VS Code Copilot is refused cleanly (source-only, exit 2).
     let claude = support::stage_fixture(HarnessId::ClaudeCode, &scratch);
-    let (code, stdout, stderr) = support::cli_code(
-        &scratch,
-        &["hop", "claude_code", &claude, "vscode_copilot"],
-    );
+    let (code, stdout, stderr) =
+        support::cli_code(&scratch, &["hop", "claude_code", &claude, "vscode_copilot"]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stderr.contains("source only"), "{stderr}");
 }
@@ -217,9 +216,49 @@ fn a_chat_is_found_by_the_id_the_listing_shows_whatever_its_file_is_called() {
 }
 
 #[test]
+fn a_reopened_chat_is_found_by_its_listed_id_and_duplicate_ids_are_refused() {
+    let scratch = support::scratch(HarnessId::VsCodeCopilot, "reopened");
+    let store = support::stage_vscode_copilot(&scratch);
+    let chats = store.join("workspaceStorage/ws1/chatSessions");
+    let path = chats.join("renamed.jsonl");
+    std::fs::write(
+        &path,
+        concat!(
+            "{\"kind\":0,\"v\":{\"sessionId\":\"old\",\"requests\":[]}}\n",
+            "{\"kind\":0,\"v\":{\"sessionId\":\"reopened\",\"customTitle\":\"Reopened\",\"requests\":[]}}\n"
+        ),
+    )
+    .unwrap();
+    let reader = vscode_copilot::VsCodeCopilot;
+    let roots = support::roots(&scratch);
+    assert_eq!(
+        reader
+            .overview("reopened", &roots)
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Reopened")
+    );
+    assert_eq!(reader.read("reopened", &roots).unwrap().meta.id, "reopened");
+
+    std::fs::copy(&path, chats.join("reopened.jsonl")).unwrap();
+    assert!(reader.overview("reopened", &roots).is_err());
+    let error = reader.read("reopened", &roots).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("names 2 VS Code Copilot sessions"),
+        "{error:#}"
+    );
+}
+
+#[test]
 fn missing_store_root_is_refused_with_variable_name() {
     let err = vscode_copilot::VsCodeCopilot
         .list(&StoreRoots::default())
         .unwrap_err();
-    assert!(err.to_string().contains("MUKADE_VSCODE_COPILOT_HOME"), "{err}");
+    assert!(
+        err.to_string().contains("MUKADE_VSCODE_COPILOT_HOME"),
+        "{err}"
+    );
 }

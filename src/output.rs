@@ -57,15 +57,13 @@ pub fn closed() -> bool {
 /// pipe, as a write returns it or as JSON written straight to it carries it.
 pub fn ends_quietly(error: &anyhow::Error) -> bool {
     closed()
-        && error.chain().any(|cause| {
-            cause
-                .downcast_ref::<io::Error>()
-                .is_some_and(|io| io.kind() == io::ErrorKind::BrokenPipe)
-                || cause
-                    .downcast_ref::<serde_json::Error>()
-                    .and_then(serde_json::Error::io_error_kind)
-                    == Some(io::ErrorKind::BrokenPipe)
-        })
+        && (error
+            .downcast_ref::<io::Error>()
+            .is_some_and(|io| io.kind() == io::ErrorKind::BrokenPipe)
+            || error
+                .downcast_ref::<serde_json::Error>()
+                .and_then(serde_json::Error::io_error_kind)
+                == Some(io::ErrorKind::BrokenPipe))
 }
 
 /// End the program after `error`: its message on standard error and exit `code`, or nothing and
@@ -119,11 +117,27 @@ mod tests {
         assert!(ends_quietly(&anyhow::Error::new(pipe()).context("write")));
         let json = serde_json::to_writer(Failing, &1).unwrap_err();
         assert!(ends_quietly(&anyhow::Error::new(json)));
+        assert!(!ends_quietly(&anyhow::Error::new(ManifestFailure(pipe()))));
         assert!(!ends_quietly(&other));
         assert!(!ends_quietly(&anyhow::anyhow!("not found: x")));
     }
 
     struct Failing;
+
+    #[derive(Debug)]
+    struct ManifestFailure(io::Error);
+
+    impl std::fmt::Display for ManifestFailure {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("the session was written but its manifest could not be saved")
+        }
+    }
+
+    impl std::error::Error for ManifestFailure {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
 
     impl Write for Failing {
         fn write(&mut self, _: &[u8]) -> io::Result<usize> {

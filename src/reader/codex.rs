@@ -1609,6 +1609,13 @@ fn rollout_id(file: &Path) -> String {
         Some((thread, _page)) if name.starts_with("rollout-") => thread,
         _ => name,
     };
+    if stem.starts_with("rollout-")
+        && let Some((_, id)) = stem.rsplit_once('-')
+        && id.len() == 32
+        && uuid::Uuid::parse_str(id).is_ok()
+    {
+        return id.to_string();
+    }
     let parts: Vec<&str> = stem.split('-').collect();
     if stem.starts_with("rollout-") && parts.len() >= 5 {
         parts[parts.len() - 5..].join("-")
@@ -1620,22 +1627,37 @@ fn rollout_id(file: &Path) -> String {
 /// Where the store `roots` name keeps thread `id`, the whole id: a rollout of that thread, under
 /// `sessions/` or `archived_sessions/`, else the state database's row for it (a thread whose rollout
 /// is elsewhere or gone). `None` when neither knows it, or no store is named.
-pub(crate) fn thread_held(roots: &StoreRoots, id: &str) -> Option<String> {
-    let home = roots.codex_home.as_deref()?;
-    if let Some(file) = store_rollouts(roots)
-        .unwrap_or_default()
+pub(crate) fn thread_held(roots: &StoreRoots, id: &str) -> Result<Option<String>> {
+    let Some(home) = roots.codex_home.as_deref() else {
+        return Ok(None);
+    };
+    for dir in [roots.codex_sessions(), roots.codex_archived_sessions()]
         .into_iter()
-        .map(|(file, _)| file)
-        .find(|file| rollout_id(file) == id)
+        .flatten()
     {
-        return Some(file.display().to_string());
+        let files = rollout_files(&dir)?;
+        let held = files
+            .iter()
+            .find(|file| rollout_id(file) == id)
+            .or_else(|| {
+                files.iter().find(|file| {
+                    file.is_file()
+                        && peek_first_row(file).is_some_and(|row| {
+                            row.pointer("/payload/id").and_then(Value::as_str) == Some(id)
+                        })
+                })
+            });
+        if let Some(file) = held {
+            return Ok(Some(file.display().to_string()));
+        }
     }
-    let catalogue = super::codex_state::catalogue(home);
-    catalogue
-        .threads
-        .iter()
-        .any(|thread| thread.id == id)
-        .then(|| format!("a row of {}", catalogue.database_name()))
+    Ok(
+        super::codex_state::thread_database(home, id)?.and_then(|database| {
+            database
+                .file_name()
+                .map(|name| format!("a row of {}", name.to_string_lossy()))
+        }),
+    )
 }
 
 /// Every rollout of the store, each with whether it is archived: those under `sessions/`, then

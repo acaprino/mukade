@@ -610,6 +610,11 @@ fn opencode_command_names_a_model_with_its_provider_and_variant() {
         strings(&["run", "--standalone", "--format", "json"])
     );
     assert!(plain.env.is_empty());
+    let roots = no_stores(&dir);
+    opencode_store(
+        roots.opencode_db.as_deref().unwrap(),
+        &[("ses_1", "/w", 1, None)],
+    );
     let all = AskOpts {
         model: Some("claude-haiku-5-5".into()),
         provider: Some("anthropic".into()),
@@ -1313,7 +1318,7 @@ fn opencode_store(db: &Path, sessions: &[(&str, &str, i64, Option<&str>)]) {
 }
 
 /// `run --session` makes the session when the store has none by that id: a mistyped id is refused
-/// instead of answered in a new conversation. A store mukade cannot read refuses nothing.
+/// instead of answered in a new conversation, including when a named database is missing.
 #[test]
 fn opencode_continuation_of_a_session_the_store_lacks_is_refused() {
     let dir = scratch("ask-opencode-missing");
@@ -1354,7 +1359,13 @@ fn opencode_continuation_of_a_session_the_store_lacks_is_refused() {
     assert!(asking("ses_kept", true, &roots).is_ok());
     assert!(asking("ses_beta", true, &roots).is_ok());
     for ephemeral in [false, true] {
-        assert!(asking("ses_typo", ephemeral, &no_stores(&dir.join("elsewhere"))).is_ok());
+        let error = asking("ses_typo", ephemeral, &no_stores(&dir.join("elsewhere"))).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Invalid);
+        assert!(
+            error.message.contains("no OpenCode session ses_typo"),
+            "{}",
+            error.message
+        );
     }
 }
 

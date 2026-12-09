@@ -43,9 +43,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use state::AppState;
-use std::io::{BufRead, Write};
+use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 /// The form of the protocol: the first line says it, and a change that breaks a reader changes
 /// the number (a new operation or a new key does not).
@@ -97,25 +97,36 @@ pub fn hello() -> Value {
 /// and `serve` ends quietly ([`crate::output`]).
 pub fn run() -> anyhow::Result<()> {
     let state = AppState::new(locations::standard_roots());
-    let output = Arc::new(Mutex::new(crate::output::Stdout));
-    emit(&output, &hello());
-    let mut workers = Vec::new();
-    let mut records = std::io::stdin().lock().split(b'\n');
-    let result = loop {
-        let Some(record) = records.next() else {
-            break Ok(());
-        };
-        if crate::output::closed() {
-            break Ok(());
+    let output = Arc::new(ResponseOutput::default());
+    if !output.emit(&hello()) {
+        return output.result();
+    }
+    let (events, incoming) = mpsc::sync_channel(1);
+    let input = events.clone();
+    // Let failed replies stop the dispatcher even when stdin is open and idle. This reader
+    // belongs to the serve process and can stay blocked until the process exits.
+    std::thread::Builder::new().spawn(move || {
+        for record in io::stdin().lock().split(b'\n') {
+            if input.send(ServeEvent::Record(record)).is_err() {
+                return;
+            }
         }
-        let bytes = match record {
-            Ok(bytes) => bytes,
-            Err(error) => break Err(error),
+        let _ = input.send(ServeEvent::EndOfInput);
+    })?;
+    let mut workers = Vec::new();
+    let result = loop {
+        let bytes = match incoming.recv() {
+            Ok(ServeEvent::Record(Ok(bytes))) if !crate::output::closed() => bytes,
+            Ok(ServeEvent::Record(Err(error))) => break Err(error),
+            Ok(ServeEvent::Record(Ok(_)) | ServeEvent::EndOfInput | ServeEvent::OutputFailed)
+            | Err(_) => break Ok(()),
         };
         let line = match String::from_utf8(bytes) {
             Ok(line) => line,
             Err(error) => {
-                emit(&output, &invalid_request(error.utf8_error()));
+                if !output.emit(&invalid_request(error.utf8_error())) {
+                    break Ok(());
+                }
                 continue;
             }
         };
@@ -124,8 +135,11 @@ pub fn run() -> anyhow::Result<()> {
         }
         let state = state.clone();
         let output = output.clone();
+        let events = events.clone();
         let worker = std::thread::Builder::new().spawn(move || {
-            emit(&output, &answer(&state, &line));
+            if !output.emit(&answer(&state, &line)) {
+                let _ = events.send(ServeEvent::OutputFailed);
+            }
         });
         match worker {
             Ok(worker) => workers.push(worker),
@@ -133,22 +147,53 @@ pub fn run() -> anyhow::Result<()> {
         }
         workers.retain(|worker| !worker.is_finished());
     };
+    // Release senders before joining: a reply may have failed while the queue was full.
+    drop(incoming);
     // The window is gone or done: what it asked for is finished before the process ends.
     for worker in workers {
         let _ = worker.join();
     }
     result?;
-    Ok(())
+    output.result()
 }
 
-/// One line on standard output, whole: the lock is held for the line, never for the work.
-fn emit(output: &Mutex<crate::output::Stdout>, value: &Value) {
-    let mut out = output
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let _ = serde_json::to_writer(&mut *out, value);
-    let _ = out.write_all(b"\n");
-    let _ = out.flush();
+enum ServeEvent {
+    Record(io::Result<Vec<u8>>),
+    EndOfInput,
+    OutputFailed,
+}
+
+#[derive(Default)]
+struct ResponseOutput {
+    failure: Mutex<Option<io::Error>>,
+}
+
+impl ResponseOutput {
+    /// The lock serializes complete reply lines and preserves the first write error.
+    fn emit(&self, value: &Value) -> bool {
+        let mut failure = self.failure.lock().unwrap_or_else(|err| err.into_inner());
+        if failure.is_none() {
+            let mut out = crate::output::Stdout;
+            *failure = serde_json::to_writer(&mut out, value)
+                .map_err(io::Error::from)
+                .and_then(|()| out.write_all(b"\n"))
+                .and_then(|()| out.flush())
+                .err();
+        }
+        failure.is_none()
+    }
+
+    fn result(&self) -> anyhow::Result<()> {
+        match self
+            .failure
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .take()
+        {
+            Some(error) => Err(error.into()),
+            None => Ok(()),
+        }
+    }
 }
 
 #[derive(Deserialize)]

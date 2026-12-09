@@ -762,15 +762,29 @@ struct Log {
     other_format: Option<String>,
 }
 
-/// The folder of session `id`, the whole id, in the store `roots` name, in whichever project
-/// folder it is: a folder whose name is the id encoded and that holds a log of any format. `None`
-/// when there is none, or no store is named.
-pub(crate) fn session_folder_of(roots: &StoreRoots, id: &str) -> Option<PathBuf> {
-    logs(&roots.dsh_sessions()?)
-        .unwrap_or_default()
-        .into_iter()
-        .find(|log| decode_segment(&log.folder) == id)
-        .and_then(|log| log.file.parent().map(Path::to_path_buf))
+/// Where any of the reserved id's forms already has a folder, including an incomplete write.
+pub(crate) fn session_folder_of(roots: &StoreRoots, ids: &[&str]) -> Result<Option<PathBuf>> {
+    let Some(sessions) = roots.dsh_sessions() else {
+        return Ok(None);
+    };
+    let projects = match std::fs::read_dir(&sessions) {
+        Ok(projects) => projects,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("read {}", sessions.display())),
+    };
+    for project in projects {
+        let project = project?;
+        if project.file_type()?.is_dir() {
+            for entry in std::fs::read_dir(project.path())? {
+                let entry = entry?;
+                let name = decode_segment(&entry.file_name().to_string_lossy());
+                if ids.contains(&name.as_str()) {
+                    return Ok(Some(entry.path()));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// `encodeSegment` undone: `~` and four hex digits stand for a UTF-16 unit.

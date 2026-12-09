@@ -55,18 +55,17 @@ executable:
 | [Hermes Agent](harnesses/hermes-agent.md) | `hermes` | `HERMES_HOME` (the folder holding `state.db`) | `--hermes-exe` | `MUKADE_HERMES_EXE` |
 | [DeepSeek Harness](harnesses/deepseek-harness.md) | `deepseek_harness` | `DSH_HOME` (the folder holding `sessions/`) | `--dsh-exe` | `MUKADE_DSH_EXE` |
 | [Antigravity CLI](harnesses/antigravity.md) | `antigravity` | `MUKADE_AGY_HOME`, mukade's own (the folder holding `conversations/`; agy has no variable) | `--agy-exe` | `MUKADE_AGY_EXE` |
-| [Antigravity IDE](harnesses/antigravity-ide.md) | `antigravity_ide` | `MUKADE_AGY_IDE_HOME`, mukade's own (the folder holding `conversations/`; the IDE has no variable) | `--antigravity-ide-exe` | `MUKADE_AGY_IDE_EXE` |
-| [VS Code Copilot](harnesses/vscode-copilot.md) | `vscode_copilot` | `MUKADE_VSCODE_COPILOT_HOME`, mukade's own (VS Code's `User` folder, holding `workspaceStorage/` and `globalStorage/`) | `--vscode-exe` | `MUKADE_VSCODE_EXE` |
+| [Antigravity IDE](harnesses/antigravity-ide.md) | `antigravity_ide` | `MUKADE_AGY_IDE_HOME`, mukade's own (the folder holding `conversations/`; the IDE has no variable) | — | `MUKADE_AGY_IDE_EXE` |
+| [VS Code Copilot](harnesses/vscode-copilot.md) | `vscode_copilot` | `MUKADE_VSCODE_COPILOT_HOME`, mukade's own (VS Code's `User` folder, holding `workspaceStorage/` and `globalStorage/`) | — | `MUKADE_VSCODE_EXE` |
 
-Antigravity IDE and VS Code Copilot are sources only, and cannot be asked: their executable is only
-resolved, and asked its version by `mukade harnesses`. No command starts them, so their flags are
-refused (exit 1); their variables change what `mukade harnesses` shows.
+The executable variables for Antigravity IDE and VS Code Copilot control which version
+`mukade harnesses` reports.
 
 ### Stores
 
 **Name every store.** Claude Code, Codex, Pi, Hermes, DeepSeek Harness, Antigravity CLI,
 Antigravity IDE and VS Code Copilot require an explicit root, even for standard installations (an
-empty variable is no root). Without one the command is refused before anything is read or written
+empty variable is no root). Without one the command is refused
 (exit 2) and names the variable: `not found: CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`
 (`list`), `… store to read` (`overview`, `work`, `handoff`, `dump`, a hop's source),
 `not found: CLAUDE_CONFIG_DIR is not set: nowhere to write the Claude Code session` (a hop's or a

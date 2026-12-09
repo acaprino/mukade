@@ -1932,16 +1932,21 @@ fn peek(file: &Path) -> SessionInfo {
 }
 
 /// The transcript of session `id` in the store `roots` name, in whichever project folder it is:
-/// `projects/<project>/<id>.jsonl`, the file Claude Code resumes the session from. `None` when no
-/// project holds one, or no store is named.
-pub(crate) fn transcript_of(roots: &StoreRoots, id: &str) -> Option<PathBuf> {
-    let name = format!("{id}.jsonl");
-    std::fs::read_dir(roots.claude_projects()?)
-        .ok()?
-        .flatten()
-        .filter(|project| project.file_type().is_ok_and(|kind| kind.is_dir()))
-        .map(|project| project.path().join(&name))
-        .find(|file| file.is_file())
+/// the file Claude Code resumes, or a transcript with that recorded ID under a custom name.
+pub(crate) fn transcript_of(roots: &StoreRoots, id: &str) -> Result<Option<PathBuf>> {
+    let Some(projects) = roots.claude_projects() else {
+        return Ok(None);
+    };
+    let files = session_files(&projects)?;
+    let named = files
+        .iter()
+        .find(|file| file.file_stem().and_then(|stem| stem.to_str()) == Some(id));
+    if let Some(file) = named {
+        return Ok(Some(file.clone()));
+    }
+    Ok(files
+        .into_iter()
+        .find(|file| file.is_file() && peek(file).id == id))
 }
 
 /// Every session file under a Claude Code `projects/` directory.

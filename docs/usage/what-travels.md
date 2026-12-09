@@ -182,9 +182,9 @@ These three go only with `--compaction summary` or `--intent` (exit 1 otherwise:
   or `native` for those two.
 - An Antigravity CLI **source**: `agy -p` always records a conversation.
 - An Antigravity IDE or VS Code Copilot **source**: neither has a headless summary runner, and
-  neither keeps a compaction `portable` could carry. The refusal says what works:
-  `unsupported: --compaction summary is not available from an Antigravity IDE conversation: Antigravity IDE has no headless summary runner. Hop the whole conversation, or use --compaction native`
-  (VS Code Copilot: `… from a VS Code Copilot session: … Hop the whole session, or use --compaction native`).
+  neither keeps a compaction `portable` could carry. Omit the compaction options to keep the whole
+  session. To add a boundary when hopping into a destination that supports it, use
+  [native compaction](#native-keep-everything-add-a-native-boundary).
 - `--keep-turns <n>` on a session with no user turn, before the source's model is asked:
   `unsupported: --keep-turns <n>: the session has no user turn to keep`.
 

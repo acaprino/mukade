@@ -18,6 +18,7 @@ $sha = (Get-FileHash -Algorithm SHA256 $file).Hash
 mukade hop codex YOUR_CODEX_THREAD_ID claude_code --dest-id 0d5c1f4e-2b7a-4c11-9e3d-5a6f7b8c9d01 --expect-sha256 $sha
 
 # OpenCode: choose its primary agent and store metadata with the session
+$env:OPENCODE_DB = 'C:\path\to\opencode.db'
 mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --project-id YOUR_OPENCODE_PROJECT_ID --model-provider YOUR_PROVIDER --model YOUR_MODEL --dest-agent build --metadata-file C:\work\metadata.json
 
 # Explicit tool bindings instead of the destination catalog's defaults
@@ -55,10 +56,9 @@ stores, the data folder and the executables come from the variables, as for ever
 4. Read the answers, one a line, each with the id of its request, in the order the work ends:
    `{"id": 1, "ok": true, "result": …}` or
    `{"id": 1, "ok": false, "error": {"kind", "message", "exit_code"}}`.
-5. Close its input when done: it finishes every request it has, a hop or an import included, and
-   exits 0. A host that closes its output instead (it stops reading) gets the same end: `serve`
-   starts no request it reads after that, finishes the ones running, and exits 0 without waiting for
-   its input to end.
+5. Close its input when done. It finishes the accepted requests, including hops and imports, and
+   exits 0. If a reply detects that the reader closed stdout, `serve` finishes the requests
+   already running and exits 0 even if stdin is still open.
 
 An error's `kind`:
 
@@ -199,7 +199,7 @@ session lands and what it is written with.
 |---|---|
 | `--expect-sha256 <hash>` | `hop` only; 64 hex digits, either case (another value: exit 1). Checks the captured source fingerprint before writing or starting a source-model summary; a mismatch is refused (exit 2). It covers the selected source in its entirety: an appended file changes it |
 | `--dest-id <id>` | reserves the destination session ID, one the destination's store does not hold yet: `ses_<id>` for OpenCode, a UUID for Claude Code, Codex, Pi and Antigravity, `session-<uuid>` (or a bare UUID, written as `session-<uuid>`) for DeepSeek Harness; an ID of none of these forms is exit 1. An ID the store already holds is refused before anything is written (exit 2: Retrying safely, below). Hermes refuses it (exit 1): Hermes allocates the id |
-| `--dest-path <path>` | reserves the destination file itself, for the file-based destinations (Claude Code, Codex, Pi). Hermes (a database), Antigravity (named by its id) and DeepSeek Harness (found by id and project folder) refuse it (exit 2). Absolute, inside the destination root, free of `..`. OpenCode refuses it (exit 2): its native import allocates the file. `hop` checks it before reading the source, so a refused path runs nothing, a summarizing model included |
+| `--dest-path <path>` | `hop` and `write` to Claude Code, Codex or Pi reserve the destination file. Use an absolute path inside the destination root without `..`. Other destinations refuse it (exit 2). `hop` checks it before reading the source or asking its model |
 | `--dest-agent <name>` | OpenCode only: the primary agent (every other destination refuses it, exit 1) |
 | `--metadata-file <path>` | OpenCode only: a JSON object stored as session metadata; a regular file of at most 1 MiB; protect it like the session |
 | `--tool-map <path>` | explicit bindings instead of the destination catalog's defaults (below) |
@@ -216,10 +216,11 @@ Given to a command that does not take them, `--expect-sha256`, `--dest-id`, `--d
   thread; OpenCode's export; the records of Hermes, Antigravity CLI, Antigravity IDE and VS Code
   Copilot): take it from the manifest of an earlier hop
   ([Reading the receipt and the manifest](moving-sessions.md#reading-the-receipt-and-the-manifest)).
-- **OpenCode IDs and metadata.** With `--dest-id` or `--metadata-file`, `OPENCODE_DB` must name the
-  destination database explicitly: mukade checks the resulting ID and metadata there after the
-  native import. If the process fails or the check cannot confirm the write, exit 5 reports an
-  uncertain result and its ID; inspect the destination before retrying.
+- **OpenCode IDs and metadata.** To import with `--dest-id` or `--metadata-file`, select a
+  persistent destination database with `OPENCODE_DB`, `hop --dest-root` or `write --root`. Mukade
+  refuses the import with exit 2 if the selection is missing or is `:memory:`. It verifies the
+  resulting ID and metadata after the native import. Exit 5 reports an uncertain result and its
+  ID if the import cannot be confirmed. Inspect the destination before retrying.
 - **Retrying safely.** State both `--dest-id` and `--expect-sha256`, so the second run lands on
   the same destination, and only while the source is unchanged. What the first run wrote is never
   overwritten; the second run is refused before anything is written:

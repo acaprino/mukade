@@ -14,7 +14,7 @@ format's facts are on the [technical page](../../harnesses/vscode-copilot.md).
 | Store | `MUKADE_VSCODE_COPILOT_HOME`, mukade's own variable: VS Code's `User` folder, holding `workspaceStorage/` and `globalStorage/`. Normally `%APPDATA%\Code\User` (Windows), `~/Library/Application Support/Code/User` (macOS), `~/.config/Code/User` (Linux; `$XDG_CONFIG_HOME/Code/User` when that is set). Or `--root`. Required by `list`, `overview` and `dump`, and by a `hop` out of it (an empty variable is no root); only `mukade harnesses` falls back to the default |
 | Read | `workspaceStorage\<hash>\chatSessions\<session-id>.jsonl` (or `.json`), its project folder taken from the `workspace.json` beside `chatSessions` (its `folder` or `workspace` URI); and `globalStorage\emptyWindowChatSessions\*`, chats of a window with no folder. The v3 append-only `.jsonl` delta logs and the legacy `.json` snapshots are both read |
 | What a chat holds | prompts, markdown answers, thinking blocks, tool calls and their results, the model of each answer, the folder and errors. A prompt VS Code itself started (`isSystemInitiated`) is not counted as typed by the person |
-| Executable | `--vscode-exe <path>` or `MUKADE_VSCODE_EXE`, else `code` on `PATH`, else `%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd` (Windows) or `/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code` (macOS), else the bare name `code`. Mukade only resolves it: `mukade harnesses` shows it and asks its version; no session command starts it, so every one refuses `--vscode-exe` (exit 1) |
+| Executable inventory | `mukade harnesses` resolves `MUKADE_VSCODE_EXE`, `code` on `PATH` or the standard installation (`%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd` on Windows, `/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code` on macOS) |
 | Hop out | into Claude Code, Codex CLI, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI. Copilot's tools (`copilot_readFile`, …) have no mapping, so its calls travel as text; thinking is dropped unless `--reasoning as_text`; a request that ended in an error is written as an ordinary reply, counted |
 | Archived, live | never archived; `live` is `null` |
 | Subagents, forks | none: VS Code records no lineage, so `list --children` adds nothing and no chat is a fork |
@@ -79,10 +79,9 @@ store in place of the ones shown.
   without rebuilding the answers, so a store of multi-megabyte chats lists quickly. A file that cannot
   be parsed is listed with its reason in `unreadable`.
 - **Compaction.** A Copilot chat holds no compaction record mukade reads, so `--compaction portable`
-  is refused (exit 2). `--compaction summary` is refused too: VS Code has no headless run
-  (`unsupported: --compaction summary is not available from a VS Code Copilot session: VS Code
-  Copilot has no headless summary runner. Hop the whole session, or use --compaction native`). Hop
-  the whole chat, or use `--compaction native` toward a destination that takes it.
+  is refused (exit 2). VS Code has no headless summary runner, so `--compaction summary` also
+  exits 2. Omit compaction options to carry the whole chat. For a destination that supports it,
+  a hop can add a [native compaction boundary](../what-travels.md#native-keep-everything-add-a-native-boundary).
 - **`--all-branches`** is refused (exit 2).
 - **Token counts.** Each answer's `promptTokens` and `completionTokens` stay in the entry's `raw`.
 - **Not read:** GitHub Copilot CLI's own store (`~/.copilot/session-state/`) and VS Code Insiders

@@ -537,11 +537,15 @@ fn a_dest_path_the_destination_cannot_take_is_refused() {
 /// `--cwd` would have landed beside the first session as a second one with its id.
 #[test]
 fn a_reserved_id_the_destination_store_holds_is_refused() {
-    let id = "5ab1c0de-0000-4000-8000-0000000000bb";
     for dest in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        let id = if dest == HarnessId::Codex {
+            "5ab1c0de0000400080000000000000bb"
+        } else {
+            "5ab1c0de-0000-4000-8000-0000000000bb"
+        };
         let scratch = support::scratch(dest, "cli-dest-id-held");
         let source = stage_fixture(HarnessId::ClaudeCode, &scratch);
-        let hop = |cwd: &Path| {
+        let hop = |cwd: &Path, id: &str| {
             cli_code(
                 &scratch,
                 &[
@@ -558,9 +562,15 @@ fn a_reserved_id_the_destination_store_holds_is_refused() {
                 ],
             )
         };
-        let (code, stdout, stderr) = hop(&scratch.join("one"));
+        let (code, stdout, stderr) = hop(&scratch.join("one"), id);
         assert_eq!(code, Some(0), "{dest}: {stdout}{stderr}");
-        let (code, stdout, stderr) = hop(&scratch.join("two"));
+        let receipt: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        let written = PathBuf::from(receipt["location"].as_str().unwrap());
+        let (code, stdout, stderr) = cli_code(&scratch, &["overview", dest.as_str(), id]);
+        assert_eq!(code, Some(0), "{dest}: {stdout}{stderr}");
+        let overview: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(overview["id"], id);
+        let (code, stdout, stderr) = hop(&scratch.join("two"), id);
         assert_eq!(code, Some(2), "{dest}: {stdout}{stderr}");
         assert!(
             stderr.starts_with("unsupported: ")
@@ -581,6 +591,25 @@ fn a_reserved_id_the_destination_store_holds_is_refused() {
             1,
             "{dest}: one session has the id: {holding:?}"
         );
+        let renamed = written.with_file_name("custom-name.jsonl");
+        std::fs::rename(&written, &renamed).unwrap();
+        let (code, stdout, stderr) = hop(&scratch.join("three"), id);
+        assert_eq!(code, Some(2), "{dest}: {stdout}{stderr}");
+        assert!(stderr.contains("custom-name.jsonl"), "{dest}: {stderr}");
+
+        if dest == HarnessId::Codex {
+            std::fs::write(
+                support::roots(&scratch).codex_archived_sessions().unwrap(),
+                b"not a directory",
+            )
+            .unwrap();
+            let (code, stdout, stderr) = hop(
+                &scratch.join("four"),
+                "5ab1c0de-0000-4000-8000-0000000000cc",
+            );
+            assert_eq!(code, Some(2), "{stdout}{stderr}");
+            assert!(stderr.contains("archived_sessions"), "{stderr}");
+        }
     }
 }
 
@@ -1468,6 +1497,25 @@ fn a_refused_dest_path_stops_the_hop_before_the_summary_runs() {
         "the summarizing model ran before the refusal"
     );
     assert!(!outside.exists(), "nothing written at the refused path");
+
+    let (code, stdout, stderr) = support::cli_in(
+        &scratch,
+        &scratch,
+        &[
+            "hop",
+            "pi",
+            &id,
+            "claude_code",
+            "--compaction",
+            "summary",
+            "--pi-exe",
+            pi.to_str().unwrap(),
+        ],
+        &[("CLAUDE_CONFIG_DIR", "")],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("CLAUDE_CONFIG_DIR is not set"), "{stderr}");
+    assert!(!ran.exists(), "no summary without a destination store");
 }
 
 #[test]
@@ -2029,6 +2077,17 @@ fn harness_inventory_reads_an_explicit_opencode_database_with_a_custom_name() {
     assert!(section.contains("status:   recognized"), "{section}");
     assert!(section.contains("sessions: 2"), "{section}");
     assert!(section.contains("forks:    1"), "{section}");
+
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .execute("DELETE FROM session_v2", [])
+        .unwrap();
+    let (ok, stdout, stderr) =
+        harnesses_with(&scratch, &[("OPENCODE_DB", db_path.to_str().unwrap())]);
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "opencode");
+    assert!(section.contains("status:   recognized"), "{section}");
+    assert!(section.contains("sessions: 0"), "{section}");
 }
 
 #[test]
@@ -2348,7 +2407,29 @@ fn options_are_refused_where_they_cannot_apply() {
         ),
         (
             vec!["list", "claude_code", "--dest-id", "x"],
-            "--dest-id, --dest-path, --dest-agent and --metadata-file are supported only",
+            "--dest-id, --dest-agent and --metadata-file are supported only",
+        ),
+        (
+            vec![
+                "document",
+                "opencode",
+                "claude_code",
+                "x",
+                "--dest-path",
+                "out.jsonl",
+            ],
+            "--dest-path is supported only by hop and write",
+        ),
+        (
+            vec![
+                "document",
+                "opencode",
+                "claude_code",
+                "x",
+                "--dest-version",
+                "2.1.4",
+            ],
+            "--dest-version is supported only by hop and write",
         ),
         (
             vec!["write", "pi", document, "--dest-agent", "analyst"],

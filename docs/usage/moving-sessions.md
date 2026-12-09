@@ -196,7 +196,7 @@ mukade document opencode claude_code YOUR_CLAUDE_SESSION_ID --project-id YOUR_OP
 - It also takes `--root` (the source's store), `--from-file`, `--all-branches`, `--without-tools`,
   `--interrupted`, `--reasoning`, `--dest-protocol`, `--dest-shell`, `--tool-map`, `--dest-agent`
   and `--metadata-file` ([Commands and options](commands.md)). It writes nothing, so it refuses
-  `--output`, `--manifest` and `--resume-prompt` (exit 1).
+  `--output`, `--manifest`, `--resume-prompt`, `--dest-path` and `--dest-version` (exit 1).
 - `--compaction native` is the one compaction it takes, with `--context-window`,
   `--max-output-tokens` and `--text-token-factor`; any other `--compaction`, `none` included, is
   refused (exit 1, `document takes --compaction native only: --compaction none, portable and summary are supported only by dump and hop`).

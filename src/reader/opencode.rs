@@ -819,6 +819,33 @@ pub(crate) fn store_holds(roots: &StoreRoots, id: &str) -> Option<bool> {
     }))
 }
 
+/// Locate an exact ID in the explicitly selected store. Report a database read failure rather
+/// than treating the ID as available for a write.
+pub(crate) fn selected_session_file(roots: &StoreRoots, id: &str) -> Result<Option<PathBuf>> {
+    let Some(selected) = roots.opencode_db.as_deref() else {
+        return Ok(None);
+    };
+    for path in databases(selected) {
+        if !path.try_exists()? {
+            continue;
+        }
+        let db = open_read_only(&path)?;
+        for table in ["session_v2", "session"] {
+            let has_table = db
+                .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")?
+                .exists([table])?;
+            if has_table
+                && db
+                    .prepare(&format!("SELECT 1 FROM {table} WHERE id = ?1"))?
+                    .exists([id])?
+            {
+                return Ok(Some(path));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// When OpenCode's store for `roots` says session `id` was made, in milliseconds since the epoch.
 pub(crate) fn created_at(roots: &StoreRoots, id: &str) -> Option<i64> {
     readable_databases(roots).iter().find_map(|db| {

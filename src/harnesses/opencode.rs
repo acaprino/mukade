@@ -392,14 +392,26 @@ impl Harness for OpenCode {
         // would answer in a new conversation as if it went on with the old one. An ephemeral run
         // forks the session it names (`--fork`), and a fork of nothing is no continuation either:
         // the id is looked up the same way.
-        if let Some(session) = opts.session.as_deref()
-            && crate::reader::opencode::store_holds(roots, session) == Some(false)
-        {
-            return Err(AskError::invalid(format!(
-                "no OpenCode session {session} in {}",
-                crate::reader::opencode::store_database(roots)
-                    .map_or_else(|| "its store".to_string(), |db| db.display().to_string())
-            )));
+        if let Some(session) = opts.session.as_deref() {
+            use crate::reader::opencode::{selected_session_file, store_database, store_holds};
+            let held = match roots.opencode_db.as_deref() {
+                Some(db) if !self.store_is_in_memory(db) => {
+                    let found = selected_session_file(roots, session).map_err(|error| {
+                        AskError::invalid(format!(
+                            "could not check OpenCode session {session}: {error:#}"
+                        ))
+                    })?;
+                    Some(found.is_some())
+                }
+                _ => store_holds(roots, session),
+            };
+            if held == Some(false) {
+                return Err(AskError::invalid(format!(
+                    "no OpenCode session {session} in {}",
+                    store_database(roots)
+                        .map_or_else(|| "its store".to_string(), |db| db.display().to_string())
+                )));
+            }
         }
         if opts.model.is_none() && opts.effort.is_some() {
             return Err(AskError::invalid(
@@ -648,10 +660,28 @@ impl Destination for OpenCode {
         // Only a database named explicitly is looked in: without one, OpenCode imports into the
         // store its own configuration names, which mukade cannot tell.
         super::refuse_held_id(opts, "OpenCode already has a session", |id| {
-            let db = opts.roots.opencode_db.as_ref()?;
-            (crate::reader::opencode::store_holds(&opts.roots, id) == Some(true))
-                .then(|| db.display().to_string())
+            Ok(
+                crate::reader::opencode::selected_session_file(&opts.roots, id)?
+                    .map(|db| db.display().to_string()),
+            )
         })
+    }
+
+    fn validate_write_store(&self, opts: &WriteOpts) -> anyhow::Result<()> {
+        if (opts.dest_id.is_some() && !opts.subagents.assigned_id) || opts.metadata.is_some() {
+            anyhow::ensure!(
+                opts.roots
+                    .opencode_db
+                    .as_deref()
+                    .is_some_and(|db| !self.store_is_in_memory(db)),
+                "OpenCode requires a persistent destination database (OPENCODE_DB or --dest-root) with --dest-id or --metadata-file"
+            );
+        }
+        Ok(())
+    }
+
+    fn allows_implicit_write_store(&self) -> bool {
+        true
     }
 
     /// `info.parentID`, with the parent imported first.
