@@ -22,7 +22,7 @@ runner checks what that suite cannot: the harness versions out today, as install
 | Node.js 22.13 or later (24 recommended) | the runner, the mock model, and OpenCode's project id (`node:sqlite`) |
 | npm | installs Claude Code, Codex, OpenCode, Pi and DeepSeek Harness |
 | git and [uv](https://docs.astral.sh/uv/) | install Hermes Agent from its tag (PyPI carries an older Hermes, and its build refuses a wheel) |
-| `gh`, logged in | fetches the `mukade` the latest green Verify run of `develop` built; not needed with `--mukade` |
+| `gh`, logged in | fetches the `mukade` the latest green Verify run of `develop` built (on Windows, the latest release's); not needed with `--mukade` |
 | about 4 GB of disk | the six harnesses (OpenCode and DeepSeek Harness over 1 GB each) and Hermes's Python environment, all in `.live/` |
 
 Windows and Linux. On macOS pass `--mukade <path>`: CI builds no macOS binary.
@@ -33,12 +33,13 @@ Windows and Linux. On macOS pass `--mukade <path>`: CI builds no macOS binary.
    `.live/harnesses/<harness>/<version>/`: the npm harnesses with `npm install --prefix`, Hermes with
    `git clone --branch <tag>` and `uv sync --frozen` into a virtual environment of its own. An install that is
    there already is used again.
-2. **Fetches mukade**: the `mukade-Windows` or `mukade-Linux` artifact of the latest green Verify run of
-   `develop` (`gh run download`), kept in `.live/mukade/run-<id>/`.
+2. **Fetches mukade**: on Linux the `mukade-Linux` artifact of the latest green Verify run of `develop`
+   (`gh run download`), kept in `.live/mukade/run-<id>/`; on Windows, where Verify builds nothing, the
+   portable zip of the latest release (`--release latest`).
 3. **Makes a run folder** `.live/runs/<time>/`: a home for every process (`HOME`, `USERPROFILE`, the `XDG_*`
    folders), a `work` folder (a git repository of its own) where every session is filed, and one home per
-   harness and role (`src/`, `dst/`, `chat/`). Each harness gets the variables mukade itself sets for a sandbox
-   (the adapter's `sandbox_install`), plus its store variable. The shell's store variables, API keys and the
+   harness and role (`src/`, `dst/`, `chat/`). Each harness gets the isolation variables listed in
+   `tests/live/harnesses.json` plus its store variable. The shell's store variables, API keys and the
    harnesses' own settings variables are removed.
 4. **Seeds every source store** from [`fixtures/`](../fixtures): Claude Code, Codex, Pi and DeepSeek Harness by
    copying the recorded file into the store's layout; OpenCode through its own `session import`; Hermes by
@@ -79,7 +80,7 @@ claude_code       pass            pass            pass            pass          
 ...
 chat:
   claude_code        pass         joined the room at start, and the host's message reached the model with the prompt
-  hermes             not checked  chat launch refused: unsupported: hermes has no chat adapter yet; ...
+  hermes             not checked  chat launch refused: unsupported: hermes has no chat adapter yet, and ...
 ```
 
 - **pass**: the hop, the read-back and the destination's own open all passed.
@@ -102,8 +103,8 @@ itself could not run (an install, the mukade download, a Node older than 22.13),
 | option | what |
 |---|---|
 | `--mukade <path>` | test this binary (a local build, a downloaded one) |
-| `--release <tag>` | test the `mukade.exe` of a GitHub Release (Windows; `latest` too) |
-| `--run-id <id>` | take the mukade of this Verify run instead of the latest green one |
+| `--release <tag>` | test the `mukade.exe` of a GitHub Release, a `dev-<commit>` pre-release too (Windows; `latest`, the default there) |
+| `--run-id <id>` | take the mukade of this Verify run instead of the latest green one (Linux) |
 | `--latest` | install the newest version of each harness instead of the pinned one; the report lists both |
 | `--models` | also resume with real models, with the keys set in your shell (`real_models` in the table) |
 | `--from <ids>`, `--to <ids>` | only these sources, only these destinations (comma-separated harness ids) |
@@ -157,9 +158,9 @@ is one short prompt and costs that.
 
 ## Keeping it right
 
-- `tests/live/harnesses.json` must say what the adapters say: `tests/live_table.rs` (run by CI) compares its
-  `env`, `store` and package with each adapter's `sandbox_install`, and `store.env` with
-  `catalog/harnesses.json`. Change an adapter's sandbox and the table together.
+- `tests/live/harnesses.json` must match Mukade's store catalog and `vago-core`'s program catalog:
+  `tests/live_table.rs` (run by CI) checks `store.env`, `bin`, `exe_flag`, npm package name, and
+  OpenCode's `extra_envs` isolation keys. Keep the catalogs and the table in sync.
 - The runner is not run in CI: it installs about 4 GB of harnesses and may need keys.
 - Records of runs: [2026-11-28](verification/2026-11-28-live-runner.md). The first run on Windows is step 19 of the
   [Windows checklist](verification/windows-checklist.md#19-the-live-runner-on-windows-20-min-most-of-it-the-installs-).

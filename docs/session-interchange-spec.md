@@ -164,7 +164,7 @@ All of these live in `src/hop.rs`; the traits in `src/reader/mod.rs` and `src/wr
 
 **`HopError` → CLI exit code** (technical design 5.5.2: 0 done, 2 refused with a reason, 3 needs the
 user, 4 failed and nothing changed, 5 failed and recovery needed; `HopError::exit_code()`; codes:
-[usage §11](usage.md#11-exit-codes)):
+[usage §11](usage/troubleshooting.md#exit-codes)):
 
 | kind | exit | when |
 |---|---|---|
@@ -181,7 +181,7 @@ user, 4 failed and nothing changed, 5 failed and recovery needed; `HopError::exi
 
 Host-supplied OpenCode IDs and metadata are checked in the explicitly selected destination after
 import (`src/writer/opencode.rs` `confirm_import()`, read-only); reconcile an unconfirmed result
-before retrying ([usage §6](usage.md#6-host-and-automation-options)).
+before retrying ([usage §6](usage/automation.md#host-and-automation-options)).
 
 ### 1.3 Rules that hold for every hop
 
@@ -197,7 +197,7 @@ before retrying ([usage §6](usage.md#6-host-and-automation-options)).
 **Rule 6 in detail.** mukade is one executable with no installer; its files (the session as a
 `.mukade-*.tmp` renamed into place, `--output` / `--manifest`, the `mukade-data` folder beside the
 executable or `MUKADE_DATA_DIR`, `src/portable.rs`) and what happens when that folder cannot be made
-are in [usage §10](usage.md#10-where-its-files-go). For OpenCode the document `session import` needs
+are in [usage §10](usage/configuration.md#where-its-files-go). For OpenCode the document `session import` needs
 is a file in `tmp/` (mode 0600, removed when the import ends, on failure too; a killed run's
 leftovers older than an hour are swept by the next run). Nothing goes to the user profile,
 application-data folders, registry or system temporary folder [V: `tests/portable.rs` runs the real
@@ -281,7 +281,7 @@ Verification limits: regression tests cover the review's branch-selection and ab
 cases, shuffled fixture rows, a 20,000-row reverse-written chain and native-format round trips
 through all four destinations. They are local parser/writer checks, not proof of live
 auto-compaction or rewind compatibility, which remain **[U]** against Claude Code itself.
-User-facing behaviour: [`usage.md`](usage.md#a-session-that-was-rewound-or-branched). Regressions:
+User-facing behaviour: [`usage/what-travels.md`](usage/what-travels.md#a-session-that-was-rewound-or-branched). Regressions:
 `tests/claude_code_order.rs`. The observed native records above keep their original **[V]** scope.
 
 ### 2.2 Codex CLI 0.164.0
@@ -700,7 +700,7 @@ summary + tail to the model. No model or destination process is called to make t
   `roomForNextTurn` = max output tokens + 8,000 (`import_budget()`).
 - Only OpenCode's trigger is verified, so the common half-window bound is deliberately lower.
 
-**Where it is accepted:** `document` and `hop` ([usage §5](usage.md#make-a-long-session-smaller)).
+**Where it is accepted:** `document` and `hop` ([usage §5](usage/what-travels.md#make-a-long-session-smaller)).
 `dump` refuses it (its document is harness-neutral); `write` does not reapply a boundary to an
 existing document.
 
@@ -715,7 +715,7 @@ written session, answered from the deterministic summary and added no second nat
 when the session moves.
 
 **Flags** (`--compaction summary` or `--intent NAME`, `--keep-turns`, `--summary-model`,
-`--summary-timeout`): [usage §5](usage.md#summary-the-sources-own-model-writes-one).
+`--summary-timeout`): [usage §5](usage/what-travels.md#summary-the-sources-own-model-writes-one).
 
 **The prompt.** One prompt for all four harnesses, from the editable `intent-prompts/<name>.md`
 files beside the executable (`generic` by default; embedded fallback versioned `v1`). It is not the
@@ -746,7 +746,7 @@ encrypted.
 - The manifest carries `options.summary` (`source: "source_model"`, harness, version, model,
   `prompt` naming the intent or `v1`, `chars`, `usage`, `left_out`) and one loss line.
 
-**Failures and refusals** ([usage](usage.md#summary-the-sources-own-model-writes-one)): a failed
+**Failures and refusals** ([usage](usage/what-travels.md#summary-the-sources-own-model-writes-one)): a failed
 summary (an error, an empty reply, a deadline) is `HopError::SummaryFailed`, exit 4, nothing
 written; refused (exit 2): `--all-branches`, and `--from-file` for a source other than Pi.
 
@@ -756,7 +756,7 @@ written; refused (exit 2): `--all-branches`, and `--from-file` for a source othe
 resume command, from the session's working directory, in the caller's environment with the
 destination's store variable set to the root the write used, stdin closed, and a timeout
 (`ResumePrompt::new`: 300 s) that stops the harness **and everything it started**
-([usage §7](usage.md#7-stores-and-executables)): on Windows `taskkill /PID <pid> /T /F`, which also
+([usage §7](usage/configuration.md#stores-and-executables)): on Windows `taskkill /PID <pid> /T /F`, which also
 reaches a harness behind a `.cmd` launcher; elsewhere the tree is read from parent ids (`/proc`, or
 `ps`), stopped with `SIGSTOP`, read again, then killed. The child stays in mukade's process group,
 so Ctrl-C still reaches the harness. A process that detached itself is not found (`kill_tree()`).
@@ -782,7 +782,7 @@ launcher.
 | Claude Code | resume works from any cwd but appends rows with the new cwd: run from the session's cwd. |
 
 **Interrupted turns** (`--interrupted keep|drop`; `hop`, `write`, `document`;
-[usage §5](usage.md#a-session-with-interrupted-turns)).
+[usage §5](usage/what-travels.md#a-session-with-interrupted-turns)).
 - An **interrupted turn** is one the source never finished: a killed or aborted step, or the
   source's own abort marker after its work (Codex `<turn_aborted>`, Claude Code `[Request
   interrupted by user]`; both `Meta`, never user text). The step the marker cut is `aborted` and
@@ -891,7 +891,7 @@ Code: `src/children.rs`; writers: `src/writer/claude_code.rs` `write_child()`,
 
 - **The spawn call stays text form (L14)**; its text gains one line, `→ <destination child id>`.
 - **Manifest.** `children` lists one entry per child written, in write order; its keys are in
-  [usage](usage.md#carry-the-subagent-sessions). A child's own `losses` are copied into the
+  [usage](usage/what-travels.md#carry-the-subagent-sessions). A child's own `losses` are copied into the
   session's with the prefix `child <id>: `. `inherits_context` is set for a child whose
   `ParentKind::Spawn.inherits_context` is true: its file does not hold the conversation it began from,
   and none is added. The key is absent without `children`.

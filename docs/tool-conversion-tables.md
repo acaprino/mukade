@@ -84,7 +84,7 @@ be expressed without changing what it did; otherwise it travels in **text form**
 8. **`--tool-map <path>`** (`hop`, `write`, `document`; library `WriteDetails::tool_map`). A call
    whose source name and whole input equal an entry's `source` and `original` is written as its
    `destination` with its `mapped` input: before the tables, without the offered-set check, counted
-   as translated. File format: [usage §6](usage.md#6-host-and-automation-options). `mukade document`
+   as translated. File format: [usage §6](usage/automation.md#host-and-automation-options). `mukade document`
    from an OpenCode source maps each call whose name OpenCode offers to itself.
 9. **`--without-tools`** (`hop`, `write`): no call or result is written; counted `tools_omitted`.
 

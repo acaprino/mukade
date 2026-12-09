@@ -1,13 +1,14 @@
 # Documentation
 
-New here: the [project README](../README.md), then the [usage guide](usage.md).
+New here: the [project README](../README.md), then the [usage guide](usage/README.md).
 
 ## Getting started
 
 | document | read it when |
 |---|---|
 | [Project README](../README.md) | you want the matrix, quick start, library, commands |
-| [Command-line usage](usage.md) | you run `mukade`: setup, commands, compaction, intents, troubleshooting |
+| [Command-line usage](usage/README.md) | you run `mukade`: one page per task (finding, moving, what travels, work and handoff, ask, chat, remote members, configuration, troubleshooting), each with examples |
+| [Using each harness](usage/harnesses/README.md) | you use one harness with mukade: its store, what mukade reads and writes, examples, what is not verified |
 | [Reading a session of any size](reading-large-sessions.md) | you read a huge session: which call, the commands, measured memory |
 | [Desktop app](desktop.md) | you want the window: browse, read, hop, export, import, resume, chat |
 | [Open points](../next.md) | you want the status board: done, to verify, known limits |
@@ -16,7 +17,8 @@ New here: the [project README](../README.md), then the [usage guide](usage.md).
 
 ## Harness pages
 
-Install, store, compaction, tools, hooks; read before touching that harness's reader or writer.
+Install, store, compaction, tools, hooks; read before touching that harness's reader or writer. To use a
+harness with mukade, read its page in the [usage guide](usage/harnesses/README.md) instead.
 
 | harness | mukade support |
 |---|---|
@@ -56,6 +58,7 @@ Records of single runs, not guarantees for later versions, in [verification/](ve
 
 **Hops and reasoning:**
 
+- [Ask and models live](verification/ask-and-models-live.md): `mukade ask` with every option, and `mukade models`, against the six pinned harnesses and the mock; the design is [ask and models](superpowers/specs/2026-12-08-ask-and-models-design.md) (2026-12-08).
 - [The live runner, first runs](verification/2026-11-28-live-runner.md): all 36 pairs and four chat launches against pinned installs, no model (2026-11-28).
 - [Live hops and provider reasoning](verification/live-hops-and-provider-reasoning.md): Claude Code, Codex, OpenCode (2026-10-28).
 - [Codex encrypted reasoning live](verification/codex-encrypted-reasoning-live.md): Codex → Codex (2026-11-04), with negative control.

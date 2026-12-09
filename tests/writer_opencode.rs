@@ -628,3 +628,47 @@ fn reasoning_toward_openrouter_is_written_as_its_reasoning_details() {
     let parts = parts_of(&doc);
     assert_eq!(parts[1]["native"], serde_json::json!({"signature": "SIG"}));
 }
+
+/// A reserved id the selected database already holds is refused before the import starts: the
+/// import would otherwise answer for the session that was there. An id the hop gave a session of
+/// the tree it writes is not looked up, and without a database named mukade cannot tell which
+/// store OpenCode imports into, so nothing is refused.
+#[test]
+fn a_reserved_id_the_selected_database_holds_is_refused() {
+    let scratch = support::scratch(HarnessId::OpenCode, "opencode-held-id");
+    let opts = mukade::writer::WriteOpts {
+        dest_id: Some("ses_held".into()),
+        ..support::opts(HarnessId::OpenCode, &scratch)
+    };
+    let db = opts.roots.opencode_db.clone().unwrap();
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY);
+             INSERT INTO session_v2 (id) VALUES ('ses_held');",
+        )
+        .unwrap();
+    let destination = mukade::harnesses::get(HarnessId::OpenCode)
+        .destination()
+        .unwrap();
+
+    let error = format!("{:#}", destination.validate_write(&opts).unwrap_err());
+    assert!(
+        error.contains("OpenCode already has a session ses_held ("),
+        "{error}"
+    );
+    assert!(error.contains("--dest-id"), "{error}");
+
+    let free = mukade::writer::WriteOpts {
+        dest_id: Some("ses_free".into()),
+        ..opts.clone()
+    };
+    assert!(destination.validate_write(&free).is_ok());
+    let mut assigned = opts.clone();
+    assigned.subagents.assigned_id = true;
+    assert!(destination.validate_write(&assigned).is_ok());
+    let mut unnamed = opts.clone();
+    unnamed.roots.opencode_db = None;
+    assert!(destination.validate_write(&unnamed).is_ok());
+}

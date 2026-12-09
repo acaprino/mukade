@@ -506,7 +506,9 @@ impl Reader for Opencode {
 /// (`opencode.db`, `opencode-<channel>.db`) the other such files beside it are listed too, because
 /// OpenCode starts a new file for a new channel and leaves the old one behind with its sessions.
 /// Those sessions are marked unreadable (see [`databases`]); a sibling that cannot be read is
-/// skipped, while the selected one is an error as before.
+/// skipped, while the selected one is an error as before. A selected database that does not exist
+/// holds no session, as a file harness's store folder that does not exist: nothing is listed from
+/// it (a destination store may not be made yet).
 fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     let selected = roots.opencode_db.as_ref().ok_or_else(|| {
         super::Lookup::NoStore("OPENCODE_DB is not set: no OpenCode store to list".into())
@@ -515,6 +517,9 @@ fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     let mut found: Vec<(i64, SessionInfo)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (index, path) in databases(selected).into_iter().enumerate() {
+        if index == 0 && does_not_exist(&path) {
+            continue;
+        }
         let rows = match sessions_in(&path, roots_only) {
             Ok(rows) => rows,
             Err(error) if index == 0 => return Err(error),
@@ -536,6 +541,12 @@ fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     }
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
     Ok(found.into_iter().map(|(_, info)| info).collect())
+}
+
+/// Whether `path` is surely not there: an error asking (a folder that cannot be read) is not
+/// taken for absence, so it is still reported by the open that follows.
+fn does_not_exist(path: &Path) -> bool {
+    matches!(path.try_exists(), Ok(false))
 }
 
 fn file_name(path: &Path) -> String {
@@ -765,6 +776,145 @@ fn not_exportable_here(id: &str, roots: &StoreRoots) -> Option<String> {
             None
         }
     })
+}
+
+/// The database OpenCode opens for `roots`: the one named, else its default on this machine.
+pub(crate) fn store_database(roots: &StoreRoots) -> Option<PathBuf> {
+    roots
+        .opencode_db
+        .clone()
+        .or_else(|| crate::catalog::store_default(crate::model::HarnessId::OpenCode))
+}
+
+/// The database files of OpenCode's store for `roots` that can be read, each open read-only: the
+/// selected one and the others OpenCode left beside it ([`databases`]).
+fn readable_databases(roots: &StoreRoots) -> Vec<rusqlite::Connection> {
+    store_database(roots)
+        .map(|selected| databases(&selected))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|path| open_read_only(&path).ok())
+        .filter(|db| has_table(db, "session_v2") || has_table(db, "session"))
+        .collect()
+}
+
+/// Whether OpenCode's store for `roots` holds session `id`, in any of its database files. `None`
+/// when no database of it can be read: then nobody can tell.
+pub(crate) fn store_holds(roots: &StoreRoots, id: &str) -> Option<bool> {
+    let dbs = readable_databases(roots);
+    if dbs.is_empty() {
+        return None;
+    }
+    Some(dbs.iter().any(|db| {
+        ["session_v2", "session"].into_iter().any(|table| {
+            has_table(db, table)
+                && db
+                    .query_row(
+                        &format!("SELECT 1 FROM {table} WHERE id = ?1"),
+                        [id],
+                        |_| Ok(()),
+                    )
+                    .is_ok()
+        })
+    }))
+}
+
+/// Locate an exact ID in the explicitly selected store. Report a database read failure rather
+/// than treating the ID as available for a write.
+pub(crate) fn selected_session_file(roots: &StoreRoots, id: &str) -> Result<Option<PathBuf>> {
+    let Some(selected) = roots.opencode_db.as_deref() else {
+        return Ok(None);
+    };
+    for path in databases(selected) {
+        if !path.try_exists()? {
+            continue;
+        }
+        let db = open_read_only(&path)?;
+        for table in ["session_v2", "session"] {
+            let has_table = db
+                .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")?
+                .exists([table])?;
+            if has_table
+                && db
+                    .prepare(&format!("SELECT 1 FROM {table} WHERE id = ?1"))?
+                    .exists([id])?
+            {
+                return Ok(Some(path));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// When OpenCode's store for `roots` says session `id` was made, in milliseconds since the epoch.
+pub(crate) fn created_at(roots: &StoreRoots, id: &str) -> Option<i64> {
+    readable_databases(roots).iter().find_map(|db| {
+        db.query_row(
+            "SELECT time_created FROM session_v2 WHERE id = ?1",
+            [id],
+            |row| row.get::<_, i64>(0),
+        )
+        .ok()
+    })
+}
+
+/// The sessions OpenCode's store for `roots` says were made at or after `since` (milliseconds
+/// since the epoch): forks of `source` when one is named, else sessions of their own (no parent,
+/// no fork source) that ran in one of `directories`. What a run that named no session may have
+/// left. `None` when no database can be read.
+pub(crate) fn made_since(
+    roots: &StoreRoots,
+    since: i64,
+    directories: &[String],
+    source: Option<&str>,
+) -> Option<Vec<String>> {
+    let dbs = readable_databases(roots);
+    if dbs.is_empty() {
+        return None;
+    }
+    let mut made = Vec::new();
+    for db in dbs.iter().filter(|db| has_table(db, "session_v2")) {
+        let forks = has_column(db, "session_v2", "fork_session_id");
+        let rows: rusqlite::Result<Vec<String>> = match (source, forks) {
+            (Some(source), true) => db
+                .prepare(
+                    "SELECT id FROM session_v2 WHERE time_created >= ?1 AND fork_session_id = ?2",
+                )
+                .and_then(|mut query| {
+                    query
+                        .query_map(rusqlite::params![since, source], |row| row.get(0))?
+                        .collect()
+                }),
+            (Some(_), false) => Ok(Vec::new()),
+            (None, _) => {
+                let unforked = if forks {
+                    " AND (fork_session_id IS NULL OR fork_session_id = '')"
+                } else {
+                    ""
+                };
+                db.prepare(&format!(
+                    "SELECT id, directory FROM session_v2 WHERE time_created >= ?1 \
+                     AND (parent_id IS NULL OR parent_id = ''){unforked}"
+                ))
+                .and_then(|mut query| {
+                    query
+                        .query_map([since], |row| {
+                            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                        })?
+                        .filter_map(|row| match row {
+                            Ok((id, directory)) if directories.contains(&directory) => Some(Ok(id)),
+                            Ok(_) => None,
+                            Err(error) => Some(Err(error)),
+                        })
+                        .collect()
+                })
+            }
+        };
+        made.extend(rows.ok()?);
+    }
+    made.sort();
+    made.dedup();
+    Some(made)
 }
 
 /// Session and fork counts read from OpenCode's own store. The database is opened read-only;

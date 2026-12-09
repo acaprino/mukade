@@ -5,7 +5,8 @@
 // runs; Harnesses is a page of cards and has neither. Settings are a dialog of the palette, not a view.
 import { useEffect, useMemo, useRef } from 'react';
 import { AppWindow, ScreenBoundary, useNotify, useWindow, type AppView } from '@acaprino/imago';
-import { Button, Cluster, Icon } from '@acaprino/sigrid/primitives';
+import { Note } from '@acaprino/sigrid/components';
+import { Button, Cluster, Column, Icon } from '@acaprino/sigrid/primitives';
 import { Controller } from '../controller.ts';
 import { FOOTER } from '../keys.ts';
 import type { ViewId } from '../state.ts';
@@ -57,6 +58,20 @@ function Window() {
   else if (view === 'chat') screen = <ChatScreen />;
   else screen = <HarnessesScreen />;
   const place = view === 'sessions' && s.reader ? 'reader' : view;
+  // Without the command line nothing can be read or written: the view gives its place to why, said once, with Retry.
+  if (s.commandLine) {
+    screen = (
+      <Column gap="lg" pad="lg">
+        <Note
+          tone="error"
+          title="Mukade's command line is not available"
+          actions={<Button variant="outline" onAction={() => c.retryCommandLine()}><Icon name="refresh" />Retry</Button>}
+        >
+          {s.commandLine}
+        </Note>
+      </Column>
+    );
+  }
 
   return (
     <AppWindow
@@ -69,8 +84,8 @@ function Window() {
           ? () => c.focusChatFilter()
           : () => c.open({ kind: 'search' })}
       status={<Status state={s} />}
-      sidebar={view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
-      inspector={view === 'sessions'
+      sidebar={s.commandLine ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
+      inspector={s.commandLine ? undefined : view === 'sessions'
         ? <ScreenBoundary of={s.selected}><SessionInspector /></ScreenBoundary>
         : chatOn ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary> : undefined}
       actions={(

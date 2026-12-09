@@ -1314,9 +1314,12 @@ fn list_in(
     only: Option<&str>,
 ) -> Result<Vec<SessionInfo>> {
     let Some(home) = roots.codex_home.as_deref() else {
-        return Err(
-            super::Lookup::NoStore("CODEX_HOME is not set: no Codex store to list".into()).into(),
-        );
+        // One thread asked for is read, not listed.
+        let what = if only.is_some() { "read" } else { "list" };
+        return Err(super::Lookup::NoStore(format!(
+            "CODEX_HOME is not set: no Codex store to {what}"
+        ))
+        .into());
     };
     // One entry per thread, at its latest file: the active page of a paginated thread. A thread
     // found in both folders is at its copy under `sessions/`.
@@ -1497,7 +1500,7 @@ pub fn read_with(id: &str, roots: &StoreRoots, branches: Branches) -> Result<Ses
 
 /// The rollout file that holds thread `id` (an unambiguous prefix is enough): the latest page of a
 /// paginated thread, or the file the state database points at.
-fn locate(id: &str, roots: &StoreRoots) -> Result<PathBuf> {
+pub(crate) fn locate(id: &str, roots: &StoreRoots) -> Result<PathBuf> {
     let Some(sessions) = roots.codex_sessions() else {
         return Err(
             super::Lookup::NoStore("CODEX_HOME is not set: no Codex store to read".into()).into(),
@@ -1606,12 +1609,58 @@ fn rollout_id(file: &Path) -> String {
         Some((thread, _page)) if name.starts_with("rollout-") => thread,
         _ => name,
     };
+    if stem.starts_with("rollout-")
+        && let Some((_, id)) = stem.rsplit_once('-')
+        && id.len() == 32
+        && uuid::Uuid::parse_str(id).is_ok()
+    {
+        return id.to_string();
+    }
     let parts: Vec<&str> = stem.split('-').collect();
     if stem.starts_with("rollout-") && parts.len() >= 5 {
         parts[parts.len() - 5..].join("-")
     } else {
         stem.to_string()
     }
+}
+
+/// Where the store `roots` name keeps thread `id`, the whole id: a rollout of that thread, under
+/// `sessions/` or `archived_sessions/`, else the state database's row for it (a thread whose rollout
+/// is elsewhere or gone). `None` when neither knows it, or no store is named.
+pub(crate) fn thread_held(roots: &StoreRoots, id: &str) -> Result<Option<String>> {
+    let Some(home) = roots.codex_home.as_deref() else {
+        return Ok(None);
+    };
+    let id = uuid::Uuid::parse_str(id)?;
+    for dir in [roots.codex_sessions(), roots.codex_archived_sessions()]
+        .into_iter()
+        .flatten()
+    {
+        let files = rollout_files(&dir)?;
+        let held = files
+            .iter()
+            .find(|file| super::matches_uuid(id, &rollout_id(file)))
+            .or_else(|| {
+                files.iter().find(|file| {
+                    file.is_file()
+                        && peek_first_row(file).is_some_and(|row| {
+                            row.pointer("/payload/id")
+                                .and_then(Value::as_str)
+                                .is_some_and(|stored| super::matches_uuid(id, stored))
+                        })
+                })
+            });
+        if let Some(file) = held {
+            return Ok(Some(file.display().to_string()));
+        }
+    }
+    Ok(
+        super::codex_state::thread_database(home, id)?.and_then(|database| {
+            database
+                .file_name()
+                .map(|name| format!("a row of {}", name.to_string_lossy()))
+        }),
+    )
 }
 
 /// Every rollout of the store, each with whether it is archived: those under `sessions/`, then

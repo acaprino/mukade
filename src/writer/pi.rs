@@ -42,12 +42,12 @@ impl Writer for Pi {
         plan: &plan::Plan,
         opts: &WriteOpts,
     ) -> Result<Written> {
-        crate::harnesses::destination(HarnessId::Pi)?.validate_write(opts)?;
-        let root = opts
-            .roots
-            .pi_agent_dir
-            .clone()
-            .context("PI_CODING_AGENT_DIR is not set: nowhere to write the Pi session")?;
+        let _reservation = super::lock_reserved_write(HarnessId::Pi, opts)?;
+        let root = opts.roots.pi_agent_dir.clone().ok_or_else(|| {
+            super::StoreNotSet(
+                "PI_CODING_AGENT_DIR is not set: nowhere to write the Pi session".into(),
+            )
+        })?;
         let cwd = opts
             .cwd
             .clone()

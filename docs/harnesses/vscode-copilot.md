@@ -14,6 +14,7 @@ delta-log sessions + 2 empty-window sessions.
 | **Write / Hop as destination** | ❌ source-only (refused, exit 2) |
 | **Hop as source** | ✅ into all supported destinations |
 | **Resume / Handoff / Summary / Chat** | ❌ refused (open chats directly in VS Code) |
+| **Ask, models** | ❌ no headless run: refused (exit 2) |
 | **mukade name** | `vscode_copilot` |
 
 ## Quick start

@@ -1,16 +1,15 @@
 //! What a command answers when it cannot do what it was asked: a kind the interface can act on, the
-//! library's own words, and the exit code the command line would have used.
+//! words of `mukade`, and the exit code its command line would have used. `mukade serve` sends it
+//! in this form (`docs/usage/automation.md`, "mukade serve"); the window passes it on as it came.
 
-use mukade::HopError;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CmdError {
-    /// `refused` (the library declined, nothing changed), `not_found`, `failed`, `unreachable` (the
-    /// chat service).
-    pub kind: &'static str,
+    /// `refused` (nothing changed), `not_found`, `failed`, `unreachable` (the chat service).
+    pub kind: String,
     pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
 }
 
@@ -27,13 +26,9 @@ impl CmdError {
         Self::new("failed", message, None)
     }
 
-    pub fn unreachable(message: impl Into<String>) -> Self {
-        Self::new("unreachable", message, None)
-    }
-
-    fn new(kind: &'static str, message: impl Into<String>, exit_code: Option<i32>) -> Self {
+    fn new(kind: &str, message: impl Into<String>, exit_code: Option<i32>) -> Self {
         Self {
-            kind,
+            kind: kind.to_string(),
             message: message.into(),
             exit_code,
         }
@@ -46,46 +41,47 @@ impl std::fmt::Display for CmdError {
     }
 }
 
-impl From<HopError> for CmdError {
-    fn from(error: HopError) -> Self {
-        let kind = match &error {
-            HopError::NotFound(_) => "not_found",
-            HopError::Unsupported(_) | HopError::SourceChanged { .. } => "refused",
-            _ => "failed",
-        };
-        Self::new(kind, error.to_string(), Some(error.exit_code()))
-    }
-}
-
-impl From<anyhow::Error> for CmdError {
-    fn from(error: anyhow::Error) -> Self {
-        Self::failed(format!("{error:#}"))
-    }
-}
-
 pub type CmdResult<T> = Result<T, CmdError>;
+
+/// Whether a request failed before submission, returned an error, or has an unknown outcome.
+#[derive(Debug)]
+pub enum RequestError {
+    BeforeSend(CmdError),
+    Rejected(CmdError),
+    Unknown(CmdError),
+}
+
+impl From<CmdError> for RequestError {
+    fn from(error: CmdError) -> Self {
+        Self::BeforeSend(error)
+    }
+}
+
+impl From<RequestError> for CmdError {
+    fn from(error: RequestError) -> Self {
+        match error {
+            RequestError::BeforeSend(error)
+            | RequestError::Rejected(error)
+            | RequestError::Unknown(error) => error,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_hop_error_keeps_its_exit_code_and_picks_a_kind() {
-        let refused = CmdError::from(HopError::Unsupported("a pair it does not do".into()));
-        assert_eq!((refused.kind, refused.exit_code), ("refused", Some(2)));
-        let missing = CmdError::from(HopError::NotFound("no such session".into()));
-        assert_eq!((missing.kind, missing.exit_code), ("not_found", Some(2)));
-        let failed = CmdError::from(HopError::WriteFailed("disk full".into()));
-        assert_eq!((failed.kind, failed.exit_code), ("failed", Some(4)));
-        assert!(failed.message.contains("disk full"));
-    }
-
-    #[test]
     fn the_wire_form_names_kind_and_message_and_omits_a_missing_code() {
-        let json = serde_json::to_value(CmdError::unreachable("service stopped")).unwrap();
+        let json = serde_json::to_value(CmdError::failed("service stopped")).unwrap();
         assert_eq!(
             json,
-            serde_json::json!({"kind": "unreachable", "message": "service stopped"})
+            serde_json::json!({"kind": "failed", "message": "service stopped"})
         );
+        let answered: CmdError = serde_json::from_value(
+            serde_json::json!({"kind": "not_found", "message": "gone", "exit_code": 2}),
+        )
+        .unwrap();
+        assert_eq!(answered, CmdError::not_found("gone"));
     }
 }

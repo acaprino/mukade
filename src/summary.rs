@@ -140,7 +140,7 @@ pub(crate) fn finish_command(
 }
 
 /// The prompt a Windows `.cmd` launcher can take: one line, no `"%^&|<>!` and no leading dash.
-fn batch_safe(prompt: &str) -> bool {
+pub(crate) fn batch_safe(prompt: &str) -> bool {
     !prompt.is_empty()
         && !prompt.starts_with('-')
         && !prompt.contains(['\n', '\r'])
@@ -223,7 +223,7 @@ pub fn summarize(
 ) -> Result<Summary, HopError> {
     let base =
         crate::portable::temp_dir().map_err(|error| HopError::SummaryFailed(error.to_string()))?;
-    sweep_stale_runs(&base);
+    sweep_stale_runs(&base, "summary-");
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|age| age.as_nanos())
@@ -327,8 +327,9 @@ fn names_model(args: &[String], id: &str) -> bool {
         .any(|arg| arg == id || arg.strip_suffix(id).is_some_and(|head| head.ends_with('/')))
 }
 
-/// The folders of runs a killed process left behind, removed once they are an hour old.
-fn sweep_stale_runs(base: &Path) {
+/// The folders of runs a killed process left behind (`<prefix><pid>-…`), removed once they are an
+/// hour old. Shared by the summaries (`summary-`) and the asks (`ask-`).
+pub(crate) fn sweep_stale_runs(base: &Path, prefix: &str) {
     let Ok(entries) = std::fs::read_dir(base) else {
         return;
     };
@@ -337,7 +338,7 @@ fn sweep_stale_runs(base: &Path) {
         let name = entry.file_name().to_string_lossy().into_owned();
         // A run whose process still runs is not stale, however long it takes.
         let owner_runs = name
-            .strip_prefix("summary-")
+            .strip_prefix(prefix)
             .and_then(|rest| rest.split('-').next())
             .and_then(|pid| pid.parse::<u32>().ok())
             .is_some_and(|pid| {
@@ -347,7 +348,7 @@ fn sweep_stale_runs(base: &Path) {
                         crate::process::Process::Running { .. }
                     )
             });
-        let stale = name.starts_with("summary-")
+        let stale = name.starts_with(prefix)
             && !owner_runs
             && entry
                 .metadata()
@@ -397,7 +398,7 @@ mod tests {
         let mine = make(&format!("summary-{}-1-0", std::process::id()));
         // Pid 0 is never a process a summary runs in.
         let gone = make("summary-0-1-0");
-        super::sweep_stale_runs(&base);
+        super::sweep_stale_runs(&base, "summary-");
         assert!(mine.exists(), "this process still runs");
         assert!(!gone.exists(), "nobody runs it any more");
         let _ = std::fs::remove_dir_all(&base);

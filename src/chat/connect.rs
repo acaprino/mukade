@@ -173,7 +173,7 @@ impl Document {
             refused(
                 "configuration_failure",
                 format!(
-                    "{} is not plain {}: mukade does not rewrite it (comments or a syntax error); add the entry by hand, see docs/usage.md",
+                    "{} is not plain {}: mukade does not rewrite it (comments or a syntax error); add the entry by hand, see docs/usage/chat.md",
                     path.display(),
                     if format == Format::Json {
                         "JSON"

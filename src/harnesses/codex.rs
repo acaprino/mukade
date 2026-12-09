@@ -1,8 +1,10 @@
 //! Codex CLI: rollouts under `CODEX_HOME/sessions/`.
 
-use super::{Destination, Harness, InterchangeDocument, SandboxInstall, StoreStats};
+use super::{Destination, Harness, InterchangeDocument, StoreStats};
+use crate::ask::{self, Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
+use crate::models::{Listing, ModelInfo};
 use crate::reader::Reader;
 use crate::roots::StoreRoots;
 use crate::summary::{self, Reply, SummarizeOpts, SummaryCommand};
@@ -16,24 +18,6 @@ pub(super) struct Codex;
 impl Harness for Codex {
     fn id(&self) -> HarnessId {
         HarnessId::Codex
-    }
-
-    fn sandbox_install(&self) -> Option<SandboxInstall> {
-        Some(SandboxInstall {
-            package: "@openai/codex",
-            ignore_scripts: false,
-            env: &[("CODEX_HOME", ".codex")],
-            store: ".codex",
-            store_folders: &["sessions"],
-        })
-    }
-
-    fn system_install_command(&self) -> Option<&'static str> {
-        Some(if cfg!(windows) {
-            "irm https://chatgpt.com/codex/install.ps1 | iex"
-        } else {
-            "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
-        })
     }
 
     fn reader(&self) -> &'static dyn Reader {
@@ -266,6 +250,200 @@ impl Harness for Codex {
             fork: None,
         })
     }
+
+    fn can_ask(&self) -> bool {
+        true
+    }
+
+    // `exec` reads the prompt on stdin when it is `-`. A continued session is `exec resume`; an
+    // ephemeral one is `exec fork --ephemeral`, because `exec resume --ephemeral` still appends
+    // the turn to the rollout it resumes ("Ephemeral runs").
+    fn ask_command(
+        &self,
+        prompt: &str,
+        opts: &AskOpts,
+        roots: &StoreRoots,
+        scratch: &Path,
+    ) -> Result<AskCommand, AskError> {
+        if opts.no_tools {
+            return Err(AskError::unsupported(
+                "Codex offers its tools in every run and has no switch that removes them; limit \
+                 what they may do with `-- -c sandbox_mode=\"read-only\"`",
+            ));
+        }
+        let file = scratch.join("last-message.txt");
+        let mut args = vec!["exec".to_string()];
+        match (&opts.session, opts.ephemeral) {
+            (Some(_), true) => args.push("fork".into()),
+            (Some(_), false) => args.push("resume".into()),
+            (None, _) => {}
+        }
+        args.extend([
+            "--json".into(),
+            "--skip-git-repo-check".into(),
+            "-o".into(),
+            file.display().to_string(),
+        ]);
+        if let Some(model) = &opts.model {
+            args.extend(["-m".into(), model.clone()]);
+        }
+        if let Some(provider) = &opts.provider {
+            args.extend([
+                "-c".into(),
+                format!("model_provider={}", toml_text(provider)),
+            ]);
+        }
+        if let Some(effort) = &opts.effort {
+            args.extend([
+                "-c".into(),
+                format!("model_reasoning_effort={}", toml_text(effort)),
+            ]);
+        }
+        if opts.ephemeral {
+            args.push("--ephemeral".into());
+        }
+        args.extend(opts.extra_args.iter().cloned());
+        if let Some(session) = &opts.session {
+            args.push(session.clone());
+        }
+        args.push("-".into());
+        // A continued thread's `turn.completed` counts the whole thread, the fork's too: what it
+        // counted before the run is taken off.
+        let counted = match &opts.session {
+            None => ask::Counted::Run,
+            Some(session) => {
+                thread_usage(session, roots).map_or(ask::Counted::Unknown, ask::Counted::Since)
+            }
+        };
+        Ok(AskCommand {
+            program: ask::program(HarnessId::Codex, opts),
+            args,
+            stdin: Some(prompt.into()),
+            env: Vec::new(),
+            output_file: Some(file),
+            files: Vec::new(),
+            counted,
+        })
+    }
+
+    /// The `--json` events: `thread.started` names the session, `turn.completed` counts the
+    /// tokens, `turn.failed` says why a turn failed; the text is the file `-o` wrote, else the
+    /// last `agent_message`. An `error` item is a warning Codex goes on after.
+    fn parse_ask_reply(
+        &self,
+        stdout: &str,
+        output_file: Option<&str>,
+        _opts: &AskOpts,
+    ) -> Result<Answer, String> {
+        let mut answer = Answer::default();
+        let mut last_message = None;
+        // A failed turn ends the run without an answer; a stream error may have been retried.
+        let mut turn_failed = None;
+        let mut stream_error = None;
+        for event in ask::json_lines(stdout) {
+            match event.get("type").and_then(Value::as_str) {
+                Some("thread.started") => {
+                    answer.session_id = ask::text_of(&event, "/thread_id").map(str::to_owned);
+                }
+                Some("item.completed")
+                    if event.pointer("/item/type").and_then(Value::as_str)
+                        == Some("agent_message") =>
+                {
+                    last_message = ask::text_of(&event, "/item/text").map(str::to_owned);
+                }
+                // The thread's running total: the last one counts the run.
+                Some("turn.completed") => answer.usage = codex_usage(event.get("usage")),
+                Some("turn.failed") => {
+                    turn_failed = Some(
+                        ask::text_of(&event, "/error/message")
+                            .unwrap_or("the turn failed")
+                            .to_string(),
+                    );
+                }
+                Some("error") => {
+                    stream_error = ask::text_of(&event, "/message").map(str::to_owned);
+                }
+                _ => {}
+            }
+        }
+        if let Some(failure) = turn_failed {
+            return Err(format!("Codex reported an error: {failure}"));
+        }
+        let written = output_file
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        answer.text = match (written.or(last_message), stream_error) {
+            (Some(text), _) => text,
+            (None, Some(error)) => return Err(format!("Codex reported an error: {error}")),
+            (None, None) => String::new(),
+        };
+        Ok(answer)
+    }
+
+    /// `codex debug models`: the catalog Codex itself picks from, refreshed unless offline.
+    fn models(&self) -> Listing {
+        Listing::Command {
+            args: vec!["debug".into(), "models".into()],
+            offline_args: vec!["--bundled".into()],
+            offline_env: Vec::new(),
+            note: Some(
+                "the models of Codex's own catalog, for its OpenAI provider; a model_provider of \
+                 your own (config.toml) serves the models it names"
+                    .into(),
+            ),
+        }
+    }
+
+    /// `{"models": [{"slug", "display_name", "description", "default_reasoning_level",
+    /// "supported_reasoning_levels": [{"effort"}], "context_window", "input_modalities",
+    /// "visibility"}]}`.
+    fn parse_models(&self, stdout: &str) -> Result<Vec<ModelInfo>, String> {
+        let value: Value = serde_json::from_str(stdout.trim())
+            .map_err(|error| format!("the model catalog is not JSON ({error})"))?;
+        let list = value
+            .get("models")
+            .or(Some(&value))
+            .and_then(Value::as_array)
+            .ok_or_else(|| "the model catalog has no list of models".to_string())?;
+        Ok(list
+            .iter()
+            .filter_map(|model| {
+                let slug = ask::text_of(model, "/slug")?;
+                let efforts: Vec<String> = model
+                    .get("supported_reasoning_levels")
+                    .and_then(Value::as_array)
+                    .map(|levels| {
+                        levels
+                            .iter()
+                            .filter_map(|level| ask::text_of(level, "/effort").map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some(ModelInfo {
+                    name: ask::text_of(model, "/display_name").map(str::to_owned),
+                    description: ask::text_of(model, "/description").map(str::to_owned),
+                    reasoning: model
+                        .get("supported_reasoning_levels")
+                        .and_then(Value::as_array)
+                        .map(|levels| !levels.is_empty()),
+                    default_effort: ask::text_of(model, "/default_reasoning_level")
+                        .map(str::to_owned),
+                    efforts,
+                    context_window: ask::count(model.get("context_window")),
+                    images: model
+                        .get("input_modalities")
+                        .and_then(Value::as_array)
+                        .map(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("image"))),
+                    hidden: model
+                        .get("visibility")
+                        .and_then(Value::as_str)
+                        .is_some_and(|visibility| visibility != "list"),
+                    ..ModelInfo::named(slug)
+                })
+            })
+            .collect())
+    }
 }
 
 impl Destination for Codex {
@@ -284,7 +462,10 @@ impl Destination for Codex {
     }
 
     fn validate_write(&self, opts: &WriteOpts) -> anyhow::Result<()> {
-        super::validate_file_write(self, opts)
+        super::validate_file_write(self, opts)?;
+        super::refuse_held_id(opts, "Codex already has a session", |id| {
+            crate::reader::codex::thread_held(&opts.roots, id)
+        })
     }
 
     fn interchange_document(&self) -> Option<&'static dyn InterchangeDocument> {
@@ -486,8 +667,56 @@ mod tests {
     }
 }
 
+/// Codex's counts (`turn.completed`'s `usage`, a rollout's `total_token_usage`) in mukade's words.
+/// Codex counts the input as OpenAI does, the cached part and the part written to the cache
+/// included: `input_tokens` is what is left of it, as every other harness reports it.
+fn codex_usage(usage: Option<&Value>) -> ask::Usage {
+    let field = |name: &str| ask::count(usage.and_then(|usage| usage.get(name)));
+    let read = field("cached_input_tokens");
+    let written = field("cache_write_input_tokens");
+    ask::Usage {
+        input_tokens: field("input_tokens").map(|input| {
+            input
+                .saturating_sub(read.unwrap_or(0))
+                .saturating_sub(written.unwrap_or(0))
+        }),
+        output_tokens: field("output_tokens"),
+        cache_read_tokens: read,
+        cache_write_tokens: written,
+        reasoning_tokens: field("reasoning_output_tokens"),
+        cost_usd: None,
+    }
+}
+
+/// What thread `session` had counted so far: the `total_token_usage` of the last `token_count` its
+/// rollout holds (nothing counted when it holds none). `None` when the rollout cannot be read.
+fn thread_usage(session: &str, roots: &StoreRoots) -> Option<ask::Usage> {
+    let mut lookup = roots.clone();
+    if lookup.codex_home.is_none() {
+        lookup.codex_home = crate::catalog::store_default(HarnessId::Codex);
+    }
+    let rollout = crate::reader::codex::locate(session, &lookup).ok()?;
+    let file = std::fs::File::open(rollout).ok()?;
+    let mut total = ask::Usage::default();
+    for line in std::io::BufRead::lines(std::io::BufReader::new(file)) {
+        let line = line.ok()?;
+        if !line.contains("\"token_count\"") {
+            continue;
+        }
+        let Ok(row) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if let Some(usage) = row
+            .pointer("/payload/info/total_token_usage")
+            .filter(|_| row.pointer("/payload/type").and_then(Value::as_str) == Some("token_count"))
+        {
+            total = codex_usage(Some(usage));
+        }
+    }
+    Some(total)
+}
+
 /// A TOML string, quoted and escaped, for a `-c key=value` override.
-#[cfg(feature = "chat")]
 fn toml_text(text: &str) -> String {
     toml_edit::Value::from(text).to_string().trim().to_string()
 }

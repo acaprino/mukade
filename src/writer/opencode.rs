@@ -68,7 +68,7 @@ impl Writer for Opencode {
         plan: &plan::Plan,
         opts: &WriteOpts,
     ) -> Result<Written> {
-        crate::harnesses::destination(HarnessId::OpenCode)?.validate_write(opts)?;
+        let _reservation = super::lock_reserved_write(HarnessId::OpenCode, opts)?;
         let id = match opts.dest_id.as_deref() {
             Some(id) => {
                 validate_session_id(id)?;
@@ -123,11 +123,17 @@ impl Writer for Opencode {
         command.args(&argv[1..]);
         opts.roots.apply_to(HarnessId::OpenCode, &mut command);
         let output = crate::exe::run_within(&mut command, IMPORT_TIMEOUT).map_err(|error| {
-            failed_import(
-                &id,
-                &opts.roots,
-                format!("could not complete the import process: {error}"),
-            )
+            // Nothing ran, so nothing was imported: a failed write, not one whose outcome is
+            // unknown.
+            if crate::exe::never_started(&error) {
+                anyhow::anyhow!("the OpenCode executable {exe} could not be started: {error}")
+            } else {
+                failed_import(
+                    &id,
+                    &opts.roots,
+                    format!("could not complete the import process: {error}"),
+                )
+            }
         })?;
         let Some(status) = output.status else {
             return Err(failed_import(

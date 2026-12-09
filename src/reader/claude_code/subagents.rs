@@ -63,7 +63,12 @@ pub(super) fn meta_file(transcript: &Path) -> Option<PathBuf> {
 
 /// The meta.json beside a transcript. `None` when there is none or it is not a JSON object.
 pub(super) fn agent_meta(transcript: &Path) -> Option<AgentMeta> {
-    let text = std::fs::read_to_string(meta_file(transcript)?).ok()?;
+    read_meta(&meta_file(transcript)?)
+}
+
+/// What the meta.json `file` says. `None` when it cannot be read or is not a JSON object.
+pub(super) fn read_meta(file: &Path) -> Option<AgentMeta> {
+    let text = std::fs::read_to_string(file).ok()?;
     let doc: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
     let text_at = |key: &str| {
         doc.get(key)
@@ -138,24 +143,26 @@ pub(super) fn lineage(session: &str, meta: Option<&AgentMeta>) -> (String, Paren
     (parent, kind)
 }
 
-/// Every subagent transcript under a `projects/` folder, with the id of the session whose folder
-/// it is in, in a stable order.
-pub(super) fn transcripts(projects: &Path) -> Result<Vec<(PathBuf, String)>> {
+/// The entries of `dir`; none when it does not exist.
+fn entries(dir: &Path) -> Result<Vec<std::fs::DirEntry>> {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => entries
+            .collect::<std::io::Result<Vec<_>>>()
+            .with_context(|| format!("read {}", dir.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e).with_context(|| format!("read {}", dir.display())),
+    }
+}
+
+/// Every `subagents` folder under a `projects/` folder, with the id of the session whose folder
+/// it is in.
+fn folders(projects: &Path) -> Result<Vec<(PathBuf, String)>> {
     let mut out = Vec::new();
-    let read = |dir: &Path| -> Result<Vec<std::fs::DirEntry>> {
-        match std::fs::read_dir(dir) {
-            Ok(entries) => entries
-                .collect::<std::io::Result<Vec<_>>>()
-                .with_context(|| format!("read {}", dir.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(e) => Err(e).with_context(|| format!("read {}", dir.display())),
-        }
-    };
-    for project in read(projects)? {
+    for project in entries(projects)? {
         if !project.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
-        for session in read(&project.path())? {
+        for session in entries(&project.path())? {
             if !session.file_type().is_ok_and(|t| t.is_dir()) {
                 continue;
             }
@@ -163,14 +170,54 @@ pub(super) fn transcripts(projects: &Path) -> Result<Vec<(PathBuf, String)>> {
                 continue;
             };
             let folder = session.path().join("subagents");
-            if !folder.is_dir() {
-                continue;
+            if folder.is_dir() {
+                out.push((folder, parent));
             }
-            for file in read(&folder)? {
-                let path = file.path();
-                if file.file_type().is_ok_and(|t| t.is_file()) && agent_id_of(&path).is_some() {
-                    out.push((path, parent.clone()));
-                }
+        }
+    }
+    Ok(out)
+}
+
+/// Every subagent transcript under a `projects/` folder, with the id of the session whose folder
+/// it is in, in a stable order.
+pub(super) fn transcripts(projects: &Path) -> Result<Vec<(PathBuf, String)>> {
+    let mut out = Vec::new();
+    for (folder, parent) in folders(projects)? {
+        for file in entries(&folder)? {
+            let path = file.path();
+            if file.file_type().is_ok_and(|t| t.is_file()) && agent_id_of(&path).is_some() {
+                out.push((path, parent.clone()));
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The agent id a meta.json's file name gives: `agent-<agentId>.meta.json`.
+fn agent_id_of_meta(meta: &Path) -> Option<&str> {
+    meta.file_name()?
+        .to_str()?
+        .strip_prefix("agent-")?
+        .strip_suffix(".meta.json")
+        .filter(|agent| !agent.is_empty())
+}
+
+/// Every subagent under a `projects/` folder that has a meta.json and no transcript beside it (one
+/// Claude Code registered and never wrote, or whose transcript was deleted): the meta.json, the id
+/// of the session whose folder it is in, and the agent id, in a stable order.
+pub(super) fn metas_without_transcript(projects: &Path) -> Result<Vec<(PathBuf, String, String)>> {
+    let mut out = Vec::new();
+    for (folder, parent) in folders(projects)? {
+        for file in entries(&folder)? {
+            let path = file.path();
+            let Some(agent) = agent_id_of_meta(&path).map(str::to_owned) else {
+                continue;
+            };
+            if file.file_type().is_ok_and(|t| t.is_file())
+                && !folder.join(format!("agent-{agent}.jsonl")).exists()
+            {
+                out.push((path, parent.clone(), agent));
             }
         }
     }

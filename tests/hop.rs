@@ -662,6 +662,62 @@ fn file_compaction_uses_the_same_selection_and_accurate_manifest() {
     assert_eq!(receipt.manifest["options"]["compaction"], "portable");
 }
 
+/// A portable hop of a session that was never compacted is refused in the user's words: what
+/// portable carries, that this session holds none, and what to use instead. No name of the
+/// library's types reaches the user. The same holds for the other refusals of a portable cut.
+#[test]
+fn a_portable_refusal_says_why_in_the_users_words() {
+    let refusal = |source: &Session, compaction: Compaction| {
+        let error = hop::compact(source, &compaction, &StoreRoots::default())
+            .expect_err("nothing to carry");
+        assert_eq!(error.exit_code(), 2, "{error}");
+        error.to_string()
+    };
+    let mut source = support::read_source(HarnessId::ClaudeCode);
+    source
+        .entries
+        .retain(|entry| !matches!(entry.kind, Kind::Compaction { .. }));
+    let carried = Compaction::Portable {
+        summary: SummarySource::SourceRecord,
+        keep_from: KeepFrom::SourceBoundary,
+    };
+    let never = refusal(&source, carried);
+    assert_eq!(
+        never,
+        "unsupported: --compaction portable carries the source's own compaction summary, and \
+         this session holds none (it was never compacted, or its harness keeps no compaction \
+         mukade reads): hop it whole, or use --compaction native toward a destination that takes \
+         it, or --compaction summary from a source that takes it"
+    );
+    let supplied = Compaction::Portable {
+        summary: SummarySource::Supplied("earlier turns".into()),
+        keep_from: KeepFrom::SourceBoundary,
+    };
+    let no_boundary = refusal(&source, supplied);
+    assert!(
+        no_boundary.contains("no compaction of its own"),
+        "{no_boundary}"
+    );
+    source
+        .entries
+        .retain(|entry| !matches!(entry.kind, Kind::User { .. }));
+    let last_turns = Compaction::Portable {
+        summary: SummarySource::Supplied("earlier turns".into()),
+        keep_from: KeepFrom::LastTurns(2),
+    };
+    let no_turn = refusal(&source, last_turns);
+    assert_eq!(
+        no_turn,
+        "unsupported: --keep-turns 2: the session has no user turn to keep"
+    );
+    for said in [&never, &no_boundary, &no_turn] {
+        assert!(
+            !said.contains("::") && !said.contains("SourceRecord") && !said.contains("KeepFrom"),
+            "{said}"
+        );
+    }
+}
+
 /// A boundary that names a record not in the conversation cannot say where the tail starts: the
 /// hop refuses instead of guessing.
 #[test]

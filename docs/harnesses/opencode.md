@@ -14,6 +14,7 @@ it never writes OpenCode's SQLite database itself [1][10][27].
 | Hop as destination | ✅ one assistant message per step, call and result in one tool part |
 | Resume | ✅ `<exe> run --standalone --session <id>`; mukade's desktop app: `<exe> mini --standalone --session <id>` |
 | Summary by its own model | ✅ `--compaction summary`: a deny-all `run --fork`, the fork deleted afterwards [37] |
+| Ask, models | ✅ `mukade ask opencode`: `opencode run --standalone --format json`, the prompt on stdin; a model is `provider/model`, an effort its `#variant`; `--ephemeral` deletes the session the run made, or its `--fork` of the one continued, with `session delete` (never one the store held before the run; a run that names no session leaves the command that removes the one it made, exit 5), and refuses `-c`, `-s`, `--session` or `--continue` after `--`; `--session` with an id no database of the store holds is refused, as `run --session` would make it; `--no-tools` runs mukade's agent `mukade-no-tools` with every tool denied, MCP tools included (`OPENCODE_CONFIG_CONTENT`, merged into the caller's), and refuses `--agent` after `--`. `mukade models opencode`: `opencode models --standalone`. Live-checked on 2.4.2 ([record](../verification/ask-and-models-live.md)) |
 | Native compaction | ⚠️ reads the source's `compaction` record; `--compaction native` writes one (live on 2.2.5, 2026-11-04 [27 §4.4][56]); OpenCode's own HTTP compaction is never run by mukade |
 | Subagents | ✅ read as sessions of their own; `hop --children` writes each as an imported session with `info.parentID` set, the parent imported first (live on 2.2.5, scratch store) |
 | Gaps | ⚠️ sibling `opencode*.db` and legacy rows listed, not read; signed reasoning dropped unless `--dest-protocol` names the protocol |
@@ -49,7 +50,7 @@ mukade hop opencode YOUR_OPENCODE_SESSION_ID pi --cwd 'C:\work\my-project'
 
 # 4. Into OpenCode (preview the import document first; it writes nothing)
 $env:CLAUDE_CONFIG_DIR = Join-Path $HOME '.claude'
-mukade document opencode claude_code YOUR_CLAUDE_SESSION_ID --cwd 'C:\work\my-project' --project-id YOUR_OPENCODE_PROJECT_ID
+mukade document opencode claude_code YOUR_CLAUDE_SESSION_ID --cwd 'C:\work\my-project' --project-id YOUR_OPENCODE_PROJECT_ID --model-provider YOUR_PROVIDER --model YOUR_MODEL
 mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --cwd 'C:\work\my-project' --project-id YOUR_OPENCODE_PROJECT_ID --model-provider YOUR_PROVIDER --model YOUR_MODEL
 
 # 5. Resume: the receipt's resume command, from the project folder
@@ -61,7 +62,7 @@ opencode run --standalone --session ses_RETURNED_ID 'where were we?'
   ([How mukade writes it](#how-mukade-writes-it)); explicit values are faster. Set your installation's
   `XDG_*` variables in the same shell, for the hop and the resume. A custom **source** binary goes
   through `MUKADE_OPENCODE_EXE`; `--opencode-exe` applies to a destination only
-  ([usage, OpenCode](../usage.md#opencode)).
+  ([usage, OpenCode](../usage/harnesses/opencode.md)).
 
 ## Install and locate
 
@@ -116,7 +117,7 @@ A channel build's `opencode-<channel>.db` must be selected with `OPENCODE_DB` (t
 
 ### How mukade finds it
 
-Resolution order, env vars and `--root`/`--dest-root`: [usage §7](../usage.md#7-stores-and-executables).
+Resolution order, env vars and `--root`/`--dest-root`: [usage §7](../usage/configuration.md#stores-and-executables).
 
 | what | OpenCode specifics |
 |---|---|
@@ -124,7 +125,7 @@ Resolution order, env vars and `--root`/`--dest-root`: [usage §7](../usage.md#7
 | store | `OPENCODE_DB` is passed to every subprocess when set, removed when unset (OpenCode then uses its own configured store). mukade never sets `XDG_*`; the caller sets them, and `OPENCODE_CONFIG`, when isolation matters (`src/harnesses/opencode.rs` `apply_store_env()`) [31][34][35] |
 | `--root <path>` | a directory means `<path>/opencode.db`, a file is used as given; in a `hop` it names the source store (`src/harnesses/opencode.rs` `set_store_root()`). `--dest-root <dir>` names a destination installation [35] |
 | `mukade harnesses` | one resolved executable, not every copy. Store: `OPENCODE_DB`, else `{xdg_data_home}/opencode/opencode.db` (`XDG_DATA_HOME`, else `~/.local/share`); relative `OPENCODE_DB` resolves beneath `$XDG_DATA_HOME/opencode`. Session and fork counts from `session_v2` (`src/reader/opencode.rs` `store_counts()`) |
-| `mukade detect` / `scan` | a folder holding `opencode.db`, or that file when it is SQLite (name compared without case; Codex's `state_*.sqlite` is not OpenCode) (`src/detect/opencode.rs` `OpenCodeLayout`). `scan` also takes the executable beside the store: `opencode.exe`, `bin/opencode.exe`, `resources/opencode-cli/opencode.exe`, `.opencode/bin/opencode.exe`, `opencode.cmd`, `bin/opencode.cmd` (no `.exe`/`.cmd` off Windows) [35]; portable example: [usage §2](../usage.md#mukade-scan). For a nonstandard database name, pass `opencode` and the file path |
+| `mukade detect` / `scan` | a folder holding `opencode.db`, or that file when it is SQLite (name compared without case; Codex's `state_*.sqlite` is not OpenCode) (`src/detect/opencode.rs` `OpenCodeLayout`). `scan` also takes the executable beside the store: `opencode.exe`, `bin/opencode.exe`, `resources/opencode-cli/opencode.exe`, `.opencode/bin/opencode.exe`, `opencode.cmd`, `bin/opencode.cmd` (no `.exe`/`.cmd` off Windows) [35]; portable example: [usage §2](../usage/finding-sessions.md#mukade-scan). For a nonstandard database name, pass `opencode` and the file path |
 
 Per-OS discovery, selecting a non-default installation:
 [harness catalog](../reference/harness-catalog.md#finding-existing-installations).
@@ -257,7 +258,8 @@ All in `opencode --help` of 2.1.4 [1]; no `web` or `db` subcommand in this versi
 - **No switch removes the tools** of `run`; without `--auto`, permissions that ask are not approved
   [1]. `OPENCODE_CONFIG_CONTENT='{"permission":{"*":"deny"}}'` (merged with the user's own) denies
   every tool: asked to write a file, the model wrote none, and a fork of a session whose history
-  holds a tool call was summarized normally [37].
+  holds a tool call was summarized normally [37]. An agent's own `permission` wins over that one, so
+  mukade also runs an agent of its own with every tool denied (`--agent mukade-no-tools`).
 - **Output:** `--format json` prints one event per line (`step_start`, `tool_use`, `text`,
   `step_finish`), each with the `sessionID` it belongs to: for a fork, the fork's id [37]. *2.2.5*:
   the source also writes `reasoning` events (only with `--thinking`) and `error` events [52].
@@ -487,7 +489,7 @@ Code: `src/reader/opencode.rs` [31].
   message array; when every row has a `seq`, rows are put in `seq` order.
 
 **Sessions it lists but does not read** (each carries `unreadable` and `location` = its file;
-[usage](../usage.md#the-list-output)):
+[usage](../usage/finding-sessions.md#the-list-output)):
 - **Other database files.** When the selected file is named like OpenCode's own (`opencode.db`,
   `opencode-<channel>.db`), the other such files in its folder are listed too: a channel build starts
   a file of its own and leaves the old one with its sessions. On the machine of 2026-11-08,
@@ -554,7 +556,7 @@ a `cwd` starting with `-`; a `--dest-id` other than `ses_` plus letters, digits,
 5. Receipt `location`: the `OPENCODE_DB` path, else `opencode's configured store, session <id>`.
    Resume: `<exe> run --standalone --session <id>`, a resume prompt appended last [34 `hop.rs`].
 
-`mukade document opencode <src-harness> <session-id>` prints the same document without writing (`ses_preview` unless `--dest-id`) [35]; fields: [usage §3](../usage.md#mukade-document).
+`mukade document opencode <src-harness> <session-id>` prints the same document without writing (`ses_preview` unless `--dest-id`) [35]; fields: [usage §3](../usage/moving-sessions.md#mukade-document).
 
 **Lookups** (`src/reader/opencode.rs` `project_id_for()`, `src/dest.rs` `configured_model_in()`) [31][34]
 - **Project id:** `--project-id`, else `session list --standalone` run inside `--cwd` against the
@@ -606,7 +608,7 @@ JSONC comments and trailing commas are read. Not read **[U]**: the managed confi
 | `--compaction native` | the whole history, then `{"type":"compaction","status":"completed","reason":"manual","summary":…,"metadata":{"keepID":<first kept message>},"time":{"created":…}}` with a deterministic summary of the earlier user requests; live OpenCode 2.2.5 resumed such a session and answered from the summary (2026-11-04) [27 §4.4][56] |
 
 **Reasoning into OpenCode** (rules: [spec §3.3](../session-interchange-spec.md#33-reasoning); policy:
-[usage §5](../usage.md#tool-calls-and-reasoning-what-is-converted-and-when)) [27 §3.3]
+[usage §5](../usage/what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)) [27 §3.3]
 - **Name the protocol.** OpenCode speaks whatever its provider speaks, so with the default
   `drop_foreign` signed reasoning is dropped with "the destination's provider protocol is not known;
   name it with --dest-protocol". `--dest-protocol openai-responses` names the reasoning protocol even
@@ -645,9 +647,14 @@ JSONC comments and trailing commas are read. Not read **[U]**: the managed confi
 ## How mukade summarizes it
 
 With `--compaction summary` (or `--intent NAME`) and OpenCode as the source, mukade runs
-`<exe> run --standalone --session <id> --fork --format json [-m <provider>/<model>] <prompt>` with
-`OPENCODE_CONFIG_CONTENT='{"permission":{"*":"deny"}}'`, from the session's directory when it still
-exists, within `--summary-timeout` (300 s by default) (`src/summary.rs`) [37].
+`<exe> run --standalone --session <id> --fork --format json [-m <provider>/<model>] --agent mukade-no-tools <prompt>`
+with `OPENCODE_CONFIG_CONTENT` denying every tool globally and in that agent of mukade's
+(`{"permission":{"*":"deny"},"agent":{"mukade-no-tools":{"mode":"primary","permission":{"*":"deny"}}}}`,
+merged into the caller's own), from the session's directory when it still exists, within
+`--summary-timeout` (300 s by default) (`src/summary.rs`) [37]. The agent is mukade's because a
+configured agent's own permissions win over the global ones: a user's agent that allows every tool, or an
+MCP server's tools, would otherwise stay usable (checked on 2.4.2, 2026-12-08:
+[record](../verification/ask-and-models-live.md)).
 
 - **Reply:** the `text` events joined; a `tool_use` or `error` event fails the summary, as does an
   empty reply.
@@ -666,9 +673,14 @@ exists, within `--summary-timeout` (300 s by default) (`src/summary.rs`) [37].
 
 Ranked by cost to a user. The rest: [../../next.md](../../next.md) and the **[U]** marks above.
 
-1. **Only 2.1.4 is verified end to end [U].** 2.2.0 already changes media blobs, compaction start and
-   instruction persistence [6][28]. Re-running reader, writer and probes against 2.2.5 in a scratch
-   store settles it.
+1. **What the live runner leaves out [U].** 2.4.2 is verified end to end without a model
+   ([live runner, 2026-11-28](../verification/2026-11-28-live-runner.md)): OpenCode's fixture imported
+   by `session import --standalone` and hopped out to the other five, every other harness's fixture
+   hopped in, listed by `session list` and read back by `session export`. Its fixtures hold no image
+   (2.2.0 changed media blobs [6][28]), and it gives `--project-id` itself (`tests/live/run.mjs`), so
+   mukade's own project lookup through `session list` is not exercised there; it was verified on
+   2.1.4 [1]. A hop of a session with an image into a scratch store, without `--project-id`, settles
+   both.
 2. **OpenCode's own `anthropic` provider [U]:** `native.signature` / `native.encrypted` written, only `openrouter` verified live; needs an API key (next.md, "Needs an API key": *OpenCode's own `anthropic` provider*).
 3. **OpenAI encrypted reasoning through OpenRouter [U]:** written as `reasoning.encrypted`, never exercised; needs an API key (next.md, "Needs an API key": *OpenAI encrypted reasoning through OpenRouter*).
 4. **Replay of a kept `reasoningDetails` array [U]:** import and storage are proven, the outgoing
@@ -715,7 +727,7 @@ All accessed 2026-10-28 unless a source says otherwise.
 32. Repository: [`src/writer/opencode.rs`](../../src/writer/opencode.rs) (`image_attachment`, `image_block`), [`src/writer/media.rs`](../../src/writer/media.rs).
 33. Repository: [`src/exe.rs`](../../src/exe.rs).
 34. Repository: [`src/harnesses/opencode.rs`](../../src/harnesses/opencode.rs) (`apply_store_env`, `set_store_root`, `project_id`, `configured_model`), [`src/cli.rs`](../../src/cli.rs), [`src/roots.rs`](../../src/roots.rs) (`StoreRoots::set_root`), [`src/hop.rs`](../../src/hop.rs).
-35. Repository: [`README.md`](../../README.md), [`docs/usage.md`](../usage.md), [`src/detect/opencode.rs`](../../src/detect/opencode.rs).
+35. Repository: [`README.md`](../../README.md), [`docs/usage/`](../usage/README.md), [`src/detect/opencode.rs`](../../src/detect/opencode.rs).
 36. Local npm launcher `C:\Users\alfio\AppData\Roaming\npm\opencode.cmd` (150 bytes, generated by npm for `@opencode/cli`).
 37. [`docs/verification/source-model-summary-live.md`](../verification/source-model-summary-live.md): the live check of 2026-10-28 (throwaway sessions, source hashed before and after; Codex against a local mock).
 38. Official install script, https://opencode.ai/v2/install, accessed 2026-10-30 (`INSTALL_DIR=$HOME/.opencode/bin`, Windows `.exe` handling); `opencode debug paths db` with `OPENCODE_DB=custom.db` and `:memory:` on this machine, 2026-10-30.

@@ -1,5 +1,4 @@
-// What the commands answer outside Tauri: `npm run dev` in a browser and the Playwright smoke
-// test. Made-up sessions shaped like real listings; nothing here touches a store.
+// What the commands answer outside Tauri: `npm run dev` in a browser. Made-up sessions shaped like real listings; nothing here touches a store.
 
 import type { ChatEvent, HandedOff, HandoffOptions, HopArgs, Installation, Member, Receipt, Room, RowView, SessionRow, TranscriptView, Work, WriteOperation } from './types.ts';
 
@@ -146,7 +145,7 @@ const receipt = (args: { dest: string }): Receipt => ({
 });
 
 // The chat service, kept in memory: what the window writes (open, join, send…) changes it, as the
-// running service would, so every flow can be driven on `npm run dev` and in the smoke test.
+// running service would, so every flow can be driven on `npm run dev`.
 let chatRunning = true;
 const chatRooms: Room[] = [
   { room_id: 'r-hop', name: 'hop-review', opened_at: ago(40), closed_at: null, opened_by: 'claude-a', kept: true, members: 0, events: 0, last_activity: null, revision: '0' },
@@ -293,8 +292,6 @@ function chatWrite(operation: string, a: Record<string, unknown>): unknown {
   return reply;
 }
 
-const mockSandboxes: { harness: string; name: string; root: string; store: string; exe: string; package: string; created: string }[] = [];
-
 const delay = <T>(value: T, ms = 120) => new Promise<T>((resolve) => setTimeout(() => resolve(structuredClone(value)), ms));
 
 let write: WriteOperation | null = null;
@@ -312,7 +309,11 @@ export async function answer(command: string, args: Record<string, unknown> = {}
   const key = String(args.installation ?? args.source ?? 'claude_code');
   const installation = installations.find((item) => item.key === key) ?? installations[0];
   switch (command) {
-    case 'startup': return delay({ turns: 50, scan: [], version: '0.1.0 · preview' }, 0);
+    // `?mock=no-cli`: the window without its command line.
+    case 'startup': return delay({ turns: 50, scan: [], version: '0.1.0 · preview',
+      ...(new URLSearchParams(location.search).get('mock') === 'no-cli'
+        ? { cli: { kind: 'not_found', message: 'There is no mukade beside mukade-ui: put the two programs of a release in one folder.', exit_code: 2 } }
+        : {}) }, 0);
     case 'installations': {
       const scan = (args.scan as string[] | undefined) ?? [];
       if (scan.length && !installations.includes(JANURA)) { installations.push(JANURA); sessions[JANURA.key] = []; }
@@ -398,23 +399,10 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       binary: i === 4 ? undefined : `C:\\Users\\me\\AppData\\Roaming\\npm\\${item.harness}.cmd`, version: i === 4 ? undefined : `1.${i}.0`,
       store: `C:\\Users\\me\\.${item.harness}`, store_exists: i !== 4, binary_env: `MUKADE_${item.harness.toUpperCase()}_EXE`, store_env: `${item.harness.toUpperCase()}_HOME`,
       destination: item.destination,
-      install_command: item.harness === 'hermes' || item.harness === 'antigravity_ide' || item.harness === 'vscode_copilot' ? undefined : item.harness === 'antigravity' ? 'winget install Google.AntigravityCLI' : `npm install -g ${item.harness}`,
-      sandbox_package: item.harness === 'hermes' || item.harness === 'antigravity' || item.harness === 'antigravity_ide' || item.harness === 'vscode_copilot' ? undefined : `@example/${item.harness}`,
     })), 300);
     case 'system_roots': return delay(['C:\\Users\\me', 'C:\\Program Files', 'D:\\apps', 'D:\\Software']);
     case 'scan_folder': return delay({ dir: String(args.dir), visited: 120, truncated: false,
       found: String(args.dir) === 'D:\\apps' ? [{ harness: 'opencode', store: JANURA.store, engine: JANURA.engine }] : [] }, 400);
-    case 'install_system': return delay(['powershell', '-NoExit', '-Command', `install ${args.harness}`]);
-    case 'sandboxes': return delay(mockSandboxes);
-    case 'sandbox_install': {
-      const made = { harness: String(args.harness), name: String(args.name), root: `C:\\work\\mukade\\mukade-data\\sandboxes\\${args.harness}-${args.name}`,
-        store: `C:\\work\\mukade\\mukade-data\\sandboxes\\${args.harness}-${args.name}\\home`, exe: `${args.harness}.cmd`, package: `@example/${args.harness}`, created: new Date().toISOString() };
-      mockSandboxes.push(made);
-      return delay(made, 1500);
-    }
-    case 'sandbox_forget': mockSandboxes.splice(mockSandboxes.findIndex((one) => one.root === args.root), 1); return delay(null);
-    case 'sandbox_restore': mockSandboxes.push(args.sandbox as (typeof mockSandboxes)[number]); return delay(null);
-    case 'sandbox_run': return delay(['run']);
     case 'quit': return undefined;
     default: throw { kind: 'failed', message: `no mock for ${command}` };
   }

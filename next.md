@@ -8,6 +8,28 @@ Its step numbers are in brackets below.
 
 ---
 
+## Open from `mukade ask` and `mukade models` (2026-12-08)
+
+- Antigravity CLI: `agy --output-format json -p <prompt>` without `--conversation`, and a model switch, not seen
+  live **[U]**; ask and models were not run with agy ([record](docs/verification/ask-and-models-live.md)).
+- Windows: the prompt on stdin through Pi's and OpenCode's `.cmd` launchers, and the stopped process tree at the
+  deadline, not run there **[U]**.
+- The live runner (`tests/live/run.mjs`) does not run the ask matrix: it was run by hand against the mock
+  ([record](docs/verification/ask-and-models-live.md)).
+- Hermes and DeepSeek Harness have no command that prints their models: `mukade models` refuses them.
+- An ephemeral OpenCode run that fails before it names its session deletes nothing: it names the session made in
+  its folder since it started, or `session list` when there are several (another run may have made one).
+- Windows: no job object holds the harness's processes and no console handler is set, so ending mukade other than
+  by Ctrl+C or `--timeout` can leave the harness running; a caller stops the tree itself (`taskkill /T`) **[U]**.
+  A job object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) and `SetConsoleCtrlHandler` would close it; they need a
+  Windows run to prove.
+- On Linux `PR_SET_PDEATHSIG` stops the harness when mukade is killed outright, not what the harness started
+  itself; macOS has no equivalent.
+- `--no-tools` with an MCP server configured for OpenCode: the deny holds against a permissive agent, but the lab's
+  MCP probe never connected, so an MCP tool offered then denied was not seen **[U]**.
+- DeepSeek Harness refuses a session recorded in another folder; mukade passes its refusal on rather than
+  running it in the session's folder.
+
 ## Open from Antigravity CLI (2026-11-29)
 
 - Map agy's argument names (`CommandLine`, `AbsolutePath`) so its tool calls hop as calls.
@@ -51,7 +73,7 @@ Its step numbers are in brackets below.
 | A session of any size ([ADR-0004](docs/adr/ADR-0004-size-agnostic-session-reads.md), [guide](docs/reading-large-sessions.md)) | every read held the whole session: 612 MiB at peak for a 229 MiB session | `overview` reads the two ends of a file; `dump --clip` and `--stream`, and a streaming document writer: 70 MiB and 50 MiB at peak for the same session |
 | Claude Code titles | a session without `/rename` was named by its last prompt | the name Claude Code's own model gives it (`ai-title`) comes first, as in Claude Code's picker |
 | Desktop look ([desktop guide](docs/desktop.md#look-and-desktop-behaviour)) | the shell of the first version | Shinatama's frame, glass and type; black lacquer, graphite grey and violet; dark by default |
-| Chat guide ([usage](docs/usage.md#local-chat-between-harness-instances)) | a source build met `Chat data directory is inside a project` with no explanation; the guide told the command line to `ack` | the data-folder rules and every refusal, `MUKADE_DATA_DIR` per shell, the command line's own acknowledgement, a Chat block in troubleshooting |
+| Chat guide ([usage](docs/usage/chat.md)) | a source build met `Chat data directory is inside a project` with no explanation; the guide told the command line to `ack` | the data-folder rules and every refusal, `MUKADE_DATA_DIR` per shell, the command line's own acknowledgement, a Chat block in troubleshooting |
 
 ## ✅ Done on 2026-11-12
 
@@ -212,6 +234,13 @@ each checked live:
 - *Codex Desktop with its agent in WSL* [U]: which shell its rollouts declare.
 
 ## 🔴 Needs an API key
+
+- **Remote room members against a real provider** ([ADR-0007](docs/adr/ADR-0007-remote-room-members.md),
+  [usage](docs/usage/chat-remote.md)) [U]: `mukade chat remote` is tested against a mock provider
+  only. Still to run: OpenAI (`openai-chat` and `openai-responses`), Anthropic, OpenRouter and a local
+  server (Ollama's `/v1/`, vLLM); the Windows release build (SChannel); a run behind a corporate proxy.
+  ADR-0007 is accepted after the first real run on Windows. The desktop app does not launch remote
+  members yet.
 
 18. **OpenCode's own `anthropic` provider** [10] [U]: mukade writes `native.signature` /
     `native.encrypted`; only `openrouter` is verified live.

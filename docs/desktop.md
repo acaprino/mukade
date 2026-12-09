@@ -25,18 +25,36 @@ npm run desktop
 (`target/debug/mukade-ui`, no installer). `npm run dev` serves the same page in a browser with
 made-up sessions (`apps/desktop/src/mock.ts`): every view can be seen without stores.
 
-The portable package: `build-release.bat` (Windows) builds the release command line and the app
-with the UI embedded into `release\` (made again on every build), installs it
-into `D:\Software\Mukade` and removes what the build staged (cargo's `target\` stays as the build
-cache). There `mukade-ui.exe` (the app) and `mukade.exe` sit side by side, sharing
-`mukade-data` beside them (exports, manifests, the chat service). An install copies over the
-programs and leaves `mukade-data` alone; it waits while a program runs from that folder. Options:
-`--no-install` (stop at `release\`), `--target <folder>` (another install folder), `--jobs N`. Both release scripts run `npm ci` before building. Windows also accepts
-`--ci` for compatibility. Shinatama, Xiox and Muro have the same script.
-`build-release.sh` builds `release\` only. Chat refuses a data folder inside the clone: use the
+The portable package: `build-release.bat` (Windows) runs `.github\scripts\build.mjs` with
+`.github\release.json`. It installs the locked frontend dependencies with `npm ci` and assembles
+both programs in a staging folder. It puts the finished package in `release\` and the installer in
+`release\installer\` when Inno Setup 6 is installed. A failed build leaves the previous package in
+place. Local builds preserve `mukade-data` in `release\`. Cargo keeps its cache in `target\`.
+
+The batch file also installs both programs into `D:\Software\Mukade` by default. It waits for programs
+running from that folder to exit and preserves the installation's `mukade-data`. Use `--no-install`
+to stop at the portable package, `--target <folder>` to install elsewhere, or `--jobs N` to set the
+number of parallel Rust jobs.
+
+`build-release.sh` builds `release/` only. Chat refuses a data folder inside the clone: use the
 installed copy, or set `MUKADE_DATA_DIR` for every new process
-([how](usage.md#local-chat-between-harness-instances)). The app needs the WebView2 runtime (part of
+([how](usage/chat.md)). The app needs the WebView2 runtime (part of
 Windows 11).
+
+**The window and the command line.** `mukade-ui` links nothing of Mukade. It starts the `mukade` beside it
+once, as [`mukade serve`](usage/automation.md#mukade-serve), and every command of the page that reads a store, writes a
+session, asks a harness, opens a terminal or talks to the chat service is a request to that process, its
+answer JSON (`apps/desktop/src-tauri/src/cli.rs`). The window keeps only its own: the command line it was
+started with, the native dialogs, the hop or import it waits for, and quitting. One process for the
+window's life: it keeps the installations it listed and the session the reader has open, and answers
+several requests at once, so the chat is polled while a hop writes. It starts with the window, which
+waits for its first line before the page reads anything. When it ends, the requests that wait
+are answered with why, and the next request starts it again. A hop or an import is the command line's
+write: the window waits for it before it closes, and if the window is gone the command line finishes it
+before it exits. When `mukade` is missing, is of another release or ends at once, the view gives its place
+to one note that says why, with «Retry», and nothing is read; each command still answers with the same
+reason. Put the two programs of the release in one folder again. In development `MUKADE_CLI` names another `mukade` (one built from the
+same sources); `npm run desktop` builds `target/debug/mukade` first, beside `target/debug/mukade-ui`.
 
 Command line: `--turns N` (the turns a transcript opens with; `0` all; default 50) and
 `--scan <dir>` (any number of times: folders scanned for installations at start).
@@ -48,12 +66,12 @@ On Linux the build needs WebKitGTK 4.1 and GTK 3 development packages (`libwebki
 
 | what | command |
 |---|---|
-| Rust: listing, transcript and raw pages on fixture stores, export, a real hop into every writable harness, the receipt, chat replies, terminal commands | `cargo test -p mukade-desktop` |
+| Rust, the window: the client of `mukade serve` (a request, an error answer, several at once, a process that ends and starts again, another protocol, a missing `mukade`), every command held to an operation of the real command line with its arguments, a session listed and read through it, the hop or import it waits for | `cargo build -p mukade --bin mukade`, then `cargo test -p mukade-desktop` |
+| Rust, the command line's side: listing, transcript and raw pages on fixture stores, export, a real hop into every writable harness and an import, the receipt, chat replies, terminal commands, the protocol (`tests/serve.rs` runs the binary) | `cargo test -p mukade serve` and `cargo test -p mukade --test serve` |
 | No harness branch outside its adapter (the desktop crate included) | `cargo test --test architecture` |
 | TypeScript: tree and collapse, search, folders, marks, keys, transcript rows into entries, chat ledger, receipt commands, the lines of Work on disk | `npm test` |
-| Imago's design rules (the pins, the icons, the agent files, the names the package removed, the parts the shell draws) | `npx imago-check` (also the first step of the `frontend` job) |
-| Sigrid's design rules on the screens, with `own-class`: no class, style or stylesheet of the app's own, no literal colour, size or space | `npx --no sigrid-check apps/desktop/src` (the second step of the `frontend` job) |
-| Smoke: driven by roles and names (never a class) on the mocked commands, in both schemes at the widths where the frame changes (340, 620, 860, 1000, 1440: nothing overflows, the view in use is marked); the tree and its keys, the reader and its splitter, the live re-read, the hop (Enter on Cancel never hops), the hosted chat and Start in…, the chat (join, send, a new room, Close with Undo, Delete asks, the filter survives a poll, Stop the service), the members as a drawer, search everything, the harnesses (scan, Forget folder and Forget sandbox with Undo), Settings as a dialog, the palette; then the production build under the window's content security policy, with Tauri's IPC substituted (the guard, the splitter's kept size, a failed import tried again, a write that a reload does not lose). Screenshots in `apps/desktop/tests/out/` | `npm run smoke` |
+| Imago's design rules (the pins, the icons, the agent files, the names the package removed, the parts the shell draws) | `npx imago-check` (in Verify) |
+| Sigrid's design rules on the screens, with `own-class`: no class, style or stylesheet of the app's own, no literal colour, size or space | `npx --no sigrid-check apps/desktop/src` (in Verify) |
 
 ## The window
 
@@ -68,7 +86,7 @@ On Linux the build needs WebKitGTK 4.1 and GTK 3 development packages (`libwebki
 | Import | a document (typed or chosen), the installation, an optional prompt; ends in the receipt |
 | Chat | through the running chat service, polled every 3 s ([design](superpowers/specs/2026-11-16-desktop-chat-redesign-design.md), layer A). Rooms with a filter, New room, Close (at once, with Undo in the notice), Reopen, Delete (asks first, with the service's summary), Stop the service (asks first). The room in two views of the same events, a `ToggleGroup`: Feed (a conversation: a message with its recipients and the state of each instruction, any other event as a line) and Graph (the members present then, around everyone, a line per pair and kind with its count, the selected event's lines in the accent and a key under the canvas; a slider with play, previous and next to step and play the room back). The Lanes view of the first design was tried on Sigrid's `GraphCanvas` with places given by the app and dropped: at the size that fits a room its names are too small to read. One filter for both: text, kinds, members. Members with role and state (`left`, or the last command: nothing is invented), their details, Mention, Show session; the instructions leads gave workers, waiting, blocked or done. To write, the window joins as a member of its own, peer or lead, marked as the host's: what it sends reaches the agents as the user's; Enter sends, Shift+Enter is a new line, and the recipients are check boxes. Its handle is kept per room across restarts, recovered with Rejoin when the service calls it stale; the draft is kept per room. Start and Stop the service; Launch agent runs `mukade chat launch` in a new terminal, the command shown first |
 | Search | `ctrl+shift+F` or Search everything: rooms and members by name, messages by text (the 20 most recent open rooms first), sessions of every installation by title, id or folder; a result opens its room, member, event or session |
-| Harnesses | the third tab (`m`): each harness with the binary the window runs and where it was found (a variable, `PATH`, the catalog's location), its version, its standard store and session count, and its other installations. Scan this computer reads your home, then every top-level folder of every drive (the system's own left out), one at a time through `mukade::detect` (8 levels, 100,000 folders each at most), with progress and Stop; what it finds outside the standard stores is kept. Scan folder is kept too; Forget folder drops a folder at once, and the notice's Undo keeps it again. Install runs the harness's own installer in a terminal (Hermes's script is not verified, so it has none), or installs it with npm into a sandbox: `mukade-data/sandboxes/<harness>-<name>` holds the package (`app`), a store of its own (`home`) and a launcher that sets the store's variables (OpenCode: the four XDG folders). A sandbox is recorded in `mukade-data/sandboxes.json`, listed as an installation (hops can land in it), opened in a terminal with Run, and Forget sandbox unlists it at once without deleting its folder, and the notice's Undo lists it again (the command `sandbox_restore`). The page is a grid of cards, one for each harness, with the more installations in a list under it |
+| Harnesses | the third tab (`m`): each harness with the binary the window runs and where it was found (a variable, `PATH`, the catalog's location), its version, its standard store and session count, and its other installations (including Vago portable folders recognized via `vago-portable.json`). Scan this computer reads your home, then every top-level folder of every drive (the system's own left out), one at a time through `mukade::detect` (8 levels, 100,000 folders each at most), with progress and Stop; what it finds outside the standard stores is kept. Scan folder is kept too; Forget folder drops a folder at once, and the notice's Undo keeps it again. Harness installation and portable copies are managed by Vago; any legacy sandboxes recorded in `mukade-data/sandboxes.json` are migrated once into the window's kept scan folders so they stay listed and remain hop destinations. The page is a grid of cards, one for each harness, with the more installations in a list under it |
 | In rooms | under a session's details, the rooms where a member is bound to it; each opens the room at that member |
 
 Resume opens a new terminal window in the session's folder with the store's variables: Windows
@@ -95,7 +113,7 @@ session that cannot be read. Its conversation is not read, and the text is not i
 **Work on disk.** Any session with a folder has a "Work on disk" section in its detail panel: the folder's
 path and one row for each repository in it (the folder itself, the repository that holds it when it is a
 subfolder, or else each direct child that is a git repository, the first 20 with a note when there are
-more). It is the same read as [`mukade work`](usage.md#mukade-work) and runs the same git commands,
+more). It is the same read as [`mukade work`](usage/work-and-handoff.md#mukade-work) and runs the same git commands,
 none of which changes a repository or fetches. A row is `<branch> · <upstream> · <state>`, with `no
 upstream` when there is none and a state of `clean`, `N commits on no remote`, `N ahead` or
 `N uncommitted`. A repository is marked `at risk` when it has uncommitted paths or commits on no remote:
@@ -113,7 +131,7 @@ the last fetch.
 **Start in….** For a session that cannot be read and has a folder, `Start in…` (key `s`) is the primary
 button. It opens a dialog with the destination (every installation of Claude Code and Codex CLI the
 window knows, the session's own included) and the note, composed from the same template as
-[`mukade handoff`](usage.md#mukade-handoff) (`handoff-prompts/continue.md` beside the executable) and
+[`mukade handoff`](usage/work-and-handoff.md#mukade-handoff) (`handoff-prompts/continue.md` beside the executable) and
 editable before anything happens. A session with no folder is not offered `Start in…` at all.
 
 `Start` (ctrl+⏎) saves the note you edited as `mukade-data/handoffs/<harness>-<id>.md`, never in the
@@ -155,10 +173,9 @@ browser preview uses opaque surfaces.
 Still to try on Windows and macOS: the drop, the close confirmation and the terminal opened by
 Resume.
 
-The desktop verification workflow exercises the embedded frontend on macOS and Linux using the
-production custom protocol. A test-only probe waits for the first view and real startup IPC before
-exiting. The frontend job runs the bundle with simulated IPC for failure and keyboard scenarios.
-Run `npm ci` and `npx playwright install chromium` before running the browser tests locally.
+Verify on `develop` runs no browser and starts no window: one Linux job runs the checks of the table above
+(and keeps the `mukade` it built as the artifact `mukade-Linux`), and one Windows job runs `cargo clippy` on the
+code only Windows compiles.
 
 Hop and Import retain the active operation and its receipt in the native process until the result is
 dismissed. If the WebView reloads, the replacement page reconnects to that operation. Closing the
@@ -215,7 +232,7 @@ guard refuses: `r` reads the stores again); `←` `→` between columns (`F6`, `
 - Results and state: the result of something the person did (exported, hop done, scan done, joined, closed a room, launched) is a notice at
   the bottom (an error says "Error" and stays until dismissed) and also the status row's text until the next one; a state (ready, turns
   shown, a live session read again) is the status row's text only; a running job is the status row's «Working». What can be taken back is
-  done at once and its notice has Undo (Close room, Forget folder, Forget sandbox); what cannot is asked first (Delete room, Stop the
+  done at once and its notice has Undo (Close room, Forget folder); what cannot is asked first (Delete room, Stop the
   service, a hop, closing the window while one runs).
 - `tab` keeps moving the focus between controls, as every window does; `F6` and `shift+F6` move between the regions.
 - The plan in the hop dialog is drawn from the chosen options; the library has no dry run that

@@ -7,11 +7,11 @@
 import { api, errorText, onCloseBlocked, onFilesDropped } from './api.ts';
 import { ChatController } from './chatcontroller.ts';
 import { HarnessController } from './harnesscontroller.ts';
-import { createState, currentInstallation, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
+import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
 import { toTranscript } from './transcript.ts';
 import { ancestors } from './tree.ts';
-import type { Exported, HarnessView, Installation, Resumed, SessionRow, Work } from './types.ts';
+import type { Exported, Installation, Resumed, SessionRow, Startup, Work } from './types.ts';
 import { canStartIn, workCache } from './work.ts';
 
 /** What the one open dialog is. A dialog holds its own form; the controller only says which one is open and what it was opened for. */
@@ -27,7 +27,6 @@ export type Dialog =
   | { kind: 'settings' }
   | { kind: 'new-room' }
   | { kind: 'launch' }
-  | { kind: 'install'; harness: HarnessView }
   | { kind: 'confirm'; title: string; description: string; confirmLabel: string; destructive?: boolean; run: () => void | Promise<void> };
 
 /** What a notice may carry besides its words: an error stays until it is closed, and Undo takes the action back. */
@@ -41,10 +40,7 @@ const WORK_DELAY = 200;
 /** A live session open in the reader is read again when its file changes, looked at this often. */
 const LIVE_MS = 3000;
 const SCAN_KEY = 'mukade.scan';
-
-function keptFolders(): string[] {
-  try { const kept = JSON.parse(localStorage.getItem(SCAN_KEY) ?? '[]'); return Array.isArray(kept) ? kept.map(String) : []; } catch { return []; }
-}
+const SANDBOX_MIGRATED_KEY = 'mukade.sandboxes_migrated';
 
 export class Controller extends Store {
   readonly state: State = createState();
@@ -75,6 +71,7 @@ export class Controller extends Store {
   private workToken = 0;
   /** A hop or import cannot start before the write left over from an earlier window was looked at. */
   private writeChecked = false;
+  private startupApplied = false;
   private started = false;
 
   constructor() {
@@ -138,12 +135,63 @@ export class Controller extends Store {
     ));
     try {
       const startup = await api.startup();
-      this.state.defaultTurns = startup.turns;
-      this.startupScan = [...startup.scan];
-      this.state.scan = [...new Set([...startup.scan, ...keptFolders()])];
-      this.programVersion = startup.version;
+      this.applyStartup(startup);
+      if (this.commandLineFailed(startup.cli)) {
+        await this.recoverWrite();
+        return;
+      }
     } catch (error) {
       this.report(errorText(error), true);
+    }
+    await this.loadInventory();
+    await this.recoverWrite();
+  }
+
+  private applyStartup(startup: Startup): void {
+    if (this.startupApplied) return;
+    this.startupApplied = true;
+    this.state.defaultTurns = startup.turns;
+    this.startupScan = [...startup.scan];
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+    const { kept, warning } = migrateLegacyScanFolders(storage, SCAN_KEY, SANDBOX_MIGRATED_KEY, startup.migrated_scan);
+    const seen = new Set<string>();
+    const combined: string[] = [];
+    for (const dir of [...startup.scan, ...kept]) {
+      const key = pathKey(dir);
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(dir);
+      }
+    }
+    this.state.scan = combined;
+    this.programVersion = startup.version;
+    const migrationNotice = startup.migration_warning ?? warning;
+    if (migrationNotice) this.report(migrationNotice, true);
+  }
+
+  /** Whether the command line cannot be used: the page then says why once, in place of the view, and reads nothing. */
+  private commandLineFailed(problem: Startup['cli']): boolean {
+    this.state.commandLine = problem ? problem.message : null;
+    if (problem) {
+      // The row's state, not a second message: the note in the view says why.
+      this.state.status = 'Not connected to the command line';
+      this.state.statusError = true;
+    }
+    this.changed();
+    return Boolean(problem);
+  }
+
+  /** «Retry» of that note: the window asks for the command line again, and reads the stores once it answers. */
+  async retryCommandLine(): Promise<void> {
+    this.writeChecked = false;
+    try {
+      const startup = await api.startup();
+      this.applyStartup(startup);
+      if (this.commandLineFailed(startup.cli)) return;
+    } catch (error) {
+      this.state.commandLine = errorText(error);
+      this.changed();
+      return;
     }
     await this.loadInventory();
     await this.recoverWrite();
@@ -157,7 +205,7 @@ export class Controller extends Store {
     try {
       const current = await api.writeStatus();
       if (current) {
-        this.setJob(`${current.kind === 'import' ? 'Import' : 'Hop'} in progress…`);
+        if (current.status === 'running') this.setJob(`${current.kind === 'import' ? 'Import' : 'Hop'} in progress…`);
         this.open({ kind: 'recover' });
       }
     } catch (error) {
@@ -169,7 +217,7 @@ export class Controller extends Store {
   }
 
   /** Whether a hop or import may start. */
-  get canWrite(): boolean { return this.writeChecked; }
+  get canWrite(): boolean { return this.writeChecked && this.state.commandLine === null; }
 
   /** A document dropped on the window opens the import dialog with it. */
   private dropped(paths: string[]): void {
@@ -477,7 +525,7 @@ export class Controller extends Store {
     const row = selectedRow(state);
     if (!row || state.installation === null) { this.report('No session selected', true); return; }
     if (row.unreadable) { this.report(`${row.id} cannot be read: ${row.unreadable}`, true); return; }
-    if (!this.writeChecked) return;
+    if (!this.canWrite) return;
     this.open({ kind: 'hop', key: state.installation, id: row.id });
   }
 
@@ -506,7 +554,7 @@ export class Controller extends Store {
   }
 
   importDocument(document: string | null = this.state.lastExport): void {
-    if (!this.writeChecked) return;
+    if (!this.canWrite) return;
     this.open({ kind: 'import', document, into: this.state.installation });
   }
 
@@ -537,12 +585,20 @@ export class Controller extends Store {
   // --- folders and stores scanned -----------------------------------------------------------------
 
   private keepFolders(): void {
-    try { localStorage.setItem(SCAN_KEY, JSON.stringify(this.state.scan.filter((dir) => !this.startupScan.includes(dir)))); } catch { /* private window: not kept */ }
+    const startupKeys = new Set(this.startupScan.map(pathKey));
+    try { localStorage.setItem(SCAN_KEY, JSON.stringify(this.state.scan.filter((dir) => !startupKeys.has(pathKey(dir))))); } catch { /* private window: not kept */ }
   }
 
   /** Keeps these folders or stores, then reads every store again. */
   async addFolders(dirs: string[]): Promise<void> {
-    for (const dir of dirs) if (!this.state.scan.includes(dir)) this.state.scan.push(dir);
+    const seen = new Set(this.state.scan.map(pathKey));
+    for (const dir of dirs) {
+      const key = pathKey(dir);
+      if (!seen.has(key)) {
+        seen.add(key);
+        this.state.scan.push(dir);
+      }
+    }
     this.keepFolders();
     await this.loadInventory();
   }
@@ -561,10 +617,4 @@ export class Controller extends Store {
 
   /** The installations a harness page lists, for the screens that need them. */
   get installations(): Installation[] { return this.state.installations; }
-
-  /** A sandbox of the harnesses page was installed, forgotten or restored: the harnesses and the stores are read again. */
-  async afterSandboxChange(): Promise<void> {
-    await this.harnesses.refresh();
-    await this.loadInventory();
-  }
 }

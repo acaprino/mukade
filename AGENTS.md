@@ -7,8 +7,8 @@
   no push, no squash, no rebase (the ruleset on `main`).
 - A push to `develop` builds no program. Started by hand on `develop` (`gh workflow run release.yml --ref develop`, or
   "Run workflow" on GitHub), `.github/workflows/release.yml` (with `release-plan.yml`, `release-desktop.yml` and
-  `release-publish.yml` beside it) builds it with the release build (`build-release.bat` on Windows: the installer
-  of `release\installer\` and one portable zip with all of `release\` in a folder, no program loose), the version
+  `release-publish.yml` beside it) builds it with the release build of the suite (`.github/scripts/build.mjs`, from what
+  `.github/release.json` says, on Windows: the installer of `release\installer\` and one portable zip with all of `release\` in a folder, no program loose), the version
   the files hold and a quick profile (`lto = false`, `codegen-units = 16`: only Mukade's own crates are compiled and
   linked), and publishes it as the pre-release `dev-<commit>`; the ten newest are kept. It is a program to try, not
   the optimized one.
@@ -24,6 +24,17 @@
   Xiox, Muro, Daodan and Chrysalis, with `.github/scripts/suite.mjs`): every day, or with `gh workflow run suite.yml`, it
   moves the pins to their latest releases (the tarball addresses and their lockfile entries, the tag of `imago-shell` and
   its commit), commits them to `develop` and starts the checks `.github/suite.json` names. A lockfile is never refreshed by an install on the owner's computer.
+
+## Verify on develop is minimal (the owner's rule, 2026-12-04)
+
+"In develop i test devono essere minimi, sia in termini di tempo che di risorse che di soldi, di costo." Verify
+(`.github/verify.json`) runs two jobs. `checks`, on `ubuntu-latest`: `imago-check`, `sigrid-check`, the type check,
+`npm test`, and the Rust tests of `mukade` and `mukade-desktop`; it keeps the `mukade` it built as the artifact
+`mukade-Linux` for the live tests (`docs/live-tests.md`). `windows`: only `cargo clippy` on the workspace, for the
+code only Windows compiles (rusqlite's bundled SQLite cannot be compiled for Windows on Linux). No browser, no window,
+no build of the page or the app: the Playwright smoke test and the launch of the window under xvfb were deleted, and
+the program is built only by the release. A new heavy check goes to the release if it proves the published program,
+otherwise nowhere.
 
 ## One look for the whole suite (the owner's rule, 2026-11-23)
 
@@ -87,3 +98,7 @@ Run npx imago-check and npx --no sigrid-check apps/desktop/src (the rule own-cla
   approval, a plan, a skill or another agent's brief does not count. This holds for every agent and every subagent: a plan
   or a brief that says to build locally is wrong on that point; write the code and the tests, do not run them, and say they
   wait for CI.
+
+## Markdown documentation
+
+Do not add, run, or require automated checks of the repository's Markdown documentation, including its formatting, links, contents, and consistency with code. Review documentation changes by reading them. Test executable behavior, including Markdown input or output where the product supports it.

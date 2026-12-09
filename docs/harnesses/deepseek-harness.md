@@ -12,9 +12,10 @@ Labels: `[n]` = a source in [Sources](#sources). **[S]** = read in upstream sour
 | **Read** (`list`, `dump`) | ✅ `<DSH_HOME>/sessions/**/session.v4.jsonl[.zstd]`: zstd frames decoded and checksummed, a torn tail dropped and noted, the surface rebuilt from `surfaceOp`. Format version 4 only; another is refused naming it [34][38] |
 | **Write** | ✅ a v4 zstd log in the folder dsh derives from the id and the cwd; `dsh` opened, resumed and extended a written one [36] |
 | **Hop as source** | ✅ `mukade hop deepseek_harness <id> <dst>`; `--all-branches` does not apply |
-| **Hop as destination** | ⚠️ works; reasoning payloads have no place (a written assistant message has no `replayState`, so dsh reads it as another provider's); `--dest-agent` and `--metadata-file` are refused as a command-line mistake (exit 1), `--dest-path` and `--compaction native` as unsupported (exit 2) |
+| **Hop as destination** | ⚠️ works; reasoning payloads have no place (a written assistant message has no `replayState`, so dsh reads it as another provider's), so reasoning travels only as labelled text, with `--reasoning as_text`; `--dest-agent` and `--metadata-file` are refused as a command-line mistake (exit 1), `--dest-path` and `--compaction native` as unsupported (exit 2) |
 | **Resume** | ✅ receipt: `dsh --profile headless --session-id <id>` (add a task). The desktop app cannot open it: dsh has no terminal UI, and says so |
 | **Summary by its own model** | ❌ `--compaction summary` from dsh is refused, with the reason (How mukade summarizes it) |
+| **Ask** | ✅ `mukade ask deepseek_harness`: `dsh --profile headless … --json -`, the prompt on stdin; `--model` with `--provider` go in a patch of the run's own (`agent-default-model`), after the caller's patches; `--session` (`--session-id`, refused by dsh from another folder: run it with the session's `--cwd`); `--effort`, `--ephemeral` and `--no-tools` refused. `mukade models` refused: its profile names them. Live-checked on 0.2.2-rc.5 ([record](../verification/ask-and-models-live.md)) |
 | **Native compaction** | ⚠️ read: `compaction/summary` plus its `compact-checkpoint` message is a compaction entry, so `--compaction portable` works; never written |
 | **Subagents** | ⚠️ read: a log whose header has `parentSession` and `origin: "subagent"` is a child (`--children`), `isSeeded` marks one that inherits context, a fork is `kind: fork`. Written: `hop --children` writes each child as a session of its own, unlinked |
 | **Notable gaps** | ⚠️ no image is written (dsh keeps an attachment-store reference); no `web_search` call is translated; a resume that makes a tool call is not exercised live |
@@ -368,11 +369,11 @@ Code: `src/writer/deepseek_harness.rs`; live record [36]. The Claude fixture hop
 
 **What you may lose**
 
-- **Reasoning.** An assistant message in the log keeps no signature or encrypted payload; the message has no `replayState`, so dsh reads it as another provider's and converts it itself. Reasoning text is written; opaque payloads are dropped.
+- **Reasoning.** Never written as a `reasoning` part. An assistant message in the log keeps no signature or encrypted payload (`src/harnesses/deepseek_harness.rs` `payload_has_place()` is false), so the plan never gives dsh a native reasoning block (`src/writer/plan.rs`): by default every reasoning block is dropped and counted in the manifest, and `--reasoning as_text` writes its text as labelled text before the answer. The message has no `replayState`, so dsh reads it as another provider's and converts it itself.
 - **Images.** Not written: dsh's image is a reference into its attachment store.
 - **Tools.** Offered toward dsh: `read`, `write`, `edit`, `glob`, `grep`, `web_fetch` and the shell of the platform (`pwsh` on Windows, `bash` elsewhere). A shell call is translated only into that dialect and needs a description; everything else, `web_search` included, is text form. See [tool conversion](../tool-conversion-tables.md).
 - **Refused:** `--dest-path` (dsh finds a session by id and project folder) and `--compaction native` as unsupported (exit 2); `--dest-agent` and `--metadata-file` as a command-line mistake (exit 1); `--dest-id` must be `session-<uuid>` or a UUID (exit 1 otherwise).
-- **A relative cwd is refused.** The header's cwd must be absolute; a session without a usable folder is filed under `_no-cwd`.
+- **A relative cwd is refused.** The header's cwd must be absolute: a relative one fails the write (`src/writer/deepseek_harness.rs` `write_planned()`). A session with no cwd at all (no `--cwd`, none in the source) is filed under `_no-cwd`.
 
 **The file**
 
@@ -399,7 +400,7 @@ Ranked by what they cost a user. The rest: [`../../next.md`](../../next.md).
 
 1. **A resume that makes a tool call [U].** The live resume answered a plain prompt; a resume where the model calls a tool on the converted history was not run.
 2. **A root without compression [U].** The plain `.jsonl` writer is covered by tests, not live.
-3. **A hop from a dsh session [U].** Covered by tests over a real log read; not hopped into each destination live.
+3. **A hop of a session dsh itself wrote [U].** The live runner hops dsh's fixture, a synthetic format-4 log (`tests/deepseek_reader.rs`), into all six destinations, and each opens it (0.2.2-rc.5, [live runner, 2026-11-28](../verification/2026-11-28-live-runner.md)); logs of a real store are read by the census `tests/deepseek_live.rs` [38], not hopped live. Hopping one session of a real `~/.dsh` into each destination settles it.
 4. **Format drift inside version 4.** New event types and optional fields land without a version bump (16 schema files at rc.5, 24 at rc.2). mukade refuses only unknown non-ignorable types and keeps unknown fields in the raw record; a new non-ignorable type refuses sessions until the list in `src/reader/deepseek_harness.rs` grows.
 5. **`DSH_AGENTS_HOME` [U].** What it holds, and whether a scratch `DSH_HOME` alone isolates a run.
 6. **Platform paths [U].** macOS and Linux launcher paths and `~/.dsh` were not observed.

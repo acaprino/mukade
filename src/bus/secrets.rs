@@ -43,6 +43,17 @@ fn value_end(line: &str, start: usize) -> usize {
 }
 
 pub fn find(text: &str) -> Vec<Finding> {
+    scan(text, false)
+}
+
+/// The findings of a shape only (key prefixes, bearer tokens, JWTs, private keys, assignments,
+/// URL credentials): no environment line and no long mix of letters and digits, which ids and
+/// names also are.
+pub fn find_shaped(text: &str) -> Vec<Finding> {
+    scan(text, true)
+}
+
+fn scan(text: &str, shaped_only: bool) -> Vec<Finding> {
     let mut out = Vec::new();
     let mut pem = false;
     for (index, line) in text.lines().enumerate() {
@@ -145,6 +156,7 @@ pub fn find(text: &str) -> Vec<Finding> {
             }
         }
         if let Some((key, val)) = line.split_once('=')
+            && !shaped_only
             && key.len() >= 3
             && key.as_bytes()[0].is_ascii_uppercase()
             && key
@@ -200,7 +212,8 @@ pub fn find(text: &str) -> Vec<Finding> {
                     || candidate.starts_with("docs/")
                     || chunk.contains('.')
                     || (at > 0 && line.as_bytes()[at - 1] == b':'));
-            if candidate.len() >= 32
+            if !shaped_only
+                && candidate.len() >= 32
                 && classes.iter().filter(|b| **b).count() >= 3
                 && !uuid
                 && !path

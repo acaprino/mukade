@@ -14,8 +14,10 @@ mod vscode_copilot;
 
 pub(crate) use opencode::fork_of as opencode_fork;
 
+use crate::ask::{Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
+use crate::models::{Listing, ModelInfo};
 use crate::native_compaction::NativeCompaction;
 use crate::policy::Clock;
 use crate::reader::{Reader, SessionInfo};
@@ -23,6 +25,7 @@ use crate::roots::StoreRoots;
 use crate::summary::{Reply, SummarizeOpts, SummaryCommand};
 use crate::tools::{self, Shell, ToolSet, Translation};
 use crate::writer::{WriteOpts, Writer, Written, media::Image, plan::Plan};
+use anyhow::Context;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -36,31 +39,9 @@ pub struct StoreStats {
     pub forks: Option<Result<usize, String>>,
 }
 
-/// How to install one harness with npm and keep its sessions inside a sandbox.
-pub struct SandboxInstall {
-    pub package: &'static str,
-    pub ignore_scripts: bool,
-    /// Environment variables set by the launcher, with paths relative to the sandbox home.
-    pub env: &'static [(&'static str, &'static str)],
-    /// Store path relative to the sandbox home (a directory or a database).
-    pub store: &'static str,
-    /// Directories to create inside a fresh store so it lists as empty.
-    pub store_folders: &'static [&'static str],
-}
-
 /// What mukade knows about one harness: its store, how its sessions are read and summarized.
 pub trait Harness: Send + Sync {
     fn id(&self) -> HarnessId;
-
-    /// Installation in an isolated npm prefix, when this harness supports it.
-    fn sandbox_install(&self) -> Option<SandboxInstall> {
-        None
-    }
-
-    /// The supported system installation command for the current OS.
-    fn system_install_command(&self) -> Option<&'static str> {
-        None
-    }
 
     /// The reader of this harness's sessions.
     fn reader(&self) -> &'static dyn Reader;
@@ -140,6 +121,13 @@ pub trait Harness: Send + Sync {
         path.starts_with(root)
     }
 
+    /// The harness detection (`mukade detect`, `scan`, a `--root` without a harness) names for a
+    /// store of this harness: its own, unless it keeps another harness's layout and nothing on
+    /// disk tells the two apart.
+    fn detected_as(&self) -> HarnessId {
+        self.id()
+    }
+
     /// This harness's store in `roots`.
     fn store_root<'a>(&self, roots: &'a StoreRoots) -> Option<&'a Path>;
 
@@ -160,6 +148,17 @@ pub trait Harness: Send + Sync {
     /// Whether `root` names a store that lives in memory only and keeps nothing.
     fn store_is_in_memory(&self, _root: &Path) -> bool {
         false
+    }
+
+    /// The shared native session database, if this harness keeps one. File-backed sessions have
+    /// their own paths, obtained from the session or the write receipt.
+    fn store_database(&self, _roots: &StoreRoots) -> Option<PathBuf> {
+        None
+    }
+
+    /// The directory in which all writers to this store take the same reservation lock.
+    fn reservation_directory(&self, root: &Path) -> anyhow::Result<PathBuf> {
+        Ok(self.store_folder(root))
     }
 
     /// Point a process of this harness at its store in `roots`, through the variable it reads.
@@ -210,6 +209,13 @@ pub trait Harness: Send + Sync {
         false
     }
 
+    /// Which executable a read of this harness's store starts, when a read starts one: said to a
+    /// caller whose `--<harness>-exe` names one that read does not use. `None`: a read of the
+    /// store starts nothing.
+    fn store_read_starts(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The command that asks this harness's own binary for a summary of `session` and saves
     /// nothing in its store. `scratch` is the folder of this run, for what the harness has to
     /// write somewhere.
@@ -235,6 +241,71 @@ pub trait Harness: Send + Sync {
         _stdout: &str,
     ) -> Option<String> {
         None
+    }
+
+    /// Whether this harness can be asked a prompt headless ([`crate::ask`]).
+    fn can_ask(&self) -> bool {
+        false
+    }
+
+    /// The command that sends `prompt` to this harness's own binary, headless, with `opts`. The
+    /// common checks of [`crate::ask::ask_command`] are made; an option this harness cannot honour
+    /// is refused here, never dropped. `roots` are the stores the caller named (Pi looks up the
+    /// session it forks there); `scratch` is the folder of this run, whose files the command lists
+    /// rather than writes. A harness that cannot be asked says why.
+    fn ask_command(
+        &self,
+        _prompt: &str,
+        _opts: &AskOpts,
+        _roots: &StoreRoots,
+        _scratch: &Path,
+    ) -> Result<AskCommand, AskError> {
+        Err(AskError::unsupported(format!(
+            "{} cannot be asked: it has no headless run mukade can start",
+            self.id()
+        )))
+    }
+
+    /// The answer as this harness's run printed it: `stdout`, and the content of the file the
+    /// command was told to write; `opts` are what the run was asked with. An error the harness
+    /// reported is an `Err` with its words.
+    fn parse_ask_reply(
+        &self,
+        _stdout: &str,
+        _output_file: Option<&str>,
+        _opts: &AskOpts,
+    ) -> Result<Answer, String> {
+        Err(format!("{} cannot be asked", self.id()))
+    }
+
+    /// What an ask leaves in this harness's store that `opts` said to keep out of it, cleaned up
+    /// once the run has finished, whatever came of it. `started` is when the harness was started:
+    /// what the store held before is never the run's. The command that removes what could not be.
+    fn after_ask(
+        &self,
+        _command: &AskCommand,
+        _opts: &AskOpts,
+        _roots: &StoreRoots,
+        _stdout: &str,
+        _started: std::time::SystemTime,
+    ) -> Option<String> {
+        None
+    }
+
+    /// How this harness's models are listed ([`crate::models`]).
+    fn models(&self) -> Listing {
+        Listing::Unsupported(format!(
+            "{} has no command that lists its models",
+            self.id()
+        ))
+    }
+
+    /// The models as this harness's listing command printed them.
+    fn parse_models(&self, _stdout: &str) -> Result<Vec<ModelInfo>, String> {
+        Err(format!(
+            "{} has no command that lists its models",
+            self.id()
+        ))
     }
 }
 
@@ -263,10 +334,21 @@ pub trait Destination: Send + Sync {
         self.payload_has_place(opaque) && self.provider_reads_envelope(opaque, provider)
     }
 
-    /// Check what a write asks of this destination: a reserved id in its own format, a reserved
-    /// file inside its store, an agent and metadata. An option it does not take is refused, never
-    /// silently ignored.
+    /// Check what a write asks of this destination: a reserved id in its own format that its
+    /// store does not hold yet, a reserved file inside its store, an agent and metadata. An option
+    /// it does not take is refused, never silently ignored.
     fn validate_write(&self, opts: &WriteOpts) -> anyhow::Result<()>;
+
+    /// Validate the selected store for an actual write, after option syntax or a preview can be
+    /// checked on its own.
+    fn validate_write_store(&self, _opts: &WriteOpts) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// Whether a write can use the harness's configured store without selecting a root.
+    fn allows_implicit_write_store(&self) -> bool {
+        false
+    }
 
     /// Whether a subagent session written here is linked to its parent by the harness itself
     /// (`hop --children`). A destination with no such link writes it as a session of its own.
@@ -503,6 +585,35 @@ fn validate_file_write(harness: &dyn Harness, opts: &WriteOpts) -> anyhow::Resul
         uuid::Uuid::parse_str(id).map_err(|_| anyhow::anyhow!("invalid destination session ID"))?;
     }
     Ok(())
+}
+
+/// A reserved id (`--dest-id`) the destination's store already holds is refused before anything
+/// is written: the store would hold two sessions with one id. `held` says where the store keeps
+/// session `id`, `None` where it keeps none; `what` names the harness and its word for a session
+/// (`Claude Code already has a session`). An id the hop gave a session of the tree it writes
+/// ([`Subagents::assigned_id`](crate::writer::Subagents::assigned_id)) is new and not looked up,
+/// and a store that is not named (the id's shape checked before the destination is known) holds
+/// nothing.
+fn refuse_held_id(
+    opts: &WriteOpts,
+    what: &str,
+    held: impl FnOnce(&str) -> anyhow::Result<Option<String>>,
+) -> anyhow::Result<()> {
+    let Some(id) = opts
+        .dest_id
+        .as_deref()
+        .filter(|_| !opts.subagents.assigned_id)
+    else {
+        return Ok(());
+    };
+    let location =
+        held(id).with_context(|| format!("could not check whether --dest-id {id} is available"))?;
+    match location {
+        Some(location) => anyhow::bail!(
+            "{what} {id} ({location}): --dest-id must name an id its store does not hold"
+        ),
+        None => Ok(()),
+    }
 }
 
 // The adapters hand out `&'static` readers and writers; `reader::for_harness` and

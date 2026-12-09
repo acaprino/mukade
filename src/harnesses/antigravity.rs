@@ -3,6 +3,7 @@
 //! as text (ADR-0006).
 
 use super::{Destination, Harness, InterchangeDocument, StoreStats};
+use crate::ask::{self, Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
 use crate::reader::Reader;
@@ -16,12 +17,12 @@ use std::path::{Path, PathBuf};
 /// Why `--compaction summary` is refused for an Antigravity CLI conversation.
 const NO_SUMMARY: &str = "--compaction summary is not available from an Antigravity CLI \
                           conversation: agy has no run that saves nothing (`agy -p` always records \
-                          a conversation). Hop the whole conversation, or use --compaction native";
+                          a conversation). Keep the whole conversation by omitting the compaction options";
 
 /// Why `--compaction summary` is refused for an Antigravity IDE conversation.
 const NO_IDE_SUMMARY: &str = "--compaction summary is not available from an Antigravity IDE \
-                              conversation: Antigravity IDE has no headless summary runner. Hop \
-                              the whole conversation, or use --compaction portable";
+                              conversation: Antigravity IDE has no headless summary runner. Keep \
+                              the whole conversation by omitting the compaction options";
 
 pub(super) struct Antigravity;
 
@@ -53,6 +54,13 @@ impl Harness for AntigravityIde {
 
     fn store_root_mut<'a>(&self, roots: &'a mut StoreRoots) -> &'a mut Option<PathBuf> {
         &mut roots.agy_ide_home
+    }
+
+    /// Antigravity CLI: the IDE's store has the CLI's layout (the same conversation databases,
+    /// schema and `conversation_summaries.db`), and only its folder's name differs, which is no
+    /// evidence. Detection reports it as `antigravity`; `antigravity_ide` is named by hand.
+    fn detected_as(&self) -> HarnessId {
+        HarnessId::Antigravity
     }
 
     /// Nothing: Antigravity IDE has no variable that moves its store; `MUKADE_AGY_IDE_HOME` is
@@ -91,13 +99,6 @@ impl Harness for AntigravityIde {
 impl Harness for Antigravity {
     fn id(&self) -> HarnessId {
         HarnessId::Antigravity
-    }
-
-    /// winget's package on Windows (seen on the owner's machine). Elsewhere the official script is
-    /// not verified, so no command is named. agy is not an npm package and its store cannot be
-    /// isolated: it has no sandbox install.
-    fn system_install_command(&self) -> Option<&'static str> {
-        cfg!(windows).then_some("winget install Google.AntigravityCLI")
     }
 
     fn reader(&self) -> &'static dyn Reader {
@@ -227,6 +228,110 @@ impl Harness for Antigravity {
     ) -> Result<Reply, String> {
         Err("Antigravity CLI has no summary run".into())
     }
+
+    fn can_ask(&self) -> bool {
+        true
+    }
+
+    // Print mode takes the prompt as the argument of `-p` and answers one JSON object (the
+    // receipt's resume command, seen live). Its model switch is not known to mukade, and every
+    // run records a conversation.
+    fn ask_command(
+        &self,
+        prompt: &str,
+        opts: &AskOpts,
+        roots: &StoreRoots,
+        _scratch: &Path,
+    ) -> Result<AskCommand, AskError> {
+        if opts.model.is_some() || opts.provider.is_some() || opts.effort.is_some() {
+            return Err(AskError::unsupported(
+                "mukade knows no Antigravity CLI switch for a model, provider or effort: pass \
+                 agy's own after --",
+            ));
+        }
+        if opts.ephemeral {
+            return Err(AskError::unsupported(
+                "agy -p always records a conversation, and no flag turns that off",
+            ));
+        }
+        if opts.no_tools {
+            return Err(AskError::unsupported(
+                "Antigravity CLI has no switch that removes every tool",
+            ));
+        }
+        // agy keeps its conversations in its own store and has no variable that moves it: a store
+        // named elsewhere would be passed over, and the run written to agy's own.
+        if let Some(named) = roots.agy_home.as_deref() {
+            let same = |path: &Path| {
+                path.canonicalize()
+                    .or_else(|_| std::path::absolute(path))
+                    .ok()
+            };
+            let own = crate::catalog::store_default(HarnessId::Antigravity);
+            if own.is_none() || own.as_deref().and_then(same) != same(named) {
+                return Err(AskError::unsupported(format!(
+                    "agy keeps its conversations in its own store{} and no variable moves it: \
+                     --root or MUKADE_AGY_HOME cannot point it at {}",
+                    own.map(|own| format!(" ({})", own.display()))
+                        .unwrap_or_default(),
+                    named.display()
+                )));
+            }
+        }
+        let program = ask::program(HarnessId::Antigravity, opts);
+        let mut args = Vec::new();
+        if let Some(session) = &opts.session {
+            args.extend(["--conversation".into(), session.clone()]);
+        }
+        args.extend(["--output-format".into(), "json".into()]);
+        args.extend(opts.extra_args.iter().cloned());
+        args.extend(["-p".into(), ask::prompt_argument(&program, prompt)?]);
+        Ok(AskCommand {
+            program,
+            args,
+            stdin: None,
+            env: Vec::new(),
+            output_file: None,
+            files: Vec::new(),
+            counted: ask::Counted::Run,
+        })
+    }
+
+    /// `{"conversation_id", "status", "response"}`. agy starts a new conversation for an id it
+    /// does not find: an answer in another conversation than the one asked for is an error.
+    fn parse_ask_reply(
+        &self,
+        stdout: &str,
+        _output_file: Option<&str>,
+        opts: &AskOpts,
+    ) -> Result<Answer, String> {
+        let reply = ask::json_lines(stdout)
+            .last()
+            .or_else(|| serde_json::from_str::<Value>(stdout.trim()).ok())
+            .ok_or_else(|| format!("agy did not print its JSON reply: {}", stdout.trim()))?;
+        let conversation = ask::text_of(&reply, "/conversation_id").map(str::to_owned);
+        if let Some(asked) = &opts.session
+            && conversation.as_deref() != Some(asked.as_str())
+        {
+            return Err(format!(
+                "agy answered in conversation {:?}, not {asked}: it starts a new one for an id it \
+                 does not find in ~/.gemini/antigravity-cli",
+                conversation.unwrap_or_default()
+            ));
+        }
+        let status = ask::text_of(&reply, "/status").unwrap_or("");
+        if !status.is_empty() && status != "SUCCESS" {
+            return Err(format!(
+                "agy answered with status {status}: {}",
+                ask::text_of(&reply, "/response").unwrap_or("no message")
+            ));
+        }
+        Ok(Answer {
+            text: ask::text_of(&reply, "/response").unwrap_or("").to_string(),
+            session_id: conversation,
+            ..Answer::default()
+        })
+    }
 }
 
 /// Put mukade's hooks into `project`'s `.agents/hooks.json` under the name `mukade`, keeping the
@@ -299,14 +404,19 @@ impl Destination for Antigravity {
         if let Some(id) = opts.dest_id.as_deref() {
             uuid::Uuid::parse_str(id)
                 .map_err(|_| anyhow::anyhow!("invalid destination session ID"))?;
-            let taken = opts.roots.agy_conversations().is_some_and(|dir| {
-                ["db", "pb"]
-                    .iter()
-                    .any(|extension| dir.join(format!("{id}.{extension}")).exists())
-            });
-            anyhow::ensure!(!taken, "Antigravity already has a conversation {id}");
         }
-        Ok(())
+        super::refuse_held_id(opts, "Antigravity already has a conversation", |id| {
+            let Some(dir) = opts.roots.agy_conversations() else {
+                return Ok(None);
+            };
+            for extension in ["db", "pb"] {
+                let file = dir.join(format!("{id}.{extension}"));
+                if file.try_exists()? {
+                    return Ok(Some(file.display().to_string()));
+                }
+            }
+            Ok(None)
+        })
     }
 
     fn interchange_document(&self) -> Option<&'static dyn InterchangeDocument> {

@@ -7,15 +7,20 @@
 //!   is not the one its id and `cwd` name, so the folder names are dsh's own (`projectKey`,
 //!   `encodeSegment`). A root that holds plain `session.v4.jsonl` logs is written plain: dsh opens
 //!   a root in one encoding only;
-//! - the header carries `cwd` only when it is an absolute path on this machine, else the session is
-//!   filed under `_no-cwd`;
+//! - the header carries the `cwd`, which must be an absolute path on this machine (dsh refuses a
+//!   relative one, so a write with one is refused); a session with no `cwd` at all is filed under
+//!   `_no-cwd`;
+//! - the id is dsh's own shape, `session-<uuid>`: a reserved id given as a bare UUID is written
+//!   in it;
 //! - events number `seq` from 0 with no gap; the five surface events (`system`, `user`,
 //!   `assistant`, `tool/result`, `developer`) carry `surfaceOp: "append"`;
 //! - a turn is `turn/start`, then steps (`step/start` ... `step/end`) holding the messages, then
 //!   `turn/end`; every call of an assistant message is also logged by a `tool/call` event, which is
 //!   how dsh knows the call started, and its result cites that event in `sourceEventSeqs`;
 //! - an assistant message has no `replayState`: dsh reads it as another provider's message and
-//!   converts it itself;
+//!   converts it itself. It carries no reasoning part either: the plan never keeps a signed or
+//!   encrypted block toward dsh (its format has no place for the payload), and reasoning kept as
+//!   text (`--reasoning as_text`) is a text part;
 //! - node 0 of the surface is a `system/message` with no content: dsh renders its own system prompt
 //!   on the next step and replaces that node.
 
@@ -24,7 +29,7 @@ use super::{WriteOpts, Writer, Written, write_bytes};
 use crate::model::{HarnessId, Session};
 use crate::policy::Clock;
 use crate::reader::zstd_frames;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -40,17 +45,23 @@ impl Writer for DeepSeekHarness {
         HarnessId::DeepSeekHarness
     }
 
+    /// dsh's own shape, `session-<uuid>`: the id a subagent session of a tree gets too.
+    fn new_id(&self) -> String {
+        format!("session-{}", uuid::Uuid::new_v4())
+    }
+
     fn write_planned(
         &self,
         session: &Session,
         plan: &plan::Plan,
         opts: &WriteOpts,
     ) -> Result<Written> {
-        crate::harnesses::destination(HarnessId::DeepSeekHarness)?.validate_write(opts)?;
-        let sessions = opts
-            .roots
-            .dsh_sessions()
-            .context("DSH_HOME is not set: nowhere to write the DeepSeek Harness session")?;
+        let _reservation = super::lock_reserved_write(HarnessId::DeepSeekHarness, opts)?;
+        let sessions = opts.roots.dsh_sessions().ok_or_else(|| {
+            super::StoreNotSet(
+                "DSH_HOME is not set: nowhere to write the DeepSeek Harness session".into(),
+            )
+        })?;
         let cwd = opts.cwd.clone().or_else(|| session.meta.cwd.clone());
         if let Some(cwd) = &cwd {
             anyhow::ensure!(
@@ -59,10 +70,12 @@ impl Writer for DeepSeekHarness {
                  with a relative cwd (give --cwd)"
             );
         }
-        let id = opts
-            .dest_id
-            .clone()
-            .unwrap_or_else(|| format!("session-{}", uuid::Uuid::new_v4()));
+        // A reserved UUID is written in dsh's own shape, the one it and mukade know as dsh's.
+        let id = match opts.dest_id.as_deref() {
+            Some(id) if id.starts_with("session-") => id.to_string(),
+            Some(uuid) => format!("session-{uuid}"),
+            None => self.new_id(),
+        };
         let mut clock = Clock::new(opts.now.as_deref());
         let created = clock.base_millis();
         let header = header(&id, created, cwd.as_deref());
@@ -467,11 +480,6 @@ fn assistant(
     opts: &WriteOpts,
 ) -> Vec<(String, u64)> {
     let mut content: Vec<Value> = Vec::new();
-    for reasoning in step.native_reasoning() {
-        if !reasoning.text.is_empty() {
-            content.push(json!({"type": "reasoning", "text": reasoning.text}));
-        }
-    }
     for text in &step.text {
         content.push(text_part(text));
     }

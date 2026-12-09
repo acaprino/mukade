@@ -762,6 +762,31 @@ struct Log {
     other_format: Option<String>,
 }
 
+/// Where any of the reserved id's forms already has a folder, including an incomplete write.
+pub(crate) fn session_folder_of(roots: &StoreRoots, ids: &[&str]) -> Result<Option<PathBuf>> {
+    let Some(sessions) = roots.dsh_sessions() else {
+        return Ok(None);
+    };
+    let projects = match std::fs::read_dir(&sessions) {
+        Ok(projects) => projects,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("read {}", sessions.display())),
+    };
+    for project in projects {
+        let project = project?;
+        if project.file_type()?.is_dir() {
+            for entry in std::fs::read_dir(project.path())? {
+                let entry = entry?;
+                let name = decode_segment(&entry.file_name().to_string_lossy());
+                if ids.contains(&name.as_str()) {
+                    return Ok(Some(entry.path()));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// `encodeSegment` undone: `~` and four hex digits stand for a UTF-16 unit.
 fn decode_segment(folder: &str) -> String {
     let mut units: Vec<u16> = Vec::new();

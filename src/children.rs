@@ -420,6 +420,17 @@ pub fn children_of_document(doc: &Value) -> Vec<ChildRead> {
     out
 }
 
+/// How many subagent sessions a dump document holds in `children`, the children of children
+/// included: the ones `write --children` writes.
+pub fn count_in_document(doc: &Value) -> usize {
+    doc["children"].as_array().map_or(0, |children| {
+        children
+            .iter()
+            .map(|child| 1 + count_in_document(child))
+            .sum()
+    })
+}
+
 /// Write a dump document's session into `dest` and, after it, the children it holds, as
 /// [`import_with_children`] writes a store's ([`crate::hop::import_document`] for the session).
 /// The children `dump` could not read (`children_lost`) are losses of this write too.

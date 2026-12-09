@@ -246,7 +246,8 @@ pub struct Receipt {
 /// recovery is needed).
 #[derive(Debug, Clone, PartialEq)]
 pub enum HopError {
-    /// The source is not there, or its store is not configured. Nothing was written.
+    /// The source is not there, or its store or the destination's is not configured. Nothing was
+    /// written.
     NotFound(String),
     /// The captured source does not match the fingerprint reviewed by the caller.
     SourceChanged { expected: String, actual: String },
@@ -412,9 +413,7 @@ pub(crate) fn import_inner(
         fork_of: None,
     };
     // What the destination does not take is refused before anything is planned.
-    destination
-        .validate_write(&write_opts)
-        .map_err(|error| HopError::Unsupported(format!("{error:#}")))?;
+    check_write_target(dest, &write_opts, false)?;
     if opts.compaction == "native" && opts.native_budget.is_none() {
         return Err(HopError::Unsupported(
             "compaction native needs --context-window and its optional budget flags".into(),
@@ -454,16 +453,24 @@ pub(crate) fn import_inner(
     let write_span = crate::timing::span("write files");
     let written: Written = dest_writer
         .write_planned(session, &plan, &write_opts)
-        .map_err(
-            |error| match error.downcast_ref::<writer::WriteOutcomeUnknown>() {
-                Some(unknown) => HopError::WriteUncertain {
+        .map_err(|error| {
+            if let Some(refusal) = error.downcast_ref::<HopError>() {
+                return refusal.clone();
+            }
+            if let Some(unknown) = error.downcast_ref::<writer::WriteOutcomeUnknown>() {
+                return HopError::WriteUncertain {
                     reason: unknown.reason.clone(),
                     dest_id: unknown.id.clone(),
                     location: unknown.location.clone(),
-                },
-                None => HopError::WriteFailed(format!("{error:#}")),
-            },
-        )?;
+                };
+            }
+            // A destination store that is not set is refused as a source's is: nothing was
+            // written.
+            if error.downcast_ref::<writer::StoreNotSet>().is_some() {
+                return HopError::NotFound(format!("{error:#}"));
+            }
+            HopError::WriteFailed(format!("{error:#}"))
+        })?;
     drop(write_span);
     let registry_error = registry.remember(&written);
     let spawn_calls = native_spawn_calls(session, &plan, subagents);
@@ -751,6 +758,7 @@ pub fn hop_into(req: &HopRequest, destination: &StoreRoots) -> Result<Receipt, H
                 .into(),
         ));
     }
+    check_before_summary(req.dest, &req.compaction, destination, &req.write)?;
     let source = if req.all_branches {
         export_all_branches(&req.source, &req.roots)?
     } else {
@@ -796,6 +804,17 @@ pub fn read_document(doc: &Value) -> Result<Session, HopError> {
     crate::wire::from_document(doc).map_err(|error| HopError::Unsupported(format!("{error:#}")))
 }
 
+/// A clipped document is a preview and cannot restore the complete session.
+pub(crate) fn validate_import_document(doc: &Value) -> Result<(), HopError> {
+    if doc.get("clipped").is_some() {
+        return Err(HopError::Unsupported(
+            "this is a clipped document (dump --clip): use a full export to import the session"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Write a document [`document`] made as a new session of `dest`. `session` is
 /// [`read_document`]'s result for `doc`; `opts` are the destination's details. What only the
 /// document knows is filled in here: who wrote its summary, if it carries one, and its fingerprint,
@@ -806,6 +825,7 @@ pub fn import_document(
     session: &Session,
     opts: &ImportOpts,
 ) -> Result<Receipt, HopError> {
+    validate_import_document(doc)?;
     import(dest, session, &document_opts(doc, opts))
 }
 
@@ -837,6 +857,7 @@ pub fn hop_session(
     opts: &ImportOpts,
 ) -> Result<Receipt, HopError> {
     crate::harnesses::destination(dest)?;
+    check_before_summary(dest, compaction, &opts.roots, &opts.write)?;
     let (selection, summary) = compact(source, compaction, &opts.roots)?;
     let opts = ImportOpts {
         native_budget: match compaction {
@@ -856,6 +877,54 @@ pub fn hop_session(
         ),
         None => import(dest, &selection, &opts),
     }
+}
+
+/// Avoid requesting a paid summary when the destination cannot take the result.
+fn check_before_summary(
+    dest: HarnessId,
+    compaction: &Compaction,
+    roots: &StoreRoots,
+    write: &WriteDetails,
+) -> Result<(), HopError> {
+    if matches!(
+        compaction,
+        Compaction::Portable {
+            summary: SummarySource::SourceModel(_),
+            ..
+        }
+    ) {
+        let target = WriteOpts {
+            roots: roots.clone(),
+            dest_id: write.dest_id.clone(),
+            dest_path: write.dest_path.clone(),
+            dest_agent: write.dest_agent.clone(),
+            metadata: write.metadata.clone(),
+            ..WriteOpts::default()
+        };
+        check_write_target(dest, &target, true)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn check_write_target(
+    dest: HarnessId,
+    opts: &WriteOpts,
+    before_summary: bool,
+) -> Result<(), HopError> {
+    let destination = crate::harnesses::destination(dest)?;
+    if before_summary
+        && opts.roots.root(dest).is_none()
+        && !destination.allows_implicit_write_store()
+    {
+        return Err(HopError::NotFound(format!(
+            "{} is not set: choose a destination store before requesting a summary",
+            crate::catalog::store_env(dest)
+        )));
+    }
+    destination
+        .validate_write_store(opts)
+        .and_then(|()| destination.validate_write(opts))
+        .map_err(|error| HopError::Unsupported(format!("{error:#}")))
 }
 
 /// The session a compaction policy hands to the writer, and the summary it carries when the source's
@@ -897,6 +966,12 @@ pub fn compact<'a>(
     Ok((selection, summary))
 }
 
+/// Why `--compaction portable` is refused from a session that holds no compaction of its own.
+const NO_COMPACTION_TO_CARRY: &str = "--compaction portable carries the source's own compaction \
+     summary, and this session holds none (it was never compacted, or its harness keeps no \
+     compaction mukade reads): hop it whole, or use --compaction native toward a destination that \
+     takes it, or --compaction summary from a source that takes it";
+
 /// The session a compaction policy hands to the writer: the source itself when nothing is cut,
 /// so a whole-history hop copies nothing.
 fn select<'a>(
@@ -933,19 +1008,15 @@ fn select<'a>(
                         kept_from.clone(),
                     ),
                     _ => {
-                        return Err(HopError::Unsupported(
-                            "Compaction::Portable with SummarySource::SourceRecord, but the source has no native \
-                             compaction record to carry"
-                                .into(),
-                        ));
+                        return Err(HopError::Unsupported(NO_COMPACTION_TO_CARRY.into()));
                     }
                 },
             };
             if text.trim().is_empty() {
                 return Err(HopError::Unsupported(
-                    "Compaction::Portable: the source's last compaction summary has no readable text (Codex \
-                     0.165 keeps it encrypted by its provider), so there is nothing to carry; hop the whole \
-                     history instead, or supply a summary"
+                    "--compaction portable: the source's last compaction summary has no readable text \
+                     (Codex 0.165 keeps it encrypted by its provider), so there is nothing to carry; hop \
+                     the whole history instead, or use --compaction summary or --compaction native"
                         .into(),
                 ));
             }
@@ -1018,10 +1089,9 @@ fn cut_index(
                 .next_back()
                 .copied()
                 .ok_or_else(|| {
-                    HopError::Unsupported(
-                        "Compaction::Portable with KeepFrom::LastTurns, but the source has no user turn to keep from"
-                            .into(),
-                    )
+                    HopError::Unsupported(format!(
+                        "--keep-turns {turns}: the session has no user turn to keep"
+                    ))
                 })
         }
         KeepFrom::Message(id) => find_entry(source, id),
@@ -1042,8 +1112,8 @@ fn cut_index(
                 .map(|index| index + 1)
                 .ok_or_else(|| {
                     HopError::Unsupported(
-                        "Compaction::Portable with KeepFrom::SourceBoundary, but the source has no compaction \
-                         boundary to keep from"
+                        "the session holds no compaction of its own, so there is no boundary to keep \
+                         its tail from"
                             .into(),
                     )
                 })
@@ -1262,12 +1332,19 @@ fn check_resume_prompt(prompt: &str, dest: HarnessId, exe: Option<&str>) -> Resu
 /// failure when the harness is configured but what we found is not a session we understand.
 pub(crate) fn classify_read(error: anyhow::Error) -> HopError {
     let message = format!("{error:#}");
-    let refused = error.chain().any(|cause| {
-        cause.downcast_ref::<crate::reader::Lookup>().is_some()
-            || cause
+    let lookup = error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<crate::reader::Lookup>());
+    // A session in a form mukade does not read is there: refused as unsupported, not as missing.
+    if let Some(crate::reader::Lookup::Unsupported(_)) = lookup {
+        return HopError::Unsupported(message);
+    }
+    let refused = lookup.is_some()
+        || error.chain().any(|cause| {
+            cause
                 .downcast_ref::<std::io::Error>()
                 .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
-    });
+        });
     if refused {
         HopError::NotFound(message)
     } else {

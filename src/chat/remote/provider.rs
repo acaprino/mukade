@@ -1,0 +1,820 @@
+//! The one module that names the provider library (`genai`, ADR-0007 INV-006): one non-streaming
+//! call per answer, with the profile's protocol, base URL, model and key, and nothing else.
+//!
+//! No genai type leaves this module, and none of genai's error texts does either: its `Display`
+//! prints the provider's response body, and for an answer it cannot read the whole request (the
+//! room's text). Every failure is mapped here to a short reason of mukade's own (INV-008).
+
+use super::context::{Context, TurnRole};
+use super::profile::{self, Endpoint, OutputField, Protocol};
+use genai::adapter::AdapterKind;
+use genai::chat::{ChatMessage, ChatOptions, ChatRequest, ReasoningEffort};
+use genai::resolver::{AuthData, Endpoint as BaseUrl};
+use genai::{Client, ModelIden, ServiceTarget};
+use serde::Serialize;
+use serde_json::Value;
+use std::fmt;
+use std::time::Duration;
+
+/// How long a connection to the provider may take to open.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The bearer a keyless OpenAI-compatible server is sent: the library refuses to call without one.
+const NO_KEY: &str = "no-key";
+/// The Anthropic API version header for `GET /models`.
+const ANTHROPIC_VERSION: &str = "2023-06-01";
+/// The longest `Retry-After` the member honours.
+pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
+/// The longest model name a provider's answer may report.
+const MAX_PROVIDER_MODEL: usize = 128;
+/// The longest model id accepted from `GET /models` (matches `profile::MAX_MODEL`).
+const MAX_LISTED_MODEL_ID: usize = 256;
+/// The longest metadata field kept from `GET /models` (`provider`, `name`, `description`).
+const MAX_LISTED_TEXT: usize = 1024;
+/// Maximum HTTP response body read from `GET /models` (16 MiB).
+const MAX_MODELS_BODY: usize = 16 * 1024 * 1024;
+/// Maximum pages followed for paginated Anthropic `GET /v1/models`.
+const MAX_MODEL_PAGES: usize = 10;
+/// Maximum models kept from one `GET /models` listing.
+const MAX_MODELS_COUNT: usize = 10_000;
+/// Reasoning effort keywords accepted by the provider library (`genai 0.7.7`).
+pub const EFFORTS: [&str; 8] = [
+    "zero", "none", "low", "medium", "high", "xhigh", "max", "minimal",
+];
+
+/// Whether `effort` is a reasoning effort keyword the provider library accepts.
+pub fn valid_effort(effort: &str) -> bool {
+    ReasoningEffort::from_keyword(effort).is_some()
+}
+
+/// Why a call gave no answer. Its text never holds what the provider sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProviderError {
+    /// The provider answered with an HTTP status other than success.
+    Http {
+        status: u16,
+        /// The `Retry-After` it gave, in whole seconds.
+        retry_after: Option<Duration>,
+    },
+    /// No answer within the member's timeout.
+    Timeout,
+    /// The provider could not be reached (DNS, connection, TLS, a dropped connection).
+    Transport(&'static str),
+    /// A success status with an answer that could not be read.
+    BadResponse(&'static str),
+    /// A readable answer with no text in it. It was paid for: `usage` is what the provider
+    /// counted, and `cut` says it stopped at the output limit (a reasoning model can spend the
+    /// whole limit before it writes a word).
+    Empty { cut: bool, usage: Usage },
+    /// The library refused to make the call.
+    Other(&'static str),
+}
+
+impl ProviderError {
+    /// Whether trying again may help: a timeout, a lost connection, 408, 409, 429 or a 5xx.
+    pub fn retryable(&self) -> bool {
+        match self {
+            ProviderError::Http { status, .. } => {
+                matches!(status, 408 | 409 | 429) || (500..=599).contains(status)
+            }
+            ProviderError::Timeout | ProviderError::Transport(_) => true,
+            ProviderError::BadResponse(_)
+            | ProviderError::Empty { .. }
+            | ProviderError::Other(_) => false,
+        }
+    }
+
+    /// Whether the endpoint refuses the member as it is configured, so that no later batch can be
+    /// answered either: a redirect (not followed: the base URL is wrong), any other 4xx, or a call
+    /// the library refused.
+    pub fn refusal(&self) -> bool {
+        match self {
+            ProviderError::Http { status, .. } => (300..=499).contains(status) && !self.retryable(),
+            ProviderError::Other(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether the refusal may mean the context is longer than the model takes: 400, 413 or 422,
+    /// the statuses providers give it. The body that would say so is never read.
+    pub fn may_be_too_long(&self) -> bool {
+        matches!(
+            self,
+            ProviderError::Http {
+                status: 400 | 413 | 422,
+                ..
+            }
+        )
+    }
+
+    /// The HTTP status of a refusal or a failure, when the provider answered with one.
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            ProviderError::Http { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+
+    /// The wait the provider asked for, at most [`MAX_RETRY_AFTER`].
+    pub fn retry_after(&self) -> Option<Duration> {
+        match self {
+            ProviderError::Http {
+                retry_after: Some(wait),
+                ..
+            } => Some((*wait).min(MAX_RETRY_AFTER)),
+            _ => None,
+        }
+    }
+
+    /// What the provider counted for a call it answered, and so billed, without an answer.
+    pub fn usage(&self) -> Option<Usage> {
+        match self {
+            ProviderError::Empty { usage, .. } => Some(*usage),
+            _ => None,
+        }
+    }
+
+    /// A short name for the report.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ProviderError::Http { .. } => "http",
+            ProviderError::Timeout => "timeout",
+            ProviderError::Transport(_) => "transport",
+            ProviderError::BadResponse(_) => "bad_response",
+            ProviderError::Empty { cut: true, .. } => "output_limit",
+            ProviderError::Empty { .. } => "empty",
+            ProviderError::Other(_) => "refused",
+        }
+    }
+}
+
+impl fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProviderError::Http { status, .. } if (300..=399).contains(status) => write!(
+                f,
+                "the provider answered HTTP {status}, a redirect, which is not followed: check the base URL"
+            ),
+            ProviderError::Http { status, .. } => write!(f, "the provider answered HTTP {status}"),
+            ProviderError::Timeout => f.write_str("the provider did not answer in time"),
+            ProviderError::Transport(how) => write!(f, "the provider could not be reached ({how})"),
+            ProviderError::BadResponse(why) => {
+                write!(f, "the provider's answer could not be read ({why})")
+            }
+            ProviderError::Empty { cut: true, .. } => f.write_str(
+                "the model spent its output limit before writing an answer: raise --max-tokens (and the profile's --max-output)",
+            ),
+            ProviderError::Empty { .. } => f.write_str("the provider returned no text"),
+            ProviderError::Other(why) => write!(f, "the provider could not be called: {why}"),
+        }
+    }
+}
+
+/// The tokens the provider counted for one call, as it reported them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Usage {
+    /// Every input token, cached ones included.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completion_tokens: Option<u64>,
+    /// Input tokens read from the provider's cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u64>,
+    /// Input tokens written into the provider's cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_creation_tokens: Option<u64>,
+    /// Output tokens spent on reasoning the answer does not show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u64>,
+}
+
+/// One answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub text: String,
+    /// The provider echoed the configured credential. Its text was withheld.
+    pub withheld: bool,
+    /// The provider stopped at the output limit.
+    pub truncated: bool,
+    /// The model the provider says answered, when it differs from the requested one.
+    pub provider_model: Option<String>,
+    /// The model the provider says answered, whenever it reports one.
+    pub reported_model: Option<String>,
+    pub usage: Usage,
+}
+
+/// One model advertised by a remote endpoint (`GET <base_url>models`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteModel {
+    pub id: String,
+    pub provider: Option<String>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub context_window: Option<u64>,
+    pub max_output_tokens: Option<u64>,
+}
+
+/// Models returned by `GET <base_url>models`, with whether pagination was capped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteModelsPage {
+    pub models: Vec<RemoteModel>,
+    /// True when the server reported more pages past our pagination ceiling.
+    pub truncated: bool,
+}
+
+/// A model reached through one endpoint profile. It holds the key in memory only; `Debug` is not
+/// implemented, so it cannot be printed.
+pub struct Model {
+    client: Client,
+    target: ServiceTarget,
+    model: String,
+    key: Option<String>,
+    /// The output limit's name in an `openai-chat` request, when the profile names one.
+    output_field: Option<OutputField>,
+}
+
+fn adapter(protocol: Protocol) -> AdapterKind {
+    match protocol {
+        Protocol::OpenaiChat => AdapterKind::OpenAI,
+        Protocol::OpenaiResponses => AdapterKind::OpenAIResp,
+        Protocol::Anthropic => AdapterKind::Anthropic,
+    }
+}
+
+fn count(value: Option<i32>) -> Option<u64> {
+    value.and_then(|n| u64::try_from(n).ok())
+}
+
+fn build_http_client(base_url: &str, timeout: Duration) -> Result<reqwest::Client, ProviderError> {
+    // A redirect is not followed, so a key is never sent to a host the profile does not name.
+    // The proxy variables are honoured for another computer; a server on this one is reached
+    // directly: a proxy cannot reach it, and a key would cross the proxy in clear over `http`.
+    let mut http = reqwest::Client::builder()
+        .user_agent(concat!("mukade/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(CONNECT_TIMEOUT.min(timeout))
+        .redirect(reqwest::redirect::Policy::none());
+    if timeout != Duration::MAX {
+        http = http.timeout(timeout);
+    }
+    if profile::is_local(base_url) {
+        http = http.no_proxy();
+    }
+    http.build()
+        .map_err(|_| ProviderError::Other("no HTTP client could be made"))
+}
+
+impl Model {
+    /// The model of a checked profile, with its key (`None`: the endpoint takes none) and the
+    /// longest a call may take.
+    pub fn new(
+        endpoint: &Endpoint,
+        key: Option<String>,
+        timeout: Duration,
+    ) -> Result<Self, ProviderError> {
+        Self::for_target(
+            endpoint.protocol,
+            &endpoint.base_url,
+            &endpoint.model,
+            key,
+            endpoint.output_field,
+            timeout,
+        )
+    }
+
+    /// One model reached at a checked `base_url` with `protocol`, `model`, optional `key`,
+    /// optional `output_field` (`openai-chat` only) and `timeout` (`Duration::MAX`: no deadline).
+    pub fn for_target(
+        protocol: Protocol,
+        base_url: &str,
+        model: &str,
+        key: Option<String>,
+        output_field: Option<OutputField>,
+        timeout: Duration,
+    ) -> Result<Self, ProviderError> {
+        let http = build_http_client(base_url, timeout)?;
+        let client = Client::builder()
+            .with_reqwest(http)
+            .build()
+            .map_err(|_| ProviderError::Other("the provider library could not be set up"))?;
+        // The target is given whole on every call: nothing is inferred from the model's name and
+        // no default key variable is read.
+        let target = ServiceTarget {
+            endpoint: BaseUrl::from_owned(base_url.to_string()),
+            auth: AuthData::from_single(key.clone().unwrap_or_else(|| NO_KEY.to_string())),
+            model: ModelIden::new(adapter(protocol), model),
+        };
+        Ok(Self {
+            client,
+            target,
+            model: model.to_string(),
+            key,
+            output_field: output_field.filter(|_| protocol == Protocol::OpenaiChat),
+        })
+    }
+
+    /// The model's id, as the profile names it.
+    pub fn name(&self) -> &str {
+        &self.model
+    }
+
+    pub(super) fn contains_key(&self, text: &str) -> bool {
+        self.key
+            .as_deref()
+            .is_some_and(|key| !key.is_empty() && text.contains(key))
+    }
+
+    /// One answer to `context`, with at most `max_tokens` of output. The context is already
+    /// masked ([`super::context`]).
+    pub async fn ask(&self, context: &Context, max_tokens: u32) -> Result<Reply, ProviderError> {
+        self.ask_with(context, Some(max_tokens), None).await
+    }
+
+    /// One answer to `context`, with optional output token limit and reasoning effort keyword.
+    pub async fn ask_with(
+        &self,
+        context: &Context,
+        max_tokens: Option<u32>,
+        effort: Option<&str>,
+    ) -> Result<Reply, ProviderError> {
+        let messages: Vec<ChatMessage> = context
+            .turns
+            .iter()
+            .map(|turn| match turn.role {
+                TurnRole::User => ChatMessage::user(turn.text.as_str()),
+                TurnRole::Assistant => ChatMessage::assistant(turn.text.as_str()),
+            })
+            .collect();
+        let mut request = ChatRequest::new(messages);
+        if !context.system.is_empty() {
+            request = request.with_system(context.system.as_str());
+        }
+        // The output limit under the name the profile gives it, or the one the library chooses.
+        let mut options = ChatOptions::default();
+        if let Some(limit) = max_tokens {
+            options = match self.output_field {
+                Some(field) => {
+                    options.with_extra_body(serde_json::json!({ field.as_str(): limit }))
+                }
+                None => options.with_max_tokens(limit),
+            };
+        }
+        if let Some(effort) = effort {
+            let parsed = ReasoningEffort::from_keyword(effort)
+                .ok_or(ProviderError::Other("unsupported reasoning effort"))?;
+            options = options.with_reasoning_effort(parsed);
+        }
+        let response = self
+            .client
+            .exec_chat(self.target.clone(), request, Some(&options))
+            .await
+            .map_err(map_error)?;
+        let truncated = response
+            .stop_reason
+            .as_ref()
+            .is_some_and(|reason| reason.is_max_tokens());
+        // A name, as the provider reports it: only the characters of a model id, and short.
+        let raw_model = response.provider_model_iden.model_name.to_string();
+        let reported_model = (!self.contains_key(&raw_model))
+            .then(|| {
+                raw_model
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || "._:/@+-".contains(*c))
+                    .take(MAX_PROVIDER_MODEL)
+                    .collect::<String>()
+            })
+            .filter(|name| !name.is_empty() && !self.contains_key(name));
+        let provider_model = reported_model.clone().filter(|name| *name != self.model);
+        let usage = Usage {
+            prompt_tokens: count(response.usage.prompt_tokens),
+            completion_tokens: count(response.usage.completion_tokens),
+            cached_tokens: count(
+                response
+                    .usage
+                    .prompt_tokens_details
+                    .as_ref()
+                    .and_then(|details| details.cached_tokens),
+            ),
+            cache_creation_tokens: count(
+                response
+                    .usage
+                    .prompt_tokens_details
+                    .as_ref()
+                    .and_then(|details| details.cache_creation_tokens),
+            ),
+            reasoning_tokens: count(
+                response
+                    .usage
+                    .completion_tokens_details
+                    .as_ref()
+                    .and_then(|details| details.reasoning_tokens),
+            ),
+        };
+        // Every text part: an Anthropic answer may come in several blocks.
+        let raw = response.into_texts().join("\n\n");
+        let withheld = self.contains_key(&raw);
+        let text = if withheld {
+            String::new()
+        } else {
+            without_thinking(&raw)
+        };
+        if !withheld && !text.chars().any(|c| !c.is_whitespace() && !c.is_control()) {
+            return Err(ProviderError::Empty {
+                cut: truncated,
+                usage,
+            });
+        }
+        Ok(Reply {
+            text,
+            withheld,
+            truncated,
+            provider_model,
+            reported_model,
+            usage,
+        })
+    }
+}
+
+/// Whether `c` is safe to show on a terminal without control or bidi formatting effects.
+fn is_safe_display_char(c: char) -> bool {
+    !(c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+        ))
+}
+
+/// Build `<base_url>models` while keeping any query parameters of `base_url`.
+pub(crate) fn models_url(base_url: &str) -> Result<reqwest::Url, ProviderError> {
+    let mut url = reqwest::Url::parse(base_url)
+        .map_err(|_| ProviderError::Other("the endpoint's address could not be used"))?;
+    let path = if url.path().ends_with('/') {
+        format!("{}models", url.path())
+    } else {
+        format!("{}/models", url.path())
+    };
+    url.set_path(&path);
+    Ok(url)
+}
+
+/// Read an HTTP response body up to `max_bytes`, failing without buffering past the ceiling.
+async fn read_bounded_body(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, ProviderError> {
+    if response
+        .content_length()
+        .is_some_and(|len| len > max_bytes as u64)
+    {
+        return Err(ProviderError::BadResponse("response too large"));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| map_reqwest_error(&error))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(ProviderError::BadResponse("response too large"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+/// Query `GET <base_url>models` on an OpenAI-compatible or Anthropic endpoint.
+/// No redirect is followed, loopback skips proxies, error response bodies are never read,
+/// response size is bounded, control/bidi characters are sanitized, and any text containing
+/// the configured key is dropped.
+pub async fn list_models(
+    protocol: Protocol,
+    base_url: &str,
+    key: Option<&str>,
+    timeout: Duration,
+) -> Result<RemoteModelsPage, ProviderError> {
+    let http = build_http_client(base_url, timeout)?;
+    let base = models_url(base_url)?;
+    let contains_key = |text: &str| key.is_some_and(|k| !k.is_empty() && text.contains(k));
+    let clean_id = |value: Option<&Value>| -> Option<String> {
+        let raw = value.and_then(Value::as_str)?;
+        // Reject leading/trailing or embedded whitespace, control/bidi chars, leading '-', and
+        // oversized ids so plain-text output cannot forge lines or emit unusable `--model` values.
+        if raw.is_empty()
+            || raw.len() > MAX_LISTED_MODEL_ID
+            || raw.starts_with('-')
+            || raw
+                .chars()
+                .any(|c| c.is_whitespace() || !is_safe_display_char(c))
+            || contains_key(raw)
+        {
+            return None;
+        }
+        Some(raw.to_string())
+    };
+    let clean_text = |value: Option<&Value>| -> Option<String> {
+        let raw = value.and_then(Value::as_str)?;
+        if contains_key(raw) {
+            return None;
+        }
+        let cleaned: String = raw
+            .chars()
+            .filter_map(|c| match c {
+                '\n' | '\r' | '\t' => Some(' '),
+                c if is_safe_display_char(c) => Some(c),
+                _ => None,
+            })
+            .take(MAX_LISTED_TEXT)
+            .collect();
+        let trimmed = cleaned.trim();
+        (!trimmed.is_empty() && !contains_key(trimmed)).then(|| trimmed.to_string())
+    };
+
+    let mut models = Vec::new();
+    let mut after_id: Option<String> = None;
+    let mut seen_cursors = std::collections::HashSet::new();
+    let mut truncated = false;
+
+    for page in 0..MAX_MODEL_PAGES {
+        let mut url = base.clone();
+        if protocol == Protocol::Anthropic {
+            url.query_pairs_mut().append_pair("limit", "1000");
+            if let Some(cursor) = &after_id {
+                url.query_pairs_mut().append_pair("after_id", cursor);
+            }
+        }
+        let mut request = http.get(url);
+        match protocol {
+            Protocol::Anthropic => {
+                if let Some(key) = key {
+                    request = request.header("x-api-key", key);
+                }
+                request = request.header("anthropic-version", ANTHROPIC_VERSION);
+            }
+            Protocol::OpenaiChat | Protocol::OpenaiResponses => {
+                if let Some(key) = key {
+                    request = request.bearer_auth(key);
+                }
+            }
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|error| map_reqwest_error(&error))?;
+        let status = response.status();
+        if !status.is_success() {
+            let retry_after = retry_after_header(response.headers());
+            return Err(ProviderError::Http {
+                status: status.as_u16(),
+                retry_after,
+            });
+        }
+        let bytes = read_bounded_body(response, MAX_MODELS_BODY).await?;
+        let body: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| ProviderError::BadResponse("invalid JSON"))?;
+        let items = body
+            .get("data")
+            .and_then(Value::as_array)
+            .ok_or(ProviderError::BadResponse("unexpected shape"))?;
+        for item in items {
+            if models.len() >= MAX_MODELS_COUNT {
+                truncated = true;
+                break;
+            }
+            let Some(id) = clean_id(item.get("id")) else {
+                continue;
+            };
+            let provider = clean_text(item.get("owned_by"));
+            let name = clean_text(item.get("display_name").or_else(|| item.get("name")));
+            let description = clean_text(item.get("description"));
+            let context_window = item
+                .get("context_length")
+                .or_else(|| item.get("context_window"))
+                .or_else(|| item.get("max_model_len"))
+                .and_then(Value::as_u64);
+            let max_output_tokens = item
+                .get("max_output_tokens")
+                .or_else(|| item.pointer("/top_provider/max_completion_tokens"))
+                .and_then(Value::as_u64);
+            models.push(RemoteModel {
+                id,
+                provider,
+                name,
+                description,
+                context_window,
+                max_output_tokens,
+            });
+        }
+        if truncated || protocol != Protocol::Anthropic {
+            break;
+        }
+        let has_more = body
+            .get("has_more")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !has_more {
+            break;
+        }
+        let next_cursor = body
+            .get("last_id")
+            .and_then(Value::as_str)
+            .filter(|cursor| !cursor.is_empty());
+        match next_cursor {
+            Some(cursor)
+                if page + 1 < MAX_MODEL_PAGES && seen_cursors.insert(cursor.to_string()) =>
+            {
+                after_id = Some(cursor.to_string());
+            }
+            _ => {
+                truncated = true;
+                break;
+            }
+        }
+    }
+    Ok(RemoteModelsPage { models, truncated })
+}
+
+/// The answer without the reasoning a model may write before it, the same for every protocol: a
+/// text that starts with `<think>` loses everything up to the first `</think>`, and is nothing
+/// when that never comes (the limit cut the reasoning). The tags elsewhere stay as they are.
+fn without_thinking(text: &str) -> String {
+    let Some(thinking) = text.trim_start().strip_prefix("<think>") else {
+        return text.to_string();
+    };
+    match thinking.split_once("</think>") {
+        Some((_, answer)) => answer.trim_start().to_string(),
+        None => String::new(),
+    }
+}
+
+/// `Retry-After` in whole seconds; the HTTP-date form is not read.
+fn retry_after_header(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(Duration::from_secs)
+}
+
+fn retry_after(error: &genai::Error) -> Option<Duration> {
+    retry_after_header(error.headers()?)
+}
+
+fn map_reqwest_error(error: &reqwest::Error) -> ProviderError {
+    if error.is_timeout() {
+        ProviderError::Timeout
+    } else if error.is_builder() {
+        ProviderError::Other("the request could not be built; check the key")
+    } else if error.is_connect() {
+        ProviderError::Transport("connection failed")
+    } else {
+        ProviderError::Transport("request failed")
+    }
+}
+
+/// The library's error as a reason of mukade's own. Nothing of the error's text is kept.
+fn map_error(error: genai::Error) -> ProviderError {
+    use genai::Error as G;
+    use genai::webc::Error as W;
+    if let Some(status) = error.status() {
+        return ProviderError::Http {
+            status: status.as_u16(),
+            retry_after: retry_after(&error),
+        };
+    }
+    match &error {
+        G::WebModelCall { webc_error, .. } | G::WebAdapterCall { webc_error, .. } => {
+            match webc_error {
+                W::Reqwest(e) => map_reqwest_error(e),
+                W::ResponseFailedNotJson { .. } => ProviderError::BadResponse("not JSON"),
+                W::ResponseFailedInvalidJson { .. } => ProviderError::BadResponse("invalid JSON"),
+                _ => ProviderError::BadResponse("unexpected shape"),
+            }
+        }
+        G::ChatResponseGeneration { .. } | G::NoChatResponse { .. } => {
+            ProviderError::BadResponse("unexpected shape")
+        }
+        G::Resolver { .. } => {
+            ProviderError::Other("the endpoint's key or address could not be used")
+        }
+        _ => ProviderError::Other("the provider library refused the call"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_tried_again_and_what_ends_the_member() {
+        let http = |status| ProviderError::Http {
+            status,
+            retry_after: None,
+        };
+        for status in [408, 409, 429, 500, 502, 503, 529] {
+            assert!(http(status).retryable(), "{status}");
+            assert!(!http(status).refusal(), "{status}");
+        }
+        for status in [301, 307, 400, 401, 403, 404, 422] {
+            assert!(!http(status).retryable(), "{status}");
+            assert!(http(status).refusal(), "{status}");
+        }
+        assert!(ProviderError::Timeout.retryable());
+        assert!(ProviderError::Transport("connection failed").retryable());
+        let empty = ProviderError::Empty {
+            cut: false,
+            usage: Usage::default(),
+        };
+        assert!(!empty.retryable() && !empty.refusal());
+        assert!(!ProviderError::BadResponse("not JSON").refusal());
+        assert!(ProviderError::Other("x").refusal());
+    }
+
+    #[test]
+    fn the_wait_asked_for_has_a_ceiling() {
+        let error = ProviderError::Http {
+            status: 429,
+            retry_after: Some(Duration::from_secs(600)),
+        };
+        assert_eq!(error.retry_after(), Some(MAX_RETRY_AFTER));
+        assert_eq!(error.to_string(), "the provider answered HTTP 429");
+    }
+
+    /// Reasoning written before the answer is left out alike for every protocol, and only there.
+    #[test]
+    fn reasoning_before_the_answer_is_left_out() {
+        assert_eq!(
+            without_thinking("<think>a</think>\nThe answer."),
+            "The answer."
+        );
+        assert_eq!(without_thinking("  <think>a\nb</think>  B"), "B");
+        assert_eq!(without_thinking("<think>cut by the limit"), "");
+        let talk = "Write <think>x</think> in the prompt.";
+        assert_eq!(without_thinking(talk), talk);
+    }
+
+    /// An answer with no text that stopped at the limit says what to raise, and keeps the usage.
+    #[test]
+    fn a_limit_spent_on_reasoning_says_so() {
+        let usage = Usage {
+            completion_tokens: Some(1024),
+            reasoning_tokens: Some(1024),
+            ..Usage::default()
+        };
+        let error = ProviderError::Empty { cut: true, usage };
+        assert_eq!(error.kind(), "output_limit");
+        assert!(error.to_string().contains("--max-tokens"));
+        assert_eq!(error.usage(), Some(usage));
+        assert_eq!(ProviderError::Timeout.usage(), None);
+    }
+
+    #[test]
+    fn usage_reports_only_what_was_counted() {
+        let usage = Usage {
+            prompt_tokens: Some(120),
+            completion_tokens: Some(30),
+            ..Usage::default()
+        };
+        assert_eq!(
+            serde_json::to_value(usage).unwrap(),
+            serde_json::json!({"prompt_tokens": 120, "completion_tokens": 30})
+        );
+    }
+
+    #[test]
+    fn models_url_joins_path_and_keeps_query() {
+        assert_eq!(
+            models_url("https://api.openai.com/v1/").unwrap().as_str(),
+            "https://api.openai.com/v1/models"
+        );
+        assert_eq!(
+            models_url("https://api.openai.com/v1").unwrap().as_str(),
+            "https://api.openai.com/v1/models"
+        );
+        assert_eq!(
+            models_url("https://api.deepseek.com/").unwrap().as_str(),
+            "https://api.deepseek.com/models"
+        );
+        assert_eq!(
+            models_url("https://x.example.com/openai/v1/?api-version=2024-10-21")
+                .unwrap()
+                .as_str(),
+            "https://x.example.com/openai/v1/models?api-version=2024-10-21"
+        );
+    }
+
+    #[test]
+    fn effort_keywords_match_the_provider_library() {
+        for effort in EFFORTS {
+            assert!(valid_effort(effort), "{effort}");
+        }
+        assert!(!valid_effort("turbo"));
+        assert!(!valid_effort(""));
+    }
+}

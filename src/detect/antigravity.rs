@@ -1,4 +1,10 @@
 //! Antigravity CLI's store: `conversations/<conversation-id>.db` and `conversation_summaries.db`.
+//!
+//! Antigravity IDE's store (`~/.gemini/antigravity`) has this very layout: the same seven tables,
+//! schema 1, step format 0, and a `conversation_summaries.db` (observed 2026-11-30,
+//! `docs/superpowers/specs/2026-11-30-antigravity-ide-design.md`). Only the folder's name differs,
+//! and a name is no evidence, so an IDE store is reported as Antigravity CLI's and the IDE is named
+//! by hand (`antigravity_ide`); the adapter says so (`Harness::detected_as`).
 
 use super::folder::{Folder, is_sqlite};
 use super::layout::StoreLayout;

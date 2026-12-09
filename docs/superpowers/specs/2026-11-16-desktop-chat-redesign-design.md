@@ -5,7 +5,7 @@ Date: 2026-11-16. Status: layer A implemented on 2026-11-19 (`apps/desktop/src/c
 launches); layer B is not. Where the build differs from this text:
 
 - The window's member is the host's (`join … host: true`, with the host credential): what it sends
-  reaches the agents as the user's ([usage](../../usage.md#the-host)). The host came after this design.
+  reaches the agents as the user's ([usage](../../usage/chat.md#the-host)). The host came after this design.
 - `←` `→` keep moving between columns, as in the sessions view; `↑` `↓` step the events of the room.
 - The toolbar's field stays the sessions filter; Search everything is `ctrl+K` and a toolbar button.
 - A plate's harness mark is the harness's logo where the window has one, else a plain mark.

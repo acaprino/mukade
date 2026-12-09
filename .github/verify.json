@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "checks": {
+      "runner": "ubuntu-latest",
+      "cargo-workspace": ".",
+      "env": { "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0" },
+      "prepare": [
+        "sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config",
+        "npm ci",
+        "mkdir -p apps/desktop/dist"
+      ],
+      "checks": [
+        "npx imago-check",
+        "npx --no sigrid-check apps/desktop/src",
+        "npx tsc --noEmit",
+        "npm test",
+        "cargo build --locked -p mukade --bin mukade",
+        "cargo test --locked -p mukade-desktop",
+        "cargo test --locked --no-fail-fast -p mukade"
+      ],
+      "artifact": { "name": "mukade-Linux", "path": "target/debug/mukade" }
+    },
+    "windows": {
+      "cargo-workspace": ".",
+      "env": { "CARGO_PROFILE_DEV_DEBUG": "0" },
+      "prepare": ["if not exist apps\\desktop\\dist mkdir apps\\desktop\\dist"],
+      "checks": ["cargo clippy --locked --workspace --all-targets"]
+    }
+  }
+}

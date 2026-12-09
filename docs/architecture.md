@@ -39,6 +39,8 @@ folders.
 | chat | `user_origin`, `chat_hook_output`, `chat_launch`, `chat_mcp_target` | who produced a user entry (`Typed`, `Injected`, `Unknown`); what a chat hook prints in the harness's own hook format (OpenCode and Pi: mukade's plugin format, which their launch plugin hands over); the command that starts the harness as a member of a chat room, after writing its launch kit (`None`: no chat adapter for it); where the harness keeps its user-scope MCP servers (`None`: mukade writes none for it) |
 | resume | `resume_refusal` | why a listed session cannot be opened in the harness's own interface (`None`: it can): a Claude subagent, any DeepSeek Harness session |
 | summary | `summary_command`, `parse_summary_reply`, `after_summary`, `summarizes_from_file` | the command that asks its binary for a summary, the reply, the cleanup. A harness with no run that leaves the session untouched refuses with its reason (Hermes, DeepSeek Harness) |
+| ask | `can_ask`, `ask_command`, `parse_ask_reply`, `after_ask` | whether it has a headless run; the command that sends it one prompt with the options asked for (each one it cannot honour refused with its reason), what the prompt goes in by (stdin, or an argument), the files and variables the run needs; the answer, session, model and usage its output says, or why it failed; what an ephemeral run must remove after (OpenCode's session) |
+| models | `models`, `parse_models` | how its models are listed (`Listing`: its own command, with what `--offline` adds; mukade's catalog; or the reason there is none), and that command's output read |
 
 `Destination`, what only a harness mukade writes answers:
 
@@ -79,6 +81,7 @@ and from `writer::for_harness` a writer that refuses every write (exit 2) withou
 |---|---|
 | `src/tools.rs` | the canonical dispatch (`translate_with`), the accepted-keys check, the L11 offered-set safety net, the text form, the shared argument readers (`edit_call`, `grep_call`, …) and shared reasons |
 | `src/summary.rs` | running and timing the summary command, trimming and refusing an empty reply |
+| `src/ask.rs`, `src/models.rs` | `mukade ask` and `mukade models`: checking what the caller asked for (no empty prompt, no value that reads as an option), the run's folder under `mukade-data/tmp`, running the command with its stdin and deadline, the error kinds and exit codes, the shapes `AskReply` and `ModelList`. They name no harness ([design](superpowers/specs/2026-12-08-ask-and-models-design.md)) |
 | `src/hop.rs` | the pipeline: read, compact, plan, write, resume |
 | `src/registry.rs` | the hop registry in `mukade-data/registry`: what each hop and write wrote where, block fingerprints and record ids, read back to link a fork to its origin's copy and to name an earlier copy |
 | `src/children.rs` | a session's subagent sessions: finding and reading them through the reader, `dump --children`, `hop --children`, `write --children` (`Destination::links_children`, `Writer::child_id` say what a destination does with one) |
@@ -86,7 +89,7 @@ and from `writer::for_harness` a writer that refuses every write (exit 2) withou
 | `src/native_compaction.rs` | native compaction records, harness-neutral |
 | `src/catalog.rs` | reading `catalog/harnesses.json` |
 | `src/work.rs` | the work on disk of a folder, for any session that has one: its git repositories, worktrees and branches, with the commits on no remote and the uncommitted paths, read with the installed `git` and a 10 s deadline per command, for at most the first 20 repositories of a folder (a subfolder of a repository reports that repository). It never fetches, sets `GIT_OPTIONAL_LOCKS=0`, turns `core.fsmonitor` off, drops the inherited `GIT_DIR`-style variables and runs no command that changes a repository ([ADR-0005](adr/ADR-0005-hosted-chats-read-locally.md), INV-003). It names no harness |
-| `src/handoff.rs` | the note that starts another harness on a folder whose session cannot be read: the editable template `handoff-prompts/continue.md` (the default is `assets/handoff-prompts/continue.md`), the note's file under `mukade-data/handoffs/`, the one-line first prompt, and the destinations, which are the harnesses whose catalog entry has `interactive_start`. The CLI (`work`, `handoff`) and the desktop app (`actions.rs`) call it. It names no harness |
+| `src/handoff.rs` | the note that starts another harness on a folder whose session cannot be read: the editable template `handoff-prompts/continue.md` (the default is `assets/handoff-prompts/continue.md`), the note's file under `mukade-data/handoffs/`, the one-line first prompt, and the destinations, which are the harnesses whose catalog entry has `interactive_start`. The CLI (`work`, `handoff`) and `mukade serve` (`src/serve/actions.rs`, the desktop window's requests) call it. It names no harness |
 
 ## Reading a session of any size
 
@@ -207,8 +210,9 @@ list missed are marked (added).
 10. The per-harness lines of `USAGE` in `src/cli.rs`: its CLI name in the `harnesses:` line, its
     `--<harness>-exe` flag in the options, and its `MUKADE_*_EXE` variable in the executable
     resolution (`the_usage_text_names_what_the_catalog_names` in `tests/harnesses.rs` checks the
-    flag and the variable against the catalog). In `docs/usage.md`: its row in "Stores and
-    executables", its section in "Per-harness notes" and its rows in the destinations table.
+    flag and the variable against the catalog). In `docs/usage/`: its row in "Stores and
+    executables" (`configuration.md`), its own page under `harnesses/` and its rows in the tables of
+    `harnesses/README.md` and `commands.md`.
 11. Tests: fixtures under `fixtures/<harness>/`; reader and writer tests; the shared scaffolding
     `tests/support/mod.rs` (fixture path, id, `stage_fixture`, `roots`), which every loop over
     `ALL` uses (added); the adapter's rows in `tests/harnesses.rs`; its reader, writer and detector
@@ -230,10 +234,9 @@ catalog entry. Nothing else branches on it.
 ## The live runner's table
 
 `tests/live/harnesses.json` tells the [live runner](live-tests.md) how to keep each harness in a folder of its
-own: the variables it sets, the store, the package. `tests/live_table.rs` checks it against the adapters: `env`,
-`store.path`, `store.folders`, the package and `ignore_scripts` must equal each adapter's `sandbox_install`, and
-`store.env` the catalog's store variable. A harness with no npm sandbox (Hermes) sets its store variable only. A
-change to a harness's sandbox is made in both places, or the test fails.
+own: the variables it sets, the store, the package. `tests/live_table.rs` checks it against Mukade's store
+catalog and `vago-core`'s program catalog: `store.env`, `bin`, `exe_flag`, npm package name, and OpenCode's
+`extra_envs` isolation keys must match. A change to either side must be made in both places, or the test fails.
 
 ## The architecture test
 

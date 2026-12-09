@@ -345,6 +345,137 @@ fn hop_writes_into_the_installation_dest_root_names() {
     );
 }
 
+#[test]
+fn hop_into_a_vago_portable_writes_its_store_and_resumes_with_its_launcher() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-dest-vago-portable");
+    let _ = stage_fixture(HarnessId::Codex, &scratch);
+    let portable = scratch.join("claude-work");
+    let home = portable.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let launcher_name = if cfg!(windows) {
+        "claude.exe"
+    } else {
+        "claude"
+    };
+    let launcher = portable.join(launcher_name);
+    std::fs::write(&launcher, b"launcher").unwrap();
+    let marker = serde_json::json!({
+        "schema": "vago.portable/1",
+        "requires": ["env", "unset", "guards"],
+        "harness": "claude_code",
+        "name": "claude-work",
+        "home": "home",
+        "program": {
+            "source": "npm",
+            "package": "@anthropic-ai/claude-code",
+            "current": "2.1.340"
+        },
+        "env": {
+            "CLAUDE_CONFIG_DIR": { "home": "." }
+        }
+    });
+    std::fs::write(
+        portable.join(mukade::vago::marker::MARKER_FILE),
+        marker.to_string(),
+    )
+    .unwrap();
+
+    let (ok, stdout, stderr) = cli(
+        &scratch,
+        &[
+            "hop",
+            "codex",
+            "01a17e07",
+            "claude_code",
+            "--dest-root",
+            portable.to_str().unwrap(),
+            "--dest-version",
+            "2.1.340",
+        ],
+    );
+    assert!(ok, "{stderr}");
+    let printed: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+    let location =
+        mukade::vago::marker::canonicalize_clean(Path::new(printed["location"].as_str().unwrap()));
+    let expected_home = mukade::vago::marker::canonicalize_clean(&home);
+    assert!(
+        location.starts_with(&expected_home),
+        "{} is not in {}",
+        location.display(),
+        expected_home.display()
+    );
+    let expected_launcher = mukade::vago::marker::canonicalize_clean(&launcher);
+    assert_eq!(
+        mukade::vago::marker::canonicalize_clean(Path::new(printed["resume"][0].as_str().unwrap())),
+        expected_launcher
+    );
+}
+
+#[test]
+fn hop_into_wrong_harness_or_incompatible_vago_portable_is_refused_without_writing() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-dest-vago-refused");
+    let _ = stage_fixture(HarnessId::Codex, &scratch);
+
+    let claude_box = scratch.join("claude-work");
+    std::fs::create_dir_all(claude_box.join("home")).unwrap();
+    std::fs::write(
+        claude_box.join(mukade::vago::marker::MARKER_FILE),
+        serde_json::json!({
+            "schema": "vago.portable/1",
+            "requires": ["env"],
+            "harness": "claude_code",
+            "name": "claude-work",
+            "home": "home",
+            "program": { "source": "npm", "current": "2.1.340" },
+            "env": { "CLAUDE_CONFIG_DIR": { "home": "." } }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let before = support::files_under(&claude_box);
+    let (code, stdout, stderr) = cli_code(
+        &scratch,
+        &[
+            "hop",
+            "codex",
+            "01a17e07",
+            "codex",
+            "--dest-root",
+            claude_box.to_str().unwrap(),
+            "--dest-version",
+            "0.172.0",
+        ],
+    );
+    assert_ne!(code, Some(0), "{stdout}");
+    assert!(stderr.contains("claude_code portable copy"), "{stderr}");
+    assert_eq!(support::files_under(&claude_box), before);
+
+    let future_box = scratch.join("future-claude");
+    std::fs::create_dir_all(future_box.join("home")).unwrap();
+    std::fs::write(
+        future_box.join(mukade::vago::marker::MARKER_FILE),
+        r#"{"schema":"vago.portable/1","requires":["future_cap"],"harness":"claude_code","name":"future","home":"home","program":{"source":"npm","current":"3.0.0"}}"#,
+    )
+    .unwrap();
+    let before_future = support::files_under(&future_box);
+    let (code, stdout, stderr) = cli_code(
+        &scratch,
+        &[
+            "hop",
+            "codex",
+            "01a17e07",
+            "claude_code",
+            "--dest-root",
+            future_box.to_str().unwrap(),
+            "--dest-version",
+            "2.1.340",
+        ],
+    );
+    assert_ne!(code, Some(0), "{stdout}");
+    assert!(stderr.contains("future_cap"), "{stderr}");
+    assert_eq!(support::files_under(&future_box), before_future);
+}
+
 /// A hop of the staged Codex rollout into `dest`, filed under `<scratch>/work`: what it printed.
 fn hop_codex_into(scratch: &Path, dest: HarnessId, extra: &[&str]) -> Value {
     let work = scratch.join("work");
@@ -487,7 +618,7 @@ fn a_hop_into_claude_code_writes_powershell_calls_where_it_runs_the_tool() {
 }
 
 /// A reserved file the destination cannot take is refused before anything is planned (exit 2, as
-/// docs/usage.md says): OpenCode keeps no file per session, and a file destination keeps its
+/// docs/usage/automation.md says): OpenCode keeps no file per session, and a file destination keeps its
 /// sessions inside its own store.
 #[test]
 fn a_dest_path_the_destination_cannot_take_is_refused() {
@@ -528,6 +659,134 @@ fn a_dest_path_the_destination_cannot_take_is_refused() {
     assert!(
         !home.join("opencode.db").exists(),
         "no OpenCode store written"
+    );
+}
+
+/// A reserved `--dest-id` the destination's store already holds is refused before anything is
+/// written (exit 2), wherever the store holds it: Claude Code and Pi file a session under its
+/// project's folder, and Codex and Pi put the time in the file's name, so the same id from another
+/// `--cwd` would have landed beside the first session as a second one with its id.
+#[test]
+fn a_reserved_id_the_destination_store_holds_is_refused() {
+    for dest in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        let id = if dest == HarnessId::Codex {
+            "5ab1c0de0000400080000000000000bb"
+        } else {
+            "5ab1c0de-0000-4000-8000-0000000000bb"
+        };
+        let scratch = support::scratch(dest, "cli-dest-id-held");
+        let source = stage_fixture(HarnessId::ClaudeCode, &scratch);
+        let hop = |cwd: &Path, id: &str| {
+            cli_code(
+                &scratch,
+                &[
+                    "hop",
+                    "claude_code",
+                    source.as_str(),
+                    dest.as_str(),
+                    "--dest-version",
+                    "0.164.0",
+                    "--dest-id",
+                    id,
+                    "--cwd",
+                    cwd.to_str().unwrap(),
+                ],
+            )
+        };
+        let (code, stdout, stderr) = hop(&scratch.join("one"), id);
+        assert_eq!(code, Some(0), "{dest}: {stdout}{stderr}");
+        let receipt: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        let written = PathBuf::from(receipt["location"].as_str().unwrap());
+        let (code, stdout, stderr) = cli_code(&scratch, &["overview", dest.as_str(), id]);
+        assert_eq!(code, Some(0), "{dest}: {stdout}{stderr}");
+        let overview: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(overview["id"], id);
+        let (code, stdout, stderr) = hop(&scratch.join("two"), id);
+        assert_eq!(code, Some(2), "{dest}: {stdout}{stderr}");
+        assert!(
+            stderr.starts_with("unsupported: ")
+                && stderr.contains(&format!("already has a session {id} (")),
+            "{dest}: {stderr}"
+        );
+        assert!(stderr.contains("--dest-id"), "{dest}: {stderr}");
+        assert!(
+            stdout.trim().is_empty(),
+            "{dest}: nothing reported: {stdout}"
+        );
+        let holding: Vec<PathBuf> = support::files_under(&scratch.join("home"))
+            .into_iter()
+            .filter(|file| file.to_string_lossy().contains(id))
+            .collect();
+        assert_eq!(
+            holding.len(),
+            1,
+            "{dest}: one session has the id: {holding:?}"
+        );
+        let renamed = written.with_file_name("custom-name.jsonl");
+        std::fs::rename(&written, &renamed).unwrap();
+        let (code, stdout, stderr) = hop(&scratch.join("three"), &id.to_ascii_uppercase());
+        assert_eq!(code, Some(2), "{dest}: {stdout}{stderr}");
+        assert!(stderr.contains("custom-name.jsonl"), "{dest}: {stderr}");
+
+        if dest == HarnessId::Codex {
+            std::fs::write(
+                support::roots(&scratch).codex_archived_sessions().unwrap(),
+                b"not a directory",
+            )
+            .unwrap();
+            let (code, stdout, stderr) = hop(
+                &scratch.join("four"),
+                "5ab1c0de-0000-4000-8000-0000000000cc",
+            );
+            assert_eq!(code, Some(2), "{stdout}{stderr}");
+            assert!(stderr.contains("archived_sessions"), "{stderr}");
+        }
+    }
+}
+
+#[test]
+fn simultaneous_hops_to_different_projects_share_a_destination_reservation() {
+    let dest = HarnessId::ClaudeCode;
+    let scratch = support::scratch(dest, "cli-dest-id-concurrent");
+    let source = stage_fixture(dest, &scratch);
+    let id = "5ab1c0de-0000-4000-8000-0000000000cc";
+    let start = std::sync::Barrier::new(2);
+    let hop = |project: &str| {
+        let cwd = scratch.join(project);
+        start.wait();
+        cli_code(
+            &scratch,
+            &[
+                "hop",
+                dest.as_str(),
+                &source,
+                dest.as_str(),
+                "--dest-version",
+                "0.164.0",
+                "--dest-id",
+                id,
+                "--cwd",
+                cwd.to_str().unwrap(),
+            ],
+        )
+    };
+    let runs = std::thread::scope(|scope| {
+        let one = scope.spawn(|| hop("one"));
+        let two = scope.spawn(|| hop("two"));
+        [one.join().unwrap(), two.join().unwrap()]
+    });
+    let mut codes = runs.each_ref().map(|(code, _, _)| *code);
+    codes.sort();
+    assert_eq!(codes, [Some(0), Some(2)], "{runs:?}");
+    let (_, _, refusal) = runs.iter().find(|(code, _, _)| *code == Some(2)).unwrap();
+    assert!(refusal.contains("--dest-id"), "{refusal}");
+    let files = support::files_under(&scratch.join("home/projects"));
+    assert_eq!(
+        files
+            .iter()
+            .filter(|file| file.ends_with(format!("{id}.jsonl")))
+            .count(),
+        1
     );
 }
 
@@ -688,8 +947,188 @@ fn bad_arguments_fail_loudly() {
     assert!(stderr.contains("no Claude Code session"), "{stderr}");
 }
 
+/// A reader that closes the output early (`mukade list … | head -1`) has what it wanted: the
+/// command ends there, with no message and exit 0, whatever it was printing and however.
+#[test]
+fn a_closed_output_ends_every_command_quietly() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-closed-output");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let home = scratch.join("home");
+    let home = home.to_str().unwrap();
+    let cases: &[&[&str]] = &[
+        &["list", "claude_code"],
+        &[
+            "overview",
+            "claude_code",
+            support::source_id(HarnessId::ClaudeCode),
+        ],
+        &["dump", "claude_code", &id],
+        // Over 400 KB: the stream fails while an entry is written, not only at the last flush.
+        &["dump", "claude_code", &id, "--stream"],
+        &["dump", "claude_code", &id, "--clip", "1024"],
+        &["harnesses"],
+        &["harnesses", "--json"],
+        &["detect", home],
+        &["scan", home],
+        &["intents"],
+        &["--identity"],
+        &["--help"],
+        &["list", "--help"],
+    ];
+    for args in cases {
+        let (code, stderr) = support::cli_closed_output(&scratch, args, &[]);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert_eq!(stderr, "", "{args:?}");
+    }
+}
+
+/// The manifest is saved before the receipt is printed: a reader that closed the output early
+/// loses neither the session nor its manifest, and the command ends quietly.
+#[test]
+fn a_closed_output_keeps_the_manifest_of_a_written_session() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::Pi, "cli-write-closed-output");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let file = scratch.join("document.json");
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+    let written = scratch.join("written.json");
+    let hopped = scratch.join("hopped.json");
+    let runs: [&[&str]; 2] = [
+        &[
+            "write",
+            "pi",
+            file.to_str().unwrap(),
+            "--dest-version",
+            "1.2.0",
+            "--manifest",
+            written.to_str().unwrap(),
+        ],
+        &[
+            "hop",
+            "claude_code",
+            &id,
+            "pi",
+            "--dest-version",
+            "1.2.0",
+            "--manifest",
+            hopped.to_str().unwrap(),
+        ],
+    ];
+    for args in runs {
+        let (code, stderr) = support::cli_closed_output(&scratch, args, &[]);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert_eq!(stderr, "", "{args:?}");
+    }
+    for manifest in [written, hopped] {
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(&manifest).expect("the manifest is saved"),
+        )
+        .unwrap();
+        let session = saved["dest"]["location"]
+            .as_str()
+            .unwrap_or_else(|| panic!("the manifest names the written session: {saved}"));
+        assert!(Path::new(session).exists(), "{saved}");
+    }
+}
+
+/// A manifest that cannot be saved once the session was written needs recovery (exit 5), and a
+/// closed output does not hide it.
+#[test]
+fn a_manifest_that_cannot_be_saved_needs_recovery_even_with_a_closed_output() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::Pi, "cli-write-manifest-unsaved-closed");
+    let file = scratch.join("document.json");
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+    let manifest = scratch.join("no-such-dir").join("manifest.json");
+    let (code, stderr) = support::cli_closed_output(
+        &scratch,
+        &[
+            "write",
+            "pi",
+            file.to_str().unwrap(),
+            "--dest-version",
+            "1.2.0",
+            "--manifest",
+            manifest.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert_eq!(code, Some(5), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "but its manifest could not be saved to {}",
+            manifest.display()
+        )),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_manifest_cannot_replace_the_import_document_or_the_reserved_destination() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::Pi, "cli-manifest-collision");
+    let input = scratch.join("document.json");
+    let original = serde_json::to_vec(&doc).unwrap();
+    std::fs::write(&input, &original).unwrap();
+    let alias = scratch.join("import-alias.json");
+    std::fs::hard_link(&input, &alias).unwrap();
+    let destination = scratch.join("home/sessions/reserved.jsonl");
+    let sidecar = scratch.join("home/opencode.db-wal");
+    let other_db = scratch.join("profile-custom.db");
+    rusqlite::Connection::open(&other_db)
+        .unwrap()
+        .execute("CREATE TABLE retained (text)", [])
+        .unwrap();
+    let other_sidecar = scratch.join("profile-custom.db-wal");
+    let opaque = std::fs::read(&other_db).unwrap();
+    for path in [&alias, &destination, &other_db, &other_sidecar] {
+        let (code, _, stderr) = cli_code(
+            &scratch,
+            &[
+                "write",
+                "pi",
+                input.to_str().unwrap(),
+                "--dest-version",
+                "1.2.0",
+                "--dest-path",
+                destination.to_str().unwrap(),
+                "--manifest",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.contains("--manifest"), "{stderr}");
+        assert!(!destination.exists());
+        assert_eq!(std::fs::read(&input).unwrap(), original);
+        assert_eq!(std::fs::read(&other_db).unwrap(), opaque);
+        assert!(!other_sidecar.exists());
+    }
+
+    let session = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let source =
+        scratch.join("home/projects/claude-project/c45db7bc-542c-4201-89de-b590c6fdb797.jsonl");
+    let original = std::fs::read(&source).unwrap();
+    for (harness, path) in [("pi", &source), ("opencode", &sidecar)] {
+        let (code, _, stderr) = cli_code(
+            &scratch,
+            &[
+                "hop",
+                "claude_code",
+                &session,
+                harness,
+                "--manifest",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.contains("--manifest"), "{stderr}");
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        assert!(!sidecar.exists());
+    }
+}
+
 /// Once the session is written, its receipt reaches stdout whatever fails after: a caller that
-/// sees no receipt writes the session again.
+/// sees no receipt writes the session again. The unsaved manifest needs recovery: exit 5.
 #[test]
 fn a_manifest_that_cannot_be_saved_still_prints_the_written_session() {
     let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
@@ -709,12 +1148,19 @@ fn a_manifest_that_cannot_be_saved_still_prints_the_written_session() {
             manifest.to_str().unwrap(),
         ],
     );
-    assert_ne!(code, Some(0), "the manifest was not saved");
+    assert_eq!(code, Some(5), "the manifest was not saved: {stderr}");
     let printed: Value =
         serde_json::from_str(stdout.lines().last().expect("the receipt is printed"))
             .expect("the receipt is one JSON line");
-    assert!(Path::new(printed["location"].as_str().unwrap()).exists());
-    assert!(stderr.contains("was written"), "{stderr}");
+    let location = printed["location"].as_str().unwrap();
+    assert!(Path::new(location).exists());
+    assert_eq!(
+        stderr.trim_end(),
+        format!(
+            "the session was written ({location}), but its manifest could not be saved to {}",
+            manifest.display()
+        ),
+    );
 }
 
 /// §5: a resume that fails after the write still hands back the receipt and the manifest.
@@ -893,6 +1339,51 @@ fn dump_writes_utf8_to_a_file() {
         written.to_string().contains("—"),
         "the em dash of the fixture survives"
     );
+}
+
+#[test]
+fn a_dump_cannot_replace_the_source_or_its_hard_link() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-dump-source");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let source =
+        scratch.join("home/projects/claude-project/c45db7bc-542c-4201-89de-b590c6fdb797.jsonl");
+    let original = std::fs::read(&source).unwrap();
+    let alias = scratch.join("alias.jsonl");
+    std::fs::hard_link(&source, &alias).unwrap();
+
+    for (mode, output) in [
+        (&["--stream"][..], &source),
+        (&["--clip", "1024"][..], &alias),
+    ] {
+        let mut args = vec![
+            "dump",
+            "claude_code",
+            &id,
+            "--output",
+            output.to_str().unwrap(),
+        ];
+        args.extend_from_slice(mode);
+        let (code, _, stderr) = cli_code(&scratch, &args);
+        assert_ne!(code, Some(0), "{stderr}");
+        assert!(stderr.contains("replace the session source"), "{stderr}");
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        assert_eq!(std::fs::read(&alias).unwrap(), original);
+    }
+    let (code, _, stderr) = cli_code(
+        &scratch,
+        &[
+            "dump",
+            "claude_code",
+            "--from-file",
+            source.to_str().unwrap(),
+            "--output",
+            alias.to_str().unwrap(),
+        ],
+    );
+    assert_ne!(code, Some(0), "{stderr}");
+    assert!(stderr.contains("replace the session source"), "{stderr}");
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    assert_eq!(std::fs::read(&alias).unwrap(), original);
 }
 
 /// A source can be read from a file alone: no store is staged, and the document still names the
@@ -1109,6 +1600,10 @@ fn an_encrypted_codex_summary_is_never_an_empty_message() {
     let (code, stdout, stderr) = hop(&["--compaction", "portable"]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stderr.contains("no readable text"), "{stderr}");
+    assert!(
+        !stderr.contains("::"),
+        "no name of the library's types: {stderr}"
+    );
 
     let (code, stdout, stderr) = hop(&[]);
     assert_eq!(code, Some(0), "{stderr}");
@@ -1243,6 +1738,25 @@ fn a_refused_dest_path_stops_the_hop_before_the_summary_runs() {
         "the summarizing model ran before the refusal"
     );
     assert!(!outside.exists(), "nothing written at the refused path");
+
+    let (code, stdout, stderr) = support::cli_in(
+        &scratch,
+        &scratch,
+        &[
+            "hop",
+            "pi",
+            &id,
+            "claude_code",
+            "--compaction",
+            "summary",
+            "--pi-exe",
+            pi.to_str().unwrap(),
+        ],
+        &[("CLAUDE_CONFIG_DIR", "")],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("CLAUDE_CONFIG_DIR is not set"), "{stderr}");
+    assert!(!ran.exists(), "no summary without a destination store");
 }
 
 #[test]
@@ -1804,6 +2318,17 @@ fn harness_inventory_reads_an_explicit_opencode_database_with_a_custom_name() {
     assert!(section.contains("status:   recognized"), "{section}");
     assert!(section.contains("sessions: 2"), "{section}");
     assert!(section.contains("forks:    1"), "{section}");
+
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .execute("DELETE FROM session_v2", [])
+        .unwrap();
+    let (ok, stdout, stderr) =
+        harnesses_with(&scratch, &[("OPENCODE_DB", db_path.to_str().unwrap())]);
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "opencode");
+    assert!(section.contains("status:   recognized"), "{section}");
+    assert!(section.contains("sessions: 0"), "{section}");
 }
 
 #[test]
@@ -1839,14 +2364,107 @@ fn harness_inventory_does_not_treat_opencode_memory_as_a_file() {
     assert!(section.contains("sessions: unknown"), "{section}");
 }
 
+/// One harness's block of the inventory.
+fn inventory_section<'a>(stdout: &'a str, harness: &str) -> &'a str {
+    let section = stdout
+        .split(&format!("\n{harness} ("))
+        .nth(1)
+        .unwrap_or_else(|| panic!("no {harness} section in {stdout}"));
+    section.split("\n\n").next().unwrap_or(section)
+}
+
 #[test]
 fn harness_inventory_counts_an_explicit_empty_store_as_zero() {
     let scratch = support::scratch(HarnessId::ClaudeCode, "cli-harnesses-empty-store");
     let (ok, stdout, stderr) = harnesses_with(&scratch, &[]);
     assert!(ok, "{stderr}");
-    let section = stdout.split("\nclaude_code (").nth(1).unwrap();
-    assert!(section.contains("status:   recognized"), "{section}");
+    let section = inventory_section(&stdout, "claude_code");
+    // An empty store is said to be empty, not recognized: it has no layout to recognize.
+    assert!(section.contains("status:   empty"), "{section}");
     assert!(section.contains("sessions: 0"), "{section}");
+}
+
+/// A store a variable names is said to be what was found there: `recognized` only for the
+/// harness's own layout, `empty` for a folder that holds no file, and otherwise a configured store
+/// whose layout is not recognized.
+#[test]
+fn harness_inventory_says_what_an_explicit_store_holds() {
+    let scratch = support::scratch(HarnessId::Pi, "cli-harnesses-explicit-status");
+    let empty = scratch.join("home").join("empty-pi");
+    std::fs::create_dir_all(empty.join("sessions")).unwrap();
+    let other = scratch.join("home").join("other-pi");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("notes.txt"), "not a Pi store").unwrap();
+
+    let (ok, stdout, stderr) = harnesses_with(
+        &scratch,
+        &[("PI_CODING_AGENT_DIR", empty.to_str().unwrap())],
+    );
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "pi");
+    assert!(section.contains("status:   empty"), "{section}");
+    assert!(section.contains("sessions: 0"), "{section}");
+    assert!(
+        section.contains("[PI_CODING_AGENT_DIR; environment]"),
+        "{section}"
+    );
+
+    let (ok, stdout, stderr) = harnesses_with(
+        &scratch,
+        &[("PI_CODING_AGENT_DIR", other.to_str().unwrap())],
+    );
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "pi");
+    assert!(
+        section.contains("status:   configured, layout not recognized"),
+        "{section}"
+    );
+    assert!(!section.contains("status:   recognized"), "{section}");
+
+    let notes = other.join("notes.txt");
+    let (ok, stdout, stderr) = harnesses_with(
+        &scratch,
+        &[("MUKADE_VSCODE_COPILOT_HOME", notes.to_str().unwrap())],
+    );
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "vscode_copilot");
+    assert!(
+        section.contains("status:   configured, layout not recognized"),
+        "{section}"
+    );
+
+    // The same store with a Pi session in it is Pi's.
+    support::stage_fixture(HarnessId::Pi, &scratch);
+    let (ok, stdout, stderr) = harnesses_with(&scratch, &[]);
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "pi");
+    assert!(section.contains("status:   recognized"), "{section}");
+    assert!(section.contains("sessions: 1"), "{section}");
+}
+
+/// Antigravity IDE keeps Antigravity CLI's layout: its standard store is recognized as the IDE's,
+/// though detection names the CLI for it.
+#[test]
+fn harness_inventory_recognizes_the_antigravity_ide_store_in_its_standard_place() {
+    let scratch = support::scratch(HarnessId::AntigravityIde, "cli-harnesses-agy-ide");
+    let staged = support::stage_antigravity_ide(&scratch);
+    let standard = scratch.join("home").join(".gemini").join("antigravity");
+    std::fs::create_dir_all(standard.parent().unwrap()).unwrap();
+    std::fs::rename(&staged, &standard).unwrap();
+    // Empty is unset: the inventory looks at the standard store.
+    let (ok, stdout, stderr) = harnesses_with(&scratch, &[("MUKADE_AGY_IDE_HOME", "")]);
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "antigravity_ide");
+    assert!(
+        section.contains(&standard.display().to_string()),
+        "{section}"
+    );
+    assert!(
+        section.contains("[MUKADE_AGY_IDE_HOME; default]"),
+        "{section}"
+    );
+    assert!(section.contains("status:   recognized"), "{section}");
+    assert!(!section.contains("sessions: 0"), "{section}");
 }
 
 #[test]
@@ -1984,6 +2602,220 @@ fn harnesses_json_names_what_was_found_and_where_each_harness_is_configured() {
     assert_eq!(one["harnesses"], serde_json::json!([claude]));
 }
 
+/// Golden check for `harnesses --json` under a completely fixed environment: verifies every
+/// harness row (`mukade.harnesses/1`) stays identical across the migration to `vago-core`.
+#[test]
+fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-harnesses-golden");
+    let home = scratch.join("home");
+    let isolated = scratch.join("isolated");
+    let path_bin = isolated.join("bin");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&path_bin).unwrap();
+
+    let claude_exe = support::launcher(
+        &scratch.join("env-bin"),
+        "claude",
+        "echo 2.1.340 (Claude Code)",
+        "echo '2.1.340 (Claude Code)'",
+    );
+    let codex_exe = support::launcher(
+        &path_bin,
+        "codex",
+        "echo codex-cli 0.172.0",
+        "echo codex-cli 0.172.0",
+    );
+    let pi_catalog_exe = support::launcher(
+        &home.join(".pi").join("agent").join("bin"),
+        "pi",
+        "echo pi 1.7.0",
+        "echo pi 1.7.0",
+    );
+    let data = scratch.join("probe-data");
+
+    let mut command = Command::new(BIN);
+    command
+        .args(["harnesses", "--json"])
+        .env("PATH", &path_bin)
+        .env("USERPROFILE", &home)
+        .env("HOME", &home)
+        .env("APPDATA", &isolated)
+        .env("LOCALAPPDATA", &isolated)
+        .env("XDG_DATA_HOME", home.join("xdg-data"))
+        .env("XDG_CONFIG_HOME", home.join("xdg-config"))
+        .env("CLAUDE_CONFIG_DIR", home.join("custom-claude"))
+        .env("MUKADE_CLAUDE_EXE", &claude_exe)
+        .env("MUKADE_DATA_DIR", &data);
+    for var in [
+        "CODEX_HOME",
+        "OPENCODE_DB",
+        "PI_CODING_AGENT_DIR",
+        "HERMES_HOME",
+        "DSH_HOME",
+        "MUKADE_AGY_HOME",
+        "MUKADE_AGY_IDE_HOME",
+        "MUKADE_VSCODE_COPILOT_HOME",
+        "MUKADE_CODEX_EXE",
+        "MUKADE_OPENCODE_EXE",
+        "MUKADE_PI_EXE",
+        "MUKADE_HERMES_EXE",
+        "MUKADE_DSH_EXE",
+        "MUKADE_AGY_EXE",
+        "MUKADE_AGY_IDE_EXE",
+        "MUKADE_VSCODE_EXE",
+    ] {
+        command.env_remove(var);
+    }
+    let output = command.output().expect("harnesses --json runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let actual: Value =
+        serde_json::from_slice(&output.stdout).expect("harnesses --json prints one JSON object");
+    let text = |p: PathBuf| p.to_string_lossy().into_owned();
+    let hermes_default = if cfg!(windows) {
+        isolated.join("hermes")
+    } else {
+        home.join(".hermes")
+    };
+    let expected = serde_json::json!({
+        "schema": "mukade.harnesses/1",
+        "harnesses": [
+            {
+                "harness": "claude_code",
+                "name": "Claude Code",
+                "executable": { "path": text(claude_exe), "source": "environment" },
+                "version": "2.1.340",
+                "config": {
+                    "path": text(home.join("custom-claude")),
+                    "source": "environment",
+                    "default": text(home.join(".claude"))
+                },
+                "ask": true,
+                "models": "catalog"
+            },
+            {
+                "harness": "codex",
+                "name": "Codex CLI",
+                "executable": { "path": text(codex_exe), "source": "path" },
+                "version": "0.172.0",
+                "config": {
+                    "path": text(home.join(".codex")),
+                    "source": "default",
+                    "default": text(home.join(".codex"))
+                },
+                "ask": true,
+                "models": "harness"
+            },
+            {
+                "harness": "opencode",
+                "name": "OpenCode",
+                "executable": null,
+                "version": null,
+                "config": {
+                    "path": text(home.join("xdg-config").join("opencode")),
+                    "source": "default",
+                    "default": text(home.join("xdg-config").join("opencode"))
+                },
+                "ask": true,
+                "models": "harness"
+            },
+            {
+                "harness": "pi",
+                "name": "Pi",
+                "executable": { "path": text(pi_catalog_exe), "source": "catalog" },
+                "version": "1.7.0",
+                "config": {
+                    "path": text(home.join(".pi").join("agent")),
+                    "source": "default",
+                    "default": text(home.join(".pi").join("agent"))
+                },
+                "ask": true,
+                "models": "harness"
+            },
+            {
+                "harness": "hermes",
+                "name": "Hermes Agent",
+                "executable": null,
+                "version": null,
+                "config": {
+                    "path": text(hermes_default.clone()),
+                    "source": "default",
+                    "default": text(hermes_default)
+                },
+                "ask": true,
+                "models": null
+            },
+            {
+                "harness": "deepseek_harness",
+                "name": "DeepSeek Harness",
+                "executable": null,
+                "version": null,
+                "config": null,
+                "ask": true,
+                "models": null
+            },
+            {
+                "harness": "antigravity",
+                "name": "Antigravity CLI",
+                "executable": null,
+                "version": null,
+                "config": {
+                    "path": text(home.join(".gemini").join("config")),
+                    "source": "default",
+                    "default": text(home.join(".gemini").join("config"))
+                },
+                "ask": true,
+                "models": null
+            },
+            {
+                "harness": "antigravity_ide",
+                "name": "Antigravity IDE",
+                "executable": null,
+                "version": null,
+                "config": {
+                    "path": text(home.join(".gemini").join("config")),
+                    "source": "default",
+                    "default": text(home.join(".gemini").join("config"))
+                },
+                "ask": false,
+                "models": null
+            },
+            {
+                "harness": "vscode_copilot",
+                "name": "VS Code Copilot",
+                "executable": null,
+                "version": null,
+                "config": null,
+                "ask": false,
+                "models": null
+            }
+        ]
+    });
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn harnesses_json_resolves_mukade_only_vscode_override() {
+    let scratch = support::scratch(HarnessId::VsCodeCopilot, "cli-harnesses-vscode-env");
+    let code_exe = support::launcher(&scratch.join("bin"), "code", "echo 1.99.0", "echo 1.99.0");
+    let data = scratch.join("probe-data");
+    let overrides = [
+        ("MUKADE_VSCODE_EXE", code_exe.to_str().unwrap()),
+        ("MUKADE_DATA_DIR", data.to_str().unwrap()),
+    ];
+    let (ok, stdout, stderr) = harnesses_args(&scratch, &["vscode_copilot", "--json"], &overrides);
+    assert!(ok, "{stderr}");
+    let out: Value = serde_json::from_str(&stdout).expect("one JSON object");
+    let row = &out["harnesses"][0];
+    assert_eq!(row["harness"], "vscode_copilot");
+    assert_eq!(row["executable"]["path"], code_exe.to_str().unwrap());
+    assert_eq!(row["executable"]["source"], "environment");
+    assert_eq!(row["version"], "1.99.0");
+}
+
 /// `--identity` is machine-readable and takes no arguments.
 #[test]
 fn identity_prints_the_name_version_and_target() {
@@ -2042,7 +2874,29 @@ fn options_are_refused_where_they_cannot_apply() {
         ),
         (
             vec!["list", "claude_code", "--dest-id", "x"],
-            "--dest-id, --dest-path, --dest-agent and --metadata-file are supported only",
+            "--dest-id, --dest-agent and --metadata-file are supported only",
+        ),
+        (
+            vec![
+                "document",
+                "opencode",
+                "claude_code",
+                "x",
+                "--dest-path",
+                "out.jsonl",
+            ],
+            "--dest-path is supported only by hop and write",
+        ),
+        (
+            vec![
+                "document",
+                "opencode",
+                "claude_code",
+                "x",
+                "--dest-version",
+                "2.1.4",
+            ],
+            "--dest-version is supported only by hop and write",
         ),
         (
             vec!["write", "pi", document, "--dest-agent", "analyst"],
@@ -2058,11 +2912,11 @@ fn options_are_refused_where_they_cannot_apply() {
         ),
         (
             vec!["write", "pi", document, "--compaction", "bogus"],
-            "--compaction, --keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
+            "--compaction is supported only by dump, hop and document (document: native only)",
         ),
         (
             vec!["write", "pi", document, "--summary-timeout", "5"],
-            "--compaction, --keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
+            "--keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
         ),
         (
             vec!["write", "pi", document, "--dest-id", "not-a-uuid"],
@@ -2108,6 +2962,302 @@ fn options_are_refused_where_they_cannot_apply() {
         assert_eq!(code, Some(1), "{args:?} was not a usage error: {stderr}");
         assert!(stderr.contains(expected), "{args:?}: {stderr}");
     }
+}
+
+/// Each command takes the options of its own row, and any other is refused (exit 1) before
+/// anything is read or written, with the option and the commands that take it: an option a
+/// command ignored would let a caller believe it took effect.
+#[test]
+fn every_command_refuses_an_option_it_does_not_use() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-unused-options");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let id = id.as_str();
+    let home = scratch.join("home");
+    let home = home.to_str().unwrap();
+    let out = scratch.join("out.json");
+    let out = out.to_str().unwrap();
+    let doc = scratch.join("document.json");
+    std::fs::write(&doc, "{}").unwrap();
+    let doc = doc.to_str().unwrap();
+    let writers = "supported only by hop, write and document";
+    let by_dump = "is supported only by dump";
+    let by_hop_write = "is supported only by hop and write";
+    let by_readers = "is supported only by dump, hop and document";
+    let root = "--root is supported only by list, overview, work, handoff, dump, hop, \
+                write and document";
+    let exe = "--claude-exe is supported only by hop, write, document, handoff and \
+               dump, where they start that harness (dump only to summarize)";
+    let from_source = "it starts its source, claude_code, only for --compaction summary \
+                       or --intent";
+    let opencode = "(an OpenCode session is read with the opencode MUKADE_OPENCODE_EXE \
+                    names, else the one on PATH)";
+    let document = ["document", "opencode", "claude_code", id];
+    let cases: Vec<(Vec<&str>, String)> = vec![
+        (
+            vec!["list", "claude_code", "--output", out],
+            format!("--output {by_dump}"),
+        ),
+        (
+            vec!["list", "claude_code", "--manifest", out],
+            format!("--manifest {by_hop_write}"),
+        ),
+        (
+            vec!["list", "claude_code", "--cwd", "work"],
+            format!("--cwd is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--model", "m1"],
+            format!("--model is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--resume-prompt", "go on"],
+            format!("--resume-prompt {by_hop_write}"),
+        ),
+        (
+            vec!["list", "claude_code", "--from-file", doc],
+            format!("--from-file {by_readers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--all-branches"],
+            format!("--all-branches {by_readers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--reasoning", "bogus"],
+            format!("--reasoning is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--dest-shell", "bogus"],
+            format!("--dest-shell is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--dest-version", "1.0"],
+            format!("--dest-version {by_hop_write}"),
+        ),
+        (
+            vec!["list", "claude_code", "--project-id", "global"],
+            format!("--project-id is {writers}"),
+        ),
+        (
+            vec!["list", "claude_code", "--claude-exe", "claude"],
+            exe.to_string(),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--cwd", "work"],
+            format!("--cwd is {writers}"),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--model", "m1"],
+            format!("--model is {writers}"),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--manifest", out],
+            format!("--manifest {by_hop_write}"),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--all-branches"],
+            format!("--all-branches {by_readers}"),
+        ),
+        (
+            vec!["overview", "claude_code", id, "--from-file", doc],
+            format!("--from-file {by_readers}"),
+        ),
+        (
+            vec!["work", "claude_code", id, "--model", "m1"],
+            format!("--model is {writers}"),
+        ),
+        (
+            vec!["handoff", "claude_code", id, "codex", "--cwd", "work"],
+            format!("--cwd is {writers}"),
+        ),
+        (
+            vec!["dump", "claude_code", id, "--manifest", out],
+            format!("--manifest {by_hop_write}"),
+        ),
+        (
+            vec!["dump", "claude_code", id, "--reasoning", "drop"],
+            format!("--reasoning is {writers}"),
+        ),
+        (
+            [document.to_vec(), vec!["--output", out]].concat(),
+            format!("--output {by_dump}"),
+        ),
+        (
+            [document.to_vec(), vec!["--manifest", out]].concat(),
+            format!("--manifest {by_hop_write}"),
+        ),
+        (
+            [document.to_vec(), vec!["--resume-prompt", "go on"]].concat(),
+            format!("--resume-prompt {by_hop_write}"),
+        ),
+        (
+            vec!["write", "pi", doc, "--all-branches"],
+            format!("--all-branches {by_readers}"),
+        ),
+        (
+            vec!["write", "pi", doc, "--from-file", doc],
+            format!("--from-file {by_readers}"),
+        ),
+        (
+            vec!["detect", home, "--root", home],
+            format!("{root}; detect takes no options"),
+        ),
+        (
+            vec!["detect", home, "--cwd", "work"],
+            format!("--cwd is {writers}; detect takes no options"),
+        ),
+        (
+            vec!["scan", home, "--root", home],
+            format!("{root}; scan takes only --depth"),
+        ),
+        // An executable is the binary of a harness the command starts, and of no other.
+        (
+            vec!["dump", "claude_code", id, "--claude-exe", "claude"],
+            format!("--claude-exe is not used here: this dump starts no harness; {from_source}"),
+        ),
+        (
+            vec!["dump", "claude_code", id, "--pi-exe", "pi"],
+            "--pi-exe is not used here: this dump starts no harness".into(),
+        ),
+        (
+            vec!["hop", "claude_code", id, "codex", "--pi-exe", "pi"],
+            "--pi-exe is not used here: this hop starts only codex".into(),
+        ),
+        (
+            vec!["hop", "claude_code", id, "codex", "--claude-exe", "claude"],
+            format!("--claude-exe is not used here: this hop starts only codex; {from_source}"),
+        ),
+        (
+            vec!["hop", "claude_code", id, "codex", "--vscode-exe", "code"],
+            "--vscode-exe is not used here: this hop starts only codex".into(),
+        ),
+        (
+            vec!["hop", "opencode", "x", "pi", "--opencode-exe", "opencode"],
+            opencode.to_string(),
+        ),
+        (
+            vec!["write", "pi", doc, "--codex-exe", "codex"],
+            "--codex-exe is not used here: this write starts only pi".into(),
+        ),
+        (
+            [document.to_vec(), vec!["--claude-exe", "claude"]].concat(),
+            "--claude-exe is not used here: this document starts only opencode".into(),
+        ),
+        (
+            vec![
+                "handoff",
+                "claude_code",
+                id,
+                "codex",
+                "--claude-exe",
+                "claude",
+            ],
+            "--claude-exe is not used here: this handoff starts only codex".into(),
+        ),
+    ];
+    for (args, expected) in cases {
+        let (code, stdout, stderr) = cli_code(&scratch, &args);
+        assert_eq!(code, Some(1), "{args:?}: {stderr}");
+        assert!(stdout.is_empty(), "{args:?}: {stdout}");
+        assert!(
+            stderr.contains(&expected),
+            "{args:?}: expected {expected:?} in {stderr:?}"
+        );
+        assert!(!Path::new(out).exists(), "{args:?} wrote {out}");
+    }
+}
+
+/// `document`'s `--root` names the store of the source it reads, as a hop's does, whatever the
+/// source harness: the destination is always OpenCode, which `document` does not read.
+#[test]
+fn document_root_names_the_store_of_its_source() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-document-root");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let elsewhere = scratch.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let home = scratch.join("home");
+    let args = [
+        "document",
+        "opencode",
+        "claude_code",
+        id.as_str(),
+        "--root",
+        home.to_str().unwrap(),
+        "--cwd",
+        "/work",
+        "--project-id",
+        "p1",
+        "--model-provider",
+        "anthropic",
+        "--model",
+        "claude-x",
+    ];
+    // The environment names an empty store: only --root can lead to the session.
+    let (code, stdout, stderr) = support::cli_in(
+        &scratch,
+        &scratch,
+        &args,
+        &[("CLAUDE_CONFIG_DIR", elsewhere.to_str().unwrap())],
+    );
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let out: Value = serde_json::from_str(stdout.trim().lines().last().unwrap()).unwrap();
+    assert!(
+        out["document"]["messages"]
+            .as_array()
+            .is_some_and(|m| !m.is_empty()),
+        "{out}"
+    );
+}
+
+/// `--dest-protocol` names one of the three protocols, by any name a provider gives it; anything
+/// else is refused before a store is read, since an unknown protocol would drop every reasoning
+/// block as "made by another provider protocol".
+#[test]
+fn dest_protocol_refuses_a_name_it_does_not_know() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-dest-protocol");
+    let id = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let refused =
+        "unknown --dest-protocol anthropc (anthropic-messages, openai-responses, openai-chat)";
+    for args in [
+        vec![
+            "hop",
+            "claude_code",
+            id.as_str(),
+            "pi",
+            "--dest-protocol",
+            "anthropc",
+        ],
+        vec!["write", "pi", "absent.json", "--dest-protocol", "anthropc"],
+    ] {
+        let (code, stdout, stderr) = cli_code(&scratch, &args);
+        assert_eq!(code, Some(1), "{args:?}: {stderr}");
+        assert!(stdout.is_empty(), "{args:?}: {stdout}");
+        assert!(stderr.contains(refused), "{args:?}: {stderr}");
+    }
+    assert!(
+        !scratch.join("home").join("sessions").exists(),
+        "nothing was written"
+    );
+
+    // A provider's own name for a protocol is that protocol: the signed reasoning of the Claude
+    // fixture is kept toward Pi, where without a protocol it is dropped as unknown.
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let unknown = "the destination's provider protocol is not known";
+    let (_, named) = write_document(
+        HarnessId::Pi,
+        &doc,
+        "cli-dest-protocol-alias",
+        &["--dest-version", "1.2.0", "--dest-protocol", "Anthropic"],
+    );
+    let losses = named["manifest"]["losses"].to_string();
+    assert!(!losses.contains(unknown), "{losses}");
+    let (_, unnamed) = write_document(
+        HarnessId::Pi,
+        &doc,
+        "cli-dest-protocol-none",
+        &["--dest-version", "1.2.0"],
+    );
+    let losses = unnamed["manifest"]["losses"].to_string();
+    assert!(losses.contains(unknown), "{losses}");
 }
 
 /// A `dump` that cannot write its output file says why and prints no document to stdout.
@@ -2296,11 +3446,51 @@ fn native_compaction_flags_are_refused_where_they_cannot_work() {
             ],
         ]
         .concat(),
-        "--keep-turns, --summary-model and --summary-timeout go with --compaction summary or --intent",
+        "--keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
     );
     run(
         [document(), vec!["--context-window".into(), "40000".into()]].concat(),
         "--context-window, --max-output-tokens and --text-token-factor go with --compaction native",
+    );
+    // `document` writes OpenCode's own boundary or none: it says so, and who takes the others.
+    for mode in ["none", "portable", "summary"] {
+        run(
+            [document(), vec!["--compaction".into(), mode.into()]].concat(),
+            "document takes --compaction native only: --compaction none, portable and summary are \
+             supported only by dump and hop",
+        );
+    }
+    // The estimate never goes below chars/3: a factor below 1 would change nothing.
+    let native = |factor: &str| -> Vec<String> {
+        [
+            "--compaction",
+            "native",
+            "--context-window",
+            "40000",
+            "--text-token-factor",
+            factor,
+        ]
+        .map(String::from)
+        .to_vec()
+    };
+    run(
+        [document(), native("0.5")].concat(),
+        "--text-token-factor 0.5: a token factor is a number of at least 1",
+    );
+    run(
+        [
+            vec![
+                "hop".to_string(),
+                "opencode".into(),
+                "fixture".into(),
+                "pi".into(),
+                "--from-file".into(),
+                fixture.to_str().unwrap().into(),
+            ],
+            native("0.75"),
+        ]
+        .concat(),
+        "--text-token-factor 0.75: a token factor is a number of at least 1",
     );
     run(
         vec![
@@ -2326,7 +3516,7 @@ fn native_compaction_flags_are_refused_where_they_cannot_work() {
             "--context-window".into(),
             "40000".into(),
         ],
-        "--compaction, --keep-turns, --summary-model and --summary-timeout are supported only by dump and hop",
+        "--compaction is supported only by dump, hop and document (document: native only)",
     );
 }
 
@@ -2454,7 +3644,7 @@ fn list_children_names_each_childs_parent_and_kind() {
     let (ok, stdout, stderr) = cli(&scratch, &["list", "claude_code", "--children"]);
     assert!(ok, "{stderr}");
     let all = list_rows(&stdout);
-    assert_eq!(all.len(), 5, "{stdout}");
+    assert_eq!(all.len(), 6, "{stdout}");
     let row = |id: &str| all.iter().find(|r| r["id"] == id).unwrap().clone();
     assert!(row(parent).get("parent").is_none());
     let fg = row(&format!("{parent}.a1111111111111111"));
@@ -2463,6 +3653,14 @@ fn list_children_names_each_childs_parent_and_kind() {
     assert_eq!(fg["title"], "Read module A");
     let deep = row(&format!("{parent}.a4444444444444444"));
     assert_eq!(deep["parent"], format!("{parent}.a2222222222222222"));
+    // A subagent whose meta.json has no transcript is a row too, unreadable, with the reason.
+    let never = row(&format!("{parent}.a3333333333333333"));
+    assert_eq!(never["parent"], parent);
+    assert_eq!(never["kind"], "spawn");
+    assert_eq!(
+        never["unreadable"],
+        "its transcript is not on disk: only agent-a3333333333333333.meta.json is"
+    );
 }
 
 /// A root that is a fork (a Pi `parentSession`) names its parent and `kind: fork` without the
@@ -2693,9 +3891,223 @@ fn a_clipped_document_is_not_written_to_a_harness() {
     assert!(ok, "{stderr}");
     let file = scratch.join("clipped.json");
     std::fs::write(&file, doc).unwrap();
-    let (code, _, stderr) = cli_code(&scratch, &["write", "pi", file.to_str().unwrap()]);
-    assert_ne!(code, Some(0));
-    assert!(stderr.contains("is a clipped document"), "{stderr}");
+    let path = file.to_str().unwrap();
+    let (code, stdout, stderr) = cli_code(&scratch, &["write", "pi", path]);
+    // A refusal before anything is written: `unsupported:`, exit 2, naming the file.
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with(&format!("unsupported: {path}: this is a clipped document")),
+        "{stderr}"
+    );
+    assert!(stdout.trim().is_empty(), "{stdout}");
+    assert!(
+        !scratch.join("home").join("sessions").exists(),
+        "nothing written"
+    );
+}
+
+/// Each harness, the variable that names its store, and its name in the refusal.
+const STORE_VARIABLES: [(&str, &str, &str); 9] = [
+    ("claude_code", "CLAUDE_CONFIG_DIR", "Claude Code"),
+    ("codex", "CODEX_HOME", "Codex"),
+    ("opencode", "OPENCODE_DB", "OpenCode"),
+    ("pi", "PI_CODING_AGENT_DIR", "Pi"),
+    ("hermes", "HERMES_HOME", "Hermes"),
+    ("deepseek_harness", "DSH_HOME", "DeepSeek Harness"),
+    ("antigravity", "MUKADE_AGY_HOME", "Antigravity CLI"),
+    ("antigravity_ide", "MUKADE_AGY_IDE_HOME", "Antigravity IDE"),
+    (
+        "vscode_copilot",
+        "MUKADE_VSCODE_COPILOT_HOME",
+        "VS Code Copilot",
+    ),
+];
+
+/// [`cli_code`] with the variable `unset` removed from the environment.
+fn cli_without(scratch: &Path, unset: &str, args: &[&str]) -> (Option<i32>, String, String) {
+    let output = support::cli_command(scratch, scratch, args, &[])
+        .env_remove(unset)
+        .output()
+        .expect("the binary must run");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// A store that is not named is one refusal, whatever reads it: `list` says it as `overview`,
+/// `dump` and a hop's source do (`not found:`, exit 2), and only a listing says "to list".
+#[test]
+fn a_store_that_is_not_named_is_refused_alike_by_every_reading_command() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-no-store");
+    for (harness, variable, label) in STORE_VARIABLES {
+        let (code, stdout, stderr) = cli_without(&scratch, variable, &["list", harness]);
+        assert_eq!(code, Some(2), "list {harness}: {stderr}");
+        assert_eq!(
+            stderr.trim(),
+            format!("not found: {variable} is not set: no {label} store to list"),
+            "list {harness}"
+        );
+        assert!(stdout.is_empty(), "list {harness}: {stdout}");
+
+        let read = format!("not found: {variable} is not set: no {label} store to read");
+        let (code, _, stderr) = cli_without(&scratch, variable, &["overview", harness, "abc"]);
+        assert_eq!(code, Some(2), "overview {harness}: {stderr}");
+        assert_eq!(stderr.trim(), read, "overview {harness}");
+        // With OPENCODE_DB unset, a session is read in the store OpenCode's configuration names.
+        if harness == "opencode" {
+            continue;
+        }
+        for args in [
+            vec!["dump", harness, "abc"],
+            vec!["dump", harness, "abc", "--clip", "1024"],
+            vec!["dump", harness, "abc", "--stream"],
+            vec!["hop", harness, "abc", "pi", "--dest-version", "1.2.0"],
+        ] {
+            let (code, _, stderr) = cli_without(&scratch, variable, &args);
+            assert_eq!(code, Some(2), "{args:?}: {stderr}");
+            assert_eq!(stderr.trim(), read, "{args:?}");
+        }
+    }
+}
+
+/// A store that does not exist holds no session: `list` lists nothing and succeeds, whatever the
+/// harness, the database ones (OpenCode, Hermes) as the folder ones, and makes nothing there.
+#[test]
+fn list_of_a_store_that_does_not_exist_lists_nothing_for_every_harness() {
+    let scratch = support::scratch(HarnessId::Hermes, "cli-list-missing-store");
+    let missing = scratch.join("home").join("missing");
+    for (harness, variable, _) in STORE_VARIABLES {
+        // OpenCode's variable names its database file; the others name a folder.
+        let store = if harness == "opencode" {
+            missing.join("opencode.db")
+        } else {
+            missing.clone()
+        };
+        for args in [vec!["list", harness], vec!["list", harness, "--children"]] {
+            let (code, stdout, stderr) = support::cli_in(
+                &scratch,
+                &scratch,
+                &args,
+                &[(variable, store.to_str().unwrap())],
+            );
+            assert_eq!(code, Some(0), "{args:?}: {stderr}");
+            assert!(stdout.is_empty(), "{args:?}: {stdout}");
+        }
+        let (code, stdout, stderr) = support::cli_code(
+            &scratch,
+            &["list", harness, "--root", store.to_str().unwrap()],
+        );
+        assert_eq!(code, Some(0), "list {harness} --root: {stderr}");
+        assert!(stdout.is_empty(), "list {harness} --root: {stdout}");
+        assert!(
+            !missing.exists(),
+            "list {harness} made {}",
+            missing.display()
+        );
+    }
+}
+
+/// A destination whose store is not named is refused before anything is written, as a source's
+/// is: `not found:`, exit 2, for every destination that needs its variable.
+#[test]
+fn a_destination_whose_store_is_not_named_is_refused_with_nothing_written() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::Pi, "cli-no-dest-store");
+    let file = scratch.join("document.json");
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+    let path = file.to_str().unwrap();
+    let cwd = scratch.to_str().unwrap();
+    for (dest, variable, what) in [
+        (
+            "claude_code",
+            "CLAUDE_CONFIG_DIR",
+            "the Claude Code session",
+        ),
+        ("codex", "CODEX_HOME", "the Codex rollout"),
+        ("pi", "PI_CODING_AGENT_DIR", "the Pi session"),
+        ("hermes", "HERMES_HOME", "the Hermes session"),
+        (
+            "deepseek_harness",
+            "DSH_HOME",
+            "the DeepSeek Harness session",
+        ),
+        (
+            "antigravity",
+            "MUKADE_AGY_HOME",
+            "the Antigravity conversation",
+        ),
+    ] {
+        let (code, stdout, stderr) = cli_without(
+            &scratch,
+            variable,
+            &["write", dest, path, "--cwd", cwd, "--dest-version", "1.0.0"],
+        );
+        assert_eq!(code, Some(2), "{dest}: {stderr}");
+        assert_eq!(
+            stderr.trim(),
+            format!("not found: {variable} is not set: nowhere to write {what}"),
+            "{dest}"
+        );
+        assert!(stdout.trim().is_empty(), "{dest}: {stdout}");
+    }
+    assert_eq!(
+        support::files_under(&scratch.join("home")),
+        Vec::<PathBuf>::new(),
+        "nothing written"
+    );
+}
+
+/// An OpenCode or Hermes destination whose executable cannot be started at all wrote nothing: the
+/// write failed (exit 4) and names the executable; its outcome is not unknown (exit 5).
+#[test]
+fn an_import_whose_executable_cannot_be_started_failed_with_nothing_written() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::OpenCode, "cli-import-not-started");
+    let file = scratch.join("document.json");
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+    let missing = scratch.join("bin").join(if cfg!(windows) {
+        "missing.exe"
+    } else {
+        "missing"
+    });
+    let exe = missing.to_str().unwrap();
+    let path = file.to_str().unwrap();
+    for (dest, flags, name) in [
+        (
+            "opencode",
+            vec![
+                "--opencode-exe",
+                exe,
+                "--dest-version",
+                "2.1.4",
+                "--project-id",
+                "global",
+                "--model-provider",
+                "h27",
+                "--model",
+                "m1",
+            ],
+            "OpenCode",
+        ),
+        ("hermes", vec!["--hermes-exe", exe], "Hermes"),
+    ] {
+        let mut args = vec!["write", dest, path];
+        args.extend(flags);
+        let (code, stdout, stderr) = cli_code(&scratch, &args);
+        assert_eq!(code, Some(4), "{dest}: {stderr}");
+        assert!(
+            stderr.starts_with(&format!(
+                "write failed: the {name} executable {exe} could not be started: "
+            )),
+            "{dest}: {stderr}"
+        );
+        assert!(!stderr.contains("outcome unknown"), "{dest}: {stderr}");
+        assert!(stdout.trim().is_empty(), "{dest}: {stdout}");
+    }
+    assert!(!scratch.join("home").join("opencode.db").exists());
+    assert!(!scratch.join("home").join("hermes").exists());
 }
 
 #[test]

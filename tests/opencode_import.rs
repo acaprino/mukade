@@ -55,6 +55,47 @@ fn recording_engine(dir: &Path, capture: &Path) -> PathBuf {
 }
 
 #[test]
+fn a_reserved_import_requires_a_persistent_selected_database() {
+    let scratch = support::scratch(mukade::model::HarnessId::OpenCode, "import-no-db");
+    let observed = scratch.join("observed.txt");
+    let engine = recording_engine(&scratch.join("bin"), &observed);
+    let fixture = fixture();
+    let mut args = import_args(
+        fixture.to_str().unwrap(),
+        scratch.to_str().unwrap(),
+        engine.to_str().unwrap(),
+    );
+    args.extend(["--dest-id", "ses_reserved"]);
+    for db in ["", ":memory:"] {
+        let (code, stdout, stderr) =
+            support::cli_in(&scratch, &scratch, &args, &[("OPENCODE_DB", db)]);
+        assert_eq!(code, Some(2), "{stdout}{stderr}");
+        assert!(
+            stderr.contains("requires a persistent destination database"),
+            "{stderr}"
+        );
+        assert!(!observed.exists());
+    }
+    let (code, stdout, stderr) = support::cli_in(
+        &scratch,
+        &scratch,
+        &[
+            "write",
+            "opencode",
+            "missing.json",
+            "--dest-id",
+            "ses_reserved",
+        ],
+        &[("OPENCODE_DB", "")],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("requires a persistent destination database"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn hop_to_the_same_harness_writes_to_the_destination_store_not_the_source() {
     let scratch = support::scratch(mukade::model::HarnessId::OpenCode, "import-same-harness");
     let source = scratch.join("source.db");
@@ -408,19 +449,24 @@ fn import_uses_the_reserved_session_id_and_provenance() {
     assert_eq!(receipt["id"], reserved);
 }
 
+/// An import whose process fails may still have committed: the outcome is unknown (exit 5), with
+/// the reserved id to look for. Once the database holds that id, the same hop is refused before
+/// the import starts (exit 2): a second import would answer for the session already there.
 #[test]
-fn a_failed_import_with_the_reserved_id_present_reports_an_unknown_outcome() {
+fn a_failed_import_with_a_reserved_id_reports_an_unknown_outcome() {
     let scratch = support::scratch(mukade::model::HarnessId::OpenCode, "import-unknown-outcome");
     let database = scratch.join("destination.db");
     let reserved = "ses_0123456789abcdef0123456789abcdef";
-    {
-        let db = rusqlite::Connection::open(&database).unwrap();
-        db.execute_batch("CREATE TABLE session_v2 (id TEXT PRIMARY KEY);")
-            .unwrap();
-        db.execute("INSERT INTO session_v2 VALUES (?)", [reserved])
-            .unwrap();
-    }
-    let engine = support::launcher(&scratch.join("bin"), "engine", "exit /b 1", "exit 1");
+    let db = rusqlite::Connection::open(&database).unwrap();
+    db.execute_batch("CREATE TABLE session_v2 (id TEXT PRIMARY KEY);")
+        .unwrap();
+    let ran = scratch.join("engine-ran");
+    let engine = support::launcher(
+        &scratch.join("bin"),
+        "engine",
+        &format!("echo ran>\"{}\"\r\nexit /b 1", ran.display()),
+        &format!(": > '{}'\nexit 1", ran.display()),
+    );
     let fixture = fixture();
     let mut args = import_args(
         fixture.to_str().unwrap(),
@@ -428,18 +474,34 @@ fn a_failed_import_with_the_reserved_id_present_reports_an_unknown_outcome() {
         engine.to_str().unwrap(),
     );
     args.extend(["--dest-id", reserved]);
-    let (code, _, stderr) = support::cli_in(
-        &scratch,
-        &scratch,
-        &args,
-        &[
-            ("OPENCODE_DB", database.to_str().unwrap()),
-            ("MUKADE_DATA_DIR", scratch.join("data").to_str().unwrap()),
-        ],
-    );
+    let hop = || {
+        support::cli_in(
+            &scratch,
+            &scratch,
+            &args,
+            &[
+                ("OPENCODE_DB", database.to_str().unwrap()),
+                ("MUKADE_DATA_DIR", scratch.join("data").to_str().unwrap()),
+            ],
+        )
+    };
+
+    let (code, _, stderr) = hop();
     assert_eq!(code, Some(5), "{stderr}");
     assert!(stderr.contains("outcome unknown"), "{stderr}");
     assert!(stderr.contains(reserved), "{stderr}");
+    assert!(ran.exists(), "the import was started");
+
+    std::fs::remove_file(&ran).unwrap();
+    db.execute("INSERT INTO session_v2 VALUES (?)", [reserved])
+        .unwrap();
+    let (code, stdout, stderr) = hop();
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(
+        stderr.contains(&format!("OpenCode already has a session {reserved} (")),
+        "{stderr}"
+    );
+    assert!(!ran.exists(), "no import was started");
 }
 
 #[test]

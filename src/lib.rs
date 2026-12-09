@@ -10,6 +10,7 @@
 //! reader and writer here was built against that bench's fixtures, which the tests under
 //! `fixtures/` carry.
 
+pub mod ask;
 pub mod bus;
 pub mod cache;
 pub mod catalog;
@@ -26,7 +27,9 @@ pub mod hop;
 pub mod intent;
 pub mod manifest;
 pub mod model;
+pub mod models;
 pub mod native_compaction;
+pub mod output;
 pub mod policy;
 pub mod portable;
 pub mod process;
@@ -36,6 +39,7 @@ pub mod registry;
 pub mod roots;
 #[cfg(test)]
 mod scratch;
+pub mod serve;
 pub mod sha256;
 pub mod strict;
 pub mod summary;
@@ -49,4 +53,5 @@ pub use hop::{HopError, HopRequest, Receipt, export, hop, hop_into, import, impo
 pub use manifest::Manifest;
 pub use model::{Entry, HarnessId, Kind, Meta, Session};
 pub use reader::Reader;
+pub use vago_core as vago;
 pub use writer::{WriteOpts, Writer, Written};

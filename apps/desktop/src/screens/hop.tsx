@@ -25,6 +25,7 @@ type Phase =
   | { kind: 'form' }
   | { kind: 'running'; label: string }
   | { kind: 'done'; receipt: Receipt; what: WriteOperation['kind']; subtitle: string }
+  | { kind: 'unknown'; operation: Extract<Terminal, { status: 'unknown' }> }
   | { kind: 'failed'; reason: string; what: WriteOperation['kind'] };
 
 /**
@@ -282,6 +283,10 @@ export function WriteDialog({ c, kind, hop, importing }: {
     try {
       const result: Terminal = await watch.observe(start);
       if (result.status === 'failed') throw result.error;
+      if (result.status === 'unknown') {
+        setPhase({ kind: 'unknown', operation: result });
+        return;
+      }
       const receipt = result.receipt;
       c.report(receipt.warning ? `${result.kind} written, with a warning: ${receipt.warning}` : `${result.kind} done → ${receipt.dest_label} · ${receipt.dest_id}`, Boolean(receipt.warning));
       setPhase({ kind: 'done', receipt, what: result.kind, subtitle: `${source ?? (result.kind === 'import' ? 'document' : 'session')} → ${receipt.dest_label}` });
@@ -291,6 +296,15 @@ export function WriteDialog({ c, kind, hop, importing }: {
       setPhase({ kind: 'failed', reason, what });
     } finally {
       c.setJob(null);
+    }
+  }
+
+  async function confirmDestinationChecked(id: number): Promise<void> {
+    try {
+      await api.acknowledgeWrite(id, true);
+      c.close();
+    } catch (error) {
+      c.report(errorText(error), true);
     }
   }
 
@@ -320,7 +334,9 @@ export function WriteDialog({ c, kind, hop, importing }: {
   const running = phase.kind === 'running';
   const close = () => { if (!running) c.close(); };
   const what = recovered ?? kind;
-  const title = phase.kind === 'done' ? (phase.receipt.warning ? 'Written, with a warning' : 'Done') : what === 'import' ? 'Import' : 'Hop';
+  const title = phase.kind === 'done' ? (phase.receipt.warning ? 'Written, with a warning' : 'Done')
+    : phase.kind === 'unknown' ? 'Write outcome unknown'
+      : what === 'import' ? 'Import' : 'Hop';
   const description = phase.kind === 'done' ? phase.subtitle
     : what === 'import' ? 'a dump document into an installation'
       : options ? `${options.source_label} · ${options.title} · ${hop?.id.slice(0, 8)}` : undefined;
@@ -342,6 +358,24 @@ export function WriteDialog({ c, kind, hop, importing }: {
         <Button variant="outline" onClick={() => { c.close(); void c.revealSession(receipt.dest_key, receipt.dest_id, true); }}>Show in sessions</Button>
         {receipt.refusal ? null : <Button variant="outline" onClick={() => { c.close(); void c.resume(receipt.dest_key, receipt.dest_id); }}>Resume in terminal</Button>}
         <Button variant="default" autoFocus onClick={() => c.close()}>Close</Button>
+      </>
+    );
+  } else if (phase.kind === 'unknown') {
+    const operation = phase.operation;
+    const destination = c.state.installations.find((item) => item.key === operation.destination);
+    body = (
+      <Note tone="warning" title={`Check ${destination?.label ?? operation.destination ?? 'the destination'}`}>
+        <Column gap="sm">
+          <Text>The session may already exist. Look for it in Sessions before starting another write.</Text>
+          <Text variant="muted">{operation.error.message}</Text>
+        </Column>
+      </Note>
+    );
+    footer = (
+      <>
+        <Spacer />
+        <Button variant="outline" autoFocus onClick={close}>Check later</Button>
+        <Button variant="default" onAction={() => confirmDestinationChecked(operation.id)}>I checked the destination</Button>
       </>
     );
   } else if (phase.kind === 'failed') {

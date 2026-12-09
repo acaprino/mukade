@@ -253,7 +253,9 @@ fn a_child_write_failure_is_exit_5_with_the_parents_receipt() {
     );
 }
 
-/// `write` imports the session of a document that holds subagent sessions, and says it left them.
+/// `write` imports the session of a document that holds subagent sessions, and says it left them:
+/// every one `write --children` would write, the child of a child included (three children of the
+/// session and one below them).
 #[test]
 fn write_says_it_leaves_a_documents_children() {
     let scratch = staged("cc-write-note");
@@ -286,7 +288,10 @@ fn write_says_it_leaves_a_documents_children() {
 
     assert_eq!(code, Some(0), "{stderr}");
     assert!(
-        stderr.contains("subagent session(s)") && stderr.contains("write --children"),
+        stderr.contains(
+            "the document holds 4 subagent session(s); write imports the session alone \
+             (write --children writes them)"
+        ),
         "{stderr}"
     );
     assert!(json(&stdout)["manifest"].get("children").is_none());

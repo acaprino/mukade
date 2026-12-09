@@ -1,12 +1,16 @@
 # Harness catalog
 
-`catalog/harnesses.json` (schema `mukade.harness-catalog/1`, read by `src/catalog.rs`) is the one
-place that states, per harness: binary name, override and installer locations; the store's variable,
-default and layout; the configuration folder; the lineage it records; the resume commands mukade returns.
+`src/catalog.rs` combines two embedded JSON halves: `vago-core`'s program catalog (re-exported as
+`mukade::vago::catalog`) supplies `display`, `binary.name`, `binary.locations`,
+`binary.beside_store`, `config` and path token expansion for the seven harnesses Vago manages;
+`catalog/harnesses.json` (schema `mukade.harness-catalog/1`) supplies Mukade's store variable,
+default and layout, override flag/env, recorded lineage and resume commands, plus the complete
+entries of the two read-only IDE harnesses Vago does not manage (`antigravity_ide`,
+`vscode_copilot`).
 
 Find a harness: [Finding existing installations](#finding-existing-installations). Edit when an
-installer or store moves: [Changing it](#changing-it). It is embedded with `include_str!`, so a
-copied `mukade.exe` needs no file beside it.
+installer or store moves: [Changing it](#changing-it). Both halves are embedded with `include_str!`,
+so a copied `mukade.exe` needs no file beside it.
 
 ## What an entry holds
 
@@ -31,7 +35,7 @@ Top level: `schema`, `description`, `expansions` (the tokens below, for readers;
 | `lineage.recorded` / `fields` / `note` | what the format records about forks, and what not |
 | `resume` | native resume argv; `{exe}`, `{id}`, `{file}` filled in (`{file}` is the session file, or the id when none) |
 | `interactive_resume` | argv that opens the session in the harness's terminal UI (the desktop app's resume); when empty, `resume` is used |
-| `interactive_start` | argv that starts a new interactive session with a first prompt, with `{exe}` and `{prompt}` filled in (`src/catalog.rs` `interactive_start()`). Only Claude Code and Codex CLI have one, `["{exe}", "{prompt}"]`, from their own help text (`claude [prompt]` 2.1.330, `codex [PROMPT]` 0.167). Empty, or absent: the form has not been seen to work, and the harness is not offered as a handoff destination |
+| `interactive_start` | argv that starts a new interactive session with a first prompt, with `{exe}` and `{prompt}` filled in (`src/catalog.rs` `interactive_start()`). Claude Code and Codex CLI have `["{exe}", "{prompt}"]`, from their own help text (`claude [prompt]` 2.1.330, `codex [PROMPT]` 0.167); Antigravity CLI has `["{exe}", "-i", "{prompt}"]` ([record](../verification/2026-11-29-agy-chat-live.md#the-handoff-command)). Empty, or absent: the form has not been seen to work, and the harness is not offered as a handoff destination |
 
 ## Platform locations
 
@@ -66,7 +70,7 @@ Native-install locations catalogued, in the order tried:
 - Package-manager installs (npm, Homebrew, apt, dnf, apk, WinGet) and manual archives are found
   through `PATH` and the package manager, not guessed.
 
-These are fallbacks after `PATH`; order: [usage §7](../usage.md#7-stores-and-executables).
+These are fallbacks after `PATH`; order: [usage §7](../usage/configuration.md#stores-and-executables).
 
 ## The seven entries
 
@@ -99,7 +103,7 @@ that file's header.
 
 **Default stores** are what the **harness** itself uses. Only `mukade harnesses` and the desktop app
 fall back to them when the store variable is unset or empty; other commands use the explicit roots of
-[usage §7](../usage.md#7-stores-and-executables).
+[usage §7](../usage/configuration.md#stores-and-executables).
 
 - A nonstandard-channel OpenCode build may use `opencode-<channel>.db`: select it with `OPENCODE_DB`
   (default `opencode.db`).
@@ -108,7 +112,7 @@ fall back to them when the store variable is unset or empty; other commands use 
 
 ## Finding existing installations
 
-1. **Run `mukade harnesses`** (lines and `status:` states: [usage](../usage.md#mukade-harnesses)):
+1. **Run `mukade harnesses`** (lines and `status:` states: [usage](../usage/finding-sessions.md#mukade-harnesses)):
    one resolved executable per harness, its version and store, read-only; no full-disk scan.
    - `binary` names its source: the flag, `MUKADE_*_EXE`, `PATH`, `catalog location`, or
      `not on PATH, no catalog location`.
@@ -117,7 +121,7 @@ fall back to them when the store variable is unset or empty; other commands use 
    - `forks` is a count of the sessions that name a session they were forked from (a subagent is not a fork), `unknown` when the store cannot be read; `lineage` is
      `recorded: <fields>` or `not recorded (<note>)`.
 2. **List every command on `PATH`** and run each `--version`: one-liners in
-   [usage](../usage.md#mukade-harnesses); in bash `type -a claude` lists every match.
+   [usage](../usage/finding-sessions.md#mukade-harnesses); in bash `type -a claude` lists every match.
 3. **Ask the package manager:**
 
    ```bash
@@ -129,7 +133,7 @@ fall back to them when the store variable is unset or empty; other commands use 
    - Windows npm launchers: `%APPDATA%\npm\<name>.cmd` (`dsh.cmd`). Hermes's own launcher: `%LOCALAPPDATA%\hermes\bin\hermes.exe`. OpenCode's active database:
      `opencode debug paths db`. WSL installations live in the WSL environment, not the Windows one.
 4. **Point mukade at a custom installation** with the flags and variables of
-   [usage §7](../usage.md#7-stores-and-executables); `mukade detect <path>` reports which store
+   [usage §7](../usage/configuration.md#stores-and-executables); `mukade detect <path>` reports which store
    layout a directory or OpenCode database holds, with evidence.
 
 ## How it is used
@@ -168,5 +172,6 @@ OpenCode's counts: one read-only query; Pi's forks: the session headers.
    - the exact `resume` argv of Claude Code, OpenCode and Pi, and Hermes's store default per
      platform (`src/catalog.rs`); `interactive_resume` of all six (`src/catalog.rs`
      `every_harness_has_the_exact_interactive_resume_argv`).
-   - `interactive_start` is `["{exe}", "{prompt}"]` for Claude Code and Codex CLI and empty for the rest
-     (`src/catalog.rs` `claude_code_and_codex_start_with_a_prompt_and_no_other_harness_does`).
+   - `interactive_start` is `["{exe}", "{prompt}"]` for Claude Code and Codex CLI, `["{exe}", "-i", "{prompt}"]`
+     for Antigravity CLI and empty for the rest
+     (`src/catalog.rs` `claude_code_codex_and_antigravity_start_with_a_prompt_and_no_other_harness_does`).

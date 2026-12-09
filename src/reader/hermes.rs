@@ -948,9 +948,14 @@ fn first_prompt(db: &Connection, id: &str) -> Option<String> {
 
 /// What a listing shows. `roots_only` leaves out subagent sessions, the old halves of a rotated
 /// compaction and the sessions of a source Hermes's own pickers hide, which a picker never shows;
-/// a branch is a session of its own and stays.
+/// a branch is a session of its own and stays. A store with no `state.db` (a home Hermes has not
+/// run in, or one that does not exist) holds no session: nothing is listed, as for a file
+/// harness's store folder that does not exist.
 fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     let db = state_db(roots, "list")?;
+    if does_not_exist(&db) {
+        return Ok(Vec::new());
+    }
     let all = with_retry(|| listed(&db))?;
     Ok(all
         .into_iter()
@@ -973,6 +978,12 @@ pub fn store_counts(db: &Path) -> Result<(usize, usize)> {
         .filter(|item| matches!(item.lineage, Lineage::Fork(_) | Lineage::Spawn(_)))
         .count();
     Ok((all.len(), children))
+}
+
+/// Whether `path` is surely not there: an error asking (a folder that cannot be read) is not
+/// taken for absence, so it is still reported by the open that follows.
+fn does_not_exist(path: &Path) -> bool {
+    matches!(path.try_exists(), Ok(false))
 }
 
 /// `state.db` in the store `roots` names, or the refusal that no store is set.

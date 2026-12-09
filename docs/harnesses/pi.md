@@ -10,9 +10,10 @@ mukade reads and writes its sessions: list, dump, hop in and out, resume, a summ
 | **Read** (`list`, `dump`) | ✅ every session file under `<PI_CODING_AGENT_DIR>/sessions`; the branch Pi resumes is carried, other branches are kept but not carried |
 | **Write** | ✅ a new session file: a header, then `message` rows |
 | **Hop as source** | ✅ `mukade hop pi <id> <dst> …`; `--all-branches` carries the other branches of the `parentId` tree as branches |
-| **Hop as destination** | ⚠️ works; a shell call stays a call only in the dialect Pi runs (`shellPath`, else POSIX), and without `--dest-protocol` every reasoning block is dropped |
+| **Hop as destination** | ⚠️ works; a shell call stays a call only in the dialect Pi runs (`shellPath`, else POSIX), or a PowerShell call in Pi's `powershell` tool where `defaultTools` turns it on; without `--dest-protocol` every reasoning block is dropped |
 | **Resume** | ✅ `pi -p --session <file>`, run from the session's working directory with `PI_CODING_AGENT_DIR` set |
 | **Summary by its own model** | ✅ `--compaction summary`: Pi forks the session into a scratch folder; the source file stays byte-identical [34] |
+| **Ask, models** | ✅ `mukade ask pi`: `pi -p --mode json`, the prompt on stdin; `--provider` (with `--model`), `--model`, `--thinking`, `--no-tools`, `--session` (an id or a file, always given to Pi as the session's absolute file: by id from another folder, Pi asks on stdin whether to fork it), `--no-session`; an ephemeral continuation forks the session's file into the run's own folder (`--fork <file> --session-dir`). `mukade models pi`: `pi --list-models` (`--offline`). Live-checked on 1.7.0 ([record](../verification/ask-and-models-live.md)) |
 | **Native compaction** | ✅ `--compaction native` appends Pi's own `compaction` entry; live Pi 1.4.0 resumed one and answered from the summary (2026-11-04) [53]. `Compaction::DestinationNative` ❌ |
 | **Subagents** | ⚠️ none of Pi's own; `hop --children` writes a source's subagents as session files of their own, unlinked: `parentSession` means fork |
 | **Notable gaps** | ⚠️ sessions moved with `--session-dir`, `PI_CODING_AGENT_SESSION_DIR` or `sessionDir` are not found; written `usage` counters are zero; no system message is written |
@@ -44,7 +45,7 @@ pi -p --session '<the receipt location>' 'where were we?'
 pi --session '<the receipt location>'                    # the same, interactive
 ```
 
-`--dest-protocol` takes `anthropic-messages`, `openai-responses` or `openai-chat` [32]; `--root <dir>` and more examples: [usage](../usage.md).
+`--dest-protocol` takes `anthropic-messages`, `openai-responses` or `openai-chat` [32]; `--root <dir>` and more examples: [usage](../usage/README.md).
 
 ## Install and locate
 
@@ -82,7 +83,7 @@ pi --session '<the receipt location>'                    # the same, interactive
 
 | | |
 |---|---|
-| Store, executable | `PI_CODING_AGENT_DIR` or `--root` / `--dest-root`, required by every command; `--pi-exe` → `MUKADE_PI_EXE` → `pi` on `PATH` (with `PATHEXT`) → managed launcher → npm's launcher on Windows → bare `pi` (`src/exe.rs` `resolve()`, [usage §7](../usage.md#7-stores-and-executables)). Only `mukade harnesses` falls back to `~/.pi/agent`, read-only (`src/cli.rs` `inventory_roots()`) |
+| Store, executable | `PI_CODING_AGENT_DIR` or `--root` / `--dest-root`, required by every command; `--pi-exe` → `MUKADE_PI_EXE` → `pi` on `PATH` (with `PATHEXT`) → managed launcher → npm's launcher on Windows → bare `pi` (`src/exe.rs` `resolve()`, [usage §7](../usage/configuration.md#stores-and-executables)). Only `mukade harnesses` falls back to `~/.pi/agent`, read-only (`src/cli.rs` `inventory_roots()`) |
 | Beside a portable store | `bin/pi.cmd` or `pi.cmd` (Windows), `bin/pi` or `pi` (macOS, Linux): what `scan` reports and `--dest-root` uses |
 | Store detection (`detect`, `scan`, `--root`) | `sessions/--*--/*.jsonl`, and a `models.json` holding a `providers` object (`src/detect/pi.rs` `PiLayout`) |
 | Inventory | `mukade harnesses`: the one executable it resolves (not every copy on disk), its version, the session count and the fork count (headers that name a `parentSession`) |
@@ -309,7 +310,7 @@ Sources: [29], tool names [33]. The record-by-record mapping is the last column 
 **How records become entries**
 
 - **`context_edit`** on the resumed path is applied as Pi's context builder does: the latest edit of a target wins; the target keeps its role and takes the replacement's content, or is left out (`Meta(Internal)`) when the replacement is `null`. Its record stays verbatim in `raw`.
-- **Interrupted turn.** A turn holding an `Aborted` step travels by default; `--interrupted drop` ([usage](../usage.md#a-session-with-interrupted-turns)) leaves its steps and results out, its prompt stays. A killed turn leaves only the user entry [26].
+- **Interrupted turn.** A turn holding an `Aborted` step travels by default; `--interrupted drop` ([usage](../usage/what-travels.md#a-session-with-interrupted-turns)) leaves its steps and results out, its prompt stays. A killed turn leaves only the user entry [26].
 - **Thinking.** The signature is kept, with the protocol taken from `api`. A `redacted: true` block (Anthropic's `redacted_thinking`, as Pi keeps it) is read as an encrypted payload with no text.
 - **Bash timeout.** Seconds to canonical milliseconds (×1000, rounded); the raw record keeps the original.
 - **Tool names.** `CanonicalTool::from_pi` (`src/model/tool.rs`) maps `read`, `write`, `edit`, `bash`, `grep`, `find` (→ `Glob`), `ls`, `subagent` (→ `Agent`); any other name, `powershell` included, stays as it is.
@@ -320,9 +321,9 @@ Sources: [30], tool translation [28] ([tool-conversion-tables](../tool-conversio
 
 **What you may lose**
 
-- **Shell calls take the shell Pi runs.** A call is written as `bash` only when its dialect is the one `--dest-shell` names, else the one Pi runs (`src/harnesses/pi.rs` `default_shell()`): the `shellPath` of `<cwd>/.pi/settings.json`, else of `<PI_CODING_AGENT_DIR>/settings.json` (the project's wins, as Pi merges them), read by its name, so `pwsh` is PowerShell and a shell of no known dialect is none; unset, POSIX. Otherwise it travels as text, as does one with a working directory or background execution. The timeout goes back to seconds, rounded up (`src/harnesses/pi.rs` `translate()`).
+- **Shell calls take the shell Pi runs.** A call is written as `bash` only when its dialect is the one `--dest-shell` names, else the one Pi runs (`src/harnesses/pi.rs` `default_shell()`): the `shellPath` of `<cwd>/.pi/settings.json`, else of `<PI_CODING_AGENT_DIR>/settings.json` (the project's wins, as Pi merges them), read by its name, so `pwsh` is PowerShell and a shell of no known dialect is none; unset, POSIX. A PowerShell call toward a Pi whose shell is not PowerShell goes to Pi's own `powershell` tool where the settings' `defaultTools` turn it on (`powershell` or `+powershell` on, `-powershell` off, the last entry winning; the project's `.pi/settings.json` over the agent directory's; `src/harnesses/pi.rs` `powershell_tool()`). Otherwise it travels as text, as does one with a working directory or background execution. The timeout goes back to seconds, rounded up (`src/harnesses/pi.rs` `translate()`).
 - **Reasoning needs `--dest-protocol`.** Pi speaks whatever its provider speaks, so by default every reasoning block toward Pi is dropped [32]. With it, thinking is written with its `thinkingSignature` only when the reasoning policy carries it natively; an Anthropic encrypted payload becomes `{"type":"thinking","thinking":"[Reasoning redacted]","thinkingSignature":<data>,"redacted":true}` (`src/policy.rs` `payload_fits()`).
-- **Offered tools.** Pi's offered set is `read`, `bash`, `edit`, `write` (`src/tools.rs` `offered()`): `grep`, `find` and `ls` calls travel as text unless `--tool-map <path>` binds them. An edit with `replace_all` travels as text; several edits become one `edit` with `edits[]`.
+- **Offered tools.** Pi's offered set is `read`, `bash`, `edit`, `write`, plus `powershell` where `defaultTools` turns it on (`src/harnesses/pi.rs` `offered_in()`): `grep`, `find` and `ls` calls travel as text unless `--tool-map <path>` binds them. An edit with `replace_all` travels as text; several edits become one `edit` with `edits[]`.
 
 **The file**
 
@@ -333,13 +334,13 @@ Sources: [30], tool translation [28] ([tool-conversion-tables](../tool-conversio
 
 **Compaction and resume**
 
-- **Compaction** ([usage §5](../usage.md#5-choose-what-travels)). `--compaction portable` (`Portable`) writes the summary as a user message. `--compaction native` (needs `--context-window <n>`) keeps every generated entry and appends Pi's own `compaction` entry with `firstKeptEntryId` and `tokensBefore`; live Pi 1.4.0 resumed such a session and answered from the summary (2026-11-04) [53]. `Compaction::DestinationNative` is refused with `Unsupported` (`src/hop.rs` `select()`): Pi's own compaction is the caller's to run, as `pi --mode rpc --session <id>` with stdin `{"id":"c1","type":"compact"}` [26].
+- **Compaction** ([usage §5](../usage/what-travels.md)). `--compaction portable` (`Portable`) writes the summary as a user message. `--compaction native` (needs `--context-window <n>`) keeps every generated entry and appends Pi's own `compaction` entry with `firstKeptEntryId` and `tokensBefore`; live Pi 1.4.0 resumed such a session and answered from the summary (2026-11-04) [53]. `Compaction::DestinationNative` is refused with `Unsupported` (`src/hop.rs` `select()`): Pi's own compaction is the caller's to run, as `pi --mode rpc --session <id>` with stdin `{"id":"c1","type":"compact"}` [26].
 - **Resume.** The receipt's command is `[<--pi-exe or "pi">, "-p", "--session", "<file path>"]`: the file path, because `--session <id>` searches the current project first. Run it from the session's working directory with `PI_CODING_AGENT_DIR` set [26][30][32]. Interactive: `pi --session <file>` (`interactive_resume` in `catalog/harnesses.json`).
 - **Isolated runs.** The bench runs Pi with `--offline --no-skills` and no provider API-key variables; Pi reads `~\.agents\skills` whatever `PI_CODING_AGENT_DIR` says [26].
 
 ## How mukade summarizes it
 
-Source: [34] ([usage §5](../usage.md#5-choose-what-travels)).
+Source: [34] ([usage §5](../usage/what-travels.md)).
 
 - **Command.** With `--compaction summary` and Pi as the source, mukade runs `pi -p --fork <session file> --session-dir <folder> --no-tools [--provider <p>] [--model <id>] <prompt>` and reads the summary from stdout. `<folder>` is mukade's own under `mukade-data/tmp`, removed afterwards; `--no-session` cannot be combined with `--fork`, hence the fork (`src/summary.rs` `summary_command()`).
 - **Model.** The session's own last model, provider and model id passed apart because a model id can hold a slash (`moonshotai/kimi-k2.6`); `--summary-model <id>` goes as `--model <id>` alone (`src/summary.rs` `model_args()`).
@@ -349,7 +350,7 @@ Source: [34] ([usage §5](../usage.md#5-choose-what-travels)).
 
 Ranked by what they cost a user. The rest: [`../../next.md`](../../next.md).
 
-1. **Pi's `powershell` tool as a destination.** It is off unless `defaultTools` or `--tools` names it; mukade writes a PowerShell call as `bash`, and only toward a `shellPath` of PowerShell. Reading `defaultTools` and translating to `powershell` settles it in code (next.md).
+1. **A `defaultTools` that leaves out `bash`.** mukade reads `defaultTools` only for `powershell` and always offers `bash`: with `{"defaultTools": ["read", "powershell", "edit", "write"]}` Pi drops `bash`, and a call written to it names a tool Pi does not offer (next.md, "Shell dialects, left open"). Reading the whole list settles it in code. (Pi's `powershell` tool itself is written since 2026-11-12, How mukade writes it.)
 2. **1.4.0 tool schemas [U].** Only `read`'s parameters were re-checked at 1.4.0; reading `<pkg>\dist\core\tools\*.js` of 1.4.0 settles the others.
 3. **Shell-command hooks [U].** No such setting appears in the 1.2.0 docs; reading the 1.4.0 docs (`docs/extensions.md`, `docs/configuration.md`) settles it.
 4. **Web extension events [U].** The field names `pi-web-access` and `pi-web-search` use; settled by the one JSON run under Tools, "Not established".
@@ -394,7 +395,7 @@ In sources 36 to 52, read on 2026-11-01, `<pkg>` is the same folder holding Pi 1
 29. `src/reader/pi.rs`; `src/reader/json.rs` (`peek_ends`, `PEEK_HEAD_BYTES`, `PEEK_TAIL_BYTES`, `title_line`); `src/hop.rs` (`export_all_branches`). Checked 2026-11-11.
 30. `src/writer/pi.rs`; `src/writer/plan.rs` (`provider_id`, `model_id`, `protocol_name`); `src/policy.rs` (`payload_fits`, `destination_protocol`); `src/hop.rs` (`Compaction::DestinationNative`, `select`). Checked 2026-11-11.
 31. `src/harnesses/pi.rs` (the adapter), `src/exe.rs`, `src/roots.rs`, `src/cli.rs` (usage text, `inventory_roots`), `src/detect/pi.rs`, `catalog/harnesses.json`. Checked 2026-11-11.
-32. `README.md`, `docs/usage.md`.
+32. `README.md`, `docs/usage/`.
 33. `src/model/tool.rs` (`CanonicalTool::from_pi`).
 34. `docs/verification/source-model-summary-live.md`: the live check of 2026-10-28 (throwaway sessions, source hashed before and after; Codex against a local mock); `src/summary.rs` (`summary_command`, `model_args`).
 35. Official managed installers, https://pi.dev/install.sh and https://pi.dev/install.ps1, accessed 2026-10-30 (`<PI_CODING_AGENT_DIR>/bin`, `<PI_CODING_AGENT_DIR>/install/releases/`, `current-version`).

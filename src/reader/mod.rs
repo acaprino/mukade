@@ -77,7 +77,8 @@ pub trait Reader {
     /// The default lists the whole store and picks the row; Claude Code, Codex and Pi read one
     /// session's head and tail, so the cost does not grow with the session.
     fn overview(&self, id: &str, roots: &StoreRoots) -> anyhow::Result<SessionInfo> {
-        pick_overview(self.list_all(roots)?, id, self.harness())
+        let listed = self.list_all(roots).map_err(said_of_one_session)?;
+        pick_overview(listed, id, self.harness())
     }
 
     /// [`Reader::read`] that never refuses a session for its size: every string longer than
@@ -149,22 +150,32 @@ pub trait Reader {
     }
 }
 
+/// Compare a reserved id with the UUID a store records, regardless of textual spelling.
+fn matches_uuid(id: uuid::Uuid, stored: &str) -> bool {
+    uuid::Uuid::parse_str(stored).is_ok_and(|stored| stored == id)
+}
+
 /// A session a reader could not hand back for a reason that is a refusal, not a file it failed to
-/// understand: the store is not configured, the session is not there, or the id names several.
-/// A hop refuses these (exit 2); any other read error means the source could not be read (exit 5).
+/// understand: the store is not configured, the session is not there, the id names several, or the
+/// session is in a form mukade does not read. A hop refuses these (exit 2); any other read error
+/// means the source could not be read (exit 5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lookup {
     NoStore(String),
     NotFound(String),
     Ambiguous(String),
+    /// The session is there, in a form mukade knows it cannot read (an Antigravity legacy `.pb`,
+    /// encrypted with agy's own key): the reason the listing gives it, refused as `unsupported:`.
+    Unsupported(String),
 }
 
 impl std::fmt::Display for Lookup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Lookup::NoStore(what) | Lookup::NotFound(what) | Lookup::Ambiguous(what) => {
-                f.write_str(what)
-            }
+            Lookup::NoStore(what)
+            | Lookup::NotFound(what)
+            | Lookup::Ambiguous(what)
+            | Lookup::Unsupported(what) => f.write_str(what),
         }
     }
 }
@@ -174,6 +185,16 @@ impl std::error::Error for Lookup {}
 /// The reader for a harness.
 pub fn for_harness(harness: HarnessId) -> anyhow::Result<Box<dyn Reader>> {
     Ok(Box::new(crate::harnesses::get(harness).reader()))
+}
+
+/// A listing's refusal of a store that is not set, said of the one session a caller asked for: the
+/// store is wanted "to read" that session, not "to list". Any other error is returned as it is.
+fn said_of_one_session(error: anyhow::Error) -> anyhow::Error {
+    let what = match error.downcast_ref::<Lookup>() {
+        Some(Lookup::NoStore(what)) => what.replace(" store to list", " store to read"),
+        _ => return error,
+    };
+    Lookup::NoStore(what).into()
 }
 
 /// The one row of `listed` that is session `id`, whole-id match.

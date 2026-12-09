@@ -11,8 +11,8 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 const NO_SUMMARY: &str = "--compaction summary is not available from a VS Code Copilot session: \
-                          VS Code Copilot has no headless summary runner. Hop the whole session, \
-                          or use --compaction portable";
+                          VS Code Copilot has no headless summary runner. Keep the whole session \
+                          by omitting the compaction options";
 
 pub(super) struct VsCodeCopilot;
 

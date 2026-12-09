@@ -108,6 +108,22 @@ impl StoreRoots {
 }
 
 impl StoreRoots {
+    /// These roots with every relative path made absolute against this process's folder: what a
+    /// harness started in another folder must be told, or it would look for its store there.
+    pub fn absolute(&self) -> StoreRoots {
+        let mut roots = self.clone();
+        for harness in crate::harnesses::all() {
+            let root = harness.store_root_mut(&mut roots);
+            if let Some(path) = root.as_deref()
+                && path.is_relative()
+                && let Ok(absolute) = std::path::absolute(path)
+            {
+                *root = Some(absolute);
+            }
+        }
+        roots
+    }
+
     /// Point a harness process at this store, through the variable the harness's adapter sets.
     pub fn apply_to(&self, harness: HarnessId, command: &mut std::process::Command) {
         crate::harnesses::get(harness).apply_store_env(self, command);

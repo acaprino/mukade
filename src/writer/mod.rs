@@ -66,7 +66,10 @@ pub struct WriteOpts {
     /// The destination's project: OpenCode's interchange format requires `info.projectID`, and the
     /// project is the destination's own (it derives one per directory).
     pub project_id: Option<String>,
-    /// A previously reserved destination session ID, for retry-safe callers.
+    /// A previously reserved destination session ID, for retry-safe callers. The destination's
+    /// store must not hold it yet: an id it holds is refused before anything is written
+    /// ([`Destination::validate_write`](crate::harnesses::Destination::validate_write)), unless
+    /// the hop assigned it ([`Subagents::assigned_id`]).
     pub dest_id: Option<String>,
     /// A previously reserved destination file, for retry-safe callers of file-based harnesses.
     pub dest_path: Option<std::path::PathBuf>,
@@ -180,6 +183,19 @@ impl std::fmt::Display for WriteOutcomeUnknown {
 }
 
 impl std::error::Error for WriteOutcomeUnknown {}
+
+/// The destination's store is not configured (its variable is not set): the write is refused
+/// before anything is written, as a source whose store is not set is refused.
+#[derive(Debug)]
+pub struct StoreNotSet(pub String);
+
+impl std::fmt::Display for StoreNotSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for StoreNotSet {}
 
 /// The CLI validates a reserved ID before it knows the source or starts a process: an id some
 /// destination takes ([`Destination::validate_write`](crate::harnesses::Destination::validate_write)).
@@ -304,6 +320,30 @@ impl Writer for Refused {
     }
 }
 
+/// Keep the final availability check and the native write under the same store lock. A fixed
+/// lock file also covers different spellings of a session ID and distinct project directories.
+fn lock_reserved_write(harness: HarnessId, opts: &WriteOpts) -> Result<Option<std::fs::File>> {
+    use anyhow::Context;
+
+    crate::hop::check_write_target(harness, opts, false)?;
+    let Some(store) = opts
+        .roots
+        .root(harness)
+        .filter(|_| opts.dest_id.is_some() && !opts.subagents.assigned_id)
+    else {
+        return Ok(None);
+    };
+    let dir = crate::harnesses::get(harness)
+        .reservation_directory(store)
+        .with_context(|| format!("resolve destination store {}", store.display()))?;
+    std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+    let path = dir.join(format!(".mukade-{}-reservations.lock", harness.as_str()));
+    let lock = crate::portable::lock_file(&path)
+        .with_context(|| format!("lock destination reservations in {}", dir.display()))?;
+    crate::hop::check_write_target(harness, opts, false)?;
+    Ok(Some(lock))
+}
+
 /// Write a session's rows to a file, as JSON Lines with a trailing newline.
 pub(crate) fn write_jsonl(path: &std::path::Path, rows: &[serde_json::Value]) -> Result<()> {
     use anyhow::Context;
@@ -354,9 +394,8 @@ pub(crate) fn write_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
             file.sync_all()
                 .with_context(|| format!("flush {}", temporary.display()))?;
         }
-        std::fs::hard_link(&temporary, path)
+        crate::portable::publish_new(&temporary, path)
             .with_context(|| format!("publish {} without overwriting", path.display()))?;
-        let _ = std::fs::remove_file(&temporary);
         Ok(())
     })();
     if result.is_err() {

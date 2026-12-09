@@ -623,6 +623,52 @@ fn reasoning_travels_only_as_text_when_asked_and_never_as_a_signed_block() {
     );
 }
 
+/// A signed block of the very protocol `--dest-protocol` names still has no place in dsh's log:
+/// the plan drops it, and the assistant message holds text alone.
+#[test]
+fn a_signed_block_is_never_written_natively_even_toward_its_own_protocol() {
+    let protocol = mukade::model::Protocol::AnthropicMessages;
+    let mut signed = session(vec![
+        user("go"),
+        Kind::Step {
+            model: None,
+            reasoning: vec![mukade::model::Reasoning {
+                text: "I think".into(),
+                opaque: Some(mukade::model::Opaque {
+                    protocol: protocol.clone(),
+                    model: Some("m".into()),
+                    signature: Some("SIG".into()),
+                    encrypted: None,
+                    chat: None,
+                }),
+            }],
+            text: vec!["answer".into()],
+            calls: Vec::new(),
+            end: StepEnd::Completed,
+        },
+    ]);
+    signed.meta.title = None;
+    let scratch = support::scratch(DSH, "dsh-signed");
+    let mut opts = opts(&scratch);
+    opts.dest_protocol = Some(protocol);
+    let plan = mukade::writer::plan::plan(&signed, DSH, &opts);
+    assert!(
+        plan.blocks.iter().all(|block| match block {
+            mukade::writer::plan::PlannedBlock::Step(step) => step.native_reasoning().count() == 0,
+            _ => true,
+        }),
+        "no native block in the plan"
+    );
+    let written = for_harness(DSH).write(&signed, &opts).unwrap();
+    let (_, events, _) = read_log(&written.location);
+    let assistant = events
+        .iter()
+        .find(|e| e["type"] == "assistant/message")
+        .unwrap();
+    let parts = assistant["data"]["message"]["content"].as_array().unwrap();
+    assert_eq!(parts, &[json!({"type": "text", "text": "answer"})]);
+}
+
 // ---------------------------------------------------------------------------------------------
 // tools toward dsh
 
@@ -887,10 +933,46 @@ fn a_reserved_id_is_used_and_a_malformed_one_refused() {
     assert!(written.location.contains(&id));
     // The same id is never written twice.
     let error = format!("{:#}", for_harness(DSH).write(&source, &opts).unwrap_err());
-    assert!(error.contains("already exists"), "{error}");
-    // A plain UUID is an id too.
-    opts.dest_id = Some(uuid::Uuid::new_v4().to_string());
-    assert!(for_harness(DSH).write(&source, &opts).is_ok());
+    assert!(
+        error.contains(&format!("DeepSeek Harness already has a session {id}")),
+        "{error}"
+    );
+    // A plain UUID is an id too, written in dsh's own shape: the one `claims_id` knows, and the
+    // one dsh resumes.
+    let uuid = uuid::Uuid::new_v4().to_string();
+    opts.dest_id = Some(uuid.clone());
+    let written = for_harness(DSH).write(&source, &opts).unwrap();
+    assert_eq!(written.id, format!("session-{uuid}"));
+    assert!(
+        harnesses::get(DSH)
+            .destination()
+            .unwrap()
+            .claims_id(&written.id)
+    );
+    let (header, _, _) = read_log(&written.location);
+    assert_eq!(header["id"], written.id.as_str());
+    assert_eq!(
+        Path::new(&written.location)
+            .parent()
+            .and_then(Path::file_name)
+            .unwrap(),
+        written.id.as_str()
+    );
+    assert_eq!(
+        dsh::DeepSeekHarness
+            .read(&uuid, &opts.roots)
+            .unwrap()
+            .meta
+            .id,
+        written.id,
+        "the UUID a user copies finds it"
+    );
+    // That UUID is held now, in either shape.
+    for again in [uuid.clone(), format!("session-{uuid}")] {
+        opts.dest_id = Some(again.clone());
+        let error = format!("{:#}", for_harness(DSH).write(&source, &opts).unwrap_err());
+        assert!(error.contains("already has a session"), "{again}: {error}");
+    }
     for bad in ["../x", "session-", "session-not-a-uuid", "x", ""] {
         opts.dest_id = Some(bad.into());
         assert!(for_harness(DSH).write(&source, &opts).is_err(), "{bad:?}");
@@ -898,6 +980,42 @@ fn a_reserved_id_is_used_and_a_malformed_one_refused() {
     let claims = harnesses::get(DSH).destination().unwrap().claims_id(&id);
     assert!(claims);
     assert!(mukade::writer::validate_id_syntax(&id).is_ok());
+}
+
+/// An id the store holds in another project folder is held all the same: dsh would know two
+/// sessions by it. The refusal comes before anything is written.
+#[test]
+fn a_reserved_id_the_store_holds_under_another_project_is_refused() {
+    let source = session(vec![user("hi"), step(&["ok"], Vec::new())]);
+    let scratch = support::scratch(DSH, "dsh-dest-id-held");
+    let mut opts = opts(&scratch);
+    let id = format!("session-{}", uuid::Uuid::new_v4());
+    opts.dest_id = Some(id.clone());
+    opts.cwd = Some(if cfg!(windows) { r"D:\one" } else { "/one" }.into());
+    let first = for_harness(DSH).write(&source, &opts).unwrap();
+    opts.cwd = Some(if cfg!(windows) { r"D:\two" } else { "/two" }.into());
+    let error = format!("{:#}", for_harness(DSH).write(&source, &opts).unwrap_err());
+    assert!(
+        error.contains(&format!("DeepSeek Harness already has a session {id}")),
+        "{error}"
+    );
+    assert!(error.contains("--dest-id"), "{error}");
+    let sessions = opts.roots.dsh_sessions().unwrap();
+    let folders: Vec<PathBuf> = std::fs::read_dir(&sessions)
+        .unwrap()
+        .flatten()
+        .flat_map(|project| std::fs::read_dir(project.path()).unwrap().flatten())
+        .map(|folder| folder.path())
+        .collect();
+    assert_eq!(
+        folders,
+        [Path::new(&first.location).parent().unwrap().to_path_buf()],
+        "one session, in the first project only"
+    );
+    // The hop gave the id to a session of the tree it writes: it is not looked up.
+    opts.subagents.assigned_id = true;
+    opts.cwd = Some(if cfg!(windows) { r"D:\three" } else { "/three" }.into());
+    assert!(for_harness(DSH).write(&source, &opts).is_ok());
 }
 
 #[test]

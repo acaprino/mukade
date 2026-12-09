@@ -1,31 +1,15 @@
-//! What the app keeps between commands: the installations it lists and what each one listed, the
-//! session the reader has open, and the current hop or import, including its outcome until dismissed.
+//! What the window keeps between commands: the command line it asks (`cli`), and the current hop or
+//! import, including its outcome until dismissed. What the stores hold, and the session the reader
+//! has open, are the command line's (`mukade serve`).
 
-use crate::error::{CmdError, CmdResult};
-use crate::locations::{self, Location};
-use crate::view::ReceiptView;
-use mukade::model::Session;
-use mukade::reader::SessionInfo;
-use mukade::roots::StoreRoots;
+use crate::cli::Cli;
+use crate::error::{CmdError, CmdResult, RequestError};
 use serde::Serialize;
-use std::collections::HashMap;
+use serde_json::Value;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-pub struct Cached {
-    pub installation: String,
-    pub id: String,
-    pub session: Arc<Session>,
-}
-
 pub struct Inner {
-    pub standard: StoreRoots,
-    locations: Mutex<Vec<Location>>,
-    /// What each installation's reader listed last, by key: the hop, the resume and the export
-    /// need a session's folder, parent and readability without listing the store again.
-    listed: Mutex<HashMap<String, Vec<SessionInfo>>>,
-    /// Held for a whole scan-and-list, so two listings never interleave their results.
-    inventory: Mutex<()>,
-    cached: Mutex<Option<Cached>>,
+    cli: Cli,
     writes: Mutex<Writes>,
     write_finished: Condvar,
 }
@@ -34,21 +18,27 @@ pub struct Inner {
 pub struct AppState(Arc<Inner>);
 
 impl AppState {
-    pub fn new(standard: StoreRoots) -> Self {
-        let locations = locations::standard_locations(&standard);
+    pub fn new(cli: Cli) -> Self {
         Self(Arc::new(Inner {
-            standard,
-            locations: Mutex::new(locations),
-            listed: Mutex::new(HashMap::new()),
-            inventory: Mutex::new(()),
-            cached: Mutex::new(None),
+            cli,
             writes: Mutex::new(Writes::default()),
             write_finished: Condvar::new(),
         }))
     }
 
-    pub fn standard(&self) -> &StoreRoots {
-        &self.0.standard
+    /// Start the command line, if it is not running, and wait until it names its protocol (`Cli::start`).
+    pub fn start_cli(&self) -> CmdResult<()> {
+        self.0.cli.start(crate::cli::START_WAIT)
+    }
+
+    /// Ask the command line; it blocks until the answer.
+    pub fn ask(&self, op: &str, args: Value) -> CmdResult<Value> {
+        self.0.cli.request(op, args)
+    }
+
+    /// Ask without treating loss of the reply as a confirmed failure of the write.
+    pub fn ask_for_write(&self, op: &str, args: Value) -> Result<Value, RequestError> {
+        self.0.cli.exchange(op, args)
     }
 
     fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -57,68 +47,12 @@ impl AppState {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub fn set_locations(&self, locations: Vec<Location>) {
-        *Self::locked(&self.0.locations) = locations;
-    }
-
-    pub fn locations(&self) -> Vec<Location> {
-        Self::locked(&self.0.locations).clone()
-    }
-
-    pub fn location(&self, key: &str) -> CmdResult<Location> {
-        Self::locked(&self.0.locations)
-            .iter()
-            .find(|location| location.key() == key)
-            .cloned()
-            .ok_or_else(|| CmdError::not_found(format!("no installation {key}: reload the list")))
-    }
-
-    /// One scan-and-list at a time; the guard ends it.
-    pub fn begin_inventory(&self) -> MutexGuard<'_, ()> {
-        Self::locked(&self.0.inventory)
-    }
-
-    pub fn set_listed(&self, key: &str, sessions: Vec<SessionInfo>) {
-        Self::locked(&self.0.listed).insert(key.to_string(), sessions);
-    }
-
-    pub fn listed(&self, key: &str) -> Option<Vec<SessionInfo>> {
-        Self::locked(&self.0.listed).get(key).cloned()
-    }
-
-    /// One listed session of `key`.
-    pub fn listed_session(&self, key: &str, id: &str) -> CmdResult<SessionInfo> {
-        Self::locked(&self.0.listed)
-            .get(key)
-            .and_then(|sessions| sessions.iter().find(|info| info.id == id))
-            .cloned()
-            .ok_or_else(|| {
-                CmdError::not_found(format!("{id} is not listed in {key}: reload the list"))
-            })
-    }
-
-    pub fn cache_session(&self, installation: &str, id: &str, session: Session) -> Arc<Session> {
-        let session = Arc::new(session);
-        *Self::locked(&self.0.cached) = Some(Cached {
-            installation: installation.to_string(),
-            id: id.to_string(),
-            session: session.clone(),
-        });
-        session
-    }
-
-    pub fn cached_session(&self, installation: &str, id: &str) -> Option<Arc<Session>> {
-        Self::locked(&self.0.cached)
-            .as_ref()
-            .filter(|cached| cached.installation == installation && cached.id == id)
-            .map(|cached| cached.session.clone())
-    }
-
     /// Reserve the slot before scheduling disk work. Retransmissions attach to the same
     /// operation even when it finished before the replacement window connected.
     pub fn start_write(
         &self,
         kind: WriteKind,
+        destination: Option<String>,
         schedule: impl FnOnce(u64),
     ) -> CmdResult<WriteOperation> {
         let mut writes = Self::locked(&self.0.writes);
@@ -132,6 +66,7 @@ impl AppState {
         let operation = WriteOperation {
             id: writes.sequence,
             kind,
+            destination,
             outcome: WriteOutcome::Running,
         };
         writes.current = Some(operation.clone());
@@ -140,18 +75,23 @@ impl AppState {
         Ok(operation)
     }
 
-    pub fn finish_write(&self, id: u64, result: CmdResult<ReceiptView>) {
+    /// The receipt of the write (`mukade serve`'s answer to `hop` or `import`), or its error.
+    pub fn finish_write(&self, id: u64, result: Result<Value, RequestError>) {
         let mut writes = Self::locked(&self.0.writes);
-        if let Some(operation) = &mut writes.current {
-            if operation.id == id && matches!(operation.outcome, WriteOutcome::Running) {
-                operation.outcome = match result {
-                    Ok(receipt) => WriteOutcome::Completed {
-                        receipt: Box::new(receipt),
-                    },
-                    Err(error) => WriteOutcome::Failed { error },
-                };
-                self.0.write_finished.notify_all();
-            }
+        if let Some(operation) = &mut writes.current
+            && operation.id == id
+            && matches!(operation.outcome, WriteOutcome::Running)
+        {
+            operation.outcome = match result {
+                Ok(receipt) => WriteOutcome::Completed {
+                    receipt: Box::new(receipt),
+                },
+                Err(RequestError::BeforeSend(error) | RequestError::Rejected(error)) => {
+                    WriteOutcome::Failed { error }
+                }
+                Err(RequestError::Unknown(error)) => WriteOutcome::Unknown { error },
+            };
+            self.0.write_finished.notify_all();
         }
     }
 
@@ -159,15 +99,20 @@ impl AppState {
         Self::locked(&self.0.writes).current.clone()
     }
 
-    pub fn acknowledge_write(&self, id: u64) {
+    pub fn acknowledge_write(&self, id: u64, checked_destination: bool) -> CmdResult<()> {
         let mut writes = Self::locked(&self.0.writes);
-        if writes
-            .current
-            .as_ref()
-            .is_some_and(|op| op.id == id && !matches!(op.outcome, WriteOutcome::Running))
-        {
-            writes.current = None;
+        if let Some(operation) = writes.current.as_ref().filter(|op| op.id == id) {
+            match operation.outcome {
+                WriteOutcome::Running => {}
+                WriteOutcome::Unknown { .. } if !checked_destination => {
+                    return Err(CmdError::refused(
+                        "check the destination for the session before dismissing this write",
+                    ));
+                }
+                _ => writes.current = None,
+            }
         }
+        Ok(())
     }
 
     pub fn writes_running(&self) -> usize {
@@ -213,6 +158,8 @@ pub enum WriteKind {
 pub struct WriteOperation {
     pub id: u64,
     pub kind: WriteKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
     #[serde(flatten)]
     pub outcome: WriteOutcome,
 }
@@ -221,38 +168,40 @@ pub struct WriteOperation {
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum WriteOutcome {
     Running,
-    Completed { receipt: Box<ReceiptView> },
+    Completed { receipt: Box<Value> },
     Failed { error: CmdError },
+    Unknown { error: CmdError },
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::Launcher;
 
-    #[test]
-    fn an_installation_is_found_by_its_key_and_an_unknown_one_is_refused() {
-        let state = AppState::new(StoreRoots::default());
-        let first = state.locations()[0].key();
-        assert!(state.location(&first).is_ok());
-        let error = state.location("nope").unwrap_err();
-        assert_eq!(error.kind, "not_found");
+    fn state() -> AppState {
+        AppState::new(Cli::new(|| -> CmdResult<Launcher> {
+            Err(CmdError::failed("no command line in these tests"))
+        }))
     }
 
     #[test]
     fn a_reconnected_renderer_attaches_until_the_result_is_dismissed() {
-        let state = AppState::new(StoreRoots::default());
-        let write = state.start_write(WriteKind::Import, |_| {}).unwrap();
-        state.acknowledge_write(write.id);
+        let state = state();
+        let write = state.start_write(WriteKind::Import, None, |_| {}).unwrap();
+        state.acknowledge_write(write.id, false).unwrap();
         assert_eq!(state.writes_running(), 1);
         let another = state.clone();
         assert_eq!(
             another
-                .start_write(WriteKind::Hop, |_| panic!("second writer"))
+                .start_write(WriteKind::Hop, None, |_| panic!("second writer"))
                 .unwrap(),
             write
         );
 
-        state.finish_write(write.id, Err(CmdError::failed("disk full")));
+        state.finish_write(
+            write.id,
+            Err(RequestError::Rejected(CmdError::failed("disk full"))),
+        );
         let finished = another.write_status().unwrap();
         assert_eq!(
             serde_json::to_value(&finished).unwrap(),
@@ -263,23 +212,67 @@ mod tests {
         );
         assert_eq!(
             another
-                .start_write(WriteKind::Import, |_| panic!("lost outcome"))
+                .start_write(WriteKind::Import, None, |_| panic!("lost outcome"))
                 .unwrap(),
             finished
         );
         assert_eq!(state.writes_running(), 0);
-        another.acknowledge_write(write.id);
+        another.acknowledge_write(write.id, false).unwrap();
         assert!(state.write_status().is_none());
-        let next = state.start_write(WriteKind::Hop, |_| {}).unwrap();
+        let next = state.start_write(WriteKind::Hop, None, |_| {}).unwrap();
         assert_ne!(write.id, next.id);
-        state.acknowledge_write(write.id);
+        state.acknowledge_write(write.id, false).unwrap();
         assert_eq!(state.write_status(), Some(next));
     }
 
     #[test]
+    fn a_completed_write_carries_the_receipt_the_command_line_answered() {
+        let state = state();
+        let write = state.start_write(WriteKind::Hop, None, |_| {}).unwrap();
+        let receipt = serde_json::json!({"dest_id": "new", "dest_key": "pi"});
+        state.finish_write(write.id, Ok(receipt.clone()));
+        assert_eq!(
+            serde_json::to_value(state.write_status().unwrap()).unwrap(),
+            serde_json::json!({"id": write.id, "kind": "hop", "status": "completed", "receipt": receipt})
+        );
+    }
+
+    #[test]
+    fn a_lost_reply_keeps_the_destination_and_blocks_resubmitting_until_checked() {
+        let state = state();
+        let write = state
+            .start_write(WriteKind::Import, Some("pi".into()), |_| {})
+            .unwrap();
+        state.finish_write(
+            write.id,
+            Err(RequestError::Unknown(CmdError::failed(
+                "the command line ended",
+            ))),
+        );
+        let reconnected = state.clone();
+        let unknown = reconnected.write_status().unwrap();
+        assert_eq!(
+            serde_json::to_value(&unknown).unwrap(),
+            serde_json::json!({
+                "id": write.id, "kind": "import", "destination": "pi", "status": "unknown",
+                "error": {"kind": "failed", "message": "the command line ended"}
+            })
+        );
+        assert!(reconnected.acknowledge_write(write.id, false).is_err());
+        assert_eq!(
+            reconnected
+                .start_write(WriteKind::Import, None, |_| panic!("blind retry"))
+                .unwrap(),
+            unknown
+        );
+        reconnected.acknowledge_write(write.id, true).unwrap();
+        assert!(reconnected.write_status().is_none());
+    }
+
+    #[test]
     fn recovery_exit_keeps_the_worker_alive_and_closes_admission() {
-        let state = AppState::new(StoreRoots::default());
-        let pending = state.start_write(WriteKind::Import, |_| {}).unwrap();
+        let state = state();
+        let pending = state.start_write(WriteKind::Import, None, |_| {}).unwrap();
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 state.drain_writes_for_exit();
@@ -289,29 +282,15 @@ mod tests {
             while !AppState::locked(&state.0.writes).exiting {
                 std::thread::yield_now();
             }
-            let late = state.start_write(WriteKind::Hop, |_| {});
-            state.finish_write(pending.id, Err(CmdError::failed("stopped")));
+            let late = state.start_write(WriteKind::Hop, None, |_| {});
+            state.finish_write(pending.id, Err(CmdError::failed("stopped").into()));
             assert!(late.is_err());
         });
-        state.acknowledge_write(pending.id);
+        state.acknowledge_write(pending.id, false).unwrap();
         assert!(
             state
-                .start_write(WriteKind::Hop, |_| panic!("writer after drain"))
+                .start_write(WriteKind::Hop, None, |_| panic!("writer after drain"))
                 .is_err()
         );
-    }
-
-    #[test]
-    fn the_open_session_is_cached_for_the_installation_and_id_it_was_read_for() {
-        use crate::scratch::Scratch;
-        let state = AppState::new(StoreRoots::default());
-        let scratch = Scratch::new("cache");
-        let roots = crate::testing::claude_store(&scratch);
-        let location = crate::locations::standard_locations(&roots).remove(0);
-        let session = crate::sessions::read(&location, crate::testing::CLAUDE_FIXTURE).unwrap();
-        state.cache_session("claude_code", "x", session);
-        assert!(state.cached_session("claude_code", "x").is_some());
-        assert!(state.cached_session("claude_code", "y").is_none());
-        assert!(state.cached_session("codex", "x").is_none());
     }
 }

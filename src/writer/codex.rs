@@ -49,12 +49,10 @@ impl Writer for Codex {
         plan: &plan::Plan,
         opts: &WriteOpts,
     ) -> Result<Written> {
-        crate::harnesses::destination(HarnessId::Codex)?.validate_write(opts)?;
-        let root = opts
-            .roots
-            .codex_home
-            .clone()
-            .context("CODEX_HOME is not set: nowhere to write the Codex rollout")?;
+        let _reservation = super::lock_reserved_write(HarnessId::Codex, opts)?;
+        let root = opts.roots.codex_home.clone().ok_or_else(|| {
+            super::StoreNotSet("CODEX_HOME is not set: nowhere to write the Codex rollout".into())
+        })?;
         let cwd = opts
             .cwd
             .clone()

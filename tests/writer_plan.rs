@@ -485,6 +485,43 @@ fn reasoning_not_carried_natively_is_counted_with_its_reason() {
     assert!(Manifest::losses_for(&kept.counts, false, false).is_empty());
 }
 
+/// Toward Hermes, DeepSeek Harness and Antigravity CLI no protocol is known and none would keep a
+/// block: their format has no place for its payload. The reason says so, and never sends the user
+/// to `--dest-protocol`, which would change nothing there. Toward OpenCode and Pi, whose format
+/// has a place for it, the unknown protocol stays the reason, with its hint.
+#[test]
+fn reasoning_toward_a_format_without_a_place_is_not_blamed_on_the_protocol() {
+    use mukade::manifest::Manifest;
+    use mukade::model::Protocol;
+    use mukade::policy::ReasoningDrop;
+    let signed = || reasoning_step("r", Protocol::AnthropicMessages, Some("SIG"), None);
+    for (dest, why) in [
+        (HarnessId::Hermes, ReasoningDrop::NoPlaceInFormat),
+        (HarnessId::DeepSeekHarness, ReasoningDrop::NoPlaceInFormat),
+        (HarnessId::Antigravity, ReasoningDrop::NoPlaceInFormat),
+        (HarnessId::OpenCode, ReasoningDrop::UnknownProtocol),
+        (HarnessId::Pi, ReasoningDrop::UnknownProtocol),
+    ] {
+        let scratch = support::scratch(dest, "plan-reasoning-no-place");
+        let mut opts = support::opts(dest, &scratch);
+        opts.dest_protocol = None;
+        let plan = plan::plan(&session(vec![signed()]), dest, &opts);
+        assert_eq!(plan.counts.reasoning_dropped_why, [(why, 1)], "{dest}");
+        let losses = Manifest::losses_for(&plan.counts, false, false).join("\n");
+        assert_eq!(
+            losses.contains("--dest-protocol"),
+            why == ReasoningDrop::UnknownProtocol,
+            "{dest}: {losses}"
+        );
+        // Naming a protocol keeps nothing there either: the reason is the same.
+        if why == ReasoningDrop::NoPlaceInFormat {
+            opts.dest_protocol = Some(Protocol::AnthropicMessages);
+            let named = plan::plan(&session(vec![signed()]), dest, &opts);
+            assert_eq!(named.counts.reasoning_dropped_why, [(why, 1)], "{dest}");
+        }
+    }
+}
+
 /// Anthropic refuses a tool-call id outside `^[a-zA-Z0-9_-]+$`; Pi on `openai-responses` records
 /// ids such as `call_x|fc_y`. The id is rewritten the same way for the call and its result, and
 /// counted.

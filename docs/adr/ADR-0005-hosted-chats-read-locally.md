@@ -14,7 +14,7 @@ scope:
     - src/catalog.rs
     - catalog/harnesses.json
     - src/cli.rs
-    - apps/desktop/src-tauri/src/actions.rs
+    - src/serve/actions.rs
     - apps/desktop/src/work.ts
     - apps/desktop/src/handoff.ts
     - apps/desktop/src/detail.ts
@@ -196,7 +196,7 @@ on the owner's machine:
   on Unix only).
 - `src/handoff.rs`, `src/catalog.rs`: the note, the template, the first prompt, the destinations, and
   `claude_code_and_codex_start_with_a_prompt_and_no_other_harness_does`.
-- `apps/desktop/src-tauri/src/actions.rs`: the work, the options and the handoff of an unreadable session.
+- `src/serve/actions.rs`: the work, the options and the handoff of an unreadable session.
 - `apps/desktop/tests/work.test.ts` and the smoke test of the desktop frontend.
 - INV-001 is held by review: `grep -rn "auth.json" src apps/desktop` finds no use.
 - Not covered by a test: the `work` and `handoff` arms of `src/cli.rs`. They wait for the owner's live

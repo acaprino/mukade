@@ -475,6 +475,17 @@ fn plan_conversation<E: Borrow<Entry>>(
                         }
                         dropped => {
                             let why = match dropped {
+                                // A destination whose format has no place for the payload (Hermes,
+                                // DeepSeek Harness, Antigravity CLI) would drop it whatever
+                                // protocol --dest-protocol named: that is the reason, not the
+                                // unknown protocol.
+                                ReasoningPlan::Drop(ReasoningDrop::UnknownProtocol)
+                                    if !r.opaque.as_ref().is_some_and(|opaque| {
+                                        crate::policy::payload_fits(opaque, dest)
+                                    }) =>
+                                {
+                                    ReasoningDrop::NoPlaceInFormat
+                                }
                                 ReasoningPlan::Drop(why) => why,
                                 _ => ReasoningDrop::NoPlaceInFormat,
                             };

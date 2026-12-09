@@ -40,8 +40,34 @@ fn status_and_bad_arguments_create_nothing() {
         .is_err()
     );
 }
+/// Set in the process `private_storage_lock_and_root_guards` runs its checks in.
+const LOCK_PROBE: &str = "MUKADE_TEST_LOCK_PROBE";
+
+/// The instance lock is a lock of an open file, and the process's table of open files is shared by
+/// every test of this binary: a process another test starts (they start `mukade` many times) while
+/// the lock is held keeps a copy of that file until it runs its program, so the lock may still be
+/// held for a moment after `drop(owner)`. The checks run in a process of their own, where no other
+/// test starts one.
 #[test]
 fn private_storage_lock_and_root_guards() {
+    if std::env::var_os(LOCK_PROBE).is_none() {
+        let probe = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "private_storage_lock_and_root_guards",
+                "--exact",
+                "--test-threads=1",
+            ])
+            .env(LOCK_PROBE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&probe.stdout);
+        assert!(
+            probe.status.success() && said.contains("1 passed"),
+            "{said}{}",
+            String::from_utf8_lossy(&probe.stderr)
+        );
+        return;
+    }
     let root = scratch();
     let paths = lifecycle::Paths::resolve(&root.join("data"), &StoreRoots::default()).unwrap();
     let owner = lifecycle::Owner::acquire(&paths).unwrap();
@@ -51,7 +77,10 @@ fn private_storage_lock_and_root_guards() {
     drop(owner);
     assert!(!lifecycle::owner_active(&paths).unwrap());
     std::fs::create_dir(root.join(".git")).unwrap();
-    assert!(lifecycle::Paths::resolve(&root.join("project-data"), &StoreRoots::default()).is_err());
+    let refused = lifecycle::Paths::resolve(&root.join("project-data"), &StoreRoots::default())
+        .expect_err("a data folder inside a project is refused");
+    assert_eq!(refused.code, "data_folder_refused", "{refused}");
+    assert_eq!(refused.exit_code(), 2);
     assert!(!root.join("project-data").exists());
 }
 struct Broken;
@@ -179,12 +208,15 @@ fn a_hook_outside_a_room_prints_nothing_and_writes_nothing() {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    child
+    // It need not read what the harness sends: it may have exited before the write.
+    if let Err(error) = child
         .stdin
         .take()
         .unwrap()
         .write_all(br#"{"session_id":"s1"}"#)
-        .unwrap();
+    {
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe, "{error}");
+    }
     let out = child.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(0));
     assert!(out.stdout.is_empty() && out.stderr.is_empty());
@@ -256,23 +288,107 @@ fn launch_takes_the_room_and_passes_the_rest_to_the_harness() {
     }
 }
 
-/// Only a harness with an adapter is launched; another is refused before the service starts.
+/// A data folder that is a link to a folder elsewhere. Only where a link needs no privilege to
+/// make (not Windows).
+#[cfg(unix)]
+fn data_folder_link() -> Option<PathBuf> {
+    let elsewhere = scratch().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let link = scratch().join("link");
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+    Some(link)
+}
+
+#[cfg(not(unix))]
+fn data_folder_link() -> Option<PathBuf> {
+    None
+}
+
+/// A data folder the chat refuses (inside a project, or a link) is one refusal on every chat
+/// command that needs the folder, `endpoints` and `remote` included: its own code, its message,
+/// exit 2, and nothing created.
+#[test]
+fn a_refused_data_folder_is_one_refusal_on_every_chat_command() {
+    let project = scratch().join("project");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    let inside = project.join("data");
+    let refused = std::iter::once((
+        inside.clone(),
+        "data_folder_refused: Chat data directory is inside a project; set an external MUKADE_DATA_DIR",
+    ))
+    .chain(data_folder_link().map(|link| {
+        (
+            link,
+            "data_folder_refused: Cannot safely access chat storage; select an owned local MUKADE_DATA_DIR outside projects and native stores",
+        )
+    }));
+    for (data, said) in refused {
+        for args in [
+            vec!["chat", "status"],
+            vec!["chat", "start"],
+            vec!["chat", "stop"],
+            vec!["chat", "rooms"],
+            vec!["chat", "launch", "claude_code", "--room", "r"],
+            vec!["chat", "endpoints"],
+            vec!["chat", "endpoints", "remove", "nothing"],
+            vec!["chat", "remote", "somewhere", "--room", "r"],
+        ] {
+            let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
+                .args(&args)
+                .env("MUKADE_DATA_DIR", &data)
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+            assert_eq!(stderr.trim(), said, "{args:?}");
+            assert!(out.stdout.is_empty(), "{args:?}");
+        }
+    }
+    assert!(!inside.exists(), "nothing created inside the project");
+}
+
+/// Only a harness with an adapter is launched; another is refused before the service starts, and
+/// the refusal points at what works for it. None of these four has an MCP configuration mukade
+/// writes (`chat connect` refuses them too), so the refusal sends them to the operations by hand.
 #[test]
 fn launching_a_harness_without_an_adapter_starts_nothing() {
     let root = scratch().join("data");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
-        .args(["chat", "launch", "hermes", "--room", "r"])
-        .env("MUKADE_DATA_DIR", &root)
-        .output()
-        .unwrap();
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(String::from_utf8_lossy(&out.stderr).contains("no chat adapter"));
-    assert!(!root.join("bus").join("instance.json").exists());
+    let server = mukade::chat::connect::Server {
+        endpoint: String::new(),
+        token: String::new(),
+        service_id: String::new(),
+    };
+    for harness in [
+        "hermes",
+        "deepseek_harness",
+        "antigravity_ide",
+        "vscode_copilot",
+    ] {
+        let id: mukade::HarnessId = harness.parse().unwrap();
+        assert!(
+            mukade::chat::connect::target_of(id, &mukade::catalog::Vars::from_env(), &server)
+                .is_err(),
+            "{harness}: chat connect refuses it"
+        );
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
+            .args(["chat", "launch", harness, "--room", "r"])
+            .env("MUKADE_DATA_DIR", &root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{harness}: {stderr}");
+        assert_eq!(
+            stderr.trim(),
+            format!(
+                "unsupported: {harness} has no chat adapter yet, and mukade writes no MCP \
+                 configuration for it: it takes part by hand, with mukade chat join, send and \
+                 wait (mukade chat --help)"
+            ),
+            "{harness}"
+        );
+        assert!(!stderr.contains("chat connect"), "{harness}: {stderr}");
+        assert!(!root.join("bus").join("instance.json").exists());
+    }
 }
 
 /// `chat trust` touches only a harness that needs it: Claude Code, OpenCode and Pi run their kit
@@ -328,6 +444,30 @@ fn trust_is_answered_without_a_service_for_a_harness_that_needs_none() {
         let bad: Vec<String> = bad.iter().map(|a| a.to_string()).collect();
         assert!(chat::parse(&bad[1..]).is_err(), "{bad:?}");
     }
+}
+
+/// A reader that closes the output early (`mukade chat endpoints | head -1`) has what it wanted:
+/// the command ends there, with no message and exit 0, on the commands that need no service and
+/// on those that reach the service's folder.
+#[test]
+fn a_closed_output_ends_a_chat_command_quietly() {
+    let root = scratch().join("data");
+    let isolated = support::scratch(mukade::HarnessId::Pi, "chat-closed-output");
+    let data = root.to_str().unwrap();
+    for args in [
+        &["chat", "--help"][..],
+        &["chat", "tools"],
+        &["chat", "trust", "claude_code"],
+        &["chat", "status"],
+        #[cfg(feature = "remote")]
+        &["chat", "endpoints"],
+    ] {
+        let (code, stderr) =
+            support::cli_closed_output(&isolated, args, &[("MUKADE_DATA_DIR", data)]);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert_eq!(stderr, "", "{args:?}");
+    }
+    assert!(!root.join("bus").join("instance.json").exists());
 }
 
 /// Run mukade and collect its output, failing (not hanging) when the output never closes.

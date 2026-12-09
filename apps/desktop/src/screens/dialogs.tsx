@@ -1,6 +1,6 @@
 // The dialogs of the window, each Sigrid's `Dialog` (or `ConfirmDialog`), drawn from `Controller.dialog` while it is open: what exporting
 // says, why a session was not resumed, starting another harness in a session's folder, the keys, the settings, a new room, an agent
-// launched into a room, the install of a harness, and the confirmations. The hop, the import and their receipt are hop.tsx; the
+// launched into a room, and the confirmations. The hop, the import and their receipt are hop.tsx; the
 // search of everything is search.tsx. The focus goes to the first control, and Escape closes: Sigrid's.
 import { useEffect, useState, type FormEvent } from 'react';
 import { useGlass, useWindow } from '@acaprino/imago';
@@ -11,7 +11,7 @@ import { api, errorText } from '../api.ts';
 import { HARNESSES, ROLES } from '../chatcontroller.ts';
 import { commandLine, roomNameRefusal, roomNamed } from '../chatmodel.ts';
 import type { Controller, Dialog as DialogState } from '../controller.ts';
-import type { HandoffOptions, HarnessView, Resumed, SessionRow } from '../types.ts';
+import type { HandoffOptions, Resumed, SessionRow } from '../types.ts';
 import { WriteDialog } from './hop.tsx';
 import { SearchDialog } from './search.tsx';
 
@@ -293,51 +293,6 @@ function Launch({ c }: { c: Controller }) {
   );
 }
 
-/** Install a harness: its own command in a terminal, or a sandbox of its own that npm makes. */
-function Install({ c, harness }: { c: Controller; harness: HarnessView }) {
-  const h = c.harnesses;
-  const [name, setName] = useState('try');
-  const [problem, setProblem] = useState<string | null>(null);
-  const installing = h.installing.has(harness.id);
-  const valid = /^[a-z0-9_-]{1,32}$/.test(name.trim());
-  const run = async (): Promise<void> => {
-    if (installing) return;
-    if (!valid) { setProblem('Lowercase letters, digits, - and _ (up to 32).'); return; }
-    setProblem(null);
-    try {
-      await h.installSandbox(harness, name.trim());
-      c.close();
-    } catch (error) {
-      setProblem(errorText(error));
-    }
-  };
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open) c.close(); }} title={`Install ${harness.display}`} width="lg" footer={<><Spacer /><Button variant="outline" onClick={() => c.close()}>Close</Button></>}>
-      <Column gap="lg">
-        <Section title="On the system" level={3} icon={<Icon name="device" />}>
-          <Column gap="sm">
-            {harness.install_command ? <Text as="div" mono pre>{harness.install_command}</Text> : <Note tone="info" title={`${harness.display} installs with its own script; its page in docs/harnesses says how.`} />}
-            <Note tone="info" title={harness.status === 'missing' ? 'It runs in a new terminal, with the harness’s own installer; check again when it ends.' : `${harness.display} is already installed: the same command updates it. It runs in a new terminal; check again when it ends.`} />
-            {harness.install_command ? <Cluster><Button variant="outline" onClick={() => { void h.installSystem(harness).then((ok) => { if (ok) c.close(); }); }}><Icon name="code" />Run in a terminal</Button></Cluster> : null}
-          </Column>
-        </Section>
-        <Section title="In a sandbox" level={3} icon={<Icon name="package" />}>
-          {harness.sandbox_package ? (
-            <form onSubmit={(event: FormEvent) => { event.preventDefault(); void run(); }}>
-              <Column gap="sm">
-                <Text as="p">npm installs <Text mono>{harness.sandbox_package}</Text> into <Text mono>{`mukade-data/sandboxes/${harness.id}-<name>`}</Text>, with a store of its own: it touches neither the installed harness nor its sessions. Hops can land in it, and Run opens it in a terminal. It needs Node.js 22 or later, and its own sign-in.</Text>
-                <FormField label="Name" error={problem ?? undefined}><Input short="md" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} /></FormField>
-                {installing ? <Text variant="muted">npm is installing {harness.sandbox_package}; this can take a few minutes. You can close this dialog.</Text> : null}
-                <Cluster><Button type="submit" variant="default" loading={installing} loadingText="Installing…"><Icon name="download" />Install in a sandbox</Button></Cluster>
-              </Column>
-            </form>
-          ) : <Note tone="info" title={`${harness.display} is not an npm package: it has no sandbox.`} />}
-        </Section>
-      </Column>
-    </Dialog>
-  );
-}
-
 /** The dialog that is open, if any. */
 export function Dialogs({ c }: { c: Controller }) {
   const dialog: DialogState | null = c.dialog;
@@ -354,7 +309,6 @@ export function Dialogs({ c }: { c: Controller }) {
     case 'settings': return <Settings c={c} />;
     case 'new-room': return <NewRoom c={c} />;
     case 'launch': return <Launch c={c} />;
-    case 'install': return <Install c={c} harness={dialog.harness} />;
     case 'confirm':
       return (
         <ConfirmDialog

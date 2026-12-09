@@ -1,31 +1,12 @@
 {
   "schema": "mukade.harness-catalog/1",
-  "description": "The harnesses mukade reads and writes: how each one is launched, the canonical locations of its binary, store and configuration folder on Windows, macOS and Linux, the layout of its store, the lineage it records, and the resume command mukade returns.",
-  "expansions": {
-    "{home}": "USERPROFILE on Windows, HOME elsewhere",
-    "{app_data}": "APPDATA (Windows only; a location using it is skipped elsewhere)",
-    "{local_app_data}": "LOCALAPPDATA (Windows only; a location using it is skipped elsewhere)",
-    "{xdg_data_home}": "XDG_DATA_HOME, else {home}/.local/share",
-    "{xdg_config_home}": "XDG_CONFIG_HOME, else {home}/.config"
-  },
+  "description": "The harnesses mukade reads and writes: per-harness overrides, store locations and layouts, recorded lineage, and resume commands. For the seven harnesses Vago manages, display names, binary names, well-known install locations, beside-store launchers, configuration folders and path expansions come from vago-core.",
   "harnesses": [
     {
       "id": "claude_code",
-      "display": "Claude Code",
       "binary": {
-        "name": "claude",
         "flag": "--claude-exe",
-        "env": "MUKADE_CLAUDE_EXE",
-        "locations": {
-          "windows": ["{home}/.local/bin/claude.exe", "{home}/.local/bin/claude"],
-          "macos": ["{home}/.local/bin/claude"],
-          "linux": ["{home}/.local/bin/claude"]
-        },
-        "beside_store": {
-          "windows": ["claude.exe", "bin/claude.exe", ".local/bin/claude.exe"],
-          "macos": ["claude", "bin/claude", ".local/bin/claude"],
-          "linux": ["claude", "bin/claude", ".local/bin/claude"]
-        }
+        "env": "MUKADE_CLAUDE_EXE"
       },
       "store": {
         "env": "CLAUDE_CONFIG_DIR",
@@ -33,7 +14,6 @@
         "root_is_a_file": false,
         "layout": ["projects/<project>/<session-id>.jsonl"]
       },
-      "config": { "env": "CLAUDE_CONFIG_DIR", "default": "{home}/.claude" },
       "lineage": {
         "recorded": true,
         "fields": ["forkedFrom"],
@@ -45,21 +25,9 @@
     },
     {
       "id": "codex",
-      "display": "Codex CLI",
       "binary": {
-        "name": "codex",
         "flag": "--codex-exe",
-        "env": "MUKADE_CODEX_EXE",
-        "locations": {
-          "windows": ["{local_app_data}/Programs/OpenAI/Codex/bin/codex.exe"],
-          "macos": ["{home}/.local/bin/codex"],
-          "linux": ["{home}/.local/bin/codex"]
-        },
-        "beside_store": {
-          "windows": ["codex.exe", "bin/codex.exe"],
-          "macos": ["codex", "bin/codex"],
-          "linux": ["codex", "bin/codex"]
-        }
+        "env": "MUKADE_CODEX_EXE"
       },
       "store": {
         "env": "CODEX_HOME",
@@ -67,7 +35,6 @@
         "root_is_a_file": false,
         "layout": ["sessions/<yyyy>/<mm>/<dd>/rollout-<stamp>-<thread-id>.jsonl", "session_index.jsonl"]
       },
-      "config": { "env": "CODEX_HOME", "default": "{home}/.codex" },
       "lineage": {
         "recorded": true,
         "fields": ["forked_from_id", "parent_thread_id"],
@@ -79,21 +46,9 @@
     },
     {
       "id": "opencode",
-      "display": "OpenCode",
       "binary": {
-        "name": "opencode",
         "flag": "--opencode-exe",
-        "env": "MUKADE_OPENCODE_EXE",
-        "locations": {
-          "windows": ["{app_data}/npm/node_modules/@opencode/cli/bin/opencode.exe", "{app_data}/npm/opencode.cmd", "{home}/.opencode/bin/opencode.exe"],
-          "macos": ["{home}/.opencode/bin/opencode"],
-          "linux": ["{home}/.opencode/bin/opencode"]
-        },
-        "beside_store": {
-          "windows": ["opencode.exe", "bin/opencode.exe", "resources/opencode-cli/opencode.exe", ".opencode/bin/opencode.exe", "opencode.cmd", "bin/opencode.cmd"],
-          "macos": ["opencode", "bin/opencode", "resources/opencode-cli/opencode", ".opencode/bin/opencode"],
-          "linux": ["opencode", "bin/opencode", "resources/opencode-cli/opencode", ".opencode/bin/opencode"]
-        }
+        "env": "MUKADE_OPENCODE_EXE"
       },
       "store": {
         "env": "OPENCODE_DB",
@@ -101,7 +56,6 @@
         "root_is_a_file": true,
         "layout": ["opencode.db (SQLite; session_v2, session_message)"]
       },
-      "config": { "default": "{xdg_config_home}/opencode" },
       "lineage": {
         "recorded": true,
         "fields": ["parent_id", "fork_session_id", "fork_boundary"],
@@ -112,21 +66,9 @@
     },
     {
       "id": "pi",
-      "display": "Pi",
       "binary": {
-        "name": "pi",
         "flag": "--pi-exe",
-        "env": "MUKADE_PI_EXE",
-        "locations": {
-          "windows": ["{home}/.pi/agent/bin/pi.cmd", "{app_data}/npm/pi.cmd", "{app_data}/npm/pi"],
-          "macos": ["{home}/.pi/agent/bin/pi"],
-          "linux": ["{home}/.pi/agent/bin/pi"]
-        },
-        "beside_store": {
-          "windows": ["bin/pi.cmd", "pi.cmd"],
-          "macos": ["bin/pi", "pi"],
-          "linux": ["bin/pi", "pi"]
-        }
+        "env": "MUKADE_PI_EXE"
       },
       "store": {
         "env": "PI_CODING_AGENT_DIR",
@@ -134,7 +76,6 @@
         "root_is_a_file": false,
         "layout": ["sessions/--<project>--/<stamp>_<session-id>.jsonl", "models.json"]
       },
-      "config": { "env": "PI_CODING_AGENT_DIR", "default": "{home}/.pi/agent" },
       "lineage": {
         "recorded": true,
         "fields": ["parentSession"],
@@ -145,21 +86,9 @@
     },
     {
       "id": "hermes",
-      "display": "Hermes Agent",
       "binary": {
-        "name": "hermes",
         "flag": "--hermes-exe",
-        "env": "MUKADE_HERMES_EXE",
-        "locations": {
-          "windows": ["{local_app_data}/hermes/bin/hermes.exe", "{local_app_data}/hermes/hermes-agent/.hermes/bin/hermes.exe"],
-          "macos": ["{home}/.local/bin/hermes"],
-          "linux": ["{home}/.local/bin/hermes"]
-        },
-        "beside_store": {
-          "windows": ["bin/hermes.exe", "hermes-agent/.hermes/bin/hermes.exe"],
-          "macos": ["bin/hermes"],
-          "linux": ["bin/hermes"]
-        }
+        "env": "MUKADE_HERMES_EXE"
       },
       "store": {
         "env": "HERMES_HOME",
@@ -168,7 +97,6 @@
         "root_is_a_file": false,
         "layout": ["state.db (SQLite; sessions, messages)"]
       },
-      "config": { "env": "HERMES_HOME", "default": "{home}/.hermes", "default_on": { "windows": "{local_app_data}/hermes" } },
       "lineage": {
         "recorded": true,
         "fields": ["parent_session_id", "model_config._delegate_from", "model_config._branched_from"],
@@ -179,21 +107,9 @@
     },
     {
       "id": "deepseek_harness",
-      "display": "DeepSeek Harness",
       "binary": {
-        "name": "dsh",
         "flag": "--dsh-exe",
-        "env": "MUKADE_DSH_EXE",
-        "locations": {
-          "windows": ["{app_data}/npm/dsh.cmd"],
-          "macos": [],
-          "linux": []
-        },
-        "beside_store": {
-          "windows": ["dsh.cmd", "bin/dsh.cmd"],
-          "macos": ["dsh", "bin/dsh"],
-          "linux": ["dsh", "bin/dsh"]
-        }
+        "env": "MUKADE_DSH_EXE"
       },
       "store": {
         "env": "DSH_HOME",
@@ -210,16 +126,9 @@
     },
     {
       "id": "antigravity",
-      "display": "Antigravity CLI",
       "binary": {
-        "name": "agy",
         "flag": "--agy-exe",
-        "env": "MUKADE_AGY_EXE",
-        "locations": {
-          "windows": ["{local_app_data}/agy/bin/agy.exe", "{local_app_data}/Microsoft/WinGet/Links/agy.exe"],
-          "macos": ["{home}/.local/bin/agy"],
-          "linux": ["{home}/.local/bin/agy"]
-        }
+        "env": "MUKADE_AGY_EXE"
       },
       "store": {
         "env": "MUKADE_AGY_HOME",
@@ -228,7 +137,6 @@
         "root_is_a_file": false,
         "layout": ["conversations/<conversation-id>.db (SQLite; trajectory_meta, steps)", "conversation_summaries.db"]
       },
-      "config": { "default": "{home}/.gemini/config" },
       "lineage": {
         "recorded": true,
         "fields": ["parent_references", "trajectory_metadata.parent_conversation_id"],
