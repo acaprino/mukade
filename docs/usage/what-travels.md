@@ -37,16 +37,14 @@ mukade hop codex YOUR_CODEX_THREAD_ID claude_code --cwd 'C:\work\my-project' --r
 
 ## The options at a glance
 
-Which command takes which option. Another command refuses `--compaction`, `--intent`,
-`--interrupted`, `--children` and `--without-tools` (exit 1); it ignores `--all-branches` and
-`--reasoning`.
+Which command takes which option. Another command refuses each of them (exit 1).
 
 | option | decides | taken by | default |
 |---|---|---|---|
 | `--compaction` | how much of a long history travels | `none`, `portable`, `summary`: `dump`, `hop`; `native`: `document`, `hop` | `none` |
 | `--intent` | what a summary emphasizes | `dump`, `hop` | `generic` |
 | `--interrupted` | the work of unfinished turns | `hop`, `write`, `document` | `keep` |
-| `--all-branches` | abandoned branches | `dump`, `hop`, `document` (`write` writes the branches a document holds, with or without it) | only the branch the harness resumes |
+| `--all-branches` | abandoned branches | `dump`, `hop`, `document` (`write` refuses it, and writes the branches a document holds) | only the branch the harness resumes |
 | `--children` | subagent sessions | `dump`, `hop`, `write` (and `list`, to list them) | the session alone |
 | `--without-tools` | historical tool calls and results | `hop`, `write`, `document` | kept |
 | `--reasoning` | reasoning blocks | acts when a session is written: `hop`, `write`, `document` | `drop_foreign` |
@@ -78,9 +76,9 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project' --co
 - The source must have compacted at least once (a Claude `/compact`, a Pi compaction, a Hermes
   summary row, a dsh `compaction/summary`, …). Otherwise the hop is refused with a reason and nothing
   is written (exit 2):
-  `Compaction::Portable with SummarySource::SourceRecord, but the source has no native compaction record to carry`.
+  `unsupported: --compaction portable carries the source's own compaction summary, and this session holds none (it was never compacted, or its harness keeps no compaction mukade reads): hop it whole, or use --compaction native toward a destination that takes it, or --compaction summary from a source that takes it`.
 - A Codex 0.165 summary is encrypted by its provider, so it has no readable text and is refused too
-  (exit 2).
+  (exit 2): `unsupported: --compaction portable: the source's last compaction summary has no readable text (Codex 0.165 keeps it encrypted by its provider), so there is nothing to carry; hop the whole history instead, or use --compaction summary or --compaction native`.
 - Antigravity CLI, Antigravity IDE and VS Code Copilot sessions hold no compaction record mukade
   reads, so `portable` from them is always refused.
 - The manifest keeps the line `the source's compaction summary travels as one user message` and how
@@ -116,9 +114,9 @@ The options:
   `--context-window is required with --compaction native`). It is the destination model's own
   window, in tokens, as its provider documents it: mukade never guesses one.
 - `--max-output-tokens` defaults to 16000.
-- `--text-token-factor` is optional: a positive number that multiplies the estimate of chars/3
-  tokens (the default). A factor below 1 is accepted but changes nothing: the estimate stays
-  chars/3.
+- `--text-token-factor` is optional: a number of at least 1 that multiplies the estimate of
+  chars/3 tokens (the default). A factor below 1 is refused before the source is read (exit 1,
+  `--text-token-factor 0.5: a token factor is a number of at least 1 (the estimate never goes below chars/3)`).
 - These three go only with `--compaction native`, and only on `document` and `hop` (exit 1
   otherwise).
 
@@ -183,10 +181,12 @@ These three go only with `--compaction summary` or `--intent` (exit 1 otherwise:
   as it was (`hermes chat --resume` and `dsh --session-id` append the question to it). Use `portable`
   or `native` for those two.
 - An Antigravity CLI **source**: `agy -p` always records a conversation.
-- An Antigravity IDE or VS Code Copilot **source**: neither has a headless summary runner. Their
-  refusal suggests `--compaction portable`, but `portable` is refused for them too
-  ([`portable`](#portable-reuse-the-sources-compaction)): hop these three sources whole, or use
-  `native`.
+- An Antigravity IDE or VS Code Copilot **source**: neither has a headless summary runner, and
+  neither keeps a compaction `portable` could carry. The refusal says what works:
+  `unsupported: --compaction summary is not available from an Antigravity IDE conversation: Antigravity IDE has no headless summary runner. Hop the whole conversation, or use --compaction native`
+  (VS Code Copilot: `… from a VS Code Copilot session: … Hop the whole session, or use --compaction native`).
+- `--keep-turns <n>` on a session with no user turn, before the source's model is asked:
+  `unsupported: --keep-turns <n>: the session has no user turn to keep`.
 
 **A leftover fork.** OpenCode summarizes in a fork of the session, which mukade deletes afterwards.
 If it could not be deleted, `dump` prints on stderr
@@ -372,8 +372,8 @@ The session's `entries` stay the path the harness resumes; each abandoned branch
 
 `dump` writes them in the document: `branches: [{from, messages}]`, `from` the id of the message the
 branch leaves from (`null`: before the first); the key is absent when there are none. `write` reads
-them back and writes them without being asked (it ignores `--all-branches`). What a destination
-does with them:
+them back and writes them without being asked (it refuses `--all-branches`, exit 1: `dump` chose
+them). What a destination does with them:
 
 | destination | branches |
 |---|---|
@@ -447,7 +447,7 @@ the session has subagent sessions ([desktop guide](../desktop.md)).
 |---|---|
 | `dump --children` | the document gets `children`: one full document per child, nested as the children hang (a child's own children sit in its `children`). A child that could not be read is named in `children_lost`, one `<id>: <reason>` each |
 | `hop --children` | the session is written first, then each child as a session of its own, parents before children, in the order their spawn calls came in the parent; a child whose spawn call is unknown comes after those known |
-| `write --children` | writes the document's `children` too, as `hop` does; each `children_lost` entry becomes a `child <id>: <reason>` loss. Without the flag, `write` imports the session alone and says so on stderr: `the document holds <n> subagent session(s); write imports the session alone (write --children writes them)` |
+| `write --children` | writes the document's `children` too, as `hop` does; each `children_lost` entry becomes a `child <id>: <reason>` loss. Without the flag, `write` imports the session alone and says so on stderr: `the document holds <n> subagent session(s); write imports the session alone (write --children writes them)`, `<n>` counting the children of children too |
 
 `--children` cannot go with `--from-file` (exit 1): children are found in the store.
 
@@ -484,8 +484,9 @@ Rules:
   (`--tool-map`) names it through Claude Code's `toolUseId` instead.
 - **A child that cannot be read** (a Codex thread whose rollout is gone, a Claude child that
   continues a sibling's transcript) is a `child <id>: <reason>` line in `losses`; the hop goes on.
-- **A Claude Code meta.json with no transcript** is not a child at all: the listing names only the
-  subagents that have a transcript, so it is neither carried nor named in `losses`.
+- **A Claude Code subagent with no transcript** (its `agent-<agentId>.meta.json` alone) is named,
+  not carried: `child <parent-id>.<agentId>: its transcript is not on disk: only agent-<agentId>.meta.json is`
+  in `losses`, and the same in `children_lost` of `dump --children`; the hop goes on.
 - **A child that cannot be written** stops the children there: the session stays written, that child
   is the line `child <id>: not written: <error>`, the later children are lost lines
   (`child <id>: not written, an earlier child failed`), the receipt is printed, `--manifest` is saved
@@ -594,10 +595,12 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project' --de
   `anthropic`, `claude`; `openai`, `responses`, `codex`; `chat`, `chat-completions`,
   `openai-completions`), in any letter case. Without it, Claude Code is `anthropic-messages` and
   Codex `openai-responses`.
-- Another value is not refused: it names a protocol no block was made by, so every block with a
-  payload is dropped as `made by another provider protocol`.
+- Another value is refused before anything is read (exit 1,
+  `unknown --dest-protocol <p> (anthropic-messages, openai-responses, openai-chat)`).
 - Toward Hermes, DeepSeek Harness and Antigravity CLI naming a protocol keeps nothing: their format
-  has no place for the opaque part, so only the reason in `losses` changes.
+  has no place for the opaque part. The loss line says so,
+  `the destination's format has no place for its payload`, with or without `--dest-protocol`;
+  `made by another provider protocol` when the protocol named is not the block's.
 - Name the protocol the destination's provider really uses: mukade takes it on trust. The strict
   check refuses a block of one protocol carried into another (exit 4) but compares against this
   value, so it cannot tell that the value itself is wrong.
@@ -606,9 +609,9 @@ Why a block was dropped, as the loss line `reasoning dropped: <reason> (<n>)` sa
 
 | reason | means |
 |---|---|
-| `the destination's provider protocol is not known; name it with --dest-protocol` | OpenCode, Pi, Hermes, DeepSeek Harness or Antigravity CLI without `--dest-protocol`. Toward the last three the hint does not help: with a protocol named, the block is still dropped, for one of the two reasons below |
+| `the destination's provider protocol is not known; name it with --dest-protocol` | OpenCode or Pi without `--dest-protocol` |
 | `made by another provider protocol` | the block's protocol is not the destination's |
-| `the destination's format has no place for its payload` | the protocols match, but the format keeps no such payload |
+| `the destination's format has no place for its payload` | the protocols match, but the format keeps no such payload; toward Hermes, DeepSeek Harness and Antigravity CLI, also when no protocol is named |
 | `no signature or encrypted payload to replay it with` | the block has visible text alone |
 | `not carried, as --reasoning drop asks` | `--reasoning drop` |
 | `encrypted only, no visible text to write as text` | `--reasoning as_text` on an encrypted-only block |

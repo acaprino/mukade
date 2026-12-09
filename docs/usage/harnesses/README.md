@@ -59,8 +59,8 @@ The examples of the other pages work for any pair of harnesses. What changes per
 | Hermes Agent | `HERMES_HOME`, set for the import and for `resume` | `--hermes-exe` | a destination only through `hermes sessions import`: tools travel as text, the id is Hermes's, the import starts Hermes's gateway (74 s on v0.23.1; on v0.23.5 10.7 s for the first import and under 1.5 s for the next) |
 | DeepSeek Harness | `DSH_HOME` | `--dsh-exe` (a `.cmd` launcher works) | the log is written by mukade; resume from the session's own folder |
 | Antigravity CLI | `MUKADE_AGY_HOME`, set to agy's own `~/.gemini/antigravity-cli` | `--agy-exe`, `--dest-id` | tools travel as text; resume from the project folder ([technical page](../../harnesses/antigravity.md)) |
-| Antigravity IDE | `MUKADE_AGY_IDE_HOME`, set to the IDE's own `~/.gemini/antigravity`; no resume | none: source only (`--antigravity-ide-exe` names the executable mukade resolves) | open its conversations in Antigravity IDE ([technical page](../../harnesses/antigravity-ide.md)) |
-| VS Code Copilot | `MUKADE_VSCODE_COPILOT_HOME`, set to VS Code's `User` folder; no resume | none: source only (`--vscode-exe` names the `code` executable mukade resolves) | open its chats in VS Code ([technical page](../../harnesses/vscode-copilot.md)) |
+| Antigravity IDE | `MUKADE_AGY_IDE_HOME`, set to the IDE's own `~/.gemini/antigravity`; no resume | none: source only (no command starts it, so `--antigravity-ide-exe` is refused; `MUKADE_AGY_IDE_EXE` names the executable `mukade harnesses` shows) | open its conversations in Antigravity IDE ([technical page](../../harnesses/antigravity-ide.md)) |
+| VS Code Copilot | `MUKADE_VSCODE_COPILOT_HOME`, set to VS Code's `User` folder; no resume | none: source only (no command starts it, so `--vscode-exe` is refused; `MUKADE_VSCODE_EXE` names the `code` executable `mukade harnesses` shows) | open its chats in VS Code ([technical page](../../harnesses/vscode-copilot.md)) |
 
 Where a standard installation keeps each store, why the variable must be set even then, the
 executable variables (`MUKADE_*_EXE`) and the order mukade resolves an executable in:

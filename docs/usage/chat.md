@@ -65,6 +65,9 @@ How an operation's arguments are written:
 - `export --output <file>` writes the whole room to a new file, one JSON object per line; a file
   that exists already is not replaced (`output_failure`, exit 2).
 - `read`, `wait` and `observe` acknowledge what they printed only after the output was written.
+  A reader that closes the output early (`mukade chat endpoints | head -1`) ends the command
+  quietly, exit 0, as for every command; a batch it could not print is not acknowledged and is
+  delivered again.
 
 ## The data folder
 
@@ -81,8 +84,11 @@ The data folder is `mukade-data` beside the executable
   `MUKADE_SYNC_ROOTS`;
 - a link or a junction, or not on a local drive.
 
-A `mukade chat` command refused this way prints the reason alone and exits 1;
-`mukade chat endpoints` prints it after `transport_failure:` and exits 4.
+A `mukade chat` command refused this way prints the reason after `data_folder_refused:` and exits
+2, on every command that needs the folder (`start`, `status`, `stop`, `serve`, `connect`,
+`disconnect`, `launch`, `remote`, `endpoints` and the operations):
+`data_folder_refused: Chat data directory is inside a project; set an external MUKADE_DATA_DIR`.
+`chat help`, `chat tools` and `chat trust` do not use the folder.
 
 Copy the executables to a folder that is none of these (for example `C:\tools\mukade`), or point
 `MUKADE_DATA_DIR` at one:
@@ -190,11 +196,11 @@ What the launched instance gets, without any setting of yours changing:
 | `pi` | extension | nothing to do |
 | `antigravity` | hooks in the project's `.agents/hooks.json` (session start, before each model call, stop) | run `mukade chat connect antigravity` once, for the room's tools, and again when the service's address changes |
 
-Any other harness is refused before anything starts, with
-`unsupported: <harness> has no chat adapter yet; connect it with mukade chat connect and use the tools`
-(exit 2). Hermes Agent and DeepSeek Harness cannot be connected either
-([below](#connect-the-chat-tools-in-every-session)): they take part
-[by hand](#by-hand-the-operations-as-commands).
+Any other harness (Hermes Agent, DeepSeek Harness, Antigravity IDE, VS Code Copilot) is refused
+before anything starts, and the refusal says what works (exit 2):
+`unsupported: <harness> has no chat adapter yet, and mukade writes no MCP configuration for it: it takes part by hand, with mukade chat join, send and wait (mukade chat --help)`.
+None of them can be connected either ([below](#connect-the-chat-tools-in-every-session)): they take
+part [by hand](#by-hand-the-operations-as-commands).
 
 Seen working:
 

@@ -39,37 +39,39 @@ mukade overview claude_code YOUR_CLAUDE_SESSION_ID; echo $?
 | code | meaning |
 |---|---|
 | 0 | done |
-| 1 | a command-line mistake (unknown option, a flag without its value, an unexpected argument, most options a command does not take, a bad value; some options a command does not take are not checked and are ignored: [Rules for every command](commands.md#rules-for-every-command)), or another error outside the codes below, such as a document that cannot be read or parsed, a `MUKADE_DATA_DIR` that is not absolute, a `list` whose store is not named, a refused `--root` (it holds several installations, or no harness is named and it holds none mukade recognizes), a `--manifest` that could not be saved after the session was written, or a refused chat data folder |
-| 2 | refused with a reason; nothing was written: the session is not there, the source's store is not configured, the ID is ambiguous, the source changed (`--expect-sha256`), the request is not supported (a resume prompt starting with `-`, `--compaction portable` on a source that never compacted, `--all-branches` on a harness other than Claude Code, Codex and Pi, …), or an endpoint profile refuses what was asked (a rule of `chat endpoints add`, a remote member's `--max-tokens` above half the profile's window) |
-| 4 | failed and nothing changed: the plan would be refused by a provider, the source's model could not write the summary, the write failed before starting the destination import (a destination store that is not named, a destination version or OpenCode provider that is not known), or a [remote member](chat-remote.md)'s provider refused it (`provider_failure`) |
-| 5 | recovery is needed: the source could not be read, an external import has an uncertain outcome, the session was written but the resume failed, or `--children` wrote the session but not all its subagent sessions. A failed resume or child still prints its receipt and saves `--manifest`; an uncertain import names its destination ID |
-| 101 | a crash. The common one: the program reading the output closed the pipe early (`head`, for example), and stderr says `failed printing to stdout: Broken pipe (os error 32)`. `write` and `hop` have then written the session but not saved `--manifest`; `dump --stream` reports the same case as `could not read the source: Broken pipe (os error 32)`, with exit 5 ([Rules for every command](commands.md#rules-for-every-command)) |
+| 1 | a command-line mistake (unknown option, a flag without its value, an unexpected argument, an option the command does not take, a bad value: [Rules for every command](commands.md#rules-for-every-command)), or another error outside the codes below, such as a document that cannot be read or parsed, a `MUKADE_DATA_DIR` that is not absolute (outside `chat`), or a refused `--root` (it holds several installations, or no harness is named and it holds none mukade recognizes) |
+| 2 | refused with a reason; nothing was written: the session is not there, the store is not configured (the source's, a destination's, or the one `list` reads), the ID is ambiguous, the reserved `--dest-id` is already in the destination's store, the source changed (`--expect-sha256`), the request is not supported (a resume prompt starting with `-`, `--compaction portable` on a source that never compacted, `--all-branches` on a harness other than Claude Code, Codex and Pi, a clipped document given to `write`, a legacy Antigravity conversation, …), the chat data folder is refused (`data_folder_refused`), or an endpoint profile refuses what was asked (a rule of `chat endpoints add`, a remote member's `--max-tokens` above half the profile's window) |
+| 4 | failed and nothing changed: the plan would be refused by a provider, the source's model could not write the summary, the write failed before starting the destination import (a destination version or OpenCode provider that is not known), an OpenCode or Hermes destination whose executable could not be started, or a [remote member](chat-remote.md)'s provider refused it (`provider_failure`) |
+| 5 | recovery is needed: the source could not be read, an external import has an uncertain outcome, the session was written but the resume failed, `--children` wrote the session but not all its subagent sessions, or the session was written but `--manifest` could not be saved. A failed resume or child still prints its receipt and saves `--manifest`; an uncertain import names its destination ID |
+
+A program that closes mukade's output early (`mukade list claude_code | head -1`) ends the command
+there, quietly: nothing on stderr, exit 0. A failure of the command itself keeps its message and
+its code; `write` and `hop` save `--manifest` before they print the receipt, so a closed output
+does not lose it ([Rules for every command](commands.md#rules-for-every-command)).
 
 [`mukade ask`](ask-and-models.md#mukade-ask) and [`mukade models`](ask-and-models.md#mukade-models)
 use the same codes: 2 an option the harness cannot honour or a harness without a list, nothing
 started; 4 the run or the listing failed, ran out of time or was interrupted; 5 (`ask`) failed and
 left a session in the harness's store, the command that removes it named.
 
-The session commands (`hop`, `write`, `document`, `dump`, `overview`, `work`, `handoff`) print a
-refusal or a failure on stderr, and its first words tell the code:
+The session commands (`hop`, `write`, `document`, `dump`, `list`, `overview`, `work`, `handoff`)
+print a refusal or a failure on stderr, and its first words tell the code:
 
 | code | the message starts with |
 |---|---|
 | 2 | `not found:`, `unsupported:`, `source changed:` |
 | 4 | `write failed:`, `the plan would be refused by a provider:`, `summary failed:` |
-| 5 | `could not read the source:`, `write outcome unknown for session <id>`, `resume failed:`, `a subagent session was not written:` |
+| 5 | `could not read the source:`, `write outcome unknown for session <id>`, `resume failed:`, `a subagent session was not written:`, `the session was written (<location>), but its manifest could not be saved` |
 
 A `mukade chat` command that fails prints `<code>: <message>` on stderr
 (`key_missing: environment variable … is not set; …`). The codes `storage_failure`, `storage_low`,
 `not_implemented`, `server_stopping`, `transport_failure`, `protocol_failure` and
-`provider_failure` exit 4; every other code exits 2. Two failures print the message alone and exit
-1 instead:
-
-- a usage mistake (`unknown chat command bogus; see mukade chat --help`);
-- a data folder refused before the command runs (`MUKADE_DATA_DIR must be absolute`,
-  `Chat data directory is inside a project; …`, `Cannot safely access chat storage; …`).
-  `mukade chat endpoints` prints the same refusal after `transport_failure:` and exits 4
-  ([The data folder](chat.md#the-data-folder)).
+`provider_failure` exit 4; every other code exits 2. A data folder refused before the command runs
+is said the same way on every chat command that needs the folder, `endpoints` and `remote`
+included: `data_folder_refused: MUKADE_DATA_DIR must be absolute`,
+`data_folder_refused: Chat data directory is inside a project; …`, exit 2
+([The data folder](chat.md#the-data-folder)). A usage mistake prints the message alone and exits 1
+(`unknown chat command bogus; see mukade chat --help`).
 
 ## Troubleshooting
 
@@ -80,7 +82,7 @@ explains the topic.
 
 | symptom | cause and fix | see |
 |---|---|---|
-| No store or session found: `CLAUDE_CONFIG_DIR is not set: no Claude Code store to list` (`list`, exit 1), `not found: no claude_code session with id "…"` (exit 2), `write failed: PI_CODING_AGENT_DIR is not set: nowhere to write the Pi session` (a hop's destination, exit 4) | check the variable, `--root`, source ID and whether the project/store holds that session; `mukade detect <path>` prints evidence. A store path that does not exist lists nothing (exit 0), except for Hermes and OpenCode, which cannot open their database (exit 1): check the path when a list is empty | [Stores](configuration.md#stores), [`list`](finding-sessions.md#mukade-list), [`detect`](finding-sessions.md#mukade-detect) |
+| No store or session found: `not found: CLAUDE_CONFIG_DIR is not set: no Claude Code store to list` (`list`; `overview`, `work`, `handoff`, `dump` and a hop's source say `store to read`), `not found: no claude_code session with id "…"`, `not found: PI_CODING_AGENT_DIR is not set: nowhere to write the Pi session` (a hop's or a write's destination), all exit 2 | check the variable, `--root`, source ID and whether the project/store holds that session; `mukade detect <path>` prints evidence. A store path that does not exist lists nothing (exit 0), for every harness: check the path when a list is empty | [Stores](configuration.md#stores), [`list`](finding-sessions.md#mukade-list), [`detect`](finding-sessions.md#mukade-detect) |
 | Detection ambiguous or empty | name the harness explicitly; a newly created empty store has no layout to infer (`no harness store recognized in <dir>: state the harness explicitly`, exit 1). A folder that holds several installations is refused with the list of their stores (exit 1): pass one of them as `--root` | [`detect`](finding-sessions.md#mukade-detect), [`scan`](finding-sessions.md#mukade-scan) |
 | Cannot run the executable | verify the launcher path, runtime and permissions. A custom OpenCode source needs `MUKADE_OPENCODE_EXE`; a destination uses its flag or variable. `mukade harnesses` shows the executable it finds and where it came from | [Executables](configuration.md#executables) |
 | Codex version or OpenCode project/model missing: ``write failed: Codex needs the destination's cli_version (`--dest-version`) …``, ``write failed: OpenCode needs the destination's provider id (`--model-provider`) …`` (exit 4) | pass `--dest-version`, `--project-id`, `--model-provider`, `--model` | [Codex CLI](harnesses/codex.md), [OpenCode](harnesses/opencode.md) |
@@ -100,8 +102,8 @@ explains the topic.
 |---|---|---|
 | `write failed: mukade could not create its temporary directory …` (exit 4, a hop to OpenCode or Hermes; a summary and an `ask` say the same after `summary failed:` and `could not prepare the run:`) | the data folder cannot be written; nothing was written. Set `MUKADE_DATA_DIR` to an absolute writable folder | [When the data folder cannot be written](configuration.md#when-the-data-folder-cannot-be-written) |
 | External OpenCode import uncertain (exit 5) | the error names the attempted session ID: check it and its provenance in the selected database before retrying; a zero exit from the underlying command does not prove the import | [OpenCode](harnesses/opencode.md), [host options](automation.md#host-and-automation-options) |
-| A child write failed (`hop --children`, exit 5) | the session and the children before the failed one are written; the receipt on stdout and `--manifest` list them, and each later child is a `not written, an earlier child failed` loss line. Fix the cause the error names, then hop again with a fresh `--dest-id`. A file already written is never overwritten, but only Claude Code and DeepSeek Harness (in the same project folder) and Antigravity CLI refuse a reused ID: into Codex or Pi a reused ID writes a second session with that ID ([Retrying safely](automation.md#host-and-automation-options)). Without `--dest-id` a repeated hop writes the session and its children again under new ids | [Carry the subagent sessions](what-travels.md#carry-the-subagent-sessions) |
-| Manifest could not be saved: `the session was written (<location>), but its manifest could not be saved to <path>` (exit 1) | the session was still written, its receipt is on stdout: save the receipt's `manifest` field, do not run again | [Reading the receipt and the manifest](moving-sessions.md#reading-the-receipt-and-the-manifest) |
+| A child write failed (`hop --children`, exit 5) | the session and the children before the failed one are written; the receipt on stdout and `--manifest` list them, and each later child is a `not written, an earlier child failed` loss line. Fix the cause the error names, then hop again with a fresh `--dest-id`: a `--dest-id` the destination's store already holds is refused (exit 2, nothing written), and a file already written is never overwritten ([Retrying safely](automation.md#host-and-automation-options)). Without `--dest-id` a repeated hop writes the session and its children again under new ids | [Carry the subagent sessions](what-travels.md#carry-the-subagent-sessions) |
+| Manifest could not be saved: `the session was written (<location>), but its manifest could not be saved to <path>` (exit 5) | the session was still written, its receipt is on stdout: save the receipt's `manifest` field, do not run again | [Reading the receipt and the manifest](moving-sessions.md#reading-the-receipt-and-the-manifest) |
 | Path problem on Windows | Pi files a session under a folder named after the whole project path, which can pass 260 characters: use a shorter `--cwd` | [Pi](harnesses/pi.md) |
 
 ### Summary
@@ -122,7 +124,9 @@ explains the topic.
 
 ### Chat
 
-How each failure is printed, and its exit code: [Exit codes](#exit-codes).
+How each failure is printed, and its exit code: [Exit codes](#exit-codes). A refused data folder
+(the first four rows) is printed after `data_folder_refused:` and exits 2, on every chat command
+that needs the folder.
 
 | symptom | cause and fix | see |
 |---|---|---|

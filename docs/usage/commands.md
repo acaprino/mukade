@@ -78,18 +78,22 @@ how a store is found: [Stores and executables](configuration.md#stores-and-execu
   there, or from the only installation below it ([Stores](configuration.md#stores)). `write` always
   needs it.
 - Options go anywhere after the command.
-- An unknown option is refused (exit 1), and so are most options a command does not take, with a
-  message that names the commands that take it (`--depth is supported only by scan`). Some are not
-  checked by every command and are then ignored: for example `--output`, `--manifest`, `--cwd`,
-  `--model` and `--resume-prompt` on `list`, `--output`, `--manifest` and `--resume-prompt` on
-  `document`, and `--all-branches` on `write`. Do not rely on a refusal to catch a misplaced option: the tables below say which
-  command takes which.
-- Let mukade write its whole output. When the program reading it closes the pipe early (`head` on
-  macOS or Linux, for example), the command fails: most stop with
-  `failed printing to stdout: Broken pipe (os error 32)` on stderr and exit 101; `dump --stream`
-  says `could not read the source: Broken pipe (os error 32)` and exits 5; a `chat` command exits 1
-  or 2. `write` and `hop` print the receipt before they save `--manifest`: the session is then
-  written, but the manifest file is not.
+- An unknown option is refused (exit 1), and so is every option the command does not take, before
+  anything is read, written or started, with a message that names the commands that take it
+  (`--output is supported only by dump`, `--cwd is supported only by hop, write and document`).
+  `detect`, `scan`, `intents` and `harnesses` add what they do take
+  (`--root is supported only by list, overview, work, handoff, dump, hop, write and document; scan takes only --depth`).
+  `--timing` goes with every command of this page but `ask`, `models`, `chat`, `serve` and
+  `--identity`. The tables below say which command takes which option.
+- A `--<harness>-exe` is taken only for a harness the command starts: the destination of `hop`,
+  `write`, `document` and `handoff`, and the source of `dump` and `hop` with `--compaction summary`
+  or `--intent`. Any other is refused (exit 1): `--pi-exe is not used here: this hop starts only codex`,
+  `--claude-exe is not used here: this dump starts no harness; it starts its source, claude_code, only for --compaction summary or --intent`.
+- A program that closes mukade's output early (`mukade list claude_code | head -1`) ends the
+  command there, quietly: nothing on stderr, exit 0, on every platform and for every command
+  (`ask`, `models` and `chat` too). A failure of the command itself is still reported with its own
+  message and code. `write` and `hop` save `--manifest` before they print the receipt, so the
+  manifest is kept even when the receipt cannot be printed.
 
 ## Options
 
@@ -97,7 +101,7 @@ how a store is found: [Stores and executables](configuration.md#stores-and-execu
 
 | option | commands | what |
 |---|---|---|
-| `--root <dir>` | list, overview, work, handoff, dump, write, hop (the source) | the store to use, and to infer the harness from (`ask` and `models`: [below](#options-of-ask-and-models)) |
+| `--root <dir>` | list, overview, work, handoff, dump, write, hop (the source), document (the source) | the store to use, and to infer the harness from (`ask` and `models`: [below](#options-of-ask-and-models)) |
 | `--dest-root <dir>` | hop | the destination's store or installation folder |
 | `--cwd <dir>` | write, hop, document | the project the destination files the session under (a relative path is resolved against where the command runs) |
 | `--from-file <path>` | dump, hop, document | read the source from a file instead of its store |
@@ -114,7 +118,7 @@ how a store is found: [Stores and executables](configuration.md#stores-and-execu
 
 `--clip` and `--stream` read one session of the store by its ID: they cannot go together, nor with
 `--from-file`, `--children`, `--all-branches` or a compaction. `--children` cannot go with
-`--from-file` either, except on `list`.
+`--from-file` either.
 
 ### What travels
 
@@ -125,12 +129,12 @@ More in [Choose what travels](what-travels.md).
 | `--compaction <mode>` | dump, hop (`native`: document, hop) | `none` (default), `portable`, `summary`, `native` |
 | `--intent <name>` | dump, hop | summary prompt `intent-prompts/<name>.md`; implies `--compaction summary` |
 | `--keep-turns <n>`, `--summary-model <id>`, `--summary-timeout <s>` | dump, hop | with `summary` only ([summary](what-travels.md#summary-the-sources-own-model-writes-one)) |
-| `--context-window <n>`, `--max-output-tokens <n>`, `--text-token-factor <f>` | document, hop | with `native` only ([native](what-travels.md#native-keep-everything-add-a-native-boundary)) |
+| `--context-window <n>`, `--max-output-tokens <n>`, `--text-token-factor <f>` | document, hop | with `native` only; the factor is at least 1 ([native](what-travels.md#native-keep-everything-add-a-native-boundary)) |
 | `--interrupted keep\|drop` | write, hop, document | whether the work of unfinished turns travels ([interrupted turns](what-travels.md#a-session-with-interrupted-turns)) |
 | `--all-branches` | dump, hop, document | every branch of a Claude Code or Pi tree, a Codex thread's redone pages and rolled-back turns ([branches](what-travels.md#a-session-that-was-rewound-or-branched)) |
 | `--without-tools` | write, hop, document | omit historical tool calls and results ([Leave out tool calls](what-travels.md#leave-out-tool-calls)) |
 | `--reasoning <mode>` | write, hop, document | `drop_foreign` (default), `as_text`, `drop` |
-| `--dest-protocol <p>` | write, hop, document | `anthropic-messages`, `openai-responses`, `openai-chat` |
+| `--dest-protocol <p>` | write, hop, document | `anthropic-messages`, `openai-responses`, `openai-chat`, or a provider's name for one in any case (`anthropic`, `claude`; `openai`, `responses`, `codex`; `chat`, `chat-completions`, `openai-completions`); any other name is refused (exit 1) |
 | `--dest-shell <s>` | write, hop, document | `bash`, `sh`, `zsh`, `dash`, `ksh`, `posix`, `powershell`, `pwsh` (any case, a path to one too), `none`; default: the shell the destination runs |
 | `--tool-map <path>` | write, hop, document | explicit source-to-destination tool bindings |
 
@@ -147,12 +151,12 @@ More in [Host and automation options](automation.md#host-and-automation-options)
 | `--dest-version <v>` | write, hop, document | the destination's own version stamp |
 | `--model-provider <id>`, `--model <id>` | write, hop, document | the destination's provider and model |
 | `--project-id <id>` | write, hop, document | the destination's project (OpenCode requires one) |
-| `--dest-id <id>`, `--dest-path <path>` | write, hop, document | a reserved session ID; a reserved file (file-based destinations) |
+| `--dest-id <id>`, `--dest-path <path>` | write, hop, document | a reserved session ID, one the destination's store does not hold yet (an ID it holds is refused, exit 2); a reserved file (file-based destinations) |
 | `--dest-agent <name>`, `--metadata-file <path>` | write, hop, document | OpenCode only: primary agent; JSON session metadata |
 | `--expect-sha256 <hash>` | hop | refuse when the source's fingerprint changed |
 | `--resume-prompt <text>` | write, hop | resume in the destination and keep its reply in the receipt |
-| `--claude-exe`, `--codex-exe`, `--opencode-exe`, `--pi-exe`, `--hermes-exe`, `--dsh-exe`, `--agy-exe <path>` | write, hop, document, dump (summary), handoff (the destination's) | the binary to spawn (`ask` and `models`: [below](#options-of-ask-and-models)) |
-| `--antigravity-ide-exe`, `--vscode-exe <path>` | accepted where the others are | the binary of a source-only harness; no command uses it today, since nothing is written, resumed, summarized or asked through such a harness |
+| `--claude-exe`, `--codex-exe`, `--opencode-exe`, `--pi-exe`, `--hermes-exe`, `--dsh-exe`, `--agy-exe <path>` | the destination of write, hop, document and handoff; the source of dump and hop with a summary | the binary to spawn, of a harness the command starts and of no other ([Rules for every command](#rules-for-every-command)); `ask` and `models`: [below](#options-of-ask-and-models) |
+| `--antigravity-ide-exe`, `--vscode-exe <path>` | none | the binary of a source-only harness, which no command starts: these commands refuse it |
 
 ### Options of `ask` and `models`
 

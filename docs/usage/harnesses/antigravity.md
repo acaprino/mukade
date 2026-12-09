@@ -18,7 +18,7 @@ same format in another folder: [Antigravity IDE](antigravity-ide.md).
 | Read | `conversations\<id>.db`, one database per conversation, opened read-only with its WAL: schema 1, seven tables, `step_format` 0. Prompts, answers, reasoning, tool calls and results, errors, model, folder, forks and subagents; token usage and error texts are in `raw`, under `decoded`. Titles come from `conversation_summaries.db`, else the first prompt |
 | Executable | `--agy-exe <path>` or `MUKADE_AGY_EXE`, else `agy` on `PATH`, else `%LOCALAPPDATA%\agy\bin\agy.exe` or `%LOCALAPPDATA%\Microsoft\WinGet\Links\agy.exe` (Windows), `~/.local/bin/agy` (macOS, Linux), else the bare name `agy`. On Windows agy installs with `winget install Google.AntigravityCLI` |
 | Written by | mukade: a new conversation database per hop, `conversations\<id>.db` ([ADR-0006](../../adr/ADR-0006-antigravity-cli-source-first.md)) |
-| Session id | a UUID; `--dest-id` reserves one the store does not hold (one it holds, as `<id>.db` or `<id>.pb`: exit 2, `Antigravity already has a conversation <id>`; not a UUID: exit 1); `--dest-path` is refused (exit 2): agy names a conversation file by its id |
+| Session id | a UUID; `--dest-id` reserves one the store does not hold (one it holds, as `<id>.db` or `<id>.pb`: exit 2, `unsupported: Antigravity already has a conversation <id> (<that file>): --dest-id must name an id its store does not hold`; not a UUID: exit 1); `--dest-path` is refused (exit 2): agy names a conversation file by its id |
 | Tool calls | text form only, in both directions: no call is translated into agy, and agy's argument names are not mapped, so its calls travel as text into every destination |
 | Reasoning, model, images | none of its own written; a reasoning block travels only as labelled text with `--reasoning as_text`. Gemini's reasoning signatures are dropped when mukade reads agy: no destination speaks Gemini |
 | Native compaction | ❌ `--compaction native` toward agy is refused (exit 2) |
@@ -72,7 +72,8 @@ agy itself and were not run for this page.
 - **Legacy conversations.** A `<id>.pb` without a `<id>.db` is a legacy conversation, encrypted with a
   key that is agy's own. It is listed with `unreadable` (`a legacy Antigravity conversation (.pb):
   it is encrypted with a key that is agy's own, and mukade cannot read it`), and `overview` shows
-  that row; `dump` and `hop` refuse it with exit 5 (`could not read the source: …`).
+  that row; `dump` (with `--clip` and `--stream` too) and `hop` refuse it with that reason, exit 2:
+  `unsupported: <conversations>/<id>.pb: a legacy Antigravity conversation (.pb): …`.
 - **Ids.** `overview`, `work` and `handoff` take the whole id a listing shows; `dump` and `hop` take
   the whole id, or the start of exactly one id. `--from-file` reads one conversation database by
   path.
@@ -138,7 +139,8 @@ The rules shared by every harness stay on their topic pages. What they say about
 - **Children written into agy** are conversations of their own, with no link
   ([Carry the subagent sessions](../what-travels.md#carry-the-subagent-sessions)).
 - **Reasoning.** agy speaks whatever provider it is configured with, and naming one with
-  `--dest-protocol` keeps nothing: its writer has no place for reasoning
+  `--dest-protocol` keeps nothing: its writer has no place for reasoning, and a dropped block's loss
+  line says `reasoning dropped: the destination's format has no place for its payload (<n>)`
   ([Tool calls and reasoning](../what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)).
 - **Reserved id and file.** `--dest-id` and `--dest-path` for every destination
   ([Host and automation options](../automation.md#host-and-automation-options)).

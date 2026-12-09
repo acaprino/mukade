@@ -56,14 +56,16 @@ stores, the data folder and the executables come from the variables, as for ever
    `{"id": 1, "ok": true, "result": …}` or
    `{"id": 1, "ok": false, "error": {"kind", "message", "exit_code"}}`.
 5. Close its input when done: it finishes every request it has, a hop or an import included, and
-   exits 0.
+   exits 0. A host that closes its output instead (it stops reading) gets the same end: `serve`
+   starts no request it reads after that, finishes the ones running, and exits 0 without waiting for
+   its input to end.
 
 An error's `kind`:
 
 | `kind` | means |
 |---|---|
 | `refused` | nothing changed: the request was refused, and the message says why |
-| `not_found` | the installation or the session is not there (or not listed yet: below) |
+| `not_found` | the installation or the session is not there (or not listed yet: below), or a hop's destination store is not named (`<variable> is not set: nowhere to write …`, exit code 2) |
 | `failed` | the work failed |
 | `outcome_unknown` | a write whose outcome is uncertain (exit code 5): inspect the destination before trying again |
 | `unreachable` | the chat service did not answer |
@@ -196,7 +198,7 @@ session lands and what it is written with.
 | option | rule |
 |---|---|
 | `--expect-sha256 <hash>` | `hop` only; 64 hex digits, either case (another value: exit 1). Checks the captured source fingerprint before writing or starting a source-model summary; a mismatch is refused (exit 2). It covers the selected source in its entirety: an appended file changes it |
-| `--dest-id <id>` | reserves the destination session ID: `ses_<id>` for OpenCode, a UUID for Claude Code, Codex, Pi and Antigravity, `session-<uuid>` (or a UUID) for DeepSeek Harness; an ID of none of these forms is exit 1. Hermes refuses it (exit 1): Hermes allocates the id. Which destinations refuse an ID already written: Retrying safely, below |
+| `--dest-id <id>` | reserves the destination session ID, one the destination's store does not hold yet: `ses_<id>` for OpenCode, a UUID for Claude Code, Codex, Pi and Antigravity, `session-<uuid>` (or a bare UUID, written as `session-<uuid>`) for DeepSeek Harness; an ID of none of these forms is exit 1. An ID the store already holds is refused before anything is written (exit 2: Retrying safely, below). Hermes refuses it (exit 1): Hermes allocates the id |
 | `--dest-path <path>` | reserves the destination file itself, for the file-based destinations (Claude Code, Codex, Pi). Hermes (a database), Antigravity (named by its id) and DeepSeek Harness (found by id and project folder) refuse it (exit 2). Absolute, inside the destination root, free of `..`. OpenCode refuses it (exit 2): its native import allocates the file. `hop` checks it before reading the source, so a refused path runs nothing, a summarizing model included |
 | `--dest-agent <name>` | OpenCode only: the primary agent (every other destination refuses it, exit 1) |
 | `--metadata-file <path>` | OpenCode only: a JSON object stored as session metadata; a regular file of at most 1 MiB; protect it like the session |
@@ -218,14 +220,19 @@ Given to a command that does not take them, `--expect-sha256`, `--dest-id`, `--d
   destination database explicitly: mukade checks the resulting ID and metadata there after the
   native import. If the process fails or the check cannot confirm the write, exit 5 reports an
   uncertain result and its ID; inspect the destination before retrying.
-- **Retrying safely.** State both `--dest-id`/`--dest-path` and `--expect-sha256`, so the second
-  run lands on the same destination, and only while the source is unchanged. What the first run
-  wrote is never overwritten; the second run is refused:
-  - Claude Code and DeepSeek Harness name the file by the ID, in the project's folder: with the
-    same `--dest-id` and `--cwd`, `write failed: destination already exists` (exit 4).
-  - Antigravity refuses an ID its store holds (exit 2).
-  - Codex and Pi put the time in the file's name too: give `--dest-path` as well (then exit 4, as
-    above). With `--dest-id` alone, a second run writes a second file with the same ID.
+- **Retrying safely.** State both `--dest-id` and `--expect-sha256`, so the second run lands on
+  the same destination, and only while the source is unchanged. What the first run wrote is never
+  overwritten; the second run is refused before anything is written:
+  - An ID the destination's store already holds is refused, whatever `--cwd` names (exit 2):
+    `unsupported: Codex already has a session <id> (<where>): --dest-id must name an id its store does not hold`.
+    `<where>` is the file that holds it (Claude Code, Codex, Pi), the session's folder (DeepSeek
+    Harness, where a bare UUID and `session-<uuid>` are one ID), the database (OpenCode) or the
+    conversation file (Antigravity: `Antigravity already has a conversation <id> (…)`).
+  - For OpenCode the ID is looked up in the database `OPENCODE_DB` or `--dest-root` names, which
+    `--dest-id` needs anyway (above). After an uncertain import (exit 5), the same hop finds the ID
+    there, if the import did write it, and is refused (exit 2) without starting the import again.
+  - A `--dest-path` file that exists already is refused when the write starts:
+    `write failed: destination already exists` (exit 4).
 - **Tool map file.** A JSON array of `[source, destination, original, mapped]` tuples: two tool
   names (1 to 256 bytes each) and the two JSON objects the conversation holds and the destination
   should receive. An entry applies to a call of that source tool with exactly that input. A regular

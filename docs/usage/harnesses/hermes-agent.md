@@ -24,7 +24,7 @@ Install, store layout and how mukade reads and writes it are on the
 | Archived | `true` when Hermes marked the session archived or auto-archived |
 | Subagents | `list --children` adds the `delegate_task` sessions; `hop --children` into Hermes imports each child as a session of its own, unlinked |
 | Forks | a `/branch` copy is listed as a fork (`kind: fork`); written into Hermes, a fork is not linked to its origin's copy |
-| Chat | [by hand](../chat.md#by-hand-the-operations-as-commands) only: no `launch` adapter and no `connect` file. `chat launch hermes` and `chat trust hermes` are refused (exit 2, `hermes has no chat adapter yet`), and so is `chat connect hermes` (exit 2) |
+| Chat | [by hand](../chat.md#by-hand-the-operations-as-commands) only: no `launch` adapter and no `connect` file. Refused, exit 2: `chat launch hermes` (`unsupported: hermes has no chat adapter yet, and mukade writes no MCP configuration for it: it takes part by hand, with mukade chat join, send and wait (mukade chat --help)`), `chat trust hermes` (`unsupported: hermes has no chat adapter yet`) and `chat connect hermes` |
 | Ask, models | `ask`: yes, through `hermes chat -Q --oneshot --query-file - --format stream-json`, the prompt on stdin. `models`: refused (exit 2): Hermes chooses its model in an interactive picker (`hermes model`); name one with `--model` and `--provider` |
 | Handoff | not a destination: refused (exit 2) |
 
@@ -64,7 +64,8 @@ from the repository's fixture (`fixtures/hermes`), the hop into Hermes with a st
   sources `oneshot`, `tool` and `kanban` (finite runs, integrations, workers) are left out, and so
   are the subagent sessions and the superseded half of a rotated compaction chain (a legacy
   compaction that changed the id: its tip is listed, and reading it joins the segments).
-  `list --children` and the desktop app add them all, and any session is readable by id.
+  `list --children` and the desktop app add them all, and any session is readable by id. A
+  `HERMES_HOME` with no `state.db` lists nothing (exit 0), as a store that does not exist yet.
 - **A store older than schema 32** is refused, naming it.
 - **Ids.** `overview`, `work` and `handoff` take the whole id a listing shows. `dump` and `hop` take
   the whole id, or the start of exactly one id.
@@ -92,7 +93,9 @@ from the repository's fixture (`fixtures/hermes`), the hop into Hermes with a st
   10.7 s, while the gateway started, and the next ones under 1.5 s. Mukade gives an import 180 s.
 - **Exit 5.** An import that failed or did not confirm may still have written: the error is
   `write outcome unknown` (exit 5) and names `state.db`. Look with `hermes sessions list` before
-  retrying. A `hermes` that cannot be started at all is reported the same way.
+  retrying. A `hermes` that cannot be started at all (missing, not executable) wrote nothing:
+  `write failed: the Hermes executable <exe> could not be started: <reason>` (exit 4), `<exe>` the
+  path given or found, or `hermes` when none was found.
 - **Verified.** v0.23.1 (schema 33) was read and written live on 2026-11-12
   ([record](../../verification/2026-11-12-hermes-writer-live.md)). On v0.23.5 the fixtures of Claude
   Code, Codex, OpenCode, Pi and DeepSeek Harness were imported and read back with
@@ -129,8 +132,9 @@ The rules shared by every harness stay on their topic pages. What they say about
   ([A session with interrupted turns](../what-travels.md#a-session-with-interrupted-turns)).
 - **Children written into Hermes** have no link because the import has no field for a spawner
   ([Carry the subagent sessions](../what-travels.md#carry-the-subagent-sessions)).
-- **Reasoning.** Hermes speaks whatever provider it is configured with, so its protocol is unknown,
-  and naming one with `--dest-protocol` keeps nothing
+- **Reasoning.** Hermes's import has no place for a signature or an encrypted payload, so naming a
+  protocol with `--dest-protocol` keeps nothing; a dropped block's loss line says
+  `reasoning dropped: the destination's format has no place for its payload (<n>)`
   ([Tool calls and reasoning](../what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)).
 - **Reserved id and file.** `--dest-id` and `--dest-path` for every destination
   ([Host and automation options](../automation.md#host-and-automation-options)).

@@ -14,7 +14,7 @@ the [technical page](../../harnesses/codex.md).
 | Store | `CODEX_HOME`, or `--root`: required by `list`, `overview`, `dump`, `write` and `hop`, even for a standard install (an empty variable is no root). Default, which only `mukade harnesses` falls back to: `%USERPROFILE%\.codex` on Windows, `~/.codex` on macOS and Linux |
 | Executable | `--codex-exe <path>` or `MUKADE_CODEX_EXE`, else `codex` on `PATH`, else `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` (Windows) or `~/.local/bin/codex`, else the bare name `codex` |
 | Written by | mukade: a new rollout file in `<CODEX_HOME>\sessions\YYYY\MM\DD\`, which needs the destination's version ([Notes](#notes)) |
-| Session id | a UUID; `--dest-id` reserves one, `--dest-path` the file, inside `CODEX_HOME` ([Host and automation options](../automation.md#host-and-automation-options)) |
+| Session id | a UUID; `--dest-id` reserves one the store does not hold (one a rollout's name or a row of `state_<n>.sqlite` holds: exit 2, `unsupported: Codex already has a session <id> (<where>): --dest-id must name an id its store does not hold`), `--dest-path` the file, inside `CODEX_HOME` ([Host and automation options](../automation.md#host-and-automation-options)) |
 | Tool calls | only shell calls are translated, into `exec_command`, and only those of the dialect Codex runs: the one `--dest-shell` names, else PowerShell on Windows and POSIX elsewhere; every other call travels as text, counted |
 | Reasoning | an encrypted payload only (`openai-responses`). Without `--dest-protocol`, Codex is `openai-responses` |
 | Native compaction | ✅ `compacted` with `replacement_history` (`--compaction native`) |

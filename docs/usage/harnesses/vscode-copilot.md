@@ -14,12 +14,12 @@ format's facts are on the [technical page](../../harnesses/vscode-copilot.md).
 | Store | `MUKADE_VSCODE_COPILOT_HOME`, mukade's own variable: VS Code's `User` folder, holding `workspaceStorage/` and `globalStorage/`. Normally `%APPDATA%\Code\User` (Windows), `~/Library/Application Support/Code/User` (macOS), `~/.config/Code/User` (Linux; `$XDG_CONFIG_HOME/Code/User` when that is set). Or `--root`. Required by `list`, `overview` and `dump`, and by a `hop` out of it (an empty variable is no root); only `mukade harnesses` falls back to the default |
 | Read | `workspaceStorage\<hash>\chatSessions\<session-id>.jsonl` (or `.json`), its project folder taken from the `workspace.json` beside `chatSessions` (its `folder` or `workspace` URI); and `globalStorage\emptyWindowChatSessions\*`, chats of a window with no folder. The v3 append-only `.jsonl` delta logs and the legacy `.json` snapshots are both read |
 | What a chat holds | prompts, markdown answers, thinking blocks, tool calls and their results, the model of each answer, the folder and errors. A prompt VS Code itself started (`isSystemInitiated`) is not counted as typed by the person |
-| Executable | `--vscode-exe <path>` or `MUKADE_VSCODE_EXE`, else `code` on `PATH`, else `%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd` (Windows) or `/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code` (macOS), else the bare name `code`. Mukade only resolves it: `mukade harnesses` shows it and asks its version; no session command starts it |
+| Executable | `--vscode-exe <path>` or `MUKADE_VSCODE_EXE`, else `code` on `PATH`, else `%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd` (Windows) or `/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code` (macOS), else the bare name `code`. Mukade only resolves it: `mukade harnesses` shows it and asks its version; no session command starts it, so every one refuses `--vscode-exe` (exit 1) |
 | Hop out | into Claude Code, Codex CLI, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI. Copilot's tools (`copilot_readFile`, …) have no mapping, so its calls travel as text; thinking is dropped unless `--reasoning as_text`; a request that ended in an error is written as an ordinary reply, counted |
 | Archived, live | never archived; `live` is `null` |
 | Subagents, forks | none: VS Code records no lineage, so `list --children` adds nothing and no chat is a fork |
 | Resume | none: open the chat in VS Code (the desktop app says so) |
-| Chat | refused: `chat launch vscode_copilot` and `chat trust vscode_copilot` (exit 2, `vscode_copilot has no chat adapter yet`), and `chat connect vscode_copilot` (exit 2): there is no adapter and no MCP file mukade writes |
+| Chat | refused, exit 2: `chat launch vscode_copilot` (`unsupported: vscode_copilot has no chat adapter yet, and mukade writes no MCP configuration for it: it takes part by hand, with mukade chat join, send and wait (mukade chat --help)`), `chat trust vscode_copilot` (`unsupported: vscode_copilot has no chat adapter yet`) and `chat connect vscode_copilot`: there is no adapter and no MCP file mukade writes. It takes part [by hand](../chat.md#by-hand-the-operations-as-commands) |
 | Ask, models | refused (exit 2): no headless run, no command that lists its models |
 | Handoff | not a destination (exit 2). As a source it works: `work` and `handoff` read the chat's project folder |
 
@@ -58,12 +58,12 @@ store in place of the ones shown.
 
 ## Notes
 
-- **Ids.** A chat's id is normally both the `sessionId` it records and its file's name
-  (`<session-id>.jsonl`). `list` and `overview` use the recorded `sessionId` (the file's name when
-  none is recorded); `dump` and `hop` find the chat by its file's name, the whole name or the start
-  of exactly one. When the two differ, give `dump` and `hop` the file name from the row's `location`.
-  `overview`, `work` and `handoff` take the whole id a listing shows (a shorter one exits 2,
-  `not found`).
+- **Ids.** A chat's id is the `sessionId` it records (the file's name when none is recorded), and
+  VS Code names the file after it (`<session-id>.jsonl`). Every command takes the id a listing
+  shows, also for a chat whose file has another name. `dump` and `hop` also take the file's own
+  name, or the start of exactly one id or file name; a start shared by several is refused (exit 2,
+  `"<id>" names <n> VS Code Copilot sessions`). `overview`, `work` and `handoff` take the whole id a
+  listing shows (a shorter one exits 2, `not found`).
 - **Detection.** `mukade detect`, `mukade scan` and a `list --root` without a harness name recognize
   a `User` folder by the chat files under `workspaceStorage/*/chatSessions/` and
   `globalStorage/emptyWindowChatSessions/`.
@@ -79,10 +79,10 @@ store in place of the ones shown.
   without rebuilding the answers, so a store of multi-megabyte chats lists quickly. A file that cannot
   be parsed is listed with its reason in `unreadable`.
 - **Compaction.** A Copilot chat holds no compaction record mukade reads, so `--compaction portable`
-  is refused (exit 2). `--compaction summary` is refused too: VS Code has no headless run. Its
-  refusal (`… Hop the whole session, or use --compaction portable`) names `portable`, which is
-  refused as said. Hop the whole chat, or use `--compaction native` toward a destination that takes
-  it.
+  is refused (exit 2). `--compaction summary` is refused too: VS Code has no headless run
+  (`unsupported: --compaction summary is not available from a VS Code Copilot session: VS Code
+  Copilot has no headless summary runner. Hop the whole session, or use --compaction native`). Hop
+  the whole chat, or use `--compaction native` toward a destination that takes it.
 - **`--all-branches`** is refused (exit 2).
 - **Token counts.** Each answer's `promptTokens` and `completionTokens` stay in the entry's `raw`.
 - **Not read:** GitHub Copilot CLI's own store (`~/.copilot/session-state/`) and VS Code Insiders
@@ -112,7 +112,7 @@ store in place of the ones shown.
 
 - **macOS and Linux.** The store locations there are the catalog's; no store was read on them.
 - **A chat whose recorded `sessionId` differs from its file's name** was not seen in a real store:
-  the ids above come from the code and the fixture.
+  the ids above come from the code and the tests.
 - **Writing into VS Code** is out of scope: mukade does not write `workspaceStorage` or VS Code's
   `state.vscdb`.
 

@@ -208,8 +208,9 @@ How it continues a session, keeps nothing, and takes the tools away:
 mukade checks `--session` where the harness would not say:
 
 - **OpenCode** makes a new session for an id its store lacks, so an id that is in none of its
-  databases is refused (exit 2) instead of answered in a new conversation. With `--ephemeral` the
-  run forks the session instead, and mukade does not look the id up first.
+  databases is refused (exit 2, `no OpenCode session <id> in <db>`) instead of answered in a new
+  conversation. With `--ephemeral` the run forks the session instead, and the id is looked up the
+  same way first: a mistyped one is refused before OpenCode runs.
 - **Pi** is given the session's file, so it continues it from any folder instead of asking on stdin
   whether to fork it. An id its store lacks is refused (exit 2).
 - **Antigravity CLI** starts a new conversation for an id it does not find: an answer from another
@@ -268,6 +269,10 @@ of every mukade command ([exit codes](troubleshooting.md#exit-codes)).
 
 - Every run uses a folder of its own under `mukade-data/tmp`
   ([where its files go](configuration.md#where-its-files-go)), removed when it ends.
+- A reader that closes mukade's output early ends `ask` and `models` quietly, exit 0, as every
+  command. A failure of the run itself keeps its message and code (a refused `ask --json` still
+  exits 2), and the note on a session the run left in the harness's store is still printed on
+  stderr.
 - A harness may retry an unreachable provider for minutes (Codex without end): `--timeout` bounds it.
 - **Continued sessions count the run alone.** Codex and Hermes report what the whole session has
   used; mukade reads what the session had counted before the run (Codex's rollout, Hermes's

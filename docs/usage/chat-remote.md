@@ -69,7 +69,8 @@ Each prints the profile as it was saved, the base URL ending with `/`:
 A profile's name is `a`-`z`, `0`-`9`, `-` and `_`, at most 32 characters, starting with a letter or
 a digit, and not `all`. The profiles are kept in `<data folder>/endpoints.json`, private to the user
 and written whole ([where its files go](configuration.md#where-its-files-go)), so these commands
-refuse a data folder that chat refuses ([the data folder](chat.md#the-data-folder)). The service
+refuse a data folder that chat refuses (`data_folder_refused`, exit 2;
+[the data folder](chat.md#the-data-folder)). The service
 need not be running to add, list or remove one, and no key is read then: its variable is needed
 only in the terminal that runs `mukade chat remote`.
 
@@ -321,6 +322,9 @@ mukade: local (qwen3-32b, remote) is in room design: what is addressed to it goe
      exits 4; `error`, when the room itself failed, exits with that error's code.
    - `"left":false` says it could not leave (the service was stopped first): it stays listed in
      `members` until the host retires it or the room is closed.
+   - Its lines are a report for whoever runs it: a standard output closed early does not stop it,
+     unlike the other commands, which end there. It keeps answering in the room until one of the
+     ends above.
 
 ## Limits
 

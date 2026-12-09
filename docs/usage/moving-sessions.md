@@ -48,8 +48,8 @@ fork mukade could not delete stays in its store, named by a line of the receipt'
    Every harness but OpenCode needs one, even for a standard installation. An unset or empty
    variable is no store, and the hop is refused:
    - an unset source: `not found: CLAUDE_CONFIG_DIR is not set: no Claude Code store to read` (exit 2);
-   - an unset destination: `write failed: PI_CODING_AGENT_DIR is not set: nowhere to write the Pi
-     session` (exit 4).
+   - an unset destination: `not found: PI_CODING_AGENT_DIR is not set: nowhere to write the Pi
+     session` (exit 2).
 
    OpenCode with no `OPENCODE_DB` uses the store its own configuration names (`list`, `overview`,
    `work` and `handoff` still need the variable or `--root`).
@@ -86,7 +86,10 @@ not write its sessions`, exit 2).
   ([Carry the subagent sessions](what-travels.md#carry-the-subagent-sessions)).
 - A hop is repeatable: each run writes another new session and changes nothing else. When the same,
   unchanged session was already written into the same store, mukade says so on stderr
-  ([The hop registry](#the-hop-registry)).
+  ([The hop registry](#the-hop-registry)). A hop that reserves its ID with `--dest-id` is not
+  repeatable: an ID the destination's store already holds is refused before anything is written
+  (exit 2, `unsupported: Codex already has a session <id> (<where>): --dest-id must name an id its store does not hold`;
+  [Retrying safely](automation.md#host-and-automation-options)).
 - What travels, and in how much space, is chosen with `--compaction`, `--intent`, `--interrupted`,
   `--all-branches` and `--without-tools`: [Choose what travels](what-travels.md). Every option `hop`
   takes is in [Commands and options](commands.md).
@@ -134,19 +137,19 @@ mukade write claude_code 'C:\work\session.json' --cwd 'C:\work\my-project' --cla
   not take `--dest-root` (exit 1: `--dest-root is supported only by hop: it names the destination's
   installation`).
 - It takes `--without-tools`, `--interrupted drop` and the destination options like `hop`. It refuses
-  `--compaction` and `--intent`, which `dump` chooses (exit 1), and imports the summary a document
-  already holds. `--all-branches` is chosen by `dump` too: `write` accepts it and ignores it.
-  `--expect-sha256` is `hop`'s alone (exit 1).
+  `--compaction`, `--intent` and `--all-branches`, which `dump` chooses (exit 1), and imports the
+  summary and the branches a document already holds. `--expect-sha256` is `hop`'s alone (exit 1).
 - A document saved with a UTF-8 byte-order mark is accepted.
-- A clipped document (`dump --clip`) is refused: `<path>: unsupported: this is a clipped document
-  (dump --clip): use a full export to import the session` (exit 1). Clipping is for showing and
+- A clipped document (`dump --clip`) is refused: `unsupported: <path>: this is a clipped document
+  (dump --clip): use a full export to import the session` (exit 2). Clipping is for showing and
   searching ([A session of any size](finding-sessions.md#a-session-of-any-size)).
 - With `--children` it writes the document's subagent sessions too (the `children` list `dump --children`
   made), each after the session, with the same links and `manifest.children` as `hop --children`
   ([Subagents](what-travels.md#subagents-and-what-they-reported)). A child `dump` could not read
   (`children_lost`), or a child document that cannot be read, is a line in `losses`, and so is each
   child below it. Without the flag the session is imported alone and `write` says so on stderr:
-  `the document holds <n> subagent session(s); write imports the session alone (write --children writes them)`.
+  `the document holds <n> subagent session(s); write imports the session alone (write --children writes them)`,
+  where `<n>` counts every one `--children` would write, the children of children included.
 
 ### Move a session to another machine
 
@@ -190,12 +193,14 @@ mukade document opencode claude_code YOUR_CLAUDE_SESSION_ID --project-id YOUR_OP
   answer the document is refused (exit 1):
   `` OpenCode needs the destination's project id (`--project-id`): its interchange format refuses a document without `info.projectID` ``.
 - The session ID is `ses_preview` unless `--dest-id` gives one.
-- It also takes `--from-file`, `--all-branches`, `--without-tools`, `--interrupted`, `--reasoning`,
-  `--dest-protocol`, `--dest-shell`, `--tool-map`, `--dest-agent` and `--metadata-file`
-  ([Commands and options](commands.md)).
+- It also takes `--root` (the source's store), `--from-file`, `--all-branches`, `--without-tools`,
+  `--interrupted`, `--reasoning`, `--dest-protocol`, `--dest-shell`, `--tool-map`, `--dest-agent`
+  and `--metadata-file` ([Commands and options](commands.md)). It writes nothing, so it refuses
+  `--output`, `--manifest` and `--resume-prompt` (exit 1).
 - `--compaction native` is the one compaction it takes, with `--context-window`,
   `--max-output-tokens` and `--text-token-factor`; any other `--compaction`, `none` included, is
-  refused (exit 1). `native_compaction` then reports `keep_id`, `summary_chars`, `estimated_tokens`,
+  refused (exit 1, `document takes --compaction native only: --compaction none, portable and summary are supported only by dump and hop`).
+  `native_compaction` then reports `keep_id`, `summary_chars`, `estimated_tokens`,
   `projected_tokens`, `summarized_messages`, `summarized_user_messages`, `budget`, `context_window`
   and `fits`; an example is in [`native`](what-travels.md#native-keep-everything-add-a-native-boundary).
 

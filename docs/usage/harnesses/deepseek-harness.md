@@ -16,7 +16,7 @@ mukade reads and writes it are on the [technical page](../../harnesses/deepseek-
 | Read | each `<DSH_HOME>\sessions\<project folder>\<session folder>\session.v4.jsonl.zstd` (or plain `session.v4.jsonl`). Mukade decodes the zstd frames itself, so no `dsh` is needed. Format 4 only |
 | Executable | `--dsh-exe <path>` or `MUKADE_DSH_EXE` (a `.cmd` launcher works), else `dsh` on `PATH`, else `%APPDATA%\npm\dsh.cmd` (Windows), else the bare name `dsh` |
 | Written by | mukade: a new v4 log in the folder dsh derives from the id and the session's folder, `sessions\--<project key>--\<id>\session.v4.jsonl.zstd`. A store whose logs are plain `.jsonl` is written plain. The file appears whole or not at all |
-| Session id | `session-<uuid>` |
+| Session id | `session-<uuid>`; a session or a subagent session mukade writes always gets that shape, a bare UUID given to `--dest-id` included |
 | Folder | must be an absolute path on this machine: `--cwd` (a relative one is resolved against the current folder), else the folder the source recorded |
 | Tool calls | translated into `read`, `write`, `edit`, `glob`, `grep`, `web_fetch` and the one shell dsh runs (`pwsh` on Windows, `bash` elsewhere). Everything else, `web_search` included, travels as text |
 | Reasoning, images | reasoning is dropped, its text too, unless `--reasoning as_text` writes it as labelled text; a signature or encrypted payload never travels. Another harness's image is not written: dsh keeps a reference into its attachment store |
@@ -25,7 +25,7 @@ mukade reads and writes it are on the [technical page](../../harnesses/deepseek-
 | Archived | never: mukade reads no archived flag from dsh's logs |
 | Subagents | `list --children` adds the logs whose header has `origin: "subagent"`; `hop --children` into dsh writes each child as a log of its own, unlinked |
 | Forks | a fork (made in dsh's browser UI) is listed as `kind: fork` when its header names its parent; in 0.2.2-rc.1 it names none, so the fork is listed as a session of its own. Written into dsh, a fork is not linked to its origin's copy |
-| Chat | [by hand](../chat.md#by-hand-the-operations-as-commands) only: no `launch` adapter and no `connect` file. `chat launch deepseek_harness` and `chat trust deepseek_harness` are refused (exit 2, `deepseek_harness has no chat adapter yet`), and so is `chat connect deepseek_harness` (exit 2) |
+| Chat | [by hand](../chat.md#by-hand-the-operations-as-commands) only: no `launch` adapter and no `connect` file. Refused, exit 2: `chat launch deepseek_harness` (`unsupported: deepseek_harness has no chat adapter yet, and mukade writes no MCP configuration for it: it takes part by hand, with mukade chat join, send and wait (mukade chat --help)`), `chat trust deepseek_harness` (`unsupported: deepseek_harness has no chat adapter yet`) and `chat connect deepseek_harness` |
 | Ask, models | `ask`: yes, through `dsh --profile headless … --json -`, the prompt on stdin. `models`: refused (exit 2): its providers and default model are in its profile (`dsh --profile headless --dump-config`); name one with `--model` and `--provider` |
 | Handoff | not a destination: refused (exit 2) |
 
@@ -70,10 +70,12 @@ not run for this page; the chat `join` was run against a scratch chat service.
   path here (a Windows path on Linux) stops the write (exit 4, `… is not an absolute path on this
   machine: dsh refuses a session header with a relative cwd (give --cwd)`). A session with no folder
   at all is written under `sessions\_no-cwd\`.
-- **`--dest-id`** takes `session-<uuid>`, or a bare UUID, which is used as it is, without
-  `session-`. Anything else is refused (exit 1, `invalid destination session ID`). An id that
-  already has a log in that project folder stops the write (exit 4, `destination already exists`);
-  the same id under another project folder is not checked.
+- **`--dest-id`** takes `session-<uuid>`, or a bare UUID, which is written as `session-<uuid>`: the
+  receipt's `dest_id`, the log's header and its folder all say `session-<uuid>`, and
+  `dump deepseek_harness <uuid>` still finds it. Anything else is refused (exit 1,
+  `invalid destination session ID`). An id the store already holds, in any project folder and in
+  either shape, is refused before anything is written (exit 2,
+  `unsupported: DeepSeek Harness already has a session <id> (<its folder>): --dest-id must name an id its store does not hold`).
 - **Refused toward dsh**, before anything is written: `--dest-agent` and `--metadata-file` (exit 1);
   `--dest-path` (exit 2: dsh finds a session by its id and its project folder) and
   `--compaction native` (exit 2).
@@ -116,8 +118,9 @@ The rules shared by every harness stay on their topic pages. What they say about
   ([A session with interrupted turns](../what-travels.md#a-session-with-interrupted-turns)).
 - **Children written into dsh** are logs of their own, with no link
   ([Carry the subagent sessions](../what-travels.md#carry-the-subagent-sessions)).
-- **Reasoning.** dsh speaks whatever provider it is configured with, so its protocol is unknown, and
-  naming one with `--dest-protocol` keeps nothing
+- **Reasoning.** dsh's format has no place for a signature or an encrypted payload, so naming a
+  protocol with `--dest-protocol` keeps nothing; a dropped block's loss line says
+  `reasoning dropped: the destination's format has no place for its payload (<n>)`
   ([Tool calls and reasoning](../what-travels.md#tool-calls-and-reasoning-what-is-converted-and-when)).
 - **Reserved id and file.** `--dest-id` and `--dest-path` for every destination
   ([Host and automation options](../automation.md#host-and-automation-options)).
@@ -152,8 +155,6 @@ From the [technical page's open points](../../harnesses/deepseek-harness.md#open
 - **Platform paths [U].** The macOS and Linux launcher paths and `~/.dsh` were not observed.
 - **Headless compaction [U].** Whether dsh can compact a session without its browser UI is not
   established.
-- **A bare UUID as `--dest-id`.** dsh names its subagent logs that way; a written session under
-  such an id has not been resumed by dsh.
 
 ## See also
 

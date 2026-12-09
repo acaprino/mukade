@@ -82,7 +82,7 @@ Continue a Claude Code session in Pi.
 
    Set them even for a standard installation: mukade does not look for these stores in their
    standard locations (only `mukade harnesses` does). Without the variable, `mukade list claude_code` answers
-   `CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`. Every harness has its variable,
+   `not found: CLAUDE_CONFIG_DIR is not set: no Claude Code store to list` (exit 2). Every harness has its variable,
    and its standard location: [Stores and executables](configuration.md#stores-and-executables).
 4. Find the session ID, then hop:
 

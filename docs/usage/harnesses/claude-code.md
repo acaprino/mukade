@@ -14,7 +14,7 @@ are on the [technical page](../../harnesses/claude-code.md).
 | Store | `CLAUDE_CONFIG_DIR`, or `--root`: required by `list`, `overview`, `dump`, `write` and `hop`, even for a standard install (an empty variable is no root). Default, which only `mukade harnesses` falls back to: `%USERPROFILE%\.claude` on Windows, `~/.claude` on macOS and Linux |
 | Executable | `--claude-exe <path>` or `MUKADE_CLAUDE_EXE`, else `claude` on `PATH`, else `%USERPROFILE%\.local\bin\claude.exe` or `claude` (Windows) or `~/.local/bin/claude`, else the bare name `claude` |
 | Written by | mukade: a new `<id>.jsonl` in `<CLAUDE_CONFIG_DIR>\projects\<project folder>\` ([Project folders](#project-folders)); no index file. Mukade sets up no install or authentication |
-| Session id | a UUID; `--dest-id` reserves one, `--dest-path` the file, inside the store ([Host and automation options](../automation.md#host-and-automation-options)) |
+| Session id | a UUID; `--dest-id` reserves one the store does not hold (one it holds in any project folder: exit 2, `unsupported: Claude Code already has a session <id> (<its file>): --dest-id must name an id its store does not hold`), `--dest-path` the file, inside the store ([Host and automation options](../automation.md#host-and-automation-options)) |
 | Tool calls | translated into `Bash`, `PowerShell`, `Read`, `Write`, `Edit`, `Grep`, `Glob`, `WebFetch`, `WebSearch`; any other travels as text, counted. A POSIX shell call becomes `Bash`, a PowerShell one `PowerShell` only where the installation runs that tool, else text; `--dest-shell` does not change it ([how mukade tells](../../harnesses/claude-code.md#the-powershell-tool)) |
 | Reasoning | kept natively from an `anthropic-messages` source: a signature (`thinking`) or an encrypted payload (`redacted_thinking`). Without `--dest-protocol`, Claude Code is `anthropic-messages` |
 | Native compaction | ✅ `compact_boundary` followed by an `isCompactSummary` row (`--compaction native`) |
@@ -70,7 +70,10 @@ The rules shared by every harness stay on their topic pages. What they say about
   session that has not written its transcript yet, is listed `unreadable`
   ([The list output](../finding-sessions.md#the-list-output)).
 - **Subagent sessions.** Each `subagents/agent-<agentId>.jsonl` is listed, titled by its meta.json
-  `description` ([Subagent sessions](../finding-sessions.md#subagent-sessions)).
+  `description`. An `agent-<agentId>.meta.json` with no transcript beside it is listed too, as an
+  `unreadable` row (`its transcript is not on disk: only agent-<agentId>.meta.json is`), and
+  `hop --children` names it in `losses` instead of carrying it
+  ([Subagent sessions](../finding-sessions.md#subagent-sessions)).
 - **Archived.** Claude Code records no archived flag: `--archived false` leaves nothing out
   ([Archived sessions](../finding-sessions.md#archived-sessions)).
 - **Large sessions.** `overview` reads only the two ends of the file; `dump --clip` (for a file over

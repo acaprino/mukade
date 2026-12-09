@@ -117,8 +117,8 @@ what `work` prints, not a recorded run.
 | `repositories` | one object per repository: `path`; `worktrees`, each with `path`, `branch`, `head`, `uncommitted` and `error`; `branches`, each with `name`, `upstream`, `ahead` and `unpushed`; and `error` |
 | `note` | the reason when there is nothing to show, or the `only the first 20 …` line; else `null` |
 
-`work` does not take `--from-file` (exit 1: `work reads a session of the store: it cannot go with
---from-file`).
+`work` takes `--json`, `--root` and `--timing` only: `--from-file`, and any other option, is
+refused (exit 1: `--from-file is supported only by dump, hop and document`).
 
 ## `mukade handoff`
 
@@ -205,8 +205,9 @@ Refusals exit 2 and are printed with the prefix the command line uses for them:
 - A destination name that is no harness at all exits 1, as `hop` does:
   `unknown harness "codx" (claude_code, codex, …)`.
 - The destination is checked first, so a refused one writes nothing.
-- It does not take `--from-file` (exit 1: `handoff reads a session of the store: it cannot go with
-  --from-file`).
+- It does not take `--from-file` (exit 1: `--from-file is supported only by dump, hop and
+  document`), nor the executable flag of another harness than its destination
+  (`--claude-exe is not used here: this handoff starts only codex`, exit 1).
 - A `MUKADE_DATA_DIR` that is empty or not absolute is refused before any command runs (exit 1:
   `MUKADE_DATA_DIR must be absolute`), so the "no data folder" refusal above comes only when mukade
   cannot find the folder of its own executable.

@@ -73,15 +73,21 @@ codex (Codex CLI) - installed
 
 Unknown is shown as unknown, never guessed.
 
-`status:` says why a store that is there but unreadable is not an empty one:
+`status:` says what is there, so a store that is there but unreadable is not taken for an empty one:
 
 | state | meaning |
 |---|---|
-| `recognized` | the store holds files in that harness's own layout and mukade listed them |
-| `recognized, read error: <reason>` | the layout is right, or a store variable named the store, but the harness reader could not open it or count its sessions |
-| `present, layout not recognized` | the path exists but no file matches that harness's layout. An explicit store variable skips this check and is read directly: its failures show as `recognized, read error: <reason>`. `mukade detect <dir>` prints the evidence |
+| `recognized` | the store holds files in that harness's own layout and mukade listed them, or a store variable names a store mukade read sessions from (an OpenCode database under another name than `opencode.db`) |
+| `recognized, read error: <reason>` | the layout is right, but the harness reader could not open it or count its sessions |
+| `empty` | the store holds no file at all; `sessions: 0` |
+| `configured, layout not recognized` | a store variable names it and mukade read it, but it holds something else: no file matches that harness's layout and no session was read. `mukade detect <dir>` prints the evidence |
+| `configured, layout not recognized, read error: <reason>` | the same, and reading it failed |
+| `present, layout not recognized` | the default path exists but no file matches that harness's layout; it is then not read, and its counts are `unknown` |
 | `not found` | no store at the default or the configured path |
 | `non-persistent (:memory:)` | OpenCode's `OPENCODE_DB` points at an in-memory database |
+
+Antigravity IDE keeps Antigravity CLI's layout: its standard store reads `recognized`, with its
+counts ([Antigravity IDE](harnesses/antigravity-ide.md)).
 
 - It reads store files without modifying them and asks a discovered executable for its version.
 - It is the only command that falls back to default store locations: `list`, `overview`, `dump`,
@@ -240,17 +246,18 @@ mukade list claude_code --children                        # with the subagent se
 ```
 
 - **Every harness needs an explicit root**, even a standard installation. Without one `list` is
-  refused (exit 1), for example `CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`.
+  refused (exit 2), for example `not found: CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`.
 - `list opencode` needs `OPENCODE_DB` or `--root`: it never falls back to OpenCode's configured
   store. It reads the database read-only, without starting OpenCode.
 - With `--root` and no harness, the harness is inferred from the folder's own layout. A folder that
   is not a store itself must hold exactly one installation; a folder that holds several is refused
   with the list of their stores (exit 1): name the harness, or pass one of those stores.
-- A store that cannot be read stops `list` with its reason (exit 1). A path that does not exist is
-  not always refused: Hermes and OpenCode cannot open their database (exit 1), the other harnesses
-  list nothing (exit 0). Check the path when the list is empty.
-- Let the reader take the whole output: one that closes the pipe early (`head -n 1`) makes `list`
-  fail with exit 101 ([Rules for every command](commands.md#rules-for-every-command)).
+- A store that cannot be read stops `list` with its reason (exit 1). A path that does not exist
+  lists nothing (exit 0), for every harness: a `HERMES_HOME` without `state.db` and an
+  `OPENCODE_DB` file that is not there too. Check the path when the list is empty.
+- A reader that takes only the first lines (`mukade list codex | Select-Object -First 1`,
+  `head -n 1`) ends `list` there, quietly, with exit 0
+  ([Rules for every command](commands.md#rules-for-every-command)).
 
 ### The list output
 
@@ -287,7 +294,7 @@ A harness forgets transcripts long before it forgets sessions, so `list` reports
 |---|---|
 | Codex | a thread with a row in the home's newest `state_<n>.sqlite` whose rollout file is gone. `location` is the path the row records. Subagent and guardian threads are listed with `--children` only |
 | Codex, a chat hosted by ChatGPT | a chat the Codex desktop app lists whose conversation is on ChatGPT, when its project has a local folder: `cwd` is that folder, `location` is `sqlite/codex.db`, and `unreadable` is `hosted by ChatGPT: the conversation is not on this machine; the work it left is in its folder`. A hosted chat with no local folder is not listed. [`work`](work-and-handoff.md#mukade-work) and [`handoff`](work-and-handoff.md#mukade-handoff) work on it ([Codex page](../harnesses/codex.md#chats-hosted-by-chatgpt)) |
-| Claude Code | a session `history.jsonl` still has prompts for, whose session file is gone (`location` is `history.jsonl`; `title` is its first prompt); or a running session that has not written its transcript yet |
+| Claude Code | a session `history.jsonl` still has prompts for, whose session file is gone (`location` is `history.jsonl`; `title` is its first prompt); a running session that has not written its transcript yet; or, with `--children`, a subagent whose `agent-<agentId>.meta.json` has no transcript beside it (`location` is the meta.json, `unreadable` is `its transcript is not on disk: only agent-<agentId>.meta.json is`) |
 | OpenCode | a session in another `opencode*.db` beside the selected one (read it by selecting that file), or one only in the legacy `session` table, which OpenCode cannot export |
 | DeepSeek Harness | a log of another format than the one mukade reads (format 4), a log with no session header, or one that cannot be decoded |
 | Antigravity CLI, Antigravity IDE | a legacy `.pb` conversation with no database beside it (encrypted with a key that is agy's own), or a conversation database that cannot be read |
@@ -295,9 +302,11 @@ A harness forgets transcripts long before it forgets sessions, so `list` reports
 
 `dump` and `hop` refuse an `unreadable` session, with the reason in their own words. A session that
 is gone or kept elsewhere (a Codex thread without its rollout, a chat hosted by ChatGPT, a Claude
-Code session known only from `history.jsonl`) is refused with exit 2, `not found: …`. A file that
-cannot be read (a DeepSeek Harness log with no session header) is refused with exit 5, `could not
-read the source: …`.
+Code session known only from `history.jsonl`, a Claude Code subagent with only its meta.json) is
+refused with exit 2, `not found: …`. A legacy Antigravity conversation is refused with exit 2 and
+the listing's reason: `unsupported: <conversations>/<id>.pb: a legacy Antigravity conversation (.pb): it is
+encrypted with a key that is agy's own, and mukade cannot read it`. A file that cannot be read (a
+DeepSeek Harness log with no session header) is refused with exit 5, `could not read the source: …`.
 
 A project is the distinct `cwd` of the rows. To count only what can be hopped, drop the rows with an
 `unreadable` reason; to count every project a harness remembers, keep them all:
@@ -329,7 +338,7 @@ and `hop` read a child by its `id` as listed.
 
 | harness | `--children` adds | child `id` | `parent` |
 |---|---|---|---|
-| Claude Code | each `subagents/agent-<agentId>.jsonl` (a meta.json without a transcript is not listed); `title` is its meta.json `description` | `<parent-id>.<agentId>`, matched exactly (no prefix) | the spawning session, or the spawning subagent for a child of a child |
+| Claude Code | each `subagents/agent-<agentId>.jsonl`, and each `agent-<agentId>.meta.json` without a transcript as an `unreadable` row; `title` is its meta.json `description` | `<parent-id>.<agentId>`, matched exactly (no prefix) | the spawning session, or the spawning subagent for a child of a child |
 | Codex | the subagent and guardian threads of `state_<n>.sqlite` | the thread id | the thread that spawned it (`thread_spawn_edges`); none for a guardian review |
 | OpenCode | the child sessions (`parent_id`) | the session id | the spawning session |
 | Pi | nothing: no subagents | | |
@@ -395,9 +404,10 @@ mukade overview claude_code c45db7bc-542c-4201-89de-b590c6fdb797
 - The id is the **whole id** a listing shows; a subagent session is named by its qualified id,
   `<parent>.<agent>`. A prefix is refused like a missing session (`dump` takes an unambiguous prefix
   where the store's file names allow it; `overview` does not).
-- Exit 2: no session with that id (`not found: no claude_code session with id "…"`), an id that
-  names several sessions, or the store variable not set (`list` exits 1 for that). Exit 5: the store
-  or the session's file cannot be read, as for `dump`.
+- Exit 2: no session with that id (`not found: no claude_code session with id "…"`, also when the
+  store path does not exist), an id that names several sessions, or the store variable not set
+  (`not found: CLAUDE_CONFIG_DIR is not set: no Claude Code store to read`). Exit 5: the store or
+  the session's file cannot be read, as for `dump`.
 - It does not take `--from-file` or `--children` (exit 1).
 
 ## `mukade dump`
@@ -425,8 +435,8 @@ The document holds `meta`, `library` and `messages`, and `children` with `--chil
 - It exports the session as it is, interrupted turns included; what is left out is decided at write.
 - It takes `--compaction portable|summary` and `--intent`
   ([Make a long session smaller](what-travels.md#make-a-long-session-smaller)); `native` is refused,
-  because the document is harness-neutral. It does not take `--interrupted` or `--without-tools`
-  (exit 1).
+  because the document is harness-neutral. It does not take the options of a destination
+  (`--interrupted`, `--without-tools`, `--reasoning`, `--manifest`, …: exit 1).
 - `--children` adds the session's subagent sessions to the document, in `children`
   ([Carry the subagent sessions](what-travels.md#carry-the-subagent-sessions)).
 
@@ -453,7 +463,7 @@ mukade dump claude_code YOUR_CLAUDE_SESSION_ID --clip 4096 --output C:\work\view
 ```
 
 `write` refuses a document with a `clipped` key, and writes nothing: its strings are cut, so it is
-not a session to put in a harness (exit 1, `<file>: unsupported: this is a clipped document (dump
+not a session to put in a harness (exit 2, `unsupported: <file>: this is a clipped document (dump
 --clip): use a full export to import the session`).
 
 **`mukade dump <harness> <session-id> --stream`**: the entries of the session in full, in the order
@@ -479,9 +489,10 @@ Both work for every harness, but only some harnesses spare the memory:
 | `--stream` | Claude Code and Pi | Codex, a Pi session with `context_edit` records (they rewrite earlier text), and the other harnesses |
 
 - `--clip` and `--stream` go with `dump` only (exit 1 elsewhere), and not with each other.
-- Piped into a reader that stops early, `--stream` ends with `could not read the source: Broken pipe
-  (os error 32)` (exit 5): the pipe failed, not the session
-  ([Rules for every command](commands.md#rules-for-every-command)). Write to a file with `--output`.
+- Piped into a reader that stops early, `--stream` stops there, quietly, with exit 0
+  ([Rules for every command](commands.md#rules-for-every-command)). Any other failure to write its
+  output (a full disk) is said as the system says it (`No space left on device (os error 28)`),
+  exit 1: the output failed, not the session.
 - A bad line in the middle of the file is an error naming it (`<file>:<line>`); a last line cut off
   by a hard kill is kept as text. Neither is a size refusal.
 
