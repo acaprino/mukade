@@ -1,7 +1,7 @@
 [package]
 name = "mukade"
 description = "Harness sessions manager for coding agents: move a session between Claude Code, Codex CLI, OpenCode and Pi, as one of the destination's own."
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/acaprino/mukade"
@@ -36,8 +36,7 @@ genai = { version = "=0.7.7", optional = true, default-features = false }
 # checksum is compared by `reader::zstd_frames`, which carries its own XXH64.
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 # Harness program catalog, executable discovery, and portable markers (Vago).
-# Pinned to a full rev of Vago's `develop` until Vago publishes its release tag.
-vago-core = { git = "https://github.com/acaprino/vago", rev = "aa598a9fa7b60e096378a7675ea4893773c1df2b" }
+vago-core = { git = "https://github.com/acaprino/vago", tag = "v0.1.0" }
 
 [features]
 # The local chat service (MCP server and client, HTTP, async runtime). The session readers and

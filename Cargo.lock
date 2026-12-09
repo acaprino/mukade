@@ -2197,7 +2197,7 @@ dependencies = [
 
 [[package]]
 name = "mukade"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-desktop"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "imago-shell",
  "serde",
@@ -4684,7 +4684,7 @@ dependencies = [
 [[package]]
 name = "vago-core"
 version = "0.1.0"
-source = "git+https://github.com/acaprino/vago?rev=aa598a9fa7b60e096378a7675ea4893773c1df2b#aa598a9fa7b60e096378a7675ea4893773c1df2b"
+source = "git+https://github.com/acaprino/vago?tag=v0.1.0#a089a52f242e21f1c3d09b167129c6ba35d39cb8"
 dependencies = [
  "serde",
  "serde_json",
