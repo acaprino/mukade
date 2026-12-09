@@ -3,8 +3,8 @@
 // launched into a room, and the confirmations. The hop, the import and their receipt are hop.tsx; the
 // search of everything is search.tsx. The focus goes to the first control, and Escape closes: Sigrid's.
 import { useEffect, useState, type FormEvent } from 'react';
-import { useGlass, useWindow } from '@acaprino/imago';
-import { useCommandPalette, useCommands } from '@acaprino/sigrid/assemblies';
+import { useGlass, useMotionChoice, useSoundChoice, useWindow } from '@acaprino/imago';
+import { MotionChoice, SoundSettings, useCommandPalette, useCommands } from '@acaprino/sigrid/assemblies';
 import { ConfirmDialog, CopyButton, Dialog, DescriptionList, FormField, Note, SettingRow } from '@acaprino/sigrid/components';
 import { Button, Cell, Cluster, Column, Icon, Input, Progress, Section, Select, Spacer, Switch, Text, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { api, errorText } from '../api.ts';
@@ -155,13 +155,15 @@ function Keys({ c }: { c: Controller }) {
   );
 }
 
-/** Settings are a dialog, opened from the palette: not a view of their own. The theme is the palette's; glass is the window's, where there is one. */
+/** Settings are a dialog, opened from the palette: not a view of their own. The theme is the palette's; glass, motion and sound are the shell's. */
 function Settings({ c }: { c: Controller }) {
   const [glass, setGlass] = useGlass();
+  const [motion, changeMotion] = useMotionChoice();
+  const [sound, changeSound] = useSoundChoice();
   const own = useWindow().own;
   const palette = useCommandPalette();
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) c.close(); }} title="Settings" description="Appearance and About" width="lg" footer={<><Spacer /><Button variant="default" onClick={() => c.close()}>Close</Button></>}>
+    <Dialog open onOpenChange={(open) => { if (!open) c.close(); }} title="Settings" description="Appearance, motion, sound and About" width="lg" footer={<><Spacer /><Button variant="default" onClick={() => c.close()}>Close</Button></>}>
       <Column gap="lg">
         <Section title="Appearance" level={3} icon={<Icon name="appearance" />}>
           <SettingRow
@@ -177,6 +179,12 @@ function Settings({ c }: { c: Controller }) {
               control={<Switch aria-label="Glass window" checked={glass} onCheckedChange={setGlass} />}
             />
           ) : null}
+        </Section>
+        <Section title="Motion" level={3} icon={<Icon name="play" />}>
+          <MotionChoice value={motion} onChange={changeMotion} />
+        </Section>
+        <Section title="Sound" level={3} icon={<Icon name="notifications" />}>
+          <SoundSettings value={sound} onChange={changeSound} />
         </Section>
         <Section title="About Mukade" level={3} icon={<Icon name="info" />}>
           <DescriptionList aria-label="About Mukade" items={[{ name: 'Version', value: c.programVersion || '—' }]} />
