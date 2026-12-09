@@ -2552,7 +2552,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
         &scratch.join("env-bin"),
         "claude",
         "echo 2.1.340 (Claude Code)",
-        "echo 2.1.340 (Claude Code)",
+        "echo '2.1.340 (Claude Code)'",
     );
     let codex_exe = support::launcher(
         &path_bin,
