@@ -43,8 +43,8 @@ options:
   --session <id>          continue this session of a local harness instead of starting a new one
   --ephemeral             keep nothing in the harness's store (Claude Code, Codex, OpenCode, Pi;
                           always true for remote)
-  --no-tools              offer the model no tools (Claude Code, OpenCode, Pi; always true for
-                          remote)
+  --no-tools              offer the model no tools (Claude Code, OpenCode, Pi; default for remote
+                          unless --mcp is given, refused alongside --mcp)
   --prompt-file <path>    read the prompt from a file (`-`: stdin)
   --cwd <dir>             the folder a local harness runs in (default: this one)
   --timeout <seconds>     stop the run after this long (default 600; 0: no deadline)
@@ -64,6 +64,12 @@ remote options (`mukade ask remote` only):
   --system <text>         optional system instruction sent ahead of the prompt
   --max-tokens <n>        output token limit for one answer
   --output-field <name>   openai-chat output limit field: max_tokens or max_completion_tokens
+  --schema <file|{json}>  strict JSON Schema object for structured output (inline JSON if starting
+                          with '{', else path to a JSON file)
+  --schema-name <name>    name for --schema (default: response; ASCII letters, digits, '-' and '_')
+  --mcp <spec>            repeatable MCP server for a tool-calling loop: Streamable HTTP URL,
+                          inline JSON, or JSON file (mcpServers map or single url/command entry)
+  --max-tool-rounds <n>   maximum MCP tool-calling rounds when --mcp is used (default 20, max 200)
 
 exit codes: 0 answered; 2 refused before anything started; 4 failed; 5 failed and left a session
 to remove (the error names the command).
@@ -208,13 +214,16 @@ fn run_remote_ask(
             )
         })?;
     runtime.block_on(async {
-        tokio::select! {
-            result = crate::ask::ask_remote_async(prompt, None, opts) => result,
-            () = wait_for_stop() => Err(AskError::new(
-                ErrorKind::Interrupted,
-                "remote request was stopped: mukade was asked to stop",
-            )),
-        }
+        let mut stops = super::chat::Stops::listen();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let stop_token = cancel.clone();
+        let stopper = tokio::spawn(async move {
+            stops.after(0).await;
+            stop_token.cancel();
+        });
+        let result = crate::ask::ask_remote_cancellable(prompt, None, opts, Some(&cancel)).await;
+        stopper.abort();
+        result
     })
 }
 
@@ -254,7 +263,11 @@ fn run_remote_models(opts: &RemoteModelsOpts) -> std::result::Result<RemoteModel
 }
 
 /// First remote-only option present in `remote_opts`, for refusing it on a local harness.
-fn first_remote_ask_flag(remote_opts: &RemoteAskOpts) -> Option<&'static str> {
+fn first_remote_ask_flag(
+    remote_opts: &RemoteAskOpts,
+    has_schema: bool,
+    has_mcp: bool,
+) -> Option<&'static str> {
     if remote_opts.endpoint.is_some() {
         Some("--endpoint")
     } else if remote_opts.base_url.is_some() {
@@ -269,6 +282,14 @@ fn first_remote_ask_flag(remote_opts: &RemoteAskOpts) -> Option<&'static str> {
         Some("--max-tokens")
     } else if remote_opts.output_field.is_some() {
         Some("--output-field")
+    } else if has_schema || remote_opts.schema.is_some() {
+        Some("--schema")
+    } else if remote_opts.schema_name.is_some() {
+        Some("--schema-name")
+    } else if has_mcp || !remote_opts.mcp_servers.is_empty() {
+        Some("--mcp")
+    } else if remote_opts.max_tool_rounds.is_some() {
+        Some("--max-tool-rounds")
     } else {
         None
     }
@@ -301,6 +322,8 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     let mut remote_opts = RemoteAskOpts::default();
     let mut positional: Vec<&str> = Vec::new();
     let mut prompt_file: Option<String> = None;
+    let mut raw_schema: Option<String> = None;
+    let mut raw_mcps: Vec<String> = Vec::new();
     let mut i = 0;
     while i < rest.len() {
         let arg = rest[i].as_str();
@@ -332,6 +355,23 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
                     anyhow::anyhow!("--max-tokens takes a whole number from 1 to {}", u32::MAX)
                 })?;
                 remote_opts.max_tokens = Some(limit);
+            }
+            "--schema" => raw_schema = Some(super::next(rest, &mut i)?),
+            "--schema-name" => remote_opts.schema_name = Some(super::next(rest, &mut i)?),
+            "--mcp" => raw_mcps.push(super::next(rest, &mut i)?),
+            "--max-tool-rounds" => {
+                let raw = super::next(rest, &mut i)?;
+                let limit = raw
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| *n > 0 && *n <= crate::ask::MAX_TOOL_ROUNDS_LIMIT)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "--max-tool-rounds takes a whole number from 1 to {}",
+                            crate::ask::MAX_TOOL_ROUNDS_LIMIT
+                        )
+                    })?;
+                remote_opts.max_tool_rounds = Some(limit);
             }
             other if is_secret_flag(other) => {
                 anyhow::bail!(
@@ -393,7 +433,20 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         }
         let result = match unsupported {
             Some(reason) => Err(AskError::unsupported(reason)),
-            None => prompt.and_then(|prompt| run_remote_ask(&prompt, &remote_opts)),
+            None if opts.no_tools && !raw_mcps.is_empty() => {
+                Err(AskError::invalid("--no-tools cannot be used with --mcp"))
+            }
+            None => prompt.and_then(|prompt| {
+                if let Some(raw) = &raw_schema {
+                    remote_opts.schema = Some(crate::ask::parse_schema_input(raw)?);
+                }
+                for raw in &raw_mcps {
+                    remote_opts
+                        .mcp_servers
+                        .extend(crate::ask::parse_mcp_input(raw)?);
+                }
+                run_remote_ask(&prompt, &remote_opts)
+            }),
         };
         return match result {
             Ok(reply) => {
@@ -414,7 +467,9 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         opts.timeout = timeout;
     }
     let prompt = read_prompt(prompt, prompt_file.as_deref())?;
-    let result = if let Some(flag) = first_remote_ask_flag(&remote_opts) {
+    let result = if let Some(flag) =
+        first_remote_ask_flag(&remote_opts, raw_schema.is_some(), !raw_mcps.is_empty())
+    {
         Err(AskError::unsupported(format!(
             "{flag} is only for `mukade ask remote`"
         )))

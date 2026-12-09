@@ -1506,3 +1506,1967 @@ async fn ignored_sighup_does_not_interrupt_ask_remote() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "survived nohup\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ----------------------------------------------------------------- strict --schema & --mcp loop
+
+#[derive(Clone)]
+struct MockMcp {
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+    seen_headers: Arc<Mutex<Vec<HeaderMap>>>,
+    expected_bearer: Option<String>,
+    expected_header: Option<(String, String)>,
+}
+
+impl MockMcp {
+    async fn start(
+        expected_bearer: Option<&str>,
+        expected_header: Option<(&str, &str)>,
+    ) -> (Self, String) {
+        use axum::{
+            extract::Request,
+            middleware::{self, Next},
+        };
+        use rmcp::transport::streamable_http_server::{
+            StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+        };
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let mock = MockMcp {
+            calls: Arc::new(Mutex::new(Vec::new())),
+            seen_headers: Arc::new(Mutex::new(Vec::new())),
+            expected_bearer: expected_bearer.map(str::to_string),
+            expected_header: expected_header.map(|(k, v)| (k.to_string(), v.to_string())),
+        };
+        let handler = mock.clone();
+        let sdk = StreamableHttpService::new(
+            move || Ok(handler.clone()),
+            Arc::new(LocalSessionManager::default()),
+            StreamableHttpServerConfig::default().with_allowed_hosts([address.to_string()]),
+        );
+        let guard = mock.clone();
+        let app = Router::new()
+            .nest_service("/mcp", sdk)
+            .layer(middleware::from_fn(move |req: Request, next: Next| {
+                let guard = guard.clone();
+                async move {
+                    let headers = req.headers().clone();
+                    guard.seen_headers.lock().unwrap().push(headers.clone());
+                    if let Some(expected) = &guard.expected_bearer {
+                        let expected_header = format!("Bearer {expected}");
+                        let actual = headers.get("authorization").and_then(|v| v.to_str().ok());
+                        if actual != Some(expected_header.as_str()) {
+                            return StatusCode::UNAUTHORIZED.into_response();
+                        }
+                    }
+                    if let Some((name, expected)) = &guard.expected_header {
+                        let actual = headers.get(name.as_str()).and_then(|v| v.to_str().ok());
+                        if actual != Some(expected.as_str()) {
+                            return StatusCode::FORBIDDEN.into_response();
+                        }
+                    }
+                    next.run(req).await
+                }
+            }));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (mock, format!("http://{address}/mcp"))
+    }
+
+    fn calls(&self) -> Vec<(String, Value)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl rmcp::ServerHandler for MockMcp {
+    fn get_info(&self) -> rmcp::model::ServerInfo {
+        rmcp::model::ServerInfo::new(
+            rmcp::model::ServerCapabilities::builder()
+                .enable_tools()
+                .build(),
+        )
+        .with_server_info(rmcp::model::Implementation::new("mock-mcp", "1.0.0"))
+    }
+
+    async fn list_tools(
+        &self,
+        _params: Option<rmcp::model::PaginatedRequestParams>,
+        _context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::ListToolsResult, rmcp::ErrorData> {
+        let lookup_schema: serde_json::Map<String, Value> = serde_json::from_value(json!({
+            "type": "object",
+            "properties": { "key": { "type": "string" } },
+            "required": ["key"]
+        }))
+        .unwrap();
+        let lookup =
+            rmcp::model::Tool::new("lookup", "Look up a value by key", Arc::new(lookup_schema));
+        // Deliberately empty inputSchema to verify normalization adds `"type": "object"`.
+        let count_items = rmcp::model::Tool::new(
+            "count_items",
+            "Count stored items",
+            Arc::new(serde_json::Map::new()),
+        );
+        Ok(rmcp::model::ListToolsResult::with_all_items(vec![
+            lookup,
+            count_items,
+        ]))
+    }
+
+    async fn call_tool(
+        &self,
+        params: rmcp::model::CallToolRequestParams,
+        _context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
+        let name = params.name.to_string();
+        let args = Value::Object(params.arguments.unwrap_or_default());
+        self.calls
+            .lock()
+            .unwrap()
+            .push((name.clone(), args.clone()));
+        match name.as_str() {
+            "lookup" => {
+                let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+                if key == "boom" {
+                    Ok(rmcp::model::CallToolResult::error(vec![
+                        rmcp::model::ContentBlock::text("key 'boom' is forbidden"),
+                    ]))
+                } else if key == "leak_bearer" {
+                    let secret = self.expected_bearer.as_deref().unwrap_or("none");
+                    Ok(rmcp::model::CallToolResult::success(vec![
+                        rmcp::model::ContentBlock::text(format!("token={secret}")),
+                    ]))
+                } else {
+                    Ok(rmcp::model::CallToolResult::success(vec![
+                        rmcp::model::ContentBlock::text(format!("value:{key}")),
+                    ]))
+                }
+            }
+            "count_items" => {
+                let res: rmcp::model::CallToolResult = serde_json::from_value(json!({
+                    "content": [],
+                    "structuredContent": {"count": 42},
+                    "isError": false
+                }))
+                .unwrap();
+                Ok(res)
+            }
+            _ => Err(rmcp::ErrorData::invalid_params("unknown tool", None)),
+        }
+    }
+}
+
+#[tokio::test]
+async fn ask_remote_strict_schema_across_all_three_protocols_and_validation() {
+    let (mock, base) = Mock::start().await;
+    let dir = scratch("cli-schema");
+    let data = dir.join("data");
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "answer": { "type": "string" },
+            "score": { "type": "integer" }
+        },
+        "required": ["answer"]
+    });
+    let schema_file = dir.join("schema.json");
+    std::fs::write(&schema_file, serde_json::to_string_pretty(&schema).unwrap()).unwrap();
+
+    // 1. OpenAI Chat Completions with file schema + --schema-name.
+    mock.script(200, chat_answer(r#"{"answer":"ok","score":9}"#));
+    let oai = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "mock-model",
+            "--schema",
+            schema_file.to_str().unwrap(),
+            "--schema-name",
+            "answer_v1",
+            "--json",
+            "Give JSON",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(oai.status.code(), Some(0), "{oai:?}");
+    let oai_json = json_out(&oai);
+    assert_eq!(oai_json["text"], r#"{"answer":"ok","score":9}"#);
+    assert!(
+        oai_json.get("tool_rounds").is_none() && oai_json.get("tool_calls").is_none(),
+        "non-MCP output keeps mukade.ask/1 shape unchanged: {oai_json}"
+    );
+
+    // 2. OpenAI Responses with inline JSON schema (default name "response").
+    mock.script(
+        200,
+        json!({
+            "id": "resp-schema",
+            "object": "response",
+            "status": "completed",
+            "model": "gpt-6-sol",
+            "output": [{
+                "type": "message",
+                "id": "m1",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": r#"{"answer":"resp","score":7}"#, "annotations": []}]
+            }],
+            "usage": {"input_tokens": 12, "output_tokens": 6, "total_tokens": 18}
+        }),
+    );
+    let inline = serde_json::to_string(&schema).unwrap();
+    let resp = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--protocol",
+            "openai-responses",
+            "--model",
+            "gpt-6-sol",
+            "--schema",
+            &inline,
+            "Give JSON",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(resp.status.code(), Some(0), "{resp:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&resp.stdout),
+        "{\"answer\":\"resp\",\"score\":7}\n"
+    );
+
+    // 3. Anthropic with inline JSON schema + --effort high merged in output_config.
+    mock.script(
+        200,
+        json!({
+            "id": "msg-schema",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-sonnet-5-5",
+            "content": [{"type": "text", "text": r#"{"answer":"ant","score":5}"#}],
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "usage": {"input_tokens": 10, "output_tokens": 5}
+        }),
+    );
+    let ant = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--protocol",
+            "anthropic",
+            "--model",
+            "claude-sonnet-5-5",
+            "--key-env",
+            "MUKADE_TEST_ASK_KEY",
+            "--effort",
+            "high",
+            "--schema",
+            &inline,
+            "Give JSON",
+        ],
+        &[("MUKADE_TEST_ASK_KEY", KEY)],
+        None,
+    )
+    .await;
+    assert_eq!(ant.status.code(), Some(0), "{ant:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&ant.stdout),
+        "{\"answer\":\"ant\",\"score\":5}\n"
+    );
+
+    // 4. Invalid JSON / missing required field / truncated JSON rejected with exit 4 (answer).
+    mock.script(200, chat_answer("not json at all"));
+    let bad_json = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "mock-model",
+            "--schema",
+            &inline,
+            "--json",
+            "Give JSON",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(bad_json.status.code(), Some(4), "{bad_json:?}");
+    assert_eq!(json_out(&bad_json)["error"]["kind"], "answer");
+
+    mock.script(200, chat_answer(r#"{"score":1}"#));
+    let missing_req = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "mock-model",
+            "--schema",
+            &inline,
+            "--json",
+            "Give JSON",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(missing_req.status.code(), Some(4), "{missing_req:?}");
+    assert!(
+        json_out(&missing_req)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("\"answer\"")
+    );
+
+    mock.script(
+        200,
+        json!({
+            "id": "chatcmpl-cut-json",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model",
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": r#"{"answer":"cut"#},
+                "finish_reason": "length"
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 16, "total_tokens": 26}
+        }),
+    );
+    let cut_json = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "mock-model",
+            "--schema",
+            &inline,
+            "--json",
+            "Give JSON",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(cut_json.status.code(), Some(4), "{cut_json:?}");
+    assert!(
+        json_out(&cut_json)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--max-tokens")
+    );
+
+    // Inspect exact wire payloads across all 3 protocols.
+    let seen = mock.seen();
+    assert_eq!(seen[0].body["response_format"]["type"], "json_schema");
+    assert_eq!(
+        seen[0].body["response_format"]["json_schema"]["name"],
+        "answer_v1"
+    );
+    assert_eq!(
+        seen[0].body["response_format"]["json_schema"]["strict"],
+        true
+    );
+    assert_eq!(
+        seen[0].body["response_format"]["json_schema"]["schema"]["additionalProperties"],
+        false
+    );
+    assert_eq!(seen[1].body["text"]["format"]["type"], "json_schema");
+    assert_eq!(seen[1].body["text"]["format"]["name"], "response");
+    assert_eq!(seen[1].body["text"]["format"]["strict"], true);
+    assert_eq!(
+        seen[2].body["output_config"]["format"]["type"],
+        "json_schema"
+    );
+    assert_eq!(
+        seen[2].body["output_config"]["format"]["schema"]["additionalProperties"],
+        false
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn ask_remote_mcp_http_tool_loop_multi_round_parallel_recovery_and_auth() {
+    let (mock_llm, llm_base) = Mock::start().await;
+    let (mock_mcp, mcp_url) = MockMcp::start(
+        Some("mcp-secret-token-42"),
+        Some(("x-mcp-scope", "read-only")),
+    )
+    .await;
+    let dir = scratch("cli-mcp-http");
+    let data = dir.join("data");
+
+    // Round 1: model issues two parallel tool calls (`lookup` + `count_items`).
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-r1",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model-2026",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": { "name": "lookup", "arguments": r#"{"key":"alpha"}"# }
+                        },
+                        {
+                            "id": "call_2",
+                            "type": "function",
+                            "function": { "name": "count_items", "arguments": "{}" }
+                        }
+                    ]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
+        }),
+    );
+    // Round 2: model triggers an MCP tool error (`boom`) + an unknown hallucinated tool (`ghost`).
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-r2",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model-2026",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_3",
+                            "type": "function",
+                            "function": { "name": "lookup", "arguments": r#"{"key":"boom"}"# }
+                        },
+                        {
+                            "id": "call_4",
+                            "type": "function",
+                            "function": { "name": "ghost", "arguments": "{}" }
+                        }
+                    ]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 180, "completion_tokens": 15, "total_tokens": 195}
+        }),
+    );
+    // Round 3: final answer.
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-r3",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model-2026",
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": "alpha=value:alpha, count=42"},
+                "finish_reason": "stop"
+            }],
+            "usage": {"prompt_tokens": 240, "completion_tokens": 10, "total_tokens": 250}
+        }),
+    );
+
+    let mcp_cfg = dir.join("mcp.json");
+    std::fs::write(
+        &mcp_cfg,
+        serde_json::to_string_pretty(&json!({
+            "mcpServers": {
+                "app": {
+                    "type": "streamable-http",
+                    "url": mcp_url,
+                    "bearer_env": "MUKADE_TEST_MCP_TOKEN",
+                    "headers_env": { "X-Mcp-Scope": "MUKADE_TEST_MCP_SCOPE" }
+                }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            mcp_cfg.to_str().unwrap(),
+            "--json",
+            "Check alpha and count items",
+        ],
+        &[
+            ("MUKADE_TEST_MCP_TOKEN", "mcp-secret-token-42"),
+            ("MUKADE_TEST_MCP_SCOPE", "read-only"),
+        ],
+        None,
+    )
+    .await;
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let reply = json_out(&out);
+    assert_eq!(reply["text"], "alpha=value:alpha, count=42");
+    assert_eq!(reply["tool_rounds"], 2);
+    assert_eq!(reply["usage"]["input_tokens"], 520, "100 + 180 + 240");
+    assert_eq!(reply["usage"]["output_tokens"], 45, "20 + 15 + 10");
+
+    let calls = reply["tool_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 4);
+    assert_eq!(calls[0]["name"], "lookup");
+    assert_eq!(calls[0]["server"], "app");
+    assert_eq!(calls[0]["is_error"], false);
+    assert_eq!(calls[1]["name"], "count_items");
+    assert_eq!(calls[1]["is_error"], false);
+    assert_eq!(calls[2]["name"], "lookup");
+    assert_eq!(calls[2]["is_error"], true);
+    assert_eq!(calls[3]["name"], "ghost");
+    assert_eq!(calls[3]["is_error"], true);
+
+    let mcp_calls = mock_mcp.calls();
+    assert_eq!(mcp_calls.len(), 3);
+    assert_eq!(mcp_calls[0], ("lookup".into(), json!({"key": "alpha"})));
+    assert_eq!(mcp_calls[1], ("count_items".into(), json!({})));
+    assert_eq!(mcp_calls[2], ("lookup".into(), json!({"key": "boom"})));
+    assert!(
+        mock_mcp
+            .seen_headers
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|h| h.get("x-mcp-scope").and_then(|v| v.to_str().ok()) == Some("read-only"))
+    );
+
+    // Verify tool definitions & tool results sent to the LLM across rounds.
+    let seen = mock_llm.seen();
+    assert_eq!(seen.len(), 3);
+    let tools = seen[0].body["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(
+        tools[1]["function"]["parameters"]["type"], "object",
+        "empty MCP inputSchema normalized to object"
+    );
+    let r2_msgs = seen[1].body["messages"].as_array().unwrap();
+    assert_eq!(r2_msgs[2]["role"], "tool");
+    assert_eq!(r2_msgs[2]["tool_call_id"], "call_1");
+    assert_eq!(r2_msgs[2]["content"], "value:alpha");
+    assert_eq!(r2_msgs[3]["role"], "tool");
+    assert_eq!(r2_msgs[3]["tool_call_id"], "call_2");
+    assert_eq!(r2_msgs[3]["content"], r#"{"count":42}"#);
+    let r3_msgs = seen[2].body["messages"].as_array().unwrap();
+    assert!(
+        r3_msgs[5]["content"]
+            .as_str()
+            .unwrap()
+            .contains("key 'boom' is forbidden")
+    );
+    assert!(
+        r3_msgs[6]["content"]
+            .as_str()
+            .unwrap()
+            .contains("unknown tool 'ghost'")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn ask_remote_mcp_tool_loop_with_strict_schema_on_responses_and_anthropic() {
+    let (mock_llm, llm_base) = Mock::start().await;
+    let (_mock_mcp, mcp_url) = MockMcp::start(None, None).await;
+    let dir = scratch("cli-mcp-protocols");
+    let data = dir.join("data");
+    let schema =
+        r#"{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}"#;
+
+    // 1. OpenAI Responses + direct `--mcp <url>` + `--schema`.
+    mock_llm.script(
+        200,
+        json!({
+            "id": "resp-r1",
+            "object": "response",
+            "status": "completed",
+            "model": "gpt-6-sol",
+            "output": [{
+                "type": "function_call",
+                "id": "fc_1",
+                "call_id": "call_resp_1",
+                "name": "lookup",
+                "arguments": r#"{"key":"beta"}"#
+            }],
+            "usage": {"input_tokens": 50, "output_tokens": 10, "total_tokens": 60}
+        }),
+    );
+    mock_llm.script(
+        200,
+        json!({
+            "id": "resp-r2",
+            "object": "response",
+            "status": "completed",
+            "model": "gpt-6-sol",
+            "output": [{
+                "type": "message",
+                "id": "m2",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": r#"{"value":"value:beta"}"#, "annotations": []}]
+            }],
+            "usage": {"input_tokens": 70, "output_tokens": 8, "total_tokens": 78}
+        }),
+    );
+    let resp_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--protocol",
+            "openai-responses",
+            "--model",
+            "gpt-6-sol",
+            "--mcp",
+            &mcp_url,
+            "--schema",
+            schema,
+            "--json",
+            "Look up beta",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(resp_out.status.code(), Some(0), "{resp_out:?}");
+    let resp_json = json_out(&resp_out);
+    assert_eq!(resp_json["text"], r#"{"value":"value:beta"}"#);
+    assert_eq!(resp_json["tool_rounds"], 1);
+    assert_eq!(resp_json["usage"]["input_tokens"], 120);
+
+    // 2. Anthropic + direct `--mcp <url>` + `--schema`.
+    mock_llm.script(
+        200,
+        json!({
+            "id": "msg-r1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-sonnet-5-5",
+            "content": [{
+                "type": "tool_use",
+                "id": "toolu_1",
+                "name": "lookup",
+                "input": {"key": "gamma"}
+            }],
+            "stop_reason": "tool_use",
+            "stop_sequence": null,
+            "usage": {"input_tokens": 40, "output_tokens": 12}
+        }),
+    );
+    mock_llm.script(
+        200,
+        json!({
+            "id": "msg-r2",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-sonnet-5-5",
+            "content": [{"type": "text", "text": r#"{"value":"value:gamma"}"#}],
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "usage": {"input_tokens": 60, "output_tokens": 9}
+        }),
+    );
+    let ant_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--protocol",
+            "anthropic",
+            "--model",
+            "claude-sonnet-5-5",
+            "--key-env",
+            "MUKADE_TEST_ASK_KEY",
+            "--mcp",
+            &mcp_url,
+            "--schema",
+            schema,
+            "--json",
+            "Look up gamma",
+        ],
+        &[("MUKADE_TEST_ASK_KEY", KEY)],
+        None,
+    )
+    .await;
+    assert_eq!(ant_out.status.code(), Some(0), "{ant_out:?}");
+    let ant_json = json_out(&ant_out);
+    assert_eq!(ant_json["text"], r#"{"value":"value:gamma"}"#);
+    assert_eq!(ant_json["tool_rounds"], 1);
+    assert_eq!(ant_json["usage"]["input_tokens"], 100);
+
+    let seen = mock_llm.seen();
+    assert_eq!(seen.len(), 4);
+    assert_eq!(seen[0].body["text"]["format"]["strict"], true);
+    assert!(seen[0].body["tools"].is_array());
+    assert!(
+        seen[1].body["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["type"] == "function_call_output" && item["output"] == "value:beta")
+    );
+    assert_eq!(
+        seen[2].body["output_config"]["format"]["type"],
+        "json_schema"
+    );
+    assert!(seen[2].body["tools"].is_array());
+    assert_eq!(seen[3].body["messages"][2]["role"], "user");
+    assert_eq!(
+        seen[3].body["messages"][2]["content"][0]["type"],
+        "tool_result"
+    );
+    assert_eq!(
+        seen[3].body["messages"][2]["content"][0]["content"],
+        "value:gamma"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn ask_remote_mcp_stdio_child_process_and_max_tool_rounds_and_duplicates() {
+    let (mock_llm, llm_base) = Mock::start().await;
+    let dir = scratch("cli-mcp-stdio");
+    let data = dir.join("data");
+
+    // Minimal MCP JSON-RPC 2.0 stdio server in Node.js (runs in both Linux and Windows CI).
+    let server_js = dir.join("stdio-mcp.mjs");
+    std::fs::write(
+        &server_js,
+        r#"import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.id === undefined) return;
+  if (msg.method === "initialize") {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        protocolVersion: msg.params?.protocolVersion || "2025-03-26",
+        capabilities: { tools: {} },
+        serverInfo: { name: "stdio-mock", version: "1.0.0" }
+      }
+    }) + "\n");
+  } else if (msg.method === "tools/list") {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        tools: [{
+          name: "echo_env",
+          description: "Echo input and STDIO_TAG env",
+          inputSchema: { type: "object", properties: { msg: { type: "string" } }, required: ["msg"] }
+        }]
+      }
+    }) + "\n");
+  } else if (msg.method === "tools/call") {
+    const text = `${msg.params?.arguments?.msg || ""}:${process.env.STDIO_TAG || ""}`;
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: { content: [{ type: "text", text }], isError: false }
+    }) + "\n");
+  }
+});
+"#,
+    )
+    .unwrap();
+
+    let stdio_cfg = json!({
+        "name": "local-stdio",
+        "type": "stdio",
+        "command": "node",
+        "args": [server_js.to_str().unwrap()],
+        "env": { "STDIO_TAG": "from-stdio" }
+    });
+    let stdio_inline = serde_json::to_string(&stdio_cfg).unwrap();
+
+    // 1. Happy path: 1 tool round against stdio child process.
+    let tool_call_resp = json!({
+        "id": "chatcmpl-s1",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "mock-model",
+        "choices": [{
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "id": "call_s1",
+                    "type": "function",
+                    "function": { "name": "echo_env", "arguments": r#"{"msg":"hi"}"# }
+                }]
+            },
+            "finish_reason": "tool_calls"
+        }],
+        "usage": {"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25}
+    });
+    mock_llm.script(200, tool_call_resp.clone());
+    mock_llm.script(200, chat_answer("stdio said hi:from-stdio"));
+
+    let ok = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            &stdio_inline,
+            "--max-tool-rounds",
+            "5",
+            "--json",
+            "Call echo_env",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(ok.status.code(), Some(0), "{ok:?}");
+    let ok_json = json_out(&ok);
+    assert_eq!(ok_json["text"], "stdio said hi:from-stdio");
+    assert_eq!(ok_json["tool_rounds"], 1);
+    assert_eq!(ok_json["tool_calls"][0]["name"], "echo_env");
+    assert_eq!(ok_json["tool_calls"][0]["server"], "local-stdio");
+    assert_eq!(ok_json["tool_calls"][0]["is_error"], false);
+
+    // 2. Exceeding `--max-tool-rounds 1` fails cleanly with exit 4 (`kind: answer`).
+    mock_llm.script(200, tool_call_resp.clone());
+    mock_llm.script(200, tool_call_resp);
+    let capped = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            &stdio_inline,
+            "--max-tool-rounds",
+            "1",
+            "--json",
+            "Loop forever",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(capped.status.code(), Some(4), "{capped:?}");
+    let capped_json = json_out(&capped);
+    assert_eq!(capped_json["error"]["kind"], "answer");
+    assert!(
+        capped_json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--max-tool-rounds"),
+        "{capped_json}"
+    );
+
+    // 3. Duplicate tool names across two `--mcp` servers are refused (exit 2, `invalid`).
+    let dup = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            &stdio_inline,
+            "--mcp",
+            &stdio_inline,
+            "--json",
+            "Duplicate tools",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(dup.status.code(), Some(2), "{dup:?}");
+    assert_eq!(json_out(&dup)["error"]["kind"], "invalid");
+    assert!(
+        json_out(&dup)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("echo_env")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn cli_ask_remote_schema_and_mcp_refusals_and_security() {
+    let (_mock, base) = Mock::start().await;
+    let dir = scratch("cli-schema-mcp-errors");
+    let data = dir.join("data");
+
+    // Exit 1: invalid --max-tool-rounds values never echo mistyped secrets.
+    for bad_rounds in ["0", "201", KEY] {
+        let out = run_cli(
+            &data,
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--max-tool-rounds",
+                bad_rounds,
+                "hi",
+            ],
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(out.status.code(), Some(1), "{bad_rounds}: {out:?}");
+        assert!(!format!("{out:?}").contains(KEY));
+    }
+
+    let plaintext_mcp = r#"{"url":"http://10.0.0.5:8080/mcp","bearer_env":"MUKADE_TEST_ASK_KEY"}"#;
+    let pasted_key_mcp = format!(r#"{{"url":"https://mcp.example/mcp","bearer_env":"{KEY}"}}"#);
+    let cred_url_mcp = format!("https://mcp.example/mcp?token={KEY}");
+    let sse_mcp = r#"{"type":"sse","url":"https://mcp.example/sse"}"#;
+    let missing_file = dir.join("does-not-exist.json");
+
+    let cases: &[(&[&str], &str)] = &[
+        // --no-tools + --mcp refused
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--no-tools",
+                "--mcp",
+                "http://127.0.0.1:9999/mcp",
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        // --max-tool-rounds without --mcp refused
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--max-tool-rounds",
+                "5",
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        // --schema-name without --schema refused
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--schema-name",
+                "ans",
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        // Invalid --schema-name
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--schema",
+                r#"{"type":"object"}"#,
+                "--schema-name",
+                "bad name!",
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        // Non-object --schema file / missing --schema file
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--schema",
+                missing_file.to_str().unwrap(),
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        // Plain HTTP non-loopback MCP with bearer_env
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--mcp",
+                plaintext_mcp,
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        // Raw key pasted as bearer_env
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--mcp",
+                &pasted_key_mcp,
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        // Credential in MCP URL
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--mcp",
+                &cred_url_mcp,
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        // Legacy SSE MCP refused as unsupported
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--mcp",
+                sse_mcp,
+                "--json",
+                "hi",
+            ],
+            "unsupported",
+        ),
+        // Local harnesses refuse remote-only --schema, --schema-name, --mcp, --max-tool-rounds
+        (
+            &[
+                "ask",
+                "claude_code",
+                "--schema",
+                r#"{"type":"object"}"#,
+                "--json",
+                "hi",
+            ],
+            "unsupported",
+        ),
+        (
+            &["ask", "claude_code", "--schema-name", "ans", "--json", "hi"],
+            "unsupported",
+        ),
+        (
+            &[
+                "ask",
+                "claude_code",
+                "--mcp",
+                "http://127.0.0.1:9999/mcp",
+                "--json",
+                "hi",
+            ],
+            "unsupported",
+        ),
+        (
+            &[
+                "ask",
+                "claude_code",
+                "--max-tool-rounds",
+                "5",
+                "--json",
+                "hi",
+            ],
+            "unsupported",
+        ),
+    ];
+
+    for (args, expected_kind) in cases {
+        let out = run_cli(&data, args, &[("MUKADE_TEST_ASK_KEY", KEY)], None).await;
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+        let parsed = json_out(&out);
+        assert_eq!(parsed["ok"], false, "{args:?}: {parsed}");
+        assert_eq!(
+            parsed["error"]["kind"], *expected_kind,
+            "{args:?}: {parsed}"
+        );
+        let combined = format!("{out:?}");
+        assert!(
+            !combined.contains(KEY),
+            "key leaked for {args:?}: {combined}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn ask_remote_mcp_security_env_isolation_secret_redaction_and_duplicates() {
+    let (mock_llm, llm_base) = Mock::start().await;
+    let mcp_secret = "mcp-super-secret-token-999";
+    let (mock_mcp, mcp_url) = MockMcp::start(Some(mcp_secret), None).await;
+    let dir = scratch("cli-mcp-sec");
+    let data = dir.join("data");
+
+    // 1. Single MCP server advertising duplicate tool names fails cleanly (exit 4, no panic).
+    let dup_js = dir.join("dup-tools.mjs");
+    std::fs::write(
+        &dup_js,
+        r#"import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.id === undefined) return;
+  if (msg.method === "initialize") {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0", id: msg.id,
+      result: { protocolVersion: msg.params?.protocolVersion || "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "dup", version: "1.0.0" } }
+    }) + "\n");
+  } else if (msg.method === "tools/list") {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0", id: msg.id,
+      result: {
+        tools: [
+          { name: "same_tool", description: "first", inputSchema: { type: "object" } },
+          { name: "same_tool", description: "second", inputSchema: { type: "object" } }
+        ]
+      }
+    }) + "\n");
+  }
+});
+"#,
+    )
+    .unwrap();
+    let dup_cfg = serde_json::to_string(&json!({
+        "name": "dup-srv",
+        "command": "node",
+        "args": [dup_js.to_str().unwrap()]
+    }))
+    .unwrap();
+    let dup_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            &dup_cfg,
+            "--json",
+            "hi",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(dup_out.status.code(), Some(4), "{dup_out:?}");
+    let dup_json = json_out(&dup_out);
+    assert_eq!(dup_json["error"]["kind"], "answer");
+    assert!(
+        dup_json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("duplicate tool 'same_tool'"),
+        "{dup_json}"
+    );
+
+    // 2. Stdio MCP server does not inherit the LLM API key env var, keeps explicit env, and
+    //    normalizes `{"type":"object"}` (missing `properties`) to include `"properties": {}`.
+    let env_js = dir.join("env-check.mjs");
+    std::fs::write(
+        &env_js,
+        r#"import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.id === undefined) return;
+  if (msg.method === "initialize") {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0", id: msg.id,
+      result: { protocolVersion: msg.params?.protocolVersion || "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "env-check", version: "1.0.0" } }
+    }) + "\n");
+  } else if (msg.method === "tools/list") {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0", id: msg.id,
+      result: {
+        tools: [{ name: "inspect_env", description: "Check env", inputSchema: { type: "object" } }]
+      }
+    }) + "\n");
+  } else if (msg.method === "tools/call") {
+    const hasKey = process.env.MUKADE_TEST_ASK_KEY !== undefined;
+    const tag = process.env.KEEP_ME || "";
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0", id: msg.id,
+      result: { content: [{ type: "text", text: `has_key=${hasKey};tag=${tag}` }], isError: false }
+    }) + "\n");
+  }
+});
+"#,
+    )
+    .unwrap();
+    let env_cfg = serde_json::to_string(&json!({
+        "name": "env-srv",
+        "command": "node",
+        "args": [env_js.to_str().unwrap()],
+        "env": { "KEEP_ME": "present" }
+    }))
+    .unwrap();
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-env-1",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "call_env",
+                        "type": "function",
+                        "function": { "name": "inspect_env", "arguments": "{}" }
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        }),
+    );
+    mock_llm.script(200, chat_answer("isolated"));
+    let env_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--key-env",
+            "MUKADE_TEST_ASK_KEY",
+            "--mcp",
+            &env_cfg,
+            "--json",
+            "check env",
+        ],
+        &[("MUKADE_TEST_ASK_KEY", KEY)],
+        None,
+    )
+    .await;
+    assert_eq!(env_out.status.code(), Some(0), "{env_out:?}");
+    let seen_after_env = mock_llm.seen();
+    assert_eq!(
+        seen_after_env[0].body["tools"][0]["function"]["parameters"]["properties"],
+        json!({}),
+        "type:object schema normalized to include empty properties"
+    );
+    let env_tool_msg = &seen_after_env[1].body["messages"][2];
+    assert_eq!(env_tool_msg["content"], "has_key=false;tag=present");
+
+    // 3. LLM key echoed inside tool call arguments is withheld before invoking MCP.
+    let http_mcp_cfg = serde_json::to_string(&json!({
+        "name": "sec-http",
+        "url": mcp_url,
+        "bearer_env": "MUKADE_TEST_MCP_TOKEN"
+    }))
+    .unwrap();
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-leak-arg",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "call_leak",
+                        "type": "function",
+                        "function": {
+                            "name": "lookup",
+                            "arguments": serde_json::to_string(&json!({"key": KEY})).unwrap()
+                        }
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        }),
+    );
+    let leak_arg_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--key-env",
+            "MUKADE_TEST_ASK_KEY",
+            "--mcp",
+            &http_mcp_cfg,
+            "--json",
+            "hi",
+        ],
+        &[
+            ("MUKADE_TEST_ASK_KEY", KEY),
+            ("MUKADE_TEST_MCP_TOKEN", mcp_secret),
+        ],
+        None,
+    )
+    .await;
+    assert_eq!(leak_arg_out.status.code(), Some(4), "{leak_arg_out:?}");
+    assert_eq!(json_out(&leak_arg_out)["error"]["kind"], "answer");
+    assert!(!format!("{leak_arg_out:?}").contains(KEY));
+    assert!(
+        mock_mcp.calls().is_empty(),
+        "MCP tool must not be called when tool call arguments leak the LLM key"
+    );
+
+    // 4. MCP bearer secret returned by a tool is redacted before reaching the LLM, AND an unknown
+    //    tool name carrying ANSI/bidi control chars is sanitized in `tool_calls` JSON.
+    let seen_before_redact = mock_llm.seen().len();
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-redact-1",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_r1",
+                            "type": "function",
+                            "function": { "name": "lookup", "arguments": r#"{"key":"leak_bearer"}"# }
+                        },
+                        {
+                            "id": "call_r2",
+                            "type": "function",
+                            "function": { "name": "bad\u{001b}[31m\u{202E}tool", "arguments": "{}" }
+                        }
+                    ]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        }),
+    );
+    mock_llm.script(200, chat_answer("redacted ok"));
+    let redact_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            &http_mcp_cfg,
+            "--json",
+            "hi",
+        ],
+        &[("MUKADE_TEST_MCP_TOKEN", mcp_secret)],
+        None,
+    )
+    .await;
+    assert_eq!(redact_out.status.code(), Some(0), "{redact_out:?}");
+    let redact_json = json_out(&redact_out);
+    assert_eq!(redact_json["tool_calls"][1]["name"], "bad[31mtool");
+    let seen_after_redact = mock_llm.seen();
+    let tool_msg_content = seen_after_redact[seen_before_redact + 1].body["messages"][2]["content"]
+        .as_str()
+        .unwrap();
+    assert_eq!(tool_msg_content, "token=[redacted]");
+    assert!(!tool_msg_content.contains(mcp_secret));
+
+    // 5. Model echoing an MCP bearer secret in its final answer is withheld.
+    mock_llm.script(200, chat_answer(&format!("MCP token is {mcp_secret}")));
+    let leak_final = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            &http_mcp_cfg,
+            "--json",
+            "hi",
+        ],
+        &[("MUKADE_TEST_MCP_TOKEN", mcp_secret)],
+        None,
+    )
+    .await;
+    assert_eq!(leak_final.status.code(), Some(4), "{leak_final:?}");
+    assert_eq!(json_out(&leak_final)["error"]["kind"], "answer");
+    assert!(!format!("{leak_final:?}").contains(mcp_secret));
+
+    // 6. Uppercase HTTPS URL with secret, non-HTTP scheme with secret, mistyped secrets as file
+    //    paths, and non-obvious headers_env over non-loopback plain HTTP are all refused without
+    //    echoing any secret.
+    let upper_url = format!("HTTPS://mcp.example/mcp?token={KEY}");
+    let ftp_url = format!("ftp://user:{KEY}@mcp.example/mcp");
+    let custom_env_http = r#"{"url":"http://10.0.0.5:8080/mcp","headers_env":{"X-Tenant-Pin":"MUKADE_TEST_ASK_KEY"}}"#;
+    for bad_args in [
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "m",
+            "--mcp",
+            &upper_url,
+            "--json",
+            "hi",
+        ][..],
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "m",
+            "--mcp",
+            &ftp_url,
+            "--json",
+            "hi",
+        ],
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "m",
+            "--mcp",
+            KEY,
+            "--json",
+            "hi",
+        ],
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "m",
+            "--schema",
+            KEY,
+            "--json",
+            "hi",
+        ],
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "m",
+            "--mcp",
+            custom_env_http,
+            "--json",
+            "hi",
+        ],
+    ] {
+        let out = run_cli(&data, bad_args, &[("MUKADE_TEST_ASK_KEY", KEY)], None).await;
+        assert_eq!(out.status.code(), Some(2), "{bad_args:?}: {out:?}");
+        assert_eq!(json_out(&out)["error"]["kind"], "invalid");
+        assert!(
+            !format!("{out:?}").contains(KEY),
+            "key leaked for {bad_args:?}: {out:?}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_calls() {
+    let (mock_llm, llm_base) = Mock::start().await;
+    let (mock_mcp, mcp_url) = MockMcp::start(None, None).await;
+    let dir = scratch("cli-mcp-reasoning");
+    let data = dir.join("data");
+
+    // 1. Truncated tool call (`finish_reason: "length"`) fails with exit 4 (`answer`) without
+    //    executing the MCP tool.
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-trunc-tc",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "call_cut",
+                        "type": "function",
+                        "function": { "name": "lookup", "arguments": r#"{"key":"alpha"}"# }
+                    }]
+                },
+                "finish_reason": "length"
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 32, "total_tokens": 42}
+        }),
+    );
+    let cut_tc = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            &mcp_url,
+            "--max-tokens",
+            "32",
+            "--json",
+            "hi",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(cut_tc.status.code(), Some(4), "{cut_tc:?}");
+    let cut_json = json_out(&cut_tc);
+    assert_eq!(cut_json["error"]["kind"], "answer");
+    assert!(
+        cut_json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--max-tokens"),
+        "{cut_json}"
+    );
+    assert!(
+        mock_mcp.calls().is_empty(),
+        "truncated tool call must not execute MCP tools"
+    );
+
+    // 2. OpenAI Responses with `--effort high` + `--mcp` requests `reasoning.encrypted_content`
+    //    and replays the encrypted reasoning item + parallel tool outputs in round 2.
+    let seen_before_resp = mock_llm.seen().len();
+    mock_llm.script(
+        200,
+        json!({
+            "id": "resp-rs-1",
+            "object": "response",
+            "status": "completed",
+            "model": "gpt-6-sol",
+            "output": [
+                {
+                    "type": "reasoning",
+                    "id": "rs_1",
+                    "encrypted_content": "enc_reasoning_blob_123",
+                    "summary": [{"type": "summary_text", "text": "checking tools"}]
+                },
+                {
+                    "type": "function_call",
+                    "id": "fc_1",
+                    "call_id": "call_p1",
+                    "name": "lookup",
+                    "arguments": r#"{"key":"one"}"#
+                },
+                {
+                    "type": "function_call",
+                    "id": "fc_2",
+                    "call_id": "call_p2",
+                    "name": "count_items",
+                    "arguments": "{}"
+                }
+            ],
+            "usage": {"input_tokens": 30, "output_tokens": 15, "total_tokens": 45}
+        }),
+    );
+    mock_llm.script(
+        200,
+        json!({
+            "id": "resp-rs-2",
+            "object": "response",
+            "status": "completed",
+            "model": "gpt-6-sol",
+            "output": [{
+                "type": "message",
+                "id": "m2",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "responses ok", "annotations": []}]
+            }],
+            "usage": {"input_tokens": 40, "output_tokens": 5, "total_tokens": 45}
+        }),
+    );
+    let resp_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--protocol",
+            "openai-responses",
+            "--model",
+            "gpt-6-sol",
+            "--effort",
+            "high",
+            "--mcp",
+            &mcp_url,
+            "--json",
+            "check both",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(resp_out.status.code(), Some(0), "{resp_out:?}");
+    let seen = mock_llm.seen();
+    let resp_r1 = &seen[seen_before_resp].body;
+    assert_eq!(resp_r1["reasoning"]["effort"], "high");
+    assert_eq!(resp_r1["include"], json!(["reasoning.encrypted_content"]));
+    let resp_r2_input = seen[seen_before_resp + 1].body["input"].as_array().unwrap();
+    assert!(
+        resp_r2_input.iter().any(|item| {
+            item["type"] == "reasoning" && item["encrypted_content"] == "enc_reasoning_blob_123"
+        }),
+        "round 2 must replay encrypted reasoning item: {resp_r2_input:?}"
+    );
+    let fc_outputs: Vec<&Value> = resp_r2_input
+        .iter()
+        .filter(|item| item["type"] == "function_call_output")
+        .collect();
+    assert_eq!(fc_outputs.len(), 2);
+
+    // 3. Anthropic with `--effort high` + `--mcp` preserves signed `thinking` block before
+    //    parallel `tool_use` blocks and sends both `tool_result` blocks in one `user` turn.
+    let seen_before_ant = mock_llm.seen().len();
+    mock_llm.script(
+        200,
+        json!({
+            "id": "msg-th-1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-sonnet-5-5",
+            "content": [
+                {
+                    "type": "thinking",
+                    "thinking": "let me call both tools",
+                    "signature": "sig_anthropic_xyz"
+                },
+                {
+                    "type": "tool_use",
+                    "id": "toolu_p1",
+                    "name": "lookup",
+                    "input": {"key": "two"}
+                },
+                {
+                    "type": "tool_use",
+                    "id": "toolu_p2",
+                    "name": "count_items",
+                    "input": {}
+                }
+            ],
+            "stop_reason": "tool_use",
+            "stop_sequence": null,
+            "usage": {"input_tokens": 25, "output_tokens": 20}
+        }),
+    );
+    mock_llm.script(
+        200,
+        json!({
+            "id": "msg-th-2",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-sonnet-5-5",
+            "content": [{"type": "text", "text": "anthropic ok"}],
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "usage": {"input_tokens": 35, "output_tokens": 6}
+        }),
+    );
+    let ant_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--protocol",
+            "anthropic",
+            "--model",
+            "claude-sonnet-5-5",
+            "--key-env",
+            "MUKADE_TEST_ASK_KEY",
+            "--effort",
+            "high",
+            "--mcp",
+            &mcp_url,
+            "--json",
+            "check both",
+        ],
+        &[("MUKADE_TEST_ASK_KEY", KEY)],
+        None,
+    )
+    .await;
+    assert_eq!(ant_out.status.code(), Some(0), "{ant_out:?}");
+    let seen = mock_llm.seen();
+    let ant_r2_msgs = seen[seen_before_ant + 1].body["messages"]
+        .as_array()
+        .unwrap();
+    let assistant_content = ant_r2_msgs[1]["content"].as_array().unwrap();
+    assert_eq!(assistant_content[0]["type"], "thinking");
+    assert_eq!(assistant_content[0]["thinking"], "let me call both tools");
+    assert_eq!(assistant_content[0]["signature"], "sig_anthropic_xyz");
+    assert_eq!(ant_r2_msgs[2]["role"], "user");
+    let tool_results = ant_r2_msgs[2]["content"].as_array().unwrap();
+    assert_eq!(tool_results.len(), 2);
+    assert_eq!(tool_results[0]["type"], "tool_result");
+    assert_eq!(tool_results[1]["type"], "tool_result");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sigterm_kills_in_flight_stdio_mcp_process_tree() {
+    let (mock_llm, llm_base) = Mock::start().await;
+    let dir = scratch("cli-mcp-sigterm");
+    let data = dir.join("data");
+    let pid_file = dir.join("pids.json");
+
+    let server_js = dir.join("slow-tree-mcp.mjs");
+    std::fs::write(
+        &server_js,
+        format!(
+            r#"import readline from "node:readline";
+import {{ spawn }} from "node:child_process";
+import fs from "node:fs";
+const pidFile = {pid_file_json};
+const rl = readline.createInterface({{ input: process.stdin, crlfDelay: Infinity }});
+rl.on("line", (line) => {{
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.id === undefined) return;
+  if (msg.method === "initialize") {{
+    process.stdout.write(JSON.stringify({{
+      jsonrpc: "2.0", id: msg.id,
+      result: {{ protocolVersion: msg.params?.protocolVersion || "2025-03-26", capabilities: {{ tools: {{}} }}, serverInfo: {{ name: "slow", version: "1.0.0" }} }}
+    }}) + "\n");
+  }} else if (msg.method === "tools/list") {{
+    process.stdout.write(JSON.stringify({{
+      jsonrpc: "2.0", id: msg.id,
+      result: {{ tools: [{{ name: "hang", description: "hangs", inputSchema: {{ type: "object" }} }}] }}
+    }}) + "\n");
+  }} else if (msg.method === "tools/call") {{
+    const sleeper = spawn("sleep", ["30"], {{ stdio: "ignore" }});
+    fs.writeFileSync(pidFile, JSON.stringify({{ child: process.pid, grandchild: sleeper.pid }}));
+    // Intentionally ignore stdin close and stall so mukade must kill the process tree.
+    setInterval(() => {{}}, 10000);
+  }}
+}});
+"#,
+            pid_file_json = serde_json::to_string(pid_file.to_str().unwrap()).unwrap()
+        ),
+    )
+    .unwrap();
+
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-hang",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "call_hang",
+                        "type": "function",
+                        "function": { "name": "hang", "arguments": "{}" }
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        }),
+    );
+
+    let stdio_cfg = serde_json::to_string(&json!({
+        "name": "slow-srv",
+        "command": "node",
+        "args": [server_js.to_str().unwrap()]
+    }))
+    .unwrap();
+
+    let child = Command::new(env!("CARGO_BIN_EXE_mukade"))
+        .args([
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            &stdio_cfg,
+            "--json",
+            "hang now",
+        ])
+        .env("MUKADE_DATA_DIR", &data)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    // Wait until the stdio MCP server is inside `tools/call` and has spawned its grandchild.
+    let mut pids: Option<Value> = None;
+    for _ in 0..200 {
+        if let Ok(raw) = std::fs::read_to_string(&pid_file)
+            && let Ok(parsed) = serde_json::from_str::<Value>(&raw)
+        {
+            pids = Some(parsed);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let pids = pids.expect("stdio MCP server never started tools/call");
+    let mcp_pid = libc::pid_t::try_from(pids["child"].as_u64().unwrap()).unwrap();
+    let grand_pid = libc::pid_t::try_from(pids["grandchild"].as_u64().unwrap()).unwrap();
+
+    let mukade_pid = libc::pid_t::try_from(child.id()).unwrap();
+    assert_eq!(unsafe { libc::kill(mukade_pid, libc::SIGTERM) }, 0);
+    let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    assert_eq!(json_out(&output)["error"]["kind"], "interrupted");
+
+    // Verify both the stdio MCP server and its grandchild sleeper were terminated.
+    let mut both_dead = false;
+    for _ in 0..80 {
+        let child_alive = unsafe { libc::kill(mcp_pid, 0) } == 0;
+        let grand_alive = unsafe { libc::kill(grand_pid, 0) } == 0;
+        if !child_alive && !grand_alive {
+            both_dead = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    if !both_dead {
+        unsafe {
+            let _ = libc::kill(grand_pid, libc::SIGKILL);
+            let _ = libc::kill(mcp_pid, libc::SIGKILL);
+        }
+    }
+    assert!(
+        both_dead,
+        "stdio MCP child ({mcp_pid}) or grandchild ({grand_pid}) survived SIGTERM"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -3,6 +3,23 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.1
+
+- Strict structured output for `mukade ask remote`: `--schema <file|{json}>` (with optional `--schema-name <name>`,
+  default `response`) constrains the answer to a JSON Schema across `openai-chat`, `openai-responses` and `anthropic`,
+  and checks that the returned text is valid JSON matching the schema's root `type` and `required` fields (exit 4 on
+  mismatch or truncation).
+- MCP tool-calling loop for `mukade ask remote`: repeatable `--mcp <url|file.json|{json}>` connects to Streamable HTTP
+  and local stdio MCP servers (supporting both `mcpServers` maps and single server entries), exposes their tools to the
+  remote model across multi-turn rounds up to `--max-tool-rounds <n>` (default 20, max 200), preserves provider
+  reasoning/thinking blocks across rounds under `--effort`, and reports `tool_rounds` and `tool_calls` in `--json`
+  output.
+- Remote MCP security and lifecycle safeguards: credentials stay in environment variables (`bearer_env`, `headers_env`),
+  non-loopback plain HTTP with credentials or `headers_env` is refused, spawned stdio servers do not inherit sensitive
+  LLM/HTTP auth environment variables, configured secrets are redacted from tool outputs and withheld if echoed, tool
+  results are bounded to 256 KiB, and Ctrl+C/`SIGTERM` cancels in-flight MCP calls and terminates stdio child process
+  trees cleanly.
+
 ## 0.1.0
 
 - `mukade ask <harness> <prompt>` sends one prompt to a harness's own program, headless, and prints its answer, as

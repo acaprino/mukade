@@ -187,6 +187,10 @@ More in [Host and automation options](automation.md#host-and-automation-options)
 | `--system <text>` | ask remote | optional system instruction sent ahead of the prompt |
 | `--max-tokens <n>` | ask remote | output token limit for one answer |
 | `--output-field <name>` | ask remote | `openai-chat` output limit field: `max_tokens` or `max_completion_tokens` |
+| `--schema <file\|{json}>` | ask remote | strict JSON Schema object for structured output (`openai-chat`, `openai-responses`, `anthropic`) |
+| `--schema-name <name>` | ask remote | name for `--schema` (default `response`) |
+| `--mcp <spec>` | ask remote | repeatable MCP server (`http(s)://` URL, inline JSON, or JSON config file) for a tool-calling loop |
+| `--max-tool-rounds <n>` | ask remote | maximum MCP tool-calling rounds when `--mcp` is used (default 20, max 200) |
 
 `mukade endpoints [list | add | remove]` is a top-level alias of `mukade chat endpoints` and
 manages the same `<data dir>/endpoints.json` profiles used by `mukade chat remote`, `mukade ask

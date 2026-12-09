@@ -36,6 +36,12 @@ mukade ask codex "Which test is the slowest?" -- -c 'sandbox_mode="read-only"'
 # Ask an ad-hoc OpenAI-compatible server directly (protocol defaults to openai-chat)
 mukade ask remote --base-url http://localhost:11434/v1 --model qwen3-32b "Summarize this diff"
 
+# Enforce a strict JSON Schema response (inline JSON or path to a .json schema file)
+mukade ask remote --endpoint openai --schema .\answer-schema.json --schema-name answer "Extract the fields"
+
+# Expose one or more MCP servers (Streamable HTTP URL or stdio/HTTP JSON config) in a tool-calling loop
+mukade ask remote --endpoint openai --mcp http://127.0.0.1:8765/mcp --max-tool-rounds 10 "Check status and report"
+
 # Or save an endpoint profile once and reuse it for ask, models, and chat remote
 mukade endpoints add openai --protocol openai-chat --base-url https://api.openai.com/v1 --model gpt-5-mini --key-env OPENAI_API_KEY --context-window 400000 --max-output 16000
 mukade models remote --endpoint openai
@@ -317,15 +323,33 @@ provider client as [Remote room members](chat-remote.md).
   `127.0.0.1`, `::1`); redirects are never followed; provider error bodies are never printed; an
   answer echoing the configured key is withheld (exit 4, `kind: answer`). The explicit prompt you
   pass to `mukade ask remote` is sent verbatim without secret masking.
-- **Options**: `--ephemeral` and `--no-tools` are accepted (both are always true for remote
-  calls). `--effort` accepts `zero`, `none`, `low`, `medium`, `high`, `xhigh`, `max`, or
-  `minimal`. `--system <text>` sets an optional system instruction. Local-only options
-  (`--session`, `--provider`, `--cwd`, `--root`, `--<harness>-exe`, `-- <args>…`, and `--offline`
-  on `models`) are refused with exit 2 (`kind: unsupported`).
+- **Options**: `--ephemeral` is always true for remote calls; `--no-tools` is accepted when `--mcp`
+  is omitted and refused alongside `--mcp` (exit 2). `--effort` accepts `zero`, `none`, `low`,
+  `medium`, `high`, `xhigh`, `max`, or `minimal`. `--system <text>` sets an optional system
+  instruction. Local-only options (`--session`, `--provider`, `--cwd`, `--root`, `--<harness>-exe`,
+  `-- <args>…`, and `--offline` on `models`) are refused with exit 2 (`kind: unsupported`).
+- **Strict structured output (`--schema`)**: `--schema <file|{json}>` accepts an inline JSON Schema
+  object (when starting with `{`) or a path to a UTF-8 JSON file, with optional
+  `--schema-name <name>` (default `response`, `^[A-Za-z0-9_-]{1,64}$`). Mukade sends constrained
+  strict JSON Schema decoding on all three protocols (`response_format` on `openai-chat`,
+  `text.format` on `openai-responses`, `output_config.format` on `anthropic`) and verifies the final
+  answer is valid JSON matching the root type and required keys (exit 4, `kind: answer` if not).
+- **MCP tool loop (`--mcp`)**: repeatable `--mcp <spec>` connects to Streamable HTTP (`http(s)://…`)
+  or stdio MCP servers, lists their tools, and runs a bounded multi-round tool-calling loop up to
+  `--max-tool-rounds <n>` (default 20, max 200; within the overall `--timeout` deadline). A `<spec>`
+  may be a direct `http(s)://` URL, inline JSON starting with `{`, or a JSON config file in either
+  `{"mcpServers": { "<name>": { ... } }}` or single-server form:
+  - HTTP entry: `url`, optional `type` (`"http"` or `"streamable-http"`), optional `bearer_env`
+    (environment variable holding a Bearer token), optional `headers_env` (`Header -> ENV`), optional
+    `headers` (`Header -> value`). Plain `http://` with credentials is accepted only for loopback.
+  - Stdio entry: `command`, optional `type` (`"stdio"`), optional `args`, `env`, `cwd`. Spawned
+    servers are terminated when the run ends, times out, or is interrupted.
+  - `--mcp` and `--schema` can be combined in the same call.
 - **JSON contracts**: `mukade ask remote --json` emits `mukade.ask/1` with `"harness": "remote"`,
-  `"ephemeral": true`, `"session_id": null`, `"protocol"`, `"truncated"`, and optional
-  `"endpoint"`. `mukade models remote --json` queries `GET <base_url>models` and emits
-  `mukade.models/1` with `"harness": "remote"` and `"source": "endpoint"`.
+  `"ephemeral": true`, `"session_id": null`, `"protocol"`, `"truncated"`, optional `"endpoint"`,
+  and (when `--mcp` is used) `"tool_rounds"` and `"tool_calls"` (omitted when `--mcp` is not used).
+  `mukade models remote --json` queries `GET <base_url>models` and emits `mukade.models/1` with
+  `"harness": "remote"` and `"source": "endpoint"`.
 
 ### From a program
 
