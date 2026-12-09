@@ -480,7 +480,10 @@ impl Destination for Codex {
     }
 
     fn validate_write(&self, opts: &WriteOpts) -> anyhow::Result<()> {
-        super::validate_file_write(self, opts)
+        super::validate_file_write(self, opts)?;
+        super::refuse_held_id(opts, "Codex already has a session", |id| {
+            crate::reader::codex::thread_held(&opts.roots, id)
+        })
     }
 
     fn interchange_document(&self) -> Option<&'static dyn InterchangeDocument> {

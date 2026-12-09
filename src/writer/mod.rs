@@ -66,7 +66,10 @@ pub struct WriteOpts {
     /// The destination's project: OpenCode's interchange format requires `info.projectID`, and the
     /// project is the destination's own (it derives one per directory).
     pub project_id: Option<String>,
-    /// A previously reserved destination session ID, for retry-safe callers.
+    /// A previously reserved destination session ID, for retry-safe callers. The destination's
+    /// store must not hold it yet: an id it holds is refused before anything is written
+    /// ([`Destination::validate_write`](crate::harnesses::Destination::validate_write)), unless
+    /// the hop assigned it ([`Subagents::assigned_id`]).
     pub dest_id: Option<String>,
     /// A previously reserved destination file, for retry-safe callers of file-based harnesses.
     pub dest_path: Option<std::path::PathBuf>,

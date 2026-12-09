@@ -531,6 +531,59 @@ fn a_dest_path_the_destination_cannot_take_is_refused() {
     );
 }
 
+/// A reserved `--dest-id` the destination's store already holds is refused before anything is
+/// written (exit 2), wherever the store holds it: Claude Code and Pi file a session under its
+/// project's folder, and Codex and Pi put the time in the file's name, so the same id from another
+/// `--cwd` would have landed beside the first session as a second one with its id.
+#[test]
+fn a_reserved_id_the_destination_store_holds_is_refused() {
+    let id = "5ab1c0de-0000-4000-8000-0000000000bb";
+    for dest in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        let scratch = support::scratch(dest, "cli-dest-id-held");
+        let source = stage_fixture(HarnessId::ClaudeCode, &scratch);
+        let hop = |cwd: &Path| {
+            cli_code(
+                &scratch,
+                &[
+                    "hop",
+                    "claude_code",
+                    source.as_str(),
+                    dest.as_str(),
+                    "--dest-version",
+                    "0.164.0",
+                    "--dest-id",
+                    id,
+                    "--cwd",
+                    cwd.to_str().unwrap(),
+                ],
+            )
+        };
+        let (code, stdout, stderr) = hop(&scratch.join("one"));
+        assert_eq!(code, Some(0), "{dest}: {stdout}{stderr}");
+        let (code, stdout, stderr) = hop(&scratch.join("two"));
+        assert_eq!(code, Some(2), "{dest}: {stdout}{stderr}");
+        assert!(
+            stderr.starts_with("unsupported: ")
+                && stderr.contains(&format!("already has a session {id} (")),
+            "{dest}: {stderr}"
+        );
+        assert!(stderr.contains("--dest-id"), "{dest}: {stderr}");
+        assert!(
+            stdout.trim().is_empty(),
+            "{dest}: nothing reported: {stdout}"
+        );
+        let holding: Vec<PathBuf> = support::files_under(&scratch.join("home"))
+            .into_iter()
+            .filter(|file| file.to_string_lossy().contains(id))
+            .collect();
+        assert_eq!(
+            holding.len(),
+            1,
+            "{dest}: one session has the id: {holding:?}"
+        );
+    }
+}
+
 /// What Hermes and DeepSeek Harness refuse of a write is refused before anything runs, with the
 /// exit codes every destination gives: a flag the destination takes no part of (`--dest-id` toward
 /// Hermes, `--dest-agent`, `--metadata-file`) is a command-line mistake (exit 1), and what it cannot
@@ -2959,7 +3012,7 @@ fn list_children_names_each_childs_parent_and_kind() {
     let (ok, stdout, stderr) = cli(&scratch, &["list", "claude_code", "--children"]);
     assert!(ok, "{stderr}");
     let all = list_rows(&stdout);
-    assert_eq!(all.len(), 5, "{stdout}");
+    assert_eq!(all.len(), 6, "{stdout}");
     let row = |id: &str| all.iter().find(|r| r["id"] == id).unwrap().clone();
     assert!(row(parent).get("parent").is_none());
     let fg = row(&format!("{parent}.a1111111111111111"));
@@ -2968,6 +3021,14 @@ fn list_children_names_each_childs_parent_and_kind() {
     assert_eq!(fg["title"], "Read module A");
     let deep = row(&format!("{parent}.a4444444444444444"));
     assert_eq!(deep["parent"], format!("{parent}.a2222222222222222"));
+    // A subagent whose meta.json has no transcript is a row too, unreadable, with the reason.
+    let never = row(&format!("{parent}.a3333333333333333"));
+    assert_eq!(never["parent"], parent);
+    assert_eq!(never["kind"], "spawn");
+    assert_eq!(
+        never["unreadable"],
+        "its transcript is not on disk: only agent-a3333333333333333.meta.json is"
+    );
 }
 
 /// A root that is a fork (a Pi `parentSession`) names its parent and `kind: fork` without the

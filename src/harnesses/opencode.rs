@@ -389,8 +389,10 @@ impl Harness for OpenCode {
             )));
         }
         // `run --session` makes the session when the store has none by that id: a mistyped id
-        // would answer in a new conversation as if it went on with the old one.
-        if let Some(session) = opts.session.as_deref().filter(|_| !opts.ephemeral)
+        // would answer in a new conversation as if it went on with the old one. An ephemeral run
+        // forks the session it names (`--fork`), and a fork of nothing is no continuation either:
+        // the id is looked up the same way.
+        if let Some(session) = opts.session.as_deref()
             && crate::reader::opencode::store_holds(roots, session) == Some(false)
         {
             return Err(AskError::invalid(format!(
@@ -643,7 +645,13 @@ impl Destination for OpenCode {
                 "session metadata must be a JSON object"
             );
         }
-        Ok(())
+        // Only a database named explicitly is looked in: without one, OpenCode imports into the
+        // store its own configuration names, which mukade cannot tell.
+        super::refuse_held_id(opts, "OpenCode already has a session", |id| {
+            let db = opts.roots.opencode_db.as_ref()?;
+            (crate::reader::opencode::store_holds(&opts.roots, id) == Some(true))
+                .then(|| db.display().to_string())
+        })
     }
 
     /// `info.parentID`, with the parent imported first.

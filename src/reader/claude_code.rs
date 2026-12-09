@@ -80,9 +80,10 @@ fn stamp(file: &Path) -> Option<Stamp> {
 /// it yet (the rule git applies to its index).
 const SETTLED_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// [`Reader::list_all`]: the root sessions, and every subagent session that has a transcript.
-/// A child is listed under its qualified id, with the title, parent and spawning call its
-/// meta.json gives; `cache` keeps what was read from its transcript as [`list_cached`] does.
+/// [`Reader::list_all`]: the root sessions, and every subagent session. A child is listed under
+/// its qualified id, with the title, parent and spawning call its meta.json gives; `cache` keeps
+/// what was read from its transcript as [`list_cached`] does. A child whose meta.json has no
+/// transcript beside it is listed too, unreadable, so a walk of the children names it.
 pub fn list_all_cached(roots: &StoreRoots, cache: Option<&Path>) -> Result<Vec<SessionInfo>> {
     let mut out = list_cached(roots, cache)?;
     let Some(projects) = roots.claude_projects() else {
@@ -107,6 +108,29 @@ pub fn list_all_cached(roots: &StoreRoots, cache: Option<&Path>) -> Result<Vec<S
         info.parent = Some(parent);
         info.parent_kind = Some(kind);
         out.push(info);
+    }
+    for (file, session, agent) in subagents::metas_without_transcript(&projects)? {
+        let meta = subagents::read_meta(&file);
+        let (parent, kind) = subagents::lineage(&session, meta.as_ref());
+        let updated = std::fs::metadata(&file)
+            .and_then(|info| info.modified())
+            .ok()
+            .map(|time| {
+                chrono::DateTime::<chrono::Utc>::from(time)
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+            });
+        out.push(SessionInfo {
+            id: subagents::qualified(&session, &agent),
+            title: meta.and_then(|m| m.description),
+            updated,
+            path: file.to_string_lossy().into_owned(),
+            parent: Some(parent),
+            parent_kind: Some(kind),
+            unreadable: Some(format!(
+                "its transcript is not on disk: only agent-{agent}.meta.json is"
+            )),
+            ..Default::default()
+        });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.id.cmp(&b.id)));
     Ok(out)
@@ -1905,6 +1929,19 @@ fn peek(file: &Path) -> SessionInfo {
         };
     }
     info
+}
+
+/// The transcript of session `id` in the store `roots` name, in whichever project folder it is:
+/// `projects/<project>/<id>.jsonl`, the file Claude Code resumes the session from. `None` when no
+/// project holds one, or no store is named.
+pub(crate) fn transcript_of(roots: &StoreRoots, id: &str) -> Option<PathBuf> {
+    let name = format!("{id}.jsonl");
+    std::fs::read_dir(roots.claude_projects()?)
+        .ok()?
+        .flatten()
+        .filter(|project| project.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|project| project.path().join(&name))
+        .find(|file| file.is_file())
 }
 
 /// Every session file under a Claude Code `projects/` directory.

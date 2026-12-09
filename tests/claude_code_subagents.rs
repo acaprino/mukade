@@ -17,6 +17,8 @@ const FG: &str = "a1111111111111111";
 const BG: &str = "a2222222222222222";
 const DEEP: &str = "a4444444444444444";
 const MATE: &str = "amate-6666666666666666";
+/// A subagent whose meta.json has no transcript beside it.
+const NEVER: &str = "a3333333333333333";
 
 fn child(agent: &str) -> String {
     format!("{PARENT}.{agent}")
@@ -51,10 +53,11 @@ fn script(session: &Session) -> Vec<String> {
         .collect()
 }
 
-/// `list` is unchanged: the roots only. `list_all` adds every child that has a transcript, with
-/// its qualified id, the title its meta.json gives, and how it came from its parent.
+/// `list` is unchanged: the roots only. `list_all` adds every child, with its qualified id, the
+/// title its meta.json gives, and how it came from its parent; one whose meta.json has no
+/// transcript is listed unreadable, with the reason.
 #[test]
-fn list_all_lists_each_child_that_has_a_transcript() {
+fn list_all_lists_each_child_and_one_without_a_transcript_as_unreadable() {
     let roots = staged("sub-list");
 
     let roots_only = ClaudeCode.list(&roots).unwrap();
@@ -71,10 +74,11 @@ fn list_all_lists_each_child_that_has_a_transcript() {
             PARENT.to_string(),
             child(FG),
             child(BG),
+            child(NEVER),
             child(DEEP),
             child(MATE)
         ],
-        "no child without a transcript, no forked-skill record; each child after its parent"
+        "no forked-skill record; each child after its parent"
     );
     let info = |agent: &str| all.iter().find(|s| s.id == child(agent)).unwrap();
 
@@ -105,6 +109,21 @@ fn list_all_lists_each_child_that_has_a_transcript() {
     let mate = info(MATE);
     assert_eq!(mate.title.as_deref(), Some("Changelog keeper"));
     assert_eq!(mate.parent_kind, spawn(None, "in_process_teammate"));
+
+    let never = info(NEVER);
+    assert_eq!(
+        never.unreadable.as_deref(),
+        Some(format!("its transcript is not on disk: only agent-{NEVER}.meta.json is").as_str())
+    );
+    assert_eq!(never.title.as_deref(), Some("Never started"));
+    assert_eq!(never.parent.as_deref(), Some(PARENT));
+    assert_eq!(never.parent_kind, spawn(Some("toolu_never"), "Explore"));
+    assert!(
+        never.path.ends_with(&format!("agent-{NEVER}.meta.json")),
+        "the location is the meta.json: {}",
+        never.path
+    );
+    assert!(never.updated.is_some());
 }
 
 /// The cache keeps the children's transcripts in a table of their own; a second listing from it
@@ -127,7 +146,7 @@ fn list_all_from_the_cache_lists_the_same_children() {
     let cold = claude_code::list_all_cached(&roots, Some(&cache)).unwrap();
     let warm = claude_code::list_all_cached(&roots, Some(&cache)).unwrap();
 
-    assert_eq!(cold.len(), 5);
+    assert_eq!(cold.len(), 6);
     assert_eq!(cold, warm);
     let tables: Vec<String> = std::fs::read_dir(&cache)
         .unwrap()
@@ -212,7 +231,7 @@ fn a_child_id_is_never_a_prefix() {
     for id in [
         format!("{PARENT}.a111"),
         format!("{}.{FG}", &PARENT[..8]),
-        format!("{PARENT}.a3333333333333333"),
+        format!("{PARENT}.{NEVER}"),
     ] {
         let error = ClaudeCode.read(&id, &roots).unwrap_err();
         assert!(

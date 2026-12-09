@@ -175,6 +175,47 @@ fn vscode_copilot_cli_lists_dumps_hops_out_and_refuses_writes() {
     assert!(stderr.contains("source only"), "{stderr}");
 }
 
+/// The listing names a chat by the `sessionId` it records, and every lookup takes that id, even
+/// when the chat's file is named otherwise (VS Code names it after that id; a copied or renamed file
+/// need not be). The file's own name still finds it.
+#[test]
+fn a_chat_is_found_by_the_id_the_listing_shows_whatever_its_file_is_called() {
+    let scratch = support::scratch(HarnessId::VsCodeCopilot, "renamed");
+    let store = support::stage_vscode_copilot(&scratch);
+    let id = support::source_id(HarnessId::VsCodeCopilot);
+    let chats = store
+        .join("workspaceStorage")
+        .join("ws1")
+        .join("chatSessions");
+    std::fs::rename(
+        chats.join(format!("{id}.jsonl")),
+        chats.join("renamed-chat.jsonl"),
+    )
+    .unwrap();
+    let roots = support::roots(&scratch);
+
+    let listed = vscode_copilot::VsCodeCopilot.list(&roots).unwrap();
+    assert!(listed.iter().any(|s| s.id == id), "{listed:?}");
+    for asked in [id, &id[..8], "renamed-chat"] {
+        let session = vscode_copilot::VsCodeCopilot
+            .read(asked, &roots)
+            .unwrap_or_else(|error| panic!("{asked}: {error:#}"));
+        assert_eq!(session.meta.id, id, "{asked}");
+    }
+    assert_eq!(
+        vscode_copilot::VsCodeCopilot
+            .overview(id, &roots)
+            .unwrap()
+            .id,
+        id
+    );
+    for command in ["dump", "overview"] {
+        let (code, stdout, stderr) = support::cli_code(&scratch, &[command, "vscode_copilot", id]);
+        assert_eq!(code, Some(0), "{command}: {stdout}{stderr}");
+        assert!(stdout.contains(id), "{command}: {stdout}");
+    }
+}
+
 #[test]
 fn missing_store_root_is_refused_with_variable_name() {
     let err = vscode_copilot::VsCodeCopilot

@@ -13,6 +13,8 @@ const FG: &str = "a1111111111111111";
 const BG: &str = "a2222222222222222";
 const DEEP: &str = "a4444444444444444";
 const MATE: &str = "amate-6666666666666666";
+/// A subagent whose meta.json has no transcript beside it.
+const NEVER: &str = "a3333333333333333";
 
 fn child(agent: &str) -> String {
     format!("{PARENT}.{agent}")
@@ -23,7 +25,8 @@ fn staged(tag: &str) -> mukade::roots::StoreRoots {
     support::stage_claude_subagents(&scratch)
 }
 
-/// Every child of the Claude parent, a child's own children after it, a child with no call last.
+/// Every child of the Claude parent, a child's own children after it, a child with no call last:
+/// the teammate, then the agent registered and never written, whose call is not in the parent.
 #[test]
 fn claude_children_come_in_spawn_order_with_their_depth() {
     let roots = staged("children-claude");
@@ -37,10 +40,11 @@ fn claude_children_come_in_spawn_order_with_their_depth() {
             (child(FG), 1),
             (child(BG), 1),
             (child(DEEP), 2),
-            (child(MATE), 1)
+            (child(MATE), 1),
+            (child(NEVER), 1)
         ],
         "the foreground call came first, the background one second, its own child right after \
-         it; the teammate has no call"
+         it; the teammate has no call, and the last one's call is not in the parent"
     );
 }
 
@@ -53,8 +57,17 @@ fn claude_children_are_read_with_the_call_and_the_child_they_hang_from() {
     let read = read_children(&parent, &roots).unwrap();
 
     let ids: Vec<&str> = read.iter().map(|c| c.info.id.as_str()).collect();
-    assert_eq!(ids, [child(FG), child(BG), child(DEEP), child(MATE)]);
-    assert!(read.iter().all(|c| c.session.is_ok()), "{read:#?}");
+    assert_eq!(
+        ids,
+        [child(FG), child(BG), child(DEEP), child(MATE), child(NEVER)]
+    );
+    assert!(read[..4].iter().all(|c| c.session.is_ok()), "{read:#?}");
+    // A child whose transcript is not on disk is in the list with the reason, never read.
+    assert_eq!(
+        read[4].session.as_ref().unwrap_err(),
+        &format!("its transcript is not on disk: only agent-{NEVER}.meta.json is")
+    );
+    assert_eq!(read[4].call_id.as_deref(), Some("toolu_never"));
     assert_eq!(read[0].parent, None);
     assert_eq!(read[0].call_id.as_deref(), Some("toolu_fg"));
     assert_eq!(read[1].call_id.as_deref(), Some("toolu_bg"));
@@ -289,9 +302,13 @@ fn the_dump_document_nests_the_children() {
         bg["messages"].as_array().is_some_and(|m| !m.is_empty()),
         "a child is a full document: {bg}"
     );
-    assert!(
-        doc.get("children_lost").is_none(),
-        "nothing was lost: {doc}"
+    assert_eq!(
+        doc["children_lost"],
+        serde_json::json!([format!(
+            "{}: its transcript is not on disk: only agent-{NEVER}.meta.json is",
+            child(NEVER)
+        )]),
+        "the one child with no transcript is named: {doc}"
     );
 }
 

@@ -404,14 +404,15 @@ impl Destination for Antigravity {
         if let Some(id) = opts.dest_id.as_deref() {
             uuid::Uuid::parse_str(id)
                 .map_err(|_| anyhow::anyhow!("invalid destination session ID"))?;
-            let taken = opts.roots.agy_conversations().is_some_and(|dir| {
-                ["db", "pb"]
-                    .iter()
-                    .any(|extension| dir.join(format!("{id}.{extension}")).exists())
-            });
-            anyhow::ensure!(!taken, "Antigravity already has a conversation {id}");
         }
-        Ok(())
+        super::refuse_held_id(opts, "Antigravity already has a conversation", |id| {
+            let dir = opts.roots.agy_conversations()?;
+            ["db", "pb"]
+                .iter()
+                .map(|extension| dir.join(format!("{id}.{extension}")))
+                .find(|file| file.exists())
+                .map(|file| file.display().to_string())
+        })
     }
 
     fn interchange_document(&self) -> Option<&'static dyn InterchangeDocument> {

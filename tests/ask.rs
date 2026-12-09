@@ -1342,9 +1342,20 @@ fn opencode_continuation_of_a_session_the_store_lacks_is_refused() {
     );
     assert!(asking("ses_kept", false, &roots).is_ok());
     assert!(asking("ses_beta", false, &roots).is_ok());
-    // A fork of a missing session fails in OpenCode itself, before it makes anything.
-    assert!(asking("ses_typo", true, &roots).is_ok());
-    assert!(asking("ses_typo", false, &no_stores(&dir.join("elsewhere"))).is_ok());
+    // An ephemeral run forks the session it names: a mistyped id is refused the same way, never
+    // handed to OpenCode.
+    let error = asking("ses_typo", true, &roots).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Invalid);
+    assert!(
+        error.message.contains("no OpenCode session ses_typo"),
+        "{}",
+        error.message
+    );
+    assert!(asking("ses_kept", true, &roots).is_ok());
+    assert!(asking("ses_beta", true, &roots).is_ok());
+    for ephemeral in [false, true] {
+        assert!(asking("ses_typo", ephemeral, &no_stores(&dir.join("elsewhere"))).is_ok());
+    }
 }
 
 /// agy keeps its conversations in its own store, and no variable moves it: a store named
@@ -2024,13 +2035,16 @@ mod run {
     fn opencode_ephemeral_continuation_deletes_its_fork_and_never_the_session() {
         let _one = RUNS.lock().unwrap_or_else(|e| e.into_inner());
         let dir = scratch("ask-run-oc-fork");
+        // The session continued is looked up in the store: one mukade cannot read refuses nothing,
+        // whatever OpenCode store this machine has.
+        let roots = no_stores(&dir);
         let exe = opencode(&dir, &events("ses_fork"), 0);
         let opts = AskOpts {
             ephemeral: true,
             session: Some("ses_old".into()),
             ..with_exe(&exe)
         };
-        ask_with(HarnessId::OpenCode, "hi", &opts).unwrap();
+        ask_in_store(HarnessId::OpenCode, &roots, &opts).unwrap();
         assert_eq!(
             args(&dir, 1)[4..7],
             strings(&["--session", "ses_old", "--fork"])
@@ -2047,7 +2061,7 @@ mod run {
             exe: Some(exe.display().to_string()),
             ..opts
         };
-        ask_with(HarnessId::OpenCode, "hi", &opts).unwrap();
+        ask_in_store(HarnessId::OpenCode, &roots, &opts).unwrap();
         assert_eq!(calls(&same), 1);
     }
 

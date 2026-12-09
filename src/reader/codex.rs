@@ -1617,6 +1617,27 @@ fn rollout_id(file: &Path) -> String {
     }
 }
 
+/// Where the store `roots` name keeps thread `id`, the whole id: a rollout of that thread, under
+/// `sessions/` or `archived_sessions/`, else the state database's row for it (a thread whose rollout
+/// is elsewhere or gone). `None` when neither knows it, or no store is named.
+pub(crate) fn thread_held(roots: &StoreRoots, id: &str) -> Option<String> {
+    let home = roots.codex_home.as_deref()?;
+    if let Some(file) = store_rollouts(roots)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(file, _)| file)
+        .find(|file| rollout_id(file) == id)
+    {
+        return Some(file.display().to_string());
+    }
+    let catalogue = super::codex_state::catalogue(home);
+    catalogue
+        .threads
+        .iter()
+        .any(|thread| thread.id == id)
+        .then(|| format!("a row of {}", catalogue.database_name()))
+}
+
 /// Every rollout of the store, each with whether it is archived: those under `sessions/`, then
 /// those `codex archive` moved to `archived_sessions/`.
 fn store_rollouts(roots: &StoreRoots) -> Result<Vec<(PathBuf, bool)>> {

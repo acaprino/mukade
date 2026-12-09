@@ -951,6 +951,16 @@ pub(crate) fn locate(id: &str, roots: &StoreRoots) -> Result<PathBuf> {
     }
 }
 
+/// The session file of session `id`, the whole id, in the store `roots` name: `<time>_<id>.jsonl` in
+/// any project folder, or a file named by the id alone. `None` when there is none, or no store is
+/// named.
+pub(crate) fn session_file_of(roots: &StoreRoots, id: &str) -> Option<PathBuf> {
+    session_files(&roots.pi_sessions()?)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|file| pi_id(file) == id)
+}
+
 /// What a session file's two ends say about it (`super::json::peek_ends`): the header's directory
 /// and parent, and the name Pi shows the session under. Missing or damaged metadata never hides the
 /// session, and the transcript is not decoded — a record longer than the shared limit is skipped.

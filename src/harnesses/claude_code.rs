@@ -431,7 +431,11 @@ impl Destination for ClaudeCode {
 
     fn validate_write(&self, opts: &WriteOpts) -> anyhow::Result<()> {
         if opts.subagents.of.is_none() {
-            return super::validate_file_write(self, opts);
+            super::validate_file_write(self, opts)?;
+            return super::refuse_held_id(opts, "Claude Code already has a session", |id| {
+                crate::reader::claude_code::transcript_of(&opts.roots, id)
+                    .map(|file| file.display().to_string())
+            });
         }
         // A subagent's id is `<parent uuid>.<agent id>`; the rest of the rules are a session's.
         let id = opts.dest_id.as_deref().unwrap_or_default();

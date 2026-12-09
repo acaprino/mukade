@@ -296,8 +296,9 @@ impl Destination for DeepSeekHarness {
     }
 
     /// A session is found by its id and its project folder, so the id is dsh's own shape
-    /// (`session-<uuid>`) or a UUID, and a path inside the store is not asked for. Native compaction
-    /// is not written, and the agent and metadata are OpenCode's.
+    /// (`session-<uuid>`) or a UUID, which is written in that shape, and a path inside the store is
+    /// not asked for. An id the store already holds, in any project folder and in either shape, is
+    /// refused. Native compaction is not written, and the agent and metadata are OpenCode's.
     fn validate_write(&self, opts: &WriteOpts) -> anyhow::Result<()> {
         if opts.dest_agent.is_some() || opts.metadata.is_some() {
             anyhow::bail!(
@@ -318,7 +319,13 @@ impl Destination for DeepSeekHarness {
             uuid::Uuid::parse_str(uuid)
                 .map_err(|_| anyhow::anyhow!("invalid destination session ID"))?;
         }
-        Ok(())
+        super::refuse_held_id(opts, "DeepSeek Harness already has a session", |id| {
+            use crate::reader::deepseek_harness::session_folder_of;
+            let uuid = id.strip_prefix("session-").unwrap_or(id);
+            session_folder_of(&opts.roots, &format!("session-{uuid}"))
+                .or_else(|| session_folder_of(&opts.roots, uuid))
+                .map(|folder| folder.display().to_string())
+        })
     }
 
     fn claims_id(&self, id: &str) -> bool {

@@ -762,6 +762,17 @@ struct Log {
     other_format: Option<String>,
 }
 
+/// The folder of session `id`, the whole id, in the store `roots` name, in whichever project
+/// folder it is: a folder whose name is the id encoded and that holds a log of any format. `None`
+/// when there is none, or no store is named.
+pub(crate) fn session_folder_of(roots: &StoreRoots, id: &str) -> Option<PathBuf> {
+    logs(&roots.dsh_sessions()?)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|log| decode_segment(&log.folder) == id)
+        .and_then(|log| log.file.parent().map(Path::to_path_buf))
+}
+
 /// `encodeSegment` undone: `~` and four hex digits stand for a UTF-16 unit.
 fn decode_segment(folder: &str) -> String {
     let mut units: Vec<u16> = Vec::new();

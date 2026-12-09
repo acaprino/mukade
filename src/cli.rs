@@ -148,7 +148,9 @@ hop, write and document, for the destination:
   --model-provider <id>    the destination's provider id
   --model <id>             the destination's model id
   --project-id <id>        the destination's project (OpenCode requires one)
-  --dest-id <id>           a reserved destination session ID
+  --dest-id <id>           a reserved destination session ID, one the destination's store does
+                           not hold yet (an id it holds is refused, exit 2; DeepSeek Harness writes
+                           a bare UUID as session-<uuid>)
   --dest-path <path>       a reserved file for a file-based destination
   --dest-agent <name>      the destination's primary agent (OpenCode only)
   --metadata-file <path>   a JSON object to store as session metadata (OpenCode only)

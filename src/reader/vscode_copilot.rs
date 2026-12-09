@@ -809,23 +809,79 @@ impl Reader for VsCodeCopilot {
     fn read(&self, id: &str, roots: &StoreRoots) -> Result<Session> {
         let root = store_root(roots, "read")?;
         let files = discover_files(&root)?;
-        let matching: Vec<&Discovered> = match files.iter().find(|d| file_id(&d.path) == id) {
-            Some(exact) => vec![exact],
-            None => files
-                .iter()
-                .filter(|d| file_id(&d.path).starts_with(id))
-                .collect(),
-        };
-        match matching.as_slice() {
-            [one] => read_file_with_cwd(&one.path, one.cwd.clone()),
-            [] => Err(Lookup::NotFound(format!("no VS Code Copilot session {id:?}")).into()),
-            several => Err(Lookup::Ambiguous(format!(
-                "{id:?} starts {} VS Code Copilot sessions",
-                several.len()
-            ))
-            .into()),
-        }
+        let one = find_chat(&files, id)?;
+        read_file_with_cwd(&one.path, one.cwd.clone())
     }
+}
+
+/// The chat `id` names, as the listing names it: the `sessionId` the chat records, else its file's
+/// name ([`peek_file`]). VS Code names a chat's file after its `sessionId`, so a file of that name
+/// that records it is taken without opening the others. A file's own name still finds it when no
+/// chat records that id; then the start of either, when it is one chat's alone.
+fn find_chat<'a>(files: &'a [Discovered], id: &str) -> Result<&'a Discovered> {
+    let named = files.iter().find(|d| file_id(&d.path) == id);
+    if let Some(named) = named
+        && listed_id(&named.path) == id
+    {
+        return Ok(named);
+    }
+    let listed: Vec<(&Discovered, String)> =
+        files.iter().map(|d| (d, listed_id(&d.path))).collect();
+    let exact: Vec<&Discovered> = listed
+        .iter()
+        .filter(|(_, listed)| listed == id)
+        .map(|(d, _)| *d)
+        .collect();
+    let matching: Vec<&Discovered> = match (exact.is_empty(), named) {
+        (false, _) => exact,
+        (true, Some(named)) => vec![named],
+        (true, None) => listed
+            .iter()
+            .filter(|(d, listed)| listed.starts_with(id) || file_id(&d.path).starts_with(id))
+            .map(|(d, _)| *d)
+            .collect(),
+    };
+    match matching.as_slice() {
+        [one] => Ok(*one),
+        [] => Err(Lookup::NotFound(format!("no VS Code Copilot session {id:?}")).into()),
+        several => Err(Lookup::Ambiguous(format!(
+            "{id:?} names {} VS Code Copilot sessions",
+            several.len()
+        ))
+        .into()),
+    }
+}
+
+/// The id the listing shows for a chat file: the `sessionId` it records, else its file's name.
+fn listed_id(path: &Path) -> String {
+    recorded_id(path).unwrap_or_else(|| file_id(path))
+}
+
+/// The `sessionId` a chat file records, read as the listing reads it ([`peek_json`],
+/// [`peek_jsonl`]) but no further than the record that holds it: a `.json` snapshot's own key, a
+/// `.jsonl` log's first `kind: 0` state. `None` when it records none, or the file cannot be read.
+fn recorded_id(path: &Path) -> Option<String> {
+    let state = if path.extension().and_then(|e| e.to_str()) == Some("json") {
+        serde_json::from_str::<Value>(&std::fs::read_to_string(path).ok()?).ok()?
+    } else {
+        let mut lines = BufReader::new(File::open(path).ok()?).lines();
+        loop {
+            let line = lines.next()?.ok()?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let record: Value = serde_json::from_str(trimmed).ok()?;
+            if record.get("kind").and_then(Value::as_u64) == Some(0) {
+                break record.get("v")?.clone();
+            }
+        }
+    };
+    state
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
 }
 
 #[cfg(test)]

@@ -337,9 +337,9 @@ pub trait Destination: Send + Sync {
         self.payload_has_place(opaque) && self.provider_reads_envelope(opaque, provider)
     }
 
-    /// Check what a write asks of this destination: a reserved id in its own format, a reserved
-    /// file inside its store, an agent and metadata. An option it does not take is refused, never
-    /// silently ignored.
+    /// Check what a write asks of this destination: a reserved id in its own format that its
+    /// store does not hold yet, a reserved file inside its store, an agent and metadata. An option
+    /// it does not take is refused, never silently ignored.
     fn validate_write(&self, opts: &WriteOpts) -> anyhow::Result<()>;
 
     /// Whether a subagent session written here is linked to its parent by the harness itself
@@ -577,6 +577,33 @@ fn validate_file_write(harness: &dyn Harness, opts: &WriteOpts) -> anyhow::Resul
         uuid::Uuid::parse_str(id).map_err(|_| anyhow::anyhow!("invalid destination session ID"))?;
     }
     Ok(())
+}
+
+/// A reserved id (`--dest-id`) the destination's store already holds is refused before anything
+/// is written: the store would hold two sessions with one id. `held` says where the store keeps
+/// session `id`, `None` where it keeps none; `what` names the harness and its word for a session
+/// (`Claude Code already has a session`). An id the hop gave a session of the tree it writes
+/// ([`Subagents::assigned_id`](crate::writer::Subagents::assigned_id)) is new and not looked up,
+/// and a store that is not named (the id's shape checked before the destination is known) holds
+/// nothing.
+fn refuse_held_id(
+    opts: &WriteOpts,
+    what: &str,
+    held: impl FnOnce(&str) -> Option<String>,
+) -> anyhow::Result<()> {
+    let Some(id) = opts
+        .dest_id
+        .as_deref()
+        .filter(|_| !opts.subagents.assigned_id)
+    else {
+        return Ok(());
+    };
+    match held(id) {
+        Some(location) => anyhow::bail!(
+            "{what} {id} ({location}): --dest-id must name an id its store does not hold"
+        ),
+        None => Ok(()),
+    }
 }
 
 // The adapters hand out `&'static` readers and writers; `reader::for_harness` and
