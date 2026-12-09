@@ -38,8 +38,8 @@ Windows and Linux. On macOS pass `--mukade <path>`: CI builds no macOS binary.
    portable zip of the latest release (`--release latest`).
 3. **Makes a run folder** `.live/runs/<time>/`: a home for every process (`HOME`, `USERPROFILE`, the `XDG_*`
    folders), a `work` folder (a git repository of its own) where every session is filed, and one home per
-   harness and role (`src/`, `dst/`, `chat/`). Each harness gets the variables mukade itself sets for a sandbox
-   (the adapter's `sandbox_install`), plus its store variable. The shell's store variables, API keys and the
+   harness and role (`src/`, `dst/`, `chat/`). Each harness gets the isolation variables listed in
+   `tests/live/harnesses.json` plus its store variable. The shell's store variables, API keys and the
    harnesses' own settings variables are removed.
 4. **Seeds every source store** from [`fixtures/`](../fixtures): Claude Code, Codex, Pi and DeepSeek Harness by
    copying the recorded file into the store's layout; OpenCode through its own `session import`; Hermes by
@@ -158,9 +158,9 @@ is one short prompt and costs that.
 
 ## Keeping it right
 
-- `tests/live/harnesses.json` must say what the adapters say: `tests/live_table.rs` (run by CI) compares its
-  `env`, `store` and package with each adapter's `sandbox_install`, and `store.env` with
-  `catalog/harnesses.json`. Change an adapter's sandbox and the table together.
+- `tests/live/harnesses.json` must match Mukade's store catalog and `vago-core`'s program catalog:
+  `tests/live_table.rs` (run by CI) checks `store.env`, `bin`, `exe_flag`, npm package name, and
+  OpenCode's `extra_envs` isolation keys. Keep the catalogs and the table in sync.
 - The runner is not run in CI: it installs about 4 GB of harnesses and may need keys.
 - Records of runs: [2026-11-28](verification/2026-11-28-live-runner.md). The first run on Windows is step 19 of the
   [Windows checklist](verification/windows-checklist.md#19-the-live-runner-on-windows-20-min-most-of-it-the-installs-).

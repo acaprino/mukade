@@ -131,7 +131,10 @@ pub fn add_installations(
     for installation in found {
         let listed = locations.iter().any(|location| {
             location.harness == installation.harness
-                && location.roots.root(installation.harness) == Some(&installation.store)
+                && location
+                    .roots
+                    .root(installation.harness)
+                    .is_some_and(|existing| crate::detect::same_path(existing, &installation.store))
         });
         if listed {
             continue;
@@ -237,6 +240,7 @@ mod tests {
         Installation {
             harness: HarnessId::OpenCode,
             store: PathBuf::from("apps/JanuraCode/data/share/opencode/opencode.db"),
+            root: None,
             exe: Some(PathBuf::from(
                 "apps/JanuraCode/resources/opencode-cli/opencode.exe",
             )),
@@ -289,6 +293,7 @@ mod tests {
         let same_as_standard = Installation {
             harness: HarnessId::Pi,
             store: roots.root(HarnessId::Pi).unwrap().to_path_buf(),
+            root: None,
             exe: None,
             evidence: Vec::new(),
         };
@@ -301,6 +306,25 @@ mod tests {
             1
         );
         assert_eq!(locations.len(), HarnessId::ALL.len() + 1);
+    }
+
+    #[test]
+    fn canonical_and_non_canonical_paths_for_the_same_store_are_not_added_twice() {
+        let scratch = crate::scratch::Scratch::new("locations-dedup");
+        let store = scratch.join("box").join("home");
+        std::fs::create_dir_all(&store).unwrap();
+        let mut roots = standard();
+        roots.claude_config_dir = Some(store.join("."));
+        let mut locations = standard_locations(&roots);
+        let canonical = Installation {
+            harness: HarnessId::ClaudeCode,
+            store: vago_core::marker::canonicalize_clean(&store),
+            root: Some(vago_core::marker::canonicalize_clean(&scratch.join("box"))),
+            exe: None,
+            evidence: Vec::new(),
+        };
+        assert_eq!(add_installations(&mut locations, &[canonical], &roots), 0);
+        assert_eq!(locations.len(), HarnessId::ALL.len());
     }
 
     #[test]

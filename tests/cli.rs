@@ -411,6 +411,71 @@ fn hop_into_a_vago_portable_writes_its_store_and_resumes_with_its_launcher() {
     );
 }
 
+#[test]
+fn hop_into_wrong_harness_or_incompatible_vago_portable_is_refused_without_writing() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-dest-vago-refused");
+    let _ = stage_fixture(HarnessId::Codex, &scratch);
+
+    let claude_box = scratch.join("claude-work");
+    std::fs::create_dir_all(claude_box.join("home")).unwrap();
+    std::fs::write(
+        claude_box.join(mukade::vago::marker::MARKER_FILE),
+        serde_json::json!({
+            "schema": "vago.portable/1",
+            "requires": ["env"],
+            "harness": "claude_code",
+            "name": "claude-work",
+            "home": "home",
+            "program": { "source": "npm", "current": "2.1.340" },
+            "env": { "CLAUDE_CONFIG_DIR": { "home": "." } }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let before = support::files_under(&claude_box);
+    let (code, stdout, stderr) = cli_code(
+        &scratch,
+        &[
+            "hop",
+            "codex",
+            "01a17e07",
+            "codex",
+            "--dest-root",
+            claude_box.to_str().unwrap(),
+            "--dest-version",
+            "0.172.0",
+        ],
+    );
+    assert_ne!(code, Some(0), "{stdout}");
+    assert!(stderr.contains("claude_code portable copy"), "{stderr}");
+    assert_eq!(support::files_under(&claude_box), before);
+
+    let future_box = scratch.join("future-claude");
+    std::fs::create_dir_all(future_box.join("home")).unwrap();
+    std::fs::write(
+        future_box.join(mukade::vago::marker::MARKER_FILE),
+        r#"{"schema":"vago.portable/1","requires":["future_cap"],"harness":"claude_code","name":"future","home":"home","program":{"source":"npm","current":"3.0.0"}}"#,
+    )
+    .unwrap();
+    let before_future = support::files_under(&future_box);
+    let (code, stdout, stderr) = cli_code(
+        &scratch,
+        &[
+            "hop",
+            "codex",
+            "01a17e07",
+            "claude_code",
+            "--dest-root",
+            future_box.to_str().unwrap(),
+            "--dest-version",
+            "2.1.340",
+        ],
+    );
+    assert_ne!(code, Some(0), "{stdout}");
+    assert!(stderr.contains("future_cap"), "{stderr}");
+    assert_eq!(support::files_under(&future_box), before_future);
+}
+
 /// A hop of the staged Codex rollout into `dest`, filed under `<scratch>/work`: what it printed.
 fn hop_codex_into(scratch: &Path, dest: HarnessId, extra: &[&str]) -> Value {
     let work = scratch.join("work");
@@ -2730,6 +2795,25 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
         ]
     });
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn harnesses_json_resolves_mukade_only_vscode_override() {
+    let scratch = support::scratch(HarnessId::VsCodeCopilot, "cli-harnesses-vscode-env");
+    let code_exe = support::launcher(&scratch.join("bin"), "code", "echo 1.99.0", "echo 1.99.0");
+    let data = scratch.join("probe-data");
+    let overrides = [
+        ("MUKADE_VSCODE_EXE", code_exe.to_str().unwrap()),
+        ("MUKADE_DATA_DIR", data.to_str().unwrap()),
+    ];
+    let (ok, stdout, stderr) = harnesses_args(&scratch, &["vscode_copilot", "--json"], &overrides);
+    assert!(ok, "{stderr}");
+    let out: Value = serde_json::from_str(&stdout).expect("one JSON object");
+    let row = &out["harnesses"][0];
+    assert_eq!(row["harness"], "vscode_copilot");
+    assert_eq!(row["executable"]["path"], code_exe.to_str().unwrap());
+    assert_eq!(row["executable"]["source"], "environment");
+    assert_eq!(row["version"], "1.99.0");
 }
 
 /// `--identity` is machine-readable and takes no arguments.

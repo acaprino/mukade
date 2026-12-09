@@ -203,6 +203,24 @@ mod tests {
     }
 
     #[test]
+    fn in_checkout_matches_canonical_store_against_non_canonical_root() {
+        let scratch = crate::scratch::Scratch::new("checkout-canon");
+        let work = scratch.join("work");
+        let repo = work.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        let store = repo.join("fixtures").join(".claude");
+        std::fs::create_dir_all(&store).unwrap();
+        let canonical_store = vago_core::marker::canonicalize_clean(&store);
+        assert!(in_checkout(&canonical_store, &work.join(".")));
+        #[cfg(unix)]
+        {
+            let link = scratch.join("work-link");
+            std::os::unix::fs::symlink(&work, &link).unwrap();
+            assert!(in_checkout(&canonical_store, &link));
+        }
+    }
+
+    #[test]
     fn a_system_folder_and_a_folder_read_through_another_root_are_skipped() {
         let home = PathBuf::from("C:/Users/me");
         assert!(skipped(

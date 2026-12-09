@@ -2414,6 +2414,7 @@ fn locate_root(
                 .collect::<Vec<_>>()
                 .join("\n")
         ),
+        Located::Refused(reason) => anyhow::bail!("{reason}"),
     }
 }
 

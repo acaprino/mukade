@@ -691,6 +691,10 @@ pub struct FolderScan {
 pub struct Found {
     pub harness: &'static str,
     pub store: String,
+    /// Portable folder root (`vago-portable.json` or legacy Mukade sandbox) to keep in `scan` so
+    /// even empty portable copies stay discoverable on reload; omitted for plain stores.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
 }
@@ -706,6 +710,7 @@ fn scan_folder(dir: String) -> FolderScan {
             .map(|found| Found {
                 harness: found.harness.as_str(),
                 store: found.store.display().to_string(),
+                folder: found.root.as_ref().map(|root| root.display().to_string()),
                 engine: found.exe.as_ref().map(|exe| exe.display().to_string()),
             })
             .collect(),
@@ -876,5 +881,49 @@ mod tests {
                 error.message
             );
         }
+    }
+
+    #[test]
+    fn scan_folder_returns_portable_root_so_empty_portable_survives_reload() {
+        let scratch = Scratch::new("scan-empty-portable");
+        let root = scratch.join("portables");
+        let box_dir = root.join("claude-fresh");
+        std::fs::create_dir_all(box_dir.join("home")).unwrap();
+        let launcher = box_dir.join(if cfg!(windows) {
+            "claude.exe"
+        } else {
+            "claude"
+        });
+        std::fs::write(&launcher, b"launcher").unwrap();
+        let marker = serde_json::json!({
+            "schema": "vago.portable/1",
+            "requires": ["env"],
+            "harness": "claude_code",
+            "name": "claude-fresh",
+            "home": "home",
+            "program": { "source": "npm", "current": "2.1.340" },
+            "env": { "CLAUDE_CONFIG_DIR": { "home": "." } }
+        });
+        std::fs::write(
+            box_dir.join(vago_core::marker::MARKER_FILE),
+            marker.to_string(),
+        )
+        .unwrap();
+
+        let scanned = scan_folder(root.display().to_string());
+        assert_eq!(scanned.found.len(), 1);
+        let kept_folder = scanned.found[0]
+            .folder
+            .clone()
+            .expect("portable copy exposes its folder root for scan persistence");
+        let state = AppState::new(claude_store(&scratch));
+        let listed = installations_for(&state, &[kept_folder]);
+        assert_eq!(listed.scans[0].added, 1);
+        assert!(
+            listed
+                .installations
+                .iter()
+                .any(|item| item.scanned && item.harness == "claude_code")
+        );
     }
 }

@@ -13,18 +13,31 @@ pub enum Located {
     Nothing,
     /// More than one candidate: the caller must name the harness or one of the stores.
     Several(Vec<Installation>),
+    /// The path is a Vago portable copy (or legacy Mukade sandbox) that cannot be used as
+    /// requested: its marker is incompatible/corrupt, or it belongs to another harness.
+    Refused(String),
 }
 
 /// The installation `path` names, of `harness` when one is given. A Vago portable marker at `path`
-/// wins first; otherwise the path itself as a store wins, even when other installations sit below
-/// it. Otherwise the path is scanned and must hold exactly one installation.
+/// wins first (and refuses a mismatched harness or incompatible marker rather than falling back to
+/// the folder as a raw store); otherwise the path itself as a store wins, even when other
+/// installations sit below it. Otherwise the path is scanned and must hold exactly one
+/// installation.
 pub fn locate_installation(path: &Path, harness: Option<HarnessId>) -> Located {
-    if let Some(portable) = super::portable::portable_installation(path) {
-        return if harness.is_none_or(|wanted| portable.harness == wanted) {
-            Located::One(portable)
-        } else {
-            Located::Nothing
-        };
+    match super::portable::probe_portable(path) {
+        super::portable::PortableProbe::Found(portable) => match harness {
+            Some(wanted) if portable.harness != wanted => Located::Refused(format!(
+                "{} is a {} portable copy, not {}",
+                path.display(),
+                portable.harness.as_str(),
+                wanted.as_str(),
+            )),
+            _ => Located::One(portable),
+        },
+        super::portable::PortableProbe::Incompatible(reason) => {
+            Located::Refused(format!("cannot use portable copy: {reason}"))
+        }
+        super::portable::PortableProbe::Absent => {}
     }
     let of_harness = |depth: usize| -> Vec<Installation> {
         scan_installations(path, depth)
@@ -138,9 +151,29 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert_eq!(
+        assert!(matches!(
             locate_installation(&root, Some(HarnessId::Codex)),
-            Located::Nothing
-        );
+            Located::Refused(msg) if msg.contains("claude_code") && msg.contains("codex")
+        ));
+    }
+
+    #[test]
+    fn a_future_requires_portable_marker_is_refused_without_descending() {
+        let root = scratch("locate-future-portable");
+        claude_store(&root.join("home"));
+        std::fs::write(
+            root.join(vago_core::marker::MARKER_FILE),
+            r#"{"schema":"vago.portable/1","requires":["future_cap"],"harness":"claude_code","name":"future","home":"home","program":{"source":"npm","current":"3.0.0"}}"#,
+        )
+        .unwrap();
+
+        assert!(matches!(
+            locate_installation(&root, None),
+            Located::Refused(msg) if msg.contains("future_cap")
+        ));
+        assert!(matches!(
+            locate_installation(&root, Some(HarnessId::ClaudeCode)),
+            Located::Refused(msg) if msg.contains("future_cap")
+        ));
     }
 }

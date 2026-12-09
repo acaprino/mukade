@@ -91,6 +91,8 @@ pub struct Startup {
     pub scan: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub migrated_scan: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub migration_warning: Option<String>,
     pub version: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cli: Option<CmdError>,
@@ -126,6 +128,7 @@ pub fn parse_args(args: &[String]) -> Startup {
         turns,
         scan,
         migrated_scan: Vec::new(),
+        migration_warning: None,
         version: env!("CARGO_PKG_VERSION"),
         cli: None,
     }
@@ -134,7 +137,7 @@ pub fn parse_args(args: &[String]) -> Startup {
 /// Read legacy sandbox folders from `mukade-data/sandboxes.json` (read-only) so the window adds
 /// them to its kept scan folders before dropping its old sandbox registry; the file itself stays
 /// on disk for `vago scan` / `vago adopt`.
-fn legacy_sandbox_folders() -> Vec<String> {
+fn legacy_sandbox_folders() -> (Vec<String>, Option<String>) {
     let data = legacy_data_dir();
     data.as_deref()
         .map(legacy_sandbox_folders_in)
@@ -142,26 +145,67 @@ fn legacy_sandbox_folders() -> Vec<String> {
 }
 
 fn legacy_data_dir() -> Option<std::path::PathBuf> {
-    if let Some(value) = std::env::var_os("MUKADE_DATA_DIR") {
+    legacy_data_dir_from(
+        std::env::var_os("MUKADE_DATA_DIR"),
+        std::env::var_os(crate::cli::VARIABLE),
+        std::env::current_exe().ok(),
+    )
+}
+
+fn legacy_data_dir_from(
+    data_env: Option<std::ffi::OsString>,
+    cli_env: Option<std::ffi::OsString>,
+    exe: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    if let Some(value) = data_env {
         let path = std::path::PathBuf::from(value);
         return path.is_absolute().then_some(path);
     }
-    let anchor = std::env::var_os(crate::cli::VARIABLE)
+    let anchor = cli_env
         .filter(|value| !value.is_empty())
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::current_exe().ok())?;
-    anchor.parent().map(|dir| dir.join("mukade-data"))
+        .or(exe)?;
+    anchor
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(|dir| dir.join("mukade-data"))
 }
 
-fn legacy_sandbox_folders_in(data_dir: &std::path::Path) -> Vec<String> {
-    let Ok(raw) = std::fs::read_to_string(data_dir.join("sandboxes.json")) else {
-        return Vec::new();
+fn legacy_sandbox_folders_in(data_dir: &std::path::Path) -> (Vec<String>, Option<String>) {
+    let path = data_dir.join("sandboxes.json");
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), None),
+        Err(err) => {
+            return (
+                Vec::new(),
+                Some(format!(
+                    "Legacy sandboxes could not be migrated ({}: {err}). Use Scan folder to add them.",
+                    path.display()
+                )),
+            );
+        }
     };
-    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-        return Vec::new();
+    let value = match serde_json::from_str::<Value>(&raw) {
+        Ok(value) => value,
+        Err(err) => {
+            return (
+                Vec::new(),
+                Some(format!(
+                    "Legacy sandboxes could not be migrated ({}: {err}). Use Scan folder to add them.",
+                    path.display()
+                )),
+            );
+        }
     };
     let Some(entries) = value.as_array() else {
-        return Vec::new();
+        return (
+            Vec::new(),
+            Some(format!(
+                "Legacy sandboxes could not be migrated ({}: expected a JSON array). Use Scan folder to add them.",
+                path.display()
+            )),
+        );
     };
     let mut dirs = Vec::new();
     for entry in entries {
@@ -175,7 +219,7 @@ fn legacy_sandbox_folders_in(data_dir: &std::path::Path) -> Vec<String> {
             }
         }
     }
-    dirs
+    (dirs, None)
 }
 
 /// The page's first call. The window started `mukade serve` as it opened; this waits until it has
@@ -183,9 +227,16 @@ fn legacy_sandbox_folders_in(data_dir: &std::path::Path) -> Vec<String> {
 #[tauri::command]
 pub async fn startup(state: State<'_, AppState>) -> CmdResult<Startup> {
     let mut startup = parse_args(&std::env::args().collect::<Vec<_>>());
-    startup.migrated_scan = legacy_sandbox_folders();
     let state = state.inner().clone();
-    startup.cli = blocking(move || Ok(state.start_cli().err())).await?;
+    let (migrated_scan, migration_warning, cli) = blocking(move || {
+        let (migrated_scan, migration_warning) = legacy_sandbox_folders();
+        let cli = state.start_cli().err();
+        Ok((migrated_scan, migration_warning, cli))
+    })
+    .await?;
+    startup.migrated_scan = migrated_scan;
+    startup.migration_warning = migration_warning;
+    startup.cli = cli;
     Ok(startup)
 }
 
@@ -492,8 +543,86 @@ mod tests {
         .unwrap();
         assert_eq!(
             legacy_sandbox_folders_in(&scratch.0),
-            vec![existing.to_string_lossy().into_owned()]
+            (vec![existing.to_string_lossy().into_owned()], None)
         );
-        assert!(legacy_sandbox_folders_in(&scratch.0.join("empty")).is_empty());
+        assert_eq!(
+            legacy_sandbox_folders_in(&scratch.0.join("empty")),
+            (Vec::new(), None)
+        );
+    }
+
+    #[test]
+    fn corrupt_sandboxes_json_reports_a_warning_without_failing_startup() {
+        let scratch = Scratch::new("corrupt-sandboxes");
+        std::fs::write(scratch.0.join("sandboxes.json"), "{ not json").unwrap();
+        let (dirs, warning) = legacy_sandbox_folders_in(&scratch.0);
+        assert!(dirs.is_empty());
+        assert!(
+            warning
+                .as_deref()
+                .is_some_and(|msg| msg.contains("sandboxes.json")),
+            "{warning:?}"
+        );
+
+        std::fs::write(scratch.0.join("sandboxes.json"), r#"{"wrong":true}"#).unwrap();
+        let (dirs, warning) = legacy_sandbox_folders_in(&scratch.0);
+        assert!(dirs.is_empty());
+        assert!(
+            warning
+                .as_deref()
+                .is_some_and(|msg| msg.contains("expected a JSON array")),
+            "{warning:?}"
+        );
+    }
+
+    #[test]
+    fn legacy_data_dir_rejects_relative_override_and_honors_cli_parent() {
+        let abs = if cfg!(windows) {
+            PathBuf::from(r"C:\mukade\data")
+        } else {
+            PathBuf::from("/opt/mukade/data")
+        };
+        let cli_bin = if cfg!(windows) {
+            PathBuf::from(r"C:\mukade\bin\mukade.exe")
+        } else {
+            PathBuf::from("/opt/mukade/bin/mukade")
+        };
+        let ui_bin = if cfg!(windows) {
+            PathBuf::from(r"C:\mukade\ui\mukade-ui.exe")
+        } else {
+            PathBuf::from("/opt/mukade/ui/mukade-ui")
+        };
+        assert_eq!(
+            legacy_data_dir_from(
+                Some(abs.clone().into_os_string()),
+                None,
+                Some(ui_bin.clone())
+            ),
+            Some(abs)
+        );
+        assert_eq!(
+            legacy_data_dir_from(
+                Some(OsString::from("relative/data")),
+                None,
+                Some(ui_bin.clone())
+            ),
+            None
+        );
+        assert_eq!(
+            legacy_data_dir_from(
+                None,
+                Some(cli_bin.clone().into_os_string()),
+                Some(ui_bin.clone())
+            ),
+            Some(cli_bin.parent().unwrap().join("mukade-data"))
+        );
+        assert_eq!(
+            legacy_data_dir_from(None, Some(OsString::from("mukade")), Some(ui_bin.clone())),
+            None
+        );
+        assert_eq!(
+            legacy_data_dir_from(None, None, Some(ui_bin.clone())),
+            Some(ui_bin.parent().unwrap().join("mukade-data"))
+        );
     }
 }

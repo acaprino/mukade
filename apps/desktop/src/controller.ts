@@ -7,7 +7,7 @@
 import { api, errorText, onCloseBlocked, onFilesDropped } from './api.ts';
 import { ChatController } from './chatcontroller.ts';
 import { HarnessController } from './harnesscontroller.ts';
-import { createState, currentInstallation, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
+import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
 import { toTranscript } from './transcript.ts';
 import { ancestors } from './tree.ts';
@@ -42,10 +42,6 @@ const LIVE_MS = 3000;
 const SCAN_KEY = 'mukade.scan';
 const SANDBOX_MIGRATED_KEY = 'mukade.sandboxes_migrated';
 
-function keptFolders(): string[] {
-  try { const kept = JSON.parse(localStorage.getItem(SCAN_KEY) ?? '[]'); return Array.isArray(kept) ? kept.map(String) : []; } catch { return []; }
-}
-
 export class Controller extends Store {
   readonly state: State = createState();
   readonly chat: ChatController;
@@ -75,6 +71,7 @@ export class Controller extends Store {
   private workToken = 0;
   /** A hop or import cannot start before the write left over from an earlier window was looked at. */
   private writeChecked = false;
+  private startupApplied = false;
   private started = false;
 
   constructor() {
@@ -138,22 +135,7 @@ export class Controller extends Store {
     ));
     try {
       const startup = await api.startup();
-      this.state.defaultTurns = startup.turns;
-      this.startupScan = [...startup.scan];
-      const kept = keptFolders();
-      if (startup.migrated_scan?.length) {
-        let shouldMigrate = true;
-        try { shouldMigrate = localStorage.getItem(SANDBOX_MIGRATED_KEY) !== '1'; } catch { /* private window */ }
-        if (shouldMigrate) {
-          for (const dir of startup.migrated_scan) if (!kept.includes(dir)) kept.push(dir);
-          try {
-            localStorage.setItem(SCAN_KEY, JSON.stringify(kept));
-            localStorage.setItem(SANDBOX_MIGRATED_KEY, '1');
-          } catch { /* private window: not persisted */ }
-        }
-      }
-      this.state.scan = [...new Set([...startup.scan, ...kept])];
-      this.programVersion = startup.version;
+      this.applyStartup(startup);
       if (this.commandLineFailed(startup.cli)) {
         await this.recoverWrite();
         return;
@@ -163,6 +145,28 @@ export class Controller extends Store {
     }
     await this.loadInventory();
     await this.recoverWrite();
+  }
+
+  private applyStartup(startup: Startup): void {
+    if (this.startupApplied) return;
+    this.startupApplied = true;
+    this.state.defaultTurns = startup.turns;
+    this.startupScan = [...startup.scan];
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+    const { kept, warning } = migrateLegacyScanFolders(storage, SCAN_KEY, SANDBOX_MIGRATED_KEY, startup.migrated_scan);
+    const seen = new Set<string>();
+    const combined: string[] = [];
+    for (const dir of [...startup.scan, ...kept]) {
+      const key = pathKey(dir);
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(dir);
+      }
+    }
+    this.state.scan = combined;
+    this.programVersion = startup.version;
+    const migrationNotice = startup.migration_warning ?? warning;
+    if (migrationNotice) this.report(migrationNotice, true);
   }
 
   /** Whether the command line cannot be used: the page then says why once, in place of the view, and reads nothing. */
@@ -181,7 +185,9 @@ export class Controller extends Store {
   async retryCommandLine(): Promise<void> {
     this.writeChecked = false;
     try {
-      if (this.commandLineFailed((await api.startup()).cli)) return;
+      const startup = await api.startup();
+      this.applyStartup(startup);
+      if (this.commandLineFailed(startup.cli)) return;
     } catch (error) {
       this.state.commandLine = errorText(error);
       this.changed();
@@ -579,12 +585,20 @@ export class Controller extends Store {
   // --- folders and stores scanned -----------------------------------------------------------------
 
   private keepFolders(): void {
-    try { localStorage.setItem(SCAN_KEY, JSON.stringify(this.state.scan.filter((dir) => !this.startupScan.includes(dir)))); } catch { /* private window: not kept */ }
+    const startupKeys = new Set(this.startupScan.map(pathKey));
+    try { localStorage.setItem(SCAN_KEY, JSON.stringify(this.state.scan.filter((dir) => !startupKeys.has(pathKey(dir))))); } catch { /* private window: not kept */ }
   }
 
   /** Keeps these folders or stores, then reads every store again. */
   async addFolders(dirs: string[]): Promise<void> {
-    for (const dir of dirs) if (!this.state.scan.includes(dir)) this.state.scan.push(dir);
+    const seen = new Set(this.state.scan.map(pathKey));
+    for (const dir of dirs) {
+      const key = pathKey(dir);
+      if (!seen.has(key)) {
+        seen.add(key);
+        this.state.scan.push(dir);
+      }
+    }
     this.keepFolders();
     await this.loadInventory();
   }

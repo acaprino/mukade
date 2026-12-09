@@ -35,6 +35,7 @@ mod vscode_copilot;
 
 pub use engine::engine_beside_store;
 pub use locate::{Located, locate_installation};
+pub(crate) use portable::same_path;
 pub use scan::{DEFAULT_SCAN_DEPTH, Installation, Scan, scan_installations};
 
 use crate::model::HarnessId;

@@ -13,8 +13,10 @@ const SEARCH_LEVELS: usize = 3;
 /// store's folder and its nearest ancestors. `None` when no such file exists: the standard
 /// resolution then applies.
 pub fn engine_beside_store(harness: HarnessId, store: &Path) -> Option<PathBuf> {
-    if let Some(launcher) = super::portable::portable_engine_for_store(harness, store) {
-        return Some(launcher);
+    if let super::portable::PortableEngine::Resolved(launcher) =
+        super::portable::portable_engine_for_store(harness, store)
+    {
+        return launcher;
     }
     let start = if store.is_file() || crate::catalog::store_is_file(harness) {
         store.parent()?

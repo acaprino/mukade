@@ -32,6 +32,9 @@ pub struct Installation {
     pub harness: HarnessId,
     /// A folder, or OpenCode's database file.
     pub store: PathBuf,
+    /// The portable folder root (`vago-portable.json` or legacy Mukade sandbox) when this
+    /// installation came from one; `None` for plain stores.
+    pub root: Option<PathBuf>,
     /// The harness's executable beside the store; `None` when the installation keeps none there
     /// and the standard resolution applies.
     pub exe: Option<PathBuf>,
@@ -43,6 +46,7 @@ impl Installation {
         Installation {
             harness: layout.harness(),
             exe: engine_beside_store(layout.harness(), &store),
+            root: None,
             store,
             evidence,
         }
@@ -83,11 +87,20 @@ pub fn scan_installations(root: &Path, max_depth: usize) -> Scan {
             break;
         }
         scan.visited += 1;
-        if let Some(portable) = super::portable::portable_installation(&path) {
-            // A Vago portable copy (or legacy Mukade sandbox) names its own store and launcher;
-            // skip descending into its `home/` and `versions/` trees so it is listed once.
-            scan.installations.push(portable);
-            continue;
+        match super::portable::probe_portable(&path) {
+            super::portable::PortableProbe::Found(portable) => {
+                // A Vago portable copy (or legacy Mukade sandbox) names its own store and
+                // launcher; skip descending into its `home/` and `versions/` trees so it is listed
+                // once.
+                scan.installations.push(portable);
+                continue;
+            }
+            super::portable::PortableProbe::Incompatible(_) => {
+                // Never bypass a corrupt or future-schema `vago-portable.json` by descending into
+                // its `home/` tree.
+                continue;
+            }
+            super::portable::PortableProbe::Absent => {}
         }
         let folder = Folder::read(&path);
         let mut session_folders: Vec<&str> = Vec::new();
@@ -269,9 +282,38 @@ mod tests {
         let canonical = vago_core::marker::canonicalize_clean(&box_dir);
         assert_eq!(scan.installations[0].harness, HarnessId::ClaudeCode);
         assert_eq!(scan.installations[0].store, canonical.join("home"));
+        assert_eq!(scan.installations[0].root, Some(canonical));
         assert_eq!(
             scan.installations[0].exe,
             Some(vago_core::marker::canonicalize_clean(&launcher))
+        );
+    }
+
+    #[test]
+    fn a_scan_does_not_descend_into_a_future_requires_portable_folder() {
+        let root = scratch("scan-future-portable");
+        let box_dir = root.join("boxes/future-claude");
+        touch(
+            &box_dir.join("home/projects/C--work/0c1d2e3f-0000-4000-8000-000000000009.jsonl"),
+            b"{}\n",
+        );
+        let launcher = box_dir.join(if cfg!(windows) {
+            "claude.exe"
+        } else {
+            "claude"
+        });
+        std::fs::write(&launcher, b"launcher").unwrap();
+        std::fs::write(
+            box_dir.join(vago_core::marker::MARKER_FILE),
+            r#"{"schema":"vago.portable/1","requires":["future_cap"],"harness":"claude_code","name":"future","home":"home","program":{"source":"npm","current":"3.0.0"}}"#,
+        )
+        .unwrap();
+
+        let scan = scan_installations(&root, DEFAULT_SCAN_DEPTH);
+        assert!(
+            scan.installations.is_empty(),
+            "incompatible portable marker must block descent: {:?}",
+            scan.installations
         );
     }
 }

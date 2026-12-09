@@ -1,7 +1,7 @@
 // The window's state: one object, changed by the controller (controller.ts), read by the screens when they draw. Plain data and
 // the functions that read it, so node tests them without a window.
 
-import type { Installation, SessionRow, Transcript } from './types.ts';
+import type { Found, Installation, SessionRow, Transcript } from './types.ts';
 import { visible, type Place } from './tree.ts';
 
 /** The three views of the window. */
@@ -87,4 +87,82 @@ export function selectedRow(state: State): SessionRow | undefined {
 /** What the session list shows: the folder's rows as a tree, filtered by the search, less the folded parents' children. */
 export function visiblePlaces(state: State): Place[] {
   return visible(state.rows, state.folder, state.query, state.collapsed);
+}
+
+/** Normalized comparison key for a filesystem path (case- and slash-insensitive on Windows). */
+export function pathKey(path: string): string {
+  const windows = /^[A-Za-z]:|^\\\\/.test(path);
+  if (windows) return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  return path === '/' ? '/' : path.replace(/\/+$/, '');
+}
+
+export interface FolderStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** Reads kept scan folders and migrates legacy `sandboxes.json` roots once, returning any persistence warning. */
+export function migrateLegacyScanFolders(
+  storage: FolderStorage | null,
+  scanKey: string,
+  migratedKey: string,
+  migratedScan: readonly string[] | undefined,
+): { kept: string[]; warning: string | null } {
+  let kept: string[] = [];
+  if (storage) {
+    try {
+      const parsed: unknown = JSON.parse(storage.getItem(scanKey) ?? '[]');
+      if (Array.isArray(parsed)) kept = parsed.map(String);
+    } catch {
+      kept = [];
+    }
+  }
+  if (!migratedScan?.length) return { kept, warning: null };
+  let shouldMigrate = true;
+  if (storage) {
+    try { shouldMigrate = storage.getItem(migratedKey) !== '1'; } catch { shouldMigrate = true; }
+  }
+  if (!shouldMigrate) return { kept, warning: null };
+  const merged = [...kept];
+  const seen = new Set(merged.map(pathKey));
+  for (const dir of migratedScan) {
+    const key = pathKey(dir);
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(dir);
+    }
+  }
+  let warning: string | null = null;
+  if (storage) {
+    try {
+      storage.setItem(scanKey, JSON.stringify(merged));
+      storage.setItem(migratedKey, '1');
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      warning = `Legacy sandbox folders were loaded for this session but could not be saved: ${detail}`;
+    }
+  }
+  return { kept: merged, warning };
+}
+
+/** Deduplicates scan results outside standard stores, keeping a portable copy's folder root over its inner store. */
+export function collectScannedTargets(
+  found: readonly Found[],
+  standardStores: readonly (string | undefined)[],
+  existingScan: readonly string[],
+): { targets: string[]; fresh: string[] } {
+  const standardKeys = new Set(standardStores.filter((store): store is string => Boolean(store)).map(pathKey));
+  const existingKeys = new Set(existingScan.map(pathKey));
+  const seen = new Set<string>();
+  const targets: string[] = [];
+  for (const one of found) {
+    if (standardKeys.has(pathKey(one.store))) continue;
+    const target = one.folder ?? one.store;
+    const key = pathKey(target);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push(target);
+  }
+  const fresh = targets.filter((dir) => !existingKeys.has(pathKey(dir)));
+  return { targets, fresh };
 }

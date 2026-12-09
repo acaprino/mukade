@@ -17,8 +17,7 @@ pub use vago_core::exe::{Source, first_version, is_batch, spawnable};
 
 /// The command name a default install puts on `PATH`, from the harness catalog.
 pub fn binary_name(harness: HarnessId) -> &'static str {
-    vago_core::exe::binary_name(harness.as_str())
-        .unwrap_or_else(|| &crate::catalog::entry(harness).binary.name)
+    &crate::catalog::entry(harness).binary.name
 }
 
 /// The variable a caller uses to name a custom executable for this harness.

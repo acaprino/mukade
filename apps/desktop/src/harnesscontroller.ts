@@ -3,8 +3,9 @@
 
 import { api, errorText } from './api.ts';
 import type { Controller } from './controller.ts';
+import { collectScannedTargets } from './state.ts';
 import { Store } from './store.ts';
-import type { HarnessView } from './types.ts';
+import type { Found, HarnessView } from './types.ts';
 
 export interface ScanState { root: string; done: number; total: number; found: number }
 
@@ -14,33 +15,41 @@ export class HarnessController extends Store {
   reading = false;
   scan: ScanState | null = null;
   private stopped = false;
+  private refreshing: Promise<void> | null = null;
 
   constructor(private readonly app: Controller) { super(); }
 
   /** The page was opened: it reads the binaries once. */
   async show(): Promise<void> {
-    if (!this.inventory && !this.reading) await this.refresh();
+    if (this.refreshing) { await this.refreshing; return; }
+    if (!this.inventory) await this.refresh();
   }
 
   /** Reads the binaries and versions again. */
   async refresh(): Promise<void> {
-    if (this.reading) return;
+    if (this.refreshing) return this.refreshing;
     this.reading = true;
     this.changed();
-    try {
-      this.inventory = await api.harnessInventory();
-      this.error = null;
-    } catch (error) {
-      this.error = errorText(error);
-    } finally {
-      this.reading = false;
-    }
-    this.changed();
+    const run = (async () => {
+      try {
+        this.inventory = await api.harnessInventory();
+        this.error = null;
+      } catch (error) {
+        this.error = errorText(error);
+      } finally {
+        this.reading = false;
+        this.refreshing = null;
+      }
+      this.changed();
+    })();
+    this.refreshing = run;
+    return run;
   }
 
   /** Every folder of the home and of every drive, one at a time, through `mukade::detect`. */
   async scanComputer(): Promise<void> {
     if (this.scan) return;
+    if (!this.inventory) await this.show();
     let roots: string[];
     try {
       roots = await api.systemRoots();
@@ -50,8 +59,8 @@ export class HarnessController extends Store {
     }
     this.stopped = false;
     this.scan = { root: '', done: 0, total: roots.length, found: 0 };
-    const stores = new Set<string>();
-    const standard = new Set(this.inventory?.map((one) => one.store).filter((store): store is string => Boolean(store)));
+    const foundItems: Found[] = [];
+    const standardStores = this.inventory?.map((one) => one.store) ?? [];
     let truncated = 0;
     for (const root of roots) {
       if (this.stopped) break;
@@ -60,8 +69,8 @@ export class HarnessController extends Store {
       try {
         const result = await api.scanFolder(root);
         if (result.truncated) truncated += 1;
-        for (const one of result.found) if (!standard.has(one.store)) stores.add(one.store);
-        this.scan.found = stores.size;
+        foundItems.push(...result.found);
+        this.scan.found = collectScannedTargets(foundItems, standardStores, this.app.state.scan).targets.length;
       } catch {
         // A folder that cannot be read is skipped.
       }
@@ -71,9 +80,9 @@ export class HarnessController extends Store {
     const done = this.scan.done;
     this.scan = null;
     this.changed();
-    const fresh = [...stores].filter((store) => !this.app.state.scan.includes(store));
+    const { targets, fresh } = collectScannedTargets(foundItems, standardStores, this.app.state.scan);
     if (fresh.length) await this.app.addFolders(fresh);
-    this.app.report(`System scan ${stopped ? 'stopped' : 'done'}: ${stores.size} installation${stores.size === 1 ? '' : 's'} outside the standard stores in ${done} folder${done === 1 ? '' : 's'}${fresh.length ? `, ${fresh.length} new` : ''}${truncated ? `; ${truncated} folder${truncated === 1 ? '' : 's'} too large to read whole` : ''}`);
+    this.app.report(`System scan ${stopped ? 'stopped' : 'done'}: ${targets.length} installation${targets.length === 1 ? '' : 's'} outside the standard stores in ${done} folder${done === 1 ? '' : 's'}${fresh.length ? `, ${fresh.length} new` : ''}${truncated ? `; ${truncated} folder${truncated === 1 ? '' : 's'} too large to read whole` : ''}`);
     this.changed();
   }
 

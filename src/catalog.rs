@@ -198,9 +198,6 @@ pub fn entry(harness: HarnessId) -> &'static Entry {
 /// The well-known binary locations of a platform, expanded. An entry that needs an unset variable
 /// is skipped: a location that cannot be named is not a candidate.
 pub fn binary_candidates_with(harness: HarnessId, platform: &str, vars: &Vars) -> Vec<PathBuf> {
-    if vago_core::catalog::entry(harness.as_str()).is_some() {
-        return vago_core::catalog::binary_candidates_with(harness.as_str(), platform, vars);
-    }
     entry(harness)
         .binary
         .locations
@@ -213,9 +210,6 @@ pub fn binary_candidates_with(harness: HarnessId, platform: &str, vars: &Vars) -
 /// The executable paths a self-contained installation may keep beside its store, relative to the
 /// store's folder or an ancestor of it, for a platform.
 pub fn engines_beside_store(harness: HarnessId, platform: &str) -> &'static [String] {
-    if vago_core::catalog::entry(harness.as_str()).is_some() {
-        return vago_core::catalog::engines_beside_store(harness.as_str(), platform);
-    }
     entry(harness).binary.beside_store.on(platform)
 }
 
@@ -243,9 +237,6 @@ pub fn store_default_on(harness: HarnessId, platform: &str, vars: &Vars) -> Opti
 /// The harness's default configuration folder on a platform, with the variables stated. `None`
 /// when the catalog has not established it or a token cannot be expanded.
 pub fn config_default_on(harness: HarnessId, platform: &str, vars: &Vars) -> Option<PathBuf> {
-    if vago_core::catalog::entry(harness.as_str()).is_some() {
-        return vago_core::catalog::config_default_on(harness.as_str(), platform, vars);
-    }
     let config = entry(harness).config.as_ref()?;
     expand(config.default_on.on(platform, &config.default), vars)
 }
@@ -257,18 +248,12 @@ pub fn config_default_with(harness: HarnessId, vars: &Vars) -> Option<PathBuf> {
 
 /// The variable that moves a harness's configuration folder, when one does.
 pub fn config_env(harness: HarnessId) -> Option<&'static str> {
-    if vago_core::catalog::entry(harness.as_str()).is_some() {
-        return vago_core::catalog::config_env(harness.as_str());
-    }
     entry(harness).config.as_ref()?.env.as_deref()
 }
 
 /// Where the harness keeps its configuration on this machine, and why: its variable when set
 /// (`"environment"`), else its own default (`"default"`).
 pub fn config_root(harness: HarnessId) -> Option<(PathBuf, &'static str)> {
-    if vago_core::catalog::entry(harness.as_str()).is_some() {
-        return vago_core::catalog::config_root(harness.as_str());
-    }
     let set = config_env(harness)
         .and_then(std::env::var_os)
         .filter(|value| !value.is_empty());
