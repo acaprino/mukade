@@ -77,6 +77,8 @@ pub enum ModelSource {
     Harness,
     /// mukade's catalog: the harness has no command that lists models.
     Catalog,
+    /// A remote API endpoint's `GET /models` listing.
+    Endpoint,
 }
 
 impl ModelSource {
@@ -84,6 +86,7 @@ impl ModelSource {
         match self {
             ModelSource::Harness => "harness",
             ModelSource::Catalog => "catalog",
+            ModelSource::Endpoint => "endpoint",
         }
     }
 }
@@ -239,6 +242,145 @@ pub fn list_models(
 /// Parse what `harness`'s model command printed, without running it.
 pub fn parse_models(harness: HarnessId, stdout: &str) -> Result<Vec<ModelInfo>, String> {
     crate::harnesses::get(harness).parse_models(stdout)
+}
+
+/// What the caller asks a remote API endpoint for (`mukade models remote`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteModelsOpts {
+    /// Saved endpoint profile name from `<data dir>/endpoints.json`.
+    pub endpoint: Option<String>,
+    /// Direct endpoint base URL (ad-hoc mode; mutually exclusive with `endpoint`).
+    pub base_url: Option<String>,
+    /// Wire protocol (`openai-chat`, `openai-responses`, `anthropic`); defaults to `openai-chat`
+    /// in ad-hoc mode, refused alongside `endpoint`.
+    pub protocol: Option<String>,
+    /// Environment variable holding the API key (ad-hoc mode; refused alongside `endpoint`).
+    pub key_env: Option<String>,
+    /// Remote endpoints require the network; `true` is refused.
+    pub offline: bool,
+    /// Request deadline. [`Duration::MAX`] sets none.
+    pub timeout: Duration,
+}
+
+impl Default for RemoteModelsOpts {
+    fn default() -> Self {
+        Self {
+            endpoint: None,
+            base_url: None,
+            protocol: None,
+            key_env: None,
+            offline: false,
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+}
+
+/// The models advertised by one remote API endpoint, in the `mukade.models/1` entry shape.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RemoteModelList {
+    /// Always `"remote"`.
+    pub harness: &'static str,
+    pub harness_version: Option<String>,
+    pub source: ModelSource,
+    pub command: Option<Vec<String>>,
+    /// The saved profile name when `--endpoint` was used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    /// The wire protocol (`openai-chat`, `openai-responses`, `anthropic`).
+    pub protocol: String,
+    /// The normalized endpoint base URL.
+    pub base_url: String,
+    pub models: Vec<ModelInfo>,
+    pub note: Option<String>,
+}
+
+/// Query `GET <base_url>models` on a remote API endpoint asynchronously.
+#[cfg(feature = "remote")]
+pub async fn list_remote_models_async(
+    data_dir: Option<&Path>,
+    opts: &RemoteModelsOpts,
+) -> Result<RemoteModelList, AskError> {
+    use crate::ask::{map_chat_error, map_provider_error, resolve_remote_target};
+    use crate::chat::remote::{profile, provider};
+    if opts.offline {
+        return Err(AskError::unsupported(
+            "remote endpoints require the network; --offline is not supported",
+        ));
+    }
+    if opts.timeout.is_zero() {
+        return Err(AskError::invalid("the deadline is zero"));
+    }
+    let resolved = resolve_remote_target(
+        data_dir,
+        opts.endpoint.as_deref(),
+        opts.base_url.as_deref(),
+        opts.protocol.as_deref(),
+        opts.key_env.as_deref(),
+    )?;
+    let key = profile::read_key(resolved.key_env.as_deref(), |name| std::env::var(name).ok())
+        .map_err(map_chat_error)?;
+    let url = provider::models_url(&resolved.base_url).map_err(map_provider_error)?;
+    let raw = provider::list_models(
+        resolved.protocol,
+        &resolved.base_url,
+        key.as_deref(),
+        opts.timeout,
+    )
+    .await
+    .map_err(map_provider_error)?;
+    let models = raw
+        .into_iter()
+        .map(|entry| ModelInfo {
+            spec: entry.id.clone(),
+            id: entry.id,
+            provider: entry.provider,
+            name: entry.name,
+            description: entry.description,
+            context_window: entry.context_window,
+            max_output_tokens: entry.max_output_tokens,
+            ..ModelInfo::default()
+        })
+        .collect();
+    Ok(RemoteModelList {
+        harness: crate::chat::remote::HARNESS,
+        harness_version: None,
+        source: ModelSource::Endpoint,
+        command: None,
+        endpoint: resolved.endpoint_name,
+        protocol: resolved.protocol.as_str().to_string(),
+        base_url: resolved.base_url,
+        models,
+        note: Some(format!("models returned by {url}")),
+    })
+}
+
+/// Query `GET <base_url>models` on a remote API endpoint synchronously. For async callers already
+/// inside a Tokio runtime, call [`list_remote_models_async`].
+#[cfg(feature = "remote")]
+pub fn list_remote_models(
+    data_dir: Option<&Path>,
+    opts: &RemoteModelsOpts,
+) -> Result<RemoteModelList, AskError> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| {
+            AskError::new(
+                ErrorKind::Spawn,
+                format!("could not start runtime: {error}"),
+            )
+        })?;
+    runtime.block_on(list_remote_models_async(data_dir, opts))
+}
+
+#[cfg(not(feature = "remote"))]
+pub fn list_remote_models(
+    _data_dir: Option<&Path>,
+    _opts: &RemoteModelsOpts,
+) -> Result<RemoteModelList, AskError> {
+    Err(AskError::unsupported(
+        "this mukade was built without remote endpoints (the cargo feature remote)",
+    ))
 }
 
 /// Whether `program` names an executable that exists: a path to a file, or a name on `PATH`.

@@ -245,7 +245,7 @@ creates a native session in a harness, and the harness calls its own provider; t
 - **INV-005**: a member sends at most `--max-replies` answers, and every request carries an output
   limit no larger than half the profile's window.
 - **INV-006**: only `src/chat/remote/provider.rs` names the `genai` crate.
-- **INV-007**: nothing outside `src/chat/remote` and `src/cli/chat.rs` uses `chat::remote`: hop,
+- **INV-007**: nothing outside `src/chat/remote`, `src/cli/chat.rs`, `src/ask.rs`, `src/models.rs` and `src/cli/ask.rs` uses `chat::remote`: hop,
   summary, native compaction, export and import call no provider.
 - **INV-008**: a provider's response body is never printed, reported or sent to the room. Only the
   answer's text goes to the room, and the report holds only the token counts and the model name the

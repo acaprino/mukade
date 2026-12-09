@@ -118,9 +118,24 @@ pub struct Remote {
     pub listen: u64,
 }
 
-/// `mukade chat endpoints`.
+pub const ENDPOINTS_USAGE: &str = "\
+mukade endpoints [list]
+mukade endpoints add <name> --protocol openai-chat|openai-responses|anthropic
+                 --base-url <url> --model <id> [--key-env <VARIABLE>]
+                 --context-window <tokens> [--max-output <tokens>]
+                 [--output-field max_tokens|max_completion_tokens] [--replace]
+mukade endpoints remove <name>
+
+Manage remote endpoint profiles in `<data dir>/endpoints.json` (shared with `mukade chat endpoints`,
+`mukade chat remote`, `mukade ask remote --endpoint`, and `mukade models remote --endpoint`).
+Keys are never written to disk: pass the name of the environment variable holding the key with
+`--key-env`.
+";
+
+/// `mukade chat endpoints` and top-level `mukade endpoints`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Endpoints {
+    Help,
     List,
     Add {
         name: String,
@@ -596,6 +611,7 @@ fn parse_endpoints(args: &[String]) -> Result<Command, ChatError> {
         Ok(name.clone())
     };
     match action.as_str() {
+        "-h" | "--help" | "help" => Ok(Command::Endpoints(Endpoints::Help)),
         "list" if rest.is_empty() => Ok(Command::Endpoints(Endpoints::List)),
         "list" => Err(usage("chat endpoints list takes no argument")),
         "remove" => {
@@ -846,6 +862,22 @@ async fn export_to(
     }
 }
 
+/// Top-level `mukade endpoints …`, sharing `<data dir>/endpoints.json` with `mukade chat endpoints`.
+pub fn run_endpoints_cli(args: &[String]) -> anyhow::Result<()> {
+    let Command::Endpoints(endpoints) = parse_endpoints(args)? else {
+        unreachable!("parse_endpoints always returns Command::Endpoints");
+    };
+    if matches!(endpoints, Endpoints::Help) {
+        crate::output::out!("{ENDPOINTS_USAGE}")?;
+        return Ok(());
+    }
+    let stdout = &mut crate::output::Stdout;
+    if let Err(error) = run_endpoints(&endpoints, stdout) {
+        std::process::exit(report(&error));
+    }
+    Ok(())
+}
+
 /// `mukade chat …` from the command line.
 pub fn run(args: &[String]) -> anyhow::Result<()> {
     let command = parse(args)?;
@@ -870,6 +902,10 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
                 Ok(report) => write_value(stdout, &report, true)?,
                 Err(error) => std::process::exit(report(&error)),
             }
+            return Ok(());
+        }
+        Command::Endpoints(Endpoints::Help) => {
+            crate::output::out!("{ENDPOINTS_USAGE}")?;
             return Ok(());
         }
         Command::Endpoints(endpoints) => {
@@ -1228,6 +1264,9 @@ async fn run_remote(_: &lifecycle::Paths, _: &Remote) -> Result<(), ChatError> {
 #[cfg(feature = "remote")]
 fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatError> {
     use crate::chat::remote::{Endpoint, Endpoints as Profiles, OutputField, Protocol, profile};
+    if matches!(command, Endpoints::Help) {
+        return Ok(());
+    }
     let paths = lifecycle::Paths::from_env()?;
     // A profile that no longer checks blocks a member and the list, never its own removal or
     // replacement.
@@ -1253,6 +1292,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
         value
     };
     match command {
+        Endpoints::Help => Ok(()),
         Endpoints::List => {
             for (name, endpoint) in &profiles.endpoints {
                 print_value(out, &shown(name, endpoint))?;

@@ -14,58 +14,85 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
-use crate::ask::{AskError, AskOpts, ErrorKind};
+use crate::ask::{AskError, AskOpts, ErrorKind, RemoteAskOpts};
 use crate::model::HarnessId;
-use crate::models::{ModelList, ModelsOpts};
+use crate::models::{ModelList, ModelsOpts, RemoteModelList, RemoteModelsOpts};
 use crate::output::out;
 use crate::roots::StoreRoots;
 
 pub const ASK_USAGE: &str = "\
 mukade ask <harness> [<prompt> | -] [options] [-- <harness arguments>...]
+mukade ask remote [<prompt> | -] --endpoint <name> [options]
+mukade ask remote [<prompt> | -] --base-url <url> --model <id> [options]
 
-Send one prompt to a harness's own program, headless, and print its answer. The harness answers
-with its own credentials, configuration and tools; mukade calls no model itself. The prompt is
-the argument, else --prompt-file, else what is piped in on stdin (`-` reads stdin too); it reaches
-the harness on stdin, intact, whatever its length or characters (Antigravity CLI takes it as an
-argument).
+Send one prompt to a local harness's own program, headless, or to a remote OpenAI-compatible or
+Anthropic API endpoint (`remote`), and print its answer. For local harnesses, the harness answers
+with its own credentials, configuration and tools. For `remote`, mukade calls the endpoint's API
+directly (OpenAI Chat Completions by default, OpenAI Responses, or Anthropic Messages) using a
+saved profile (`mukade endpoints add`) or ad-hoc flags; keys come only from environment variables
+(--key-env), never from the command line. The prompt is the argument, else --prompt-file, else
+what is piped in on stdin (`-` reads stdin too); local harnesses receive it on stdin intact
+(Antigravity CLI takes it as an argument).
 
 options:
-  --model <id>            the model, as the harness names it (`mukade models <harness>` lists them)
-  --provider <id>         the model's provider, for a harness that takes it apart (Codex, OpenCode,
-                          Pi, Hermes, DeepSeek Harness)
-  --effort <level>        reasoning effort or thinking level, in the harness's words (high, xhigh)
-  --session <id>          continue this session of the harness instead of starting a new one
-  --ephemeral             keep nothing in the harness's store (Claude Code, Codex, OpenCode, Pi)
-  --no-tools              offer the model no tools (Claude Code, OpenCode, Pi)
+  --model <id>            the model, as the harness or endpoint names it (`mukade models`)
+  --provider <id>         the model's provider, for a local harness that takes it apart (Codex,
+                          OpenCode, Pi, Hermes, DeepSeek Harness)
+  --effort <level>        reasoning effort or thinking level (local harnesses: their own words;
+                          remote: zero, none, low, medium, high, xhigh, max, minimal)
+  --session <id>          continue this session of a local harness instead of starting a new one
+  --ephemeral             keep nothing in the harness's store (Claude Code, Codex, OpenCode, Pi;
+                          always true for remote)
+  --no-tools              offer the model no tools (Claude Code, OpenCode, Pi; always true for
+                          remote)
   --prompt-file <path>    read the prompt from a file (`-`: stdin)
-  --cwd <dir>             the folder the harness runs in (default: this one)
+  --cwd <dir>             the folder a local harness runs in (default: this one)
   --timeout <seconds>     stop the run after this long (default 600; 0: no deadline)
   --json                  print one JSON object (schema mukade.ask/1): text, session_id, model,
                           reported_model, usage, duration_ms; a failure too, with \"ok\": false
-  --root <store>          the harness's store: its variable is set for the run
-  --<harness>-exe <path>  the harness's executable (--claude-exe, --codex-exe, --pi-exe ...)
-  -- <args>...            handed to the harness as they are, before the prompt
+  --root <store>          a local harness's store: its variable is set for the run
+  --<harness>-exe <path>  a local harness's executable (--claude-exe, --codex-exe, --pi-exe ...)
+  -- <args>...            handed to a local harness as they are, before the prompt
 
-exit codes: 0 answered; 2 refused before the harness started; 4 failed; 5 failed and left a session
+remote options (`mukade ask remote` only):
+  --endpoint <name>       saved endpoint profile from `mukade endpoints` (endpoints.json);
+                          --model, --max-tokens and --output-field override the profile's values
+  --base-url <url>        endpoint base URL for an ad-hoc call (e.g. https://api.openai.com/v1
+                          or http://localhost:11434/v1)
+  --protocol <name>       ad-hoc wire protocol: openai-chat (default), openai-responses, anthropic
+  --key-env <VARIABLE>    ad-hoc environment variable holding the API key (omit if keyless)
+  --system <text>         optional system instruction sent ahead of the prompt
+  --max-tokens <n>        output token limit for one answer
+  --output-field <name>   openai-chat output limit field: max_tokens or max_completion_tokens
+
+exit codes: 0 answered; 2 refused before anything started; 4 failed; 5 failed and left a session
 to remove (the error names the command).
 ";
 
 pub const MODELS_USAGE: &str = "\
 mukade models [<harness>] [options]
+mukade models remote --endpoint <name> | --base-url <url> [options]
 
-List the models a harness can be asked to use, one per line: the value `mukade ask --model` takes.
-Codex, OpenCode and Pi are asked through their own commands, so the list is what their catalog
-and credentials make usable; Claude Code has no such command, and the aliases it documents are
-listed from mukade's catalog. Without a harness, every installed harness is listed, one
-`<harness>\\t<model>` per line.
+List the models a harness or remote API endpoint can be asked to use, one per line: the value
+`mukade ask --model` takes. Codex, OpenCode and Pi are asked through their own commands, so the
+list is what their catalog and credentials make usable; Claude Code has no such command, and the
+aliases it documents are listed from mukade's catalog; `remote` queries `GET <base_url>models` on
+a saved endpoint profile or an ad-hoc OpenAI-compatible or Anthropic URL. Without a harness, every
+installed local harness is listed, one `<harness>\\t<model>` per line.
 
 options:
   --json                  one JSON object (schema mukade.models/1) with each model's provider,
                           name, efforts, context window, and where the list came from
-  --offline               no network: the harness answers from the catalog it has
+  --offline               no network: a local harness answers from the catalog it has
   --timeout <seconds>     stop a listing after this long (default 120; 0: no deadline)
-  --root <store>          the harness's store and configuration: its variable is set
-  --<harness>-exe <path>  the harness's executable
+  --root <store>          a local harness's store and configuration: its variable is set
+  --<harness>-exe <path>  a local harness's executable
+
+remote options (`mukade models remote` only):
+  --endpoint <name>       saved endpoint profile from `mukade endpoints` (endpoints.json)
+  --base-url <url>        endpoint base URL for an ad-hoc listing
+  --protocol <name>       ad-hoc wire protocol: openai-chat (default), openai-responses, anthropic
+  --key-env <VARIABLE>    ad-hoc environment variable holding the API key (omit if keyless)
 ";
 
 /// The options both commands share.
@@ -144,6 +171,152 @@ fn installed(harness: HarnessId, exe: Option<&str>) -> bool {
     )
 }
 
+/// Flags a caller might mistakenly pass a raw API key with: always refused without repeating it.
+fn is_secret_flag(arg: &str) -> bool {
+    ["--key", "--api-key", "--token", "--api-token"]
+        .iter()
+        .any(|flag| {
+            arg.strip_prefix(*flag)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
+        })
+}
+
+/// Mask any secret-shaped token in an unknown option before printing it on stderr.
+fn safe_flag(arg: &str) -> String {
+    let name = arg.split('=').next().unwrap_or(arg);
+    crate::bus::secrets::mask(name)
+}
+
+#[cfg(all(feature = "remote", unix))]
+async fn next_signal(slot: Option<tokio::signal::unix::Signal>) {
+    match slot {
+        Some(mut sig) => {
+            sig.recv().await;
+        }
+        None => std::future::pending::<()>().await,
+    }
+}
+
+#[cfg(feature = "remote")]
+async fn wait_for_stop() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let sigint = signal(SignalKind::interrupt()).ok();
+        let sigterm = signal(SignalKind::terminate()).ok();
+        let sighup = signal(SignalKind::hangup()).ok();
+        tokio::select! {
+            () = next_signal(sigint) => {}
+            () = next_signal(sigterm) => {}
+            () = next_signal(sighup) => {}
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        std::future::pending::<()>().await;
+    }
+}
+
+#[cfg(feature = "remote")]
+fn run_remote_ask(
+    prompt: &str,
+    opts: &RemoteAskOpts,
+) -> std::result::Result<crate::ask::RemoteAskReply, AskError> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| {
+            AskError::new(
+                ErrorKind::Spawn,
+                format!("could not start runtime: {error}"),
+            )
+        })?;
+    runtime.block_on(async {
+        tokio::select! {
+            result = crate::ask::ask_remote_async(prompt, None, opts) => result,
+            () = wait_for_stop() => Err(AskError::new(
+                ErrorKind::Interrupted,
+                "remote request was stopped: mukade was asked to stop",
+            )),
+        }
+    })
+}
+
+#[cfg(not(feature = "remote"))]
+fn run_remote_ask(
+    prompt: &str,
+    opts: &RemoteAskOpts,
+) -> std::result::Result<crate::ask::RemoteAskReply, AskError> {
+    crate::ask::ask_remote(prompt, None, opts)
+}
+
+#[cfg(feature = "remote")]
+fn run_remote_models(opts: &RemoteModelsOpts) -> std::result::Result<RemoteModelList, AskError> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| {
+            AskError::new(
+                ErrorKind::Spawn,
+                format!("could not start runtime: {error}"),
+            )
+        })?;
+    runtime.block_on(async {
+        tokio::select! {
+            result = crate::models::list_remote_models_async(None, opts) => result,
+            () = wait_for_stop() => Err(AskError::new(
+                ErrorKind::Interrupted,
+                "remote listing was stopped: mukade was asked to stop",
+            )),
+        }
+    })
+}
+
+#[cfg(not(feature = "remote"))]
+fn run_remote_models(opts: &RemoteModelsOpts) -> std::result::Result<RemoteModelList, AskError> {
+    crate::models::list_remote_models(None, opts)
+}
+
+/// First remote-only option present in `remote_opts`, for refusing it on a local harness.
+fn first_remote_ask_flag(remote_opts: &RemoteAskOpts) -> Option<&'static str> {
+    if remote_opts.endpoint.is_some() {
+        Some("--endpoint")
+    } else if remote_opts.base_url.is_some() {
+        Some("--base-url")
+    } else if remote_opts.protocol.is_some() {
+        Some("--protocol")
+    } else if remote_opts.key_env.is_some() {
+        Some("--key-env")
+    } else if remote_opts.system.is_some() {
+        Some("--system")
+    } else if remote_opts.max_tokens.is_some() {
+        Some("--max-tokens")
+    } else if remote_opts.output_field.is_some() {
+        Some("--output-field")
+    } else {
+        None
+    }
+}
+
+/// First remote-only option present in `remote_opts`, for refusing it on a local harness.
+fn first_remote_models_flag(remote_opts: &RemoteModelsOpts) -> Option<&'static str> {
+    if remote_opts.endpoint.is_some() {
+        Some("--endpoint")
+    } else if remote_opts.base_url.is_some() {
+        Some("--base-url")
+    } else if remote_opts.protocol.is_some() {
+        Some("--protocol")
+    } else if remote_opts.key_env.is_some() {
+        Some("--key-env")
+    } else {
+        None
+    }
+}
+
 // ------------------------------------------------------------------------------------------- ask
 
 pub fn run_ask(rest: &[String]) -> Result<()> {
@@ -153,6 +326,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     }
     let mut shared = Common::default();
     let mut opts = AskOpts::default();
+    let mut remote_opts = RemoteAskOpts::default();
     let mut positional: Vec<&str> = Vec::new();
     let mut prompt_file: Option<String> = None;
     let mut i = 0;
@@ -174,6 +348,25 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
                 let cwd = super::next(rest, &mut i)?;
                 opts.cwd = Some(std::path::absolute(&cwd).unwrap_or_else(|_| PathBuf::from(cwd)));
             }
+            "--endpoint" => remote_opts.endpoint = Some(super::next(rest, &mut i)?),
+            "--base-url" => remote_opts.base_url = Some(super::next(rest, &mut i)?),
+            "--protocol" => remote_opts.protocol = Some(super::next(rest, &mut i)?),
+            "--key-env" => remote_opts.key_env = Some(super::next(rest, &mut i)?),
+            "--system" => remote_opts.system = Some(super::next(rest, &mut i)?),
+            "--output-field" => remote_opts.output_field = Some(super::next(rest, &mut i)?),
+            "--max-tokens" => {
+                let raw = super::next(rest, &mut i)?;
+                let limit = raw.parse::<u32>().ok().filter(|n| *n > 0).ok_or_else(|| {
+                    anyhow::anyhow!("--max-tokens takes a whole number from 1 to {}", u32::MAX)
+                })?;
+                remote_opts.max_tokens = Some(limit);
+            }
+            other if is_secret_flag(other) => {
+                anyhow::bail!(
+                    "a key is never passed on the command line: put it in an environment variable \
+                     and name the variable with --key-env"
+                )
+            }
             "-h" | "--help" => {
                 out!("{ASK_USAGE}")?;
                 return Ok(());
@@ -182,36 +375,113 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             other if common(&mut shared, other, rest, &mut i)? => {}
             other if other.starts_with('-') && positional.len() == 1 => {
                 anyhow::bail!(
-                    "unknown option {other}: an option for the harness goes after --, and a prompt \
-                     that starts with '-' is read from stdin or --prompt-file\n\n{ASK_USAGE}"
+                    "unknown option {}: an option for the harness goes after --, and a prompt \
+                     that starts with '-' is read from stdin or --prompt-file\n\n{ASK_USAGE}",
+                    safe_flag(other)
                 )
             }
             other if other.starts_with("--") => {
-                anyhow::bail!("unknown option {other}\n\n{ASK_USAGE}")
+                anyhow::bail!("unknown option {}\n\n{ASK_USAGE}", safe_flag(other))
             }
             other => positional.push(other),
         }
         i += 1;
     }
-    let (harness, prompt) = match positional.as_slice() {
-        [harness] => (*harness, None),
-        [harness, prompt] => (*harness, Some(*prompt)),
+    let (target, prompt) = match positional.as_slice() {
+        [target] => (*target, None),
+        [target, prompt] => (*target, Some(*prompt)),
         [] => anyhow::bail!("name the harness to ask\n\n{ASK_USAGE}"),
         [_, _, extra, ..] => anyhow::bail!(
             "one prompt only: quote it as one argument (an unexpected {extra:?})\n\n{ASK_USAGE}"
         ),
     };
-    let harness: HarnessId = harness.parse()?;
+    if target == "remote" {
+        let prompt = read_prompt(prompt, prompt_file.as_deref())?;
+        let unsupported = if opts.session.is_some() {
+            Some("remote endpoints are stateless and have no sessions; --session is not supported")
+        } else if opts.provider.is_some() {
+            Some(
+                "use --endpoint <name> or --protocol <openai-chat|openai-responses|anthropic> \
+                 with `mukade ask remote` instead of --provider",
+            )
+        } else if opts.cwd.is_some() {
+            Some("remote endpoints run no local process; --cwd is not supported")
+        } else if shared.root.is_some() {
+            Some("remote endpoints have no local harness store; --root is not supported")
+        } else if !shared.exes.is_empty() {
+            Some("remote endpoints run no local executable; --<harness>-exe is not supported")
+        } else if !opts.extra_args.is_empty() {
+            Some("remote endpoints run no local program; arguments after -- are not supported")
+        } else {
+            None
+        };
+        remote_opts.model = opts.model;
+        remote_opts.effort = opts.effort;
+        if let Some(timeout) = shared.timeout {
+            remote_opts.timeout = timeout;
+        }
+        let result = match unsupported {
+            Some(reason) => Err(AskError::unsupported(reason)),
+            None => prompt.and_then(|prompt| run_remote_ask(&prompt, &remote_opts)),
+        };
+        let mut out = crate::output::Stdout;
+        return match result {
+            Ok(reply) => {
+                let printed = if shared.json {
+                    let mut value = serde_json::to_value(&reply)?;
+                    if let Value::Object(fields) = &mut value {
+                        let mut head = serde_json::Map::new();
+                        head.insert("schema".into(), json!("mukade.ask/1"));
+                        head.insert("ok".into(), json!(true));
+                        head.extend(std::mem::take(fields));
+                        *fields = head;
+                    }
+                    writeln!(out, "{value}")
+                } else {
+                    if reply.truncated {
+                        eprintln!(
+                            "mukade: remote: the model stopped at its output limit; raise --max-tokens if the answer is incomplete"
+                        );
+                    }
+                    writeln!(out, "{}", reply.text)
+                };
+                printed?;
+                Ok(())
+            }
+            Err(error) => {
+                if shared.json {
+                    let _ = writeln!(
+                        out,
+                        "{}",
+                        json!({
+                            "schema": "mukade.ask/1",
+                            "ok": false,
+                            "harness": "remote",
+                            "error": error_json(&error),
+                        })
+                    );
+                }
+                Err(error.into())
+            }
+        };
+    }
+    let harness: HarnessId = target.parse()?;
     if let Some(timeout) = shared.timeout {
         opts.timeout = timeout;
     }
     let prompt = read_prompt(prompt, prompt_file.as_deref())?;
-    let (roots, exe) = shared.roots(harness)?;
-    opts.exe = exe;
-    // A program that stops mukade at its own deadline stops the harness too, and the run cleans up.
-    crate::exe::stop_on_signals();
-    let result = prompt.and_then(|prompt| crate::ask::ask(harness, &prompt, &roots, &opts));
     let mut out = crate::output::Stdout;
+    let result = if let Some(flag) = first_remote_ask_flag(&remote_opts) {
+        Err(AskError::unsupported(format!(
+            "{flag} is only for `mukade ask remote`"
+        )))
+    } else {
+        let (roots, exe) = shared.roots(harness)?;
+        opts.exe = exe;
+        // A program that stops mukade at its own deadline stops the harness too, and the run cleans up.
+        crate::exe::stop_on_signals();
+        prompt.and_then(|prompt| crate::ask::ask(harness, &prompt, &roots, &opts))
+    };
     match result {
         Ok(reply) => {
             let printed = if shared.json {
@@ -305,29 +575,89 @@ fn error_json(error: &AskError) -> Value {
 pub fn run_models(rest: &[String]) -> Result<()> {
     let mut shared = Common::default();
     let mut offline = false;
+    let mut remote_opts = RemoteModelsOpts::default();
     let mut positional: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < rest.len() {
         let arg = rest[i].as_str();
         match arg {
             "--offline" => offline = true,
+            "--endpoint" => remote_opts.endpoint = Some(super::next(rest, &mut i)?),
+            "--base-url" => remote_opts.base_url = Some(super::next(rest, &mut i)?),
+            "--protocol" => remote_opts.protocol = Some(super::next(rest, &mut i)?),
+            "--key-env" => remote_opts.key_env = Some(super::next(rest, &mut i)?),
+            other if is_secret_flag(other) => {
+                anyhow::bail!(
+                    "a key is never passed on the command line: put it in an environment variable \
+                     and name the variable with --key-env"
+                )
+            }
             "-h" | "--help" => {
                 out!("{MODELS_USAGE}")?;
                 return Ok(());
             }
             other if common(&mut shared, other, rest, &mut i)? => {}
             other if other.starts_with('-') => {
-                anyhow::bail!("unknown option {other}\n\n{MODELS_USAGE}")
+                anyhow::bail!("unknown option {}\n\n{MODELS_USAGE}", safe_flag(other))
             }
             other => positional.push(other),
         }
         i += 1;
+    }
+    let mut out = crate::output::Stdout;
+    if matches!(positional.as_slice(), ["remote"]) {
+        remote_opts.offline = offline;
+        if let Some(timeout) = shared.timeout {
+            remote_opts.timeout = timeout;
+        }
+        let result = if shared.root.is_some() {
+            Err(AskError::unsupported(
+                "remote endpoints have no local harness store; --root is not supported",
+            ))
+        } else if !shared.exes.is_empty() {
+            Err(AskError::unsupported(
+                "remote endpoints run no local executable; --<harness>-exe is not supported",
+            ))
+        } else {
+            run_remote_models(&remote_opts)
+        };
+        if shared.json {
+            let entry = match &result {
+                Ok(list) => remote_list_json(list)?,
+                Err(error) => {
+                    json!({ "harness": "remote", "ok": false, "error": error_json(error) })
+                }
+            };
+            let printed = writeln!(
+                out,
+                "{}",
+                json!({ "schema": "mukade.models/1", "harnesses": [entry] })
+            );
+            if result.is_ok() {
+                printed?;
+            }
+        }
+        let list = result?;
+        if !shared.json {
+            for model in list.models.iter().filter(|model| !model.hidden) {
+                writeln!(out, "{}", model.spec)?;
+            }
+            if let Some(note) = &list.note {
+                eprintln!("mukade: {}: {note}", list.harness);
+            }
+        }
+        return Ok(());
     }
     let only: Option<HarnessId> = match positional.as_slice() {
         [] => None,
         [harness] => Some(harness.parse()?),
         [_, extra, ..] => anyhow::bail!("one harness at most (an unexpected {extra:?})"),
     };
+    if only.is_none() && first_remote_models_flag(&remote_opts).is_some() {
+        anyhow::bail!(
+            "--endpoint, --base-url, --protocol and --key-env go with `mukade models remote`"
+        );
+    }
     if only.is_none() && (shared.root.is_some() || !shared.exes.is_empty()) {
         anyhow::bail!("--root and --<harness>-exe go with one harness: name it");
     }
@@ -336,10 +666,15 @@ pub fn run_models(rest: &[String]) -> Result<()> {
         timeout: shared.timeout.unwrap_or(crate::models::DEFAULT_TIMEOUT),
         exe,
     };
-    let mut out = crate::output::Stdout;
     if let Some(harness) = only {
-        let (roots, exe) = shared.roots(harness)?;
-        let result = crate::models::list_models(harness, &roots, &opts_for(exe));
+        let result = if let Some(flag) = first_remote_models_flag(&remote_opts) {
+            Err(AskError::unsupported(format!(
+                "{flag} is only for `mukade models remote`"
+            )))
+        } else {
+            let (roots, exe) = shared.roots(harness)?;
+            crate::models::list_models(harness, &roots, &opts_for(exe))
+        };
         if shared.json {
             let entry = match &result {
                 Ok(list) => list_json(list)?,
@@ -420,6 +755,14 @@ pub fn run_models(rest: &[String]) -> Result<()> {
 }
 
 fn list_json(list: &ModelList) -> Result<Value> {
+    let mut value = serde_json::to_value(list)?;
+    if let Value::Object(fields) = &mut value {
+        fields.insert("ok".into(), json!(true));
+    }
+    Ok(value)
+}
+
+fn remote_list_json(list: &RemoteModelList) -> Result<Value> {
     let mut value = serde_json::to_value(list)?;
     if let Value::Object(fields) = &mut value {
         fields.insert("ok".into(), json!(true));

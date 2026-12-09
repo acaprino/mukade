@@ -1,8 +1,9 @@
-# Asking a harness
+# Asking a harness (or a remote API endpoint)
 
-Use this page to send a harness one prompt from a script, headless, and read its answer
-(`mukade ask`), and to list the models a harness can be asked to use (`mukade models`). Read it
-before you script a harness, choose a `--model`, or read the JSON an `ask` prints.
+Use this page to send one prompt headless and read its answer (`mukade ask`), and to list the
+models available (`mukade models`) — for both the local coding-agent harnesses and remote
+OpenAI-compatible or Anthropic API endpoints (`remote`). Read it before you script a harness or
+endpoint, choose a `--model`, or read the JSON an `ask` prints.
 
 ## Examples
 
@@ -31,6 +32,14 @@ mukade ask opencode --session ses_1a2b --ephemeral "And the tests?"
 
 # A setting mukade has no option for goes after --: here Codex's sandbox is read-only
 mukade ask codex "Which test is the slowest?" -- -c 'sandbox_mode="read-only"'
+
+# Ask an ad-hoc OpenAI-compatible server directly (protocol defaults to openai-chat)
+mukade ask remote --base-url http://localhost:11434/v1 --model qwen3-32b "Summarize this diff"
+
+# Or save an endpoint profile once and reuse it for ask, models, and chat remote
+mukade endpoints add openai --protocol openai-chat --base-url https://api.openai.com/v1 --model gpt-5-mini --key-env OPENAI_API_KEY --context-window 400000 --max-output 16000
+mukade models remote --endpoint openai
+mukade ask remote --endpoint openai --json "Review the last commit"
 ```
 
 On macOS or Linux the piped prompt reads:
@@ -290,11 +299,41 @@ of every mukade command ([exit codes](troubleshooting.md#exit-codes)).
   [the record](../verification/ask-and-models-live.md); the design:
   [ask and models](../superpowers/specs/2026-12-08-ask-and-models-design.md).
 
+### Remote API endpoints (`mukade ask remote` and `mukade models remote`)
+
+`remote` sends one stateless prompt directly to an OpenAI-compatible (`openai-chat`,
+`openai-responses`) or Anthropic (`anthropic`) endpoint using the same endpoint profile rules and
+provider client as [Remote room members](chat-remote.md).
+
+- **Saved profile**: `--endpoint <name>` loads `<data folder>/endpoints.json` (managed with
+  `mukade endpoints add|list|remove`, the top-level alias of `mukade chat endpoints`). `--model`,
+  `--max-tokens` and `--output-field` override the profile's values for that call.
+- **Ad-hoc**: `--base-url <url>` (plus `--model <id>` for `ask`) calls an endpoint without saving
+  a profile or requiring a chat data folder. `--protocol` defaults to `openai-chat`; pass
+  `--key-env <VARIABLE>` when the endpoint requires an API key (omit for keyless local servers).
+- **Security**: raw key flags (`--key`, `--api-key`, `--token`, `--api-token`) are refused (exit
+  1) without repeating the value; credentials in `--base-url` or key-shaped `--key-env` values are
+  refused (exit 2); plain `http` with a key is accepted only for loopback (`localhost`,
+  `127.0.0.1`, `::1`); redirects are never followed; provider error bodies are never printed; an
+  answer echoing the configured key is withheld (exit 4, `kind: answer`). The explicit prompt you
+  pass to `mukade ask remote` is sent verbatim without secret masking.
+- **Options**: `--ephemeral` and `--no-tools` are accepted (both are always true for remote
+  calls). `--effort` accepts `zero`, `none`, `low`, `medium`, `high`, `xhigh`, `max`, or
+  `minimal`. `--system <text>` sets an optional system instruction. Local-only options
+  (`--session`, `--provider`, `--cwd`, `--root`, `--<harness>-exe`, `-- <args>…`, and `--offline`
+  on `models`) are refused with exit 2 (`kind: unsupported`).
+- **JSON contracts**: `mukade ask remote --json` emits `mukade.ask/1` with `"harness": "remote"`,
+  `"ephemeral": true`, `"session_id": null`, `"protocol"`, `"truncated"`, and optional
+  `"endpoint"`. `mukade models remote --json` queries `GET <base_url>models` and emits
+  `mukade.models/1` with `"harness": "remote"` and `"source": "endpoint"`.
+
 ### From a program
 
-The same two calls are in the Rust library, with no `chat` feature needed: `mukade::ask::ask` and
-`mukade::models::list_models`; `ask_command` and `parse_answer` build a harness's command and read
-its output without running anything. See the [README](../../README.md#asking-a-harness) and
+The same calls are in the Rust library: `mukade::ask::ask` and `mukade::models::list_models` need
+no `chat` feature; `mukade::ask::ask_remote` (`ask_remote_async`) and
+`mukade::models::list_remote_models` (`list_remote_models_async`) use the default `remote` feature.
+`ask_command` and `parse_answer` build a harness's command and read its output without running
+anything. See the [README](../../README.md#asking-a-harness) and
 [Automation and hosts](automation.md#using-mukade-as-a-library).
 
 ## See also

@@ -262,47 +262,103 @@ fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
     Ok(url.to_string())
 }
 
+/// Check the environment variable name holding a key (never the key itself).
+pub fn check_key_env(protocol: Protocol, key_env: Option<&str>) -> Result<(), ChatError> {
+    // The value is never repeated: it may be the key itself, typed or expanded by the shell.
+    if let Some(env) = key_env {
+        if looks_like_a_key(env) {
+            return Err(invalid(
+                "the --key-env value looks like a key: --key-env takes the name of the environment variable that holds the key, such as OPENAI_API_KEY",
+            ));
+        }
+        if !valid_key_env(env) {
+            return Err(invalid(
+                "the --key-env value is not the name of an environment variable (letters, digits and _, not starting with a digit)",
+            ));
+        }
+    }
+    if protocol == Protocol::Anthropic && key_env.is_none() {
+        return Err(invalid("an anthropic endpoint needs --key-env"));
+    }
+    Ok(())
+}
+
+/// Check and normalize a base URL for `protocol` (trailing `/` before `?query`, credential and
+/// transport rules, no `?query` for Anthropic).
+pub fn check_base_url(protocol: Protocol, text: &str, keyed: bool) -> Result<String, ChatError> {
+    let url = base_url(text, keyed)?;
+    // The library appends `messages` to an Anthropic base as text: a query would end up
+    // before the path.
+    if protocol == Protocol::Anthropic && url.contains('?') {
+        return Err(invalid("an anthropic base URL may not have a ?query"));
+    }
+    Ok(url)
+}
+
+/// Check and trim a provider model id, refusing names `genai` would silently rewrite.
+pub fn check_model(model: &str) -> Result<String, ChatError> {
+    let model = model.trim();
+    if model.is_empty()
+        || model.len() > MAX_MODEL
+        || model.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(invalid(
+            "the model is the provider's id for it: no spaces, at most 256 characters",
+        ));
+    }
+    if rewritten_model(model) {
+        return Err(invalid(format!(
+            "model {model} cannot be used as it is named: the provider library would send a name ending in -{} as a reasoning setting, and a name with :: as a namespace",
+            REWRITTEN_SUFFIXES.join(", -")
+        )));
+    }
+    Ok(model.to_string())
+}
+
+/// Check `--output-field` against `protocol`.
+pub fn check_output_field(protocol: Protocol, field: Option<OutputField>) -> Result<(), ChatError> {
+    if field.is_some() && protocol != Protocol::OpenaiChat {
+        return Err(invalid(
+            "--output-field is for openai-chat: the other protocols name their limit one way",
+        ));
+    }
+    Ok(())
+}
+
+/// Read the API key from the environment variable `key_env` (`Ok(None)` when keyless).
+pub fn read_key(
+    key_env: Option<&str>,
+    get: impl Fn(&str) -> Option<String>,
+) -> Result<Option<String>, ChatError> {
+    let Some(env) = key_env else {
+        return Ok(None);
+    };
+    match get(env)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        Some(value) if value.chars().any(char::is_control) => Err(ChatError::new(
+            "key_unusable",
+            format!(
+                "environment variable {env} holds a control character inside the key; set it to the key alone"
+            ),
+        )),
+        Some(value) => Ok(Some(value)),
+        None => Err(ChatError::new(
+            "key_missing",
+            format!(
+                "environment variable {env} is not set; set it in the terminal that calls this endpoint"
+            ),
+        )),
+    }
+}
+
 impl Endpoint {
     /// The profile checked, with its base URL ending in `/`.
     pub fn checked(mut self) -> Result<Self, ChatError> {
-        // The value is never repeated: it may be the key itself, typed or expanded by the shell.
-        if let Some(env) = &self.key_env {
-            if looks_like_a_key(env) {
-                return Err(invalid(
-                    "the --key-env value looks like a key: --key-env takes the name of the environment variable that holds the key, such as OPENAI_API_KEY",
-                ));
-            }
-            if !valid_key_env(env) {
-                return Err(invalid(
-                    "the --key-env value is not the name of an environment variable (letters, digits and _, not starting with a digit)",
-                ));
-            }
-        }
-        if self.protocol == Protocol::Anthropic && self.key_env.is_none() {
-            return Err(invalid("an anthropic endpoint needs --key-env"));
-        }
-        self.base_url = base_url(&self.base_url, self.key_env.is_some())?;
-        // The library appends `messages` to an Anthropic base as text: a query would end up
-        // before the path.
-        if self.protocol == Protocol::Anthropic && self.base_url.contains('?') {
-            return Err(invalid("an anthropic base URL may not have a ?query"));
-        }
-        let model = self.model.trim();
-        if model.is_empty()
-            || model.len() > MAX_MODEL
-            || model.chars().any(|c| c.is_whitespace() || c.is_control())
-        {
-            return Err(invalid(
-                "the model is the provider's id for it: no spaces, at most 256 characters",
-            ));
-        }
-        if rewritten_model(model) {
-            return Err(invalid(format!(
-                "model {model} cannot be used as it is named: the provider library would send a name ending in -{} as a reasoning setting, and a name with :: as a namespace",
-                REWRITTEN_SUFFIXES.join(", -")
-            )));
-        }
-        self.model = model.to_string();
+        check_key_env(self.protocol, self.key_env.as_deref())?;
+        self.base_url = check_base_url(self.protocol, &self.base_url, self.key_env.is_some())?;
+        self.model = check_model(&self.model)?;
         if !(MIN_CONTEXT_WINDOW..=MAX_CONTEXT_WINDOW).contains(&self.context_window) {
             return Err(invalid(format!(
                 "the context window is the model's, in tokens: from {MIN_CONTEXT_WINDOW} to {MAX_CONTEXT_WINDOW}"
@@ -314,38 +370,14 @@ impl Endpoint {
                 self.context_window / 2
             )));
         }
-        if self.output_field.is_some() && self.protocol != Protocol::OpenaiChat {
-            return Err(invalid(
-                "--output-field is for openai-chat: the other protocols name their limit one way",
-            ));
-        }
+        check_output_field(self.protocol, self.output_field)?;
         Ok(self)
     }
 
     /// The key, read now from the variable the profile names, without the spaces and line breaks
     /// around it. `Ok(None)`: the endpoint takes none.
     pub fn key(&self, get: impl Fn(&str) -> Option<String>) -> Result<Option<String>, ChatError> {
-        let Some(env) = &self.key_env else {
-            return Ok(None);
-        };
-        match get(env)
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-        {
-            Some(value) if value.chars().any(char::is_control) => Err(ChatError::new(
-                "key_unusable",
-                format!(
-                    "environment variable {env} holds a control character inside the key; set it to the key alone"
-                ),
-            )),
-            Some(value) => Ok(Some(value)),
-            None => Err(ChatError::new(
-                "key_missing",
-                format!(
-                    "environment variable {env} is not set; the endpoint's key is read from it in the terminal that runs the member"
-                ),
-            )),
-        }
+        read_key(self.key_env.as_deref(), get)
     }
 }
 

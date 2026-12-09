@@ -33,7 +33,10 @@ use std::path::{Path, PathBuf};
 pub const USAGE: &str = "\
 mukade harnesses [[<harness>] --json]
 mukade models [<harness>] [--json] [--offline]          (mukade models --help)
+mukade models remote --endpoint <name> | --base-url <url>
 mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
+mukade ask   remote [<prompt> | -] --endpoint <name> | --base-url <url> --model <id>
+mukade endpoints [list | add | remove] [options]        (mukade endpoints --help)
 mukade list  <harness> [options]
 mukade intents
 mukade dump  <harness> <session-id> [options]
@@ -245,10 +248,21 @@ mod ask;
 
 pub fn run(args: &[String]) -> Result<()> {
     let (command, rest) = args.split_first().context(USAGE)?;
-    // Before anything is installed or read: `chat status` creates no file.
+    // Before anything is installed or read: `chat status` and `endpoints` create no intent files.
     #[cfg(feature = "chat")]
     if command == "chat" {
         return chat::run(rest);
+    }
+    #[cfg(feature = "chat")]
+    if command == "endpoints" {
+        return chat::run_endpoints_cli(rest);
+    }
+    #[cfg(not(feature = "chat"))]
+    if command == "endpoints" {
+        return Err(crate::ask::AskError::unsupported(
+            "this mukade was built without remote endpoints (the cargo feature remote)",
+        )
+        .into());
     }
     if command == "--identity" {
         anyhow::ensure!(rest.is_empty(), "--identity takes no arguments");

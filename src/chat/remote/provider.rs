@@ -8,10 +8,11 @@
 use super::context::{Context, TurnRole};
 use super::profile::{self, Endpoint, OutputField, Protocol};
 use genai::adapter::AdapterKind;
-use genai::chat::{ChatMessage, ChatOptions, ChatRequest};
+use genai::chat::{ChatMessage, ChatOptions, ChatRequest, ReasoningEffort};
 use genai::resolver::{AuthData, Endpoint as BaseUrl};
 use genai::{Client, ModelIden, ServiceTarget};
 use serde::Serialize;
+use serde_json::Value;
 use std::fmt;
 use std::time::Duration;
 
@@ -19,10 +20,21 @@ use std::time::Duration;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The bearer a keyless OpenAI-compatible server is sent: the library refuses to call without one.
 const NO_KEY: &str = "no-key";
+/// The Anthropic API version header for `GET /models`.
+const ANTHROPIC_VERSION: &str = "2023-06-01";
 /// The longest `Retry-After` the member honours.
 pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
 /// The longest model name a provider's answer may report.
 const MAX_PROVIDER_MODEL: usize = 128;
+/// Reasoning effort keywords accepted by the provider library (`genai 0.7.7`).
+pub const EFFORTS: [&str; 8] = [
+    "zero", "none", "low", "medium", "high", "xhigh", "max", "minimal",
+];
+
+/// Whether `effort` is a reasoning effort keyword the provider library accepts.
+pub fn valid_effort(effort: &str) -> bool {
+    ReasoningEffort::from_keyword(effort).is_some()
+}
 
 /// Why a call gave no answer. Its text never holds what the provider sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +170,9 @@ pub struct Usage {
     /// Input tokens read from the provider's cache.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cached_tokens: Option<u64>,
+    /// Input tokens written into the provider's cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_creation_tokens: Option<u64>,
     /// Output tokens spent on reasoning the answer does not show.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_tokens: Option<u64>,
@@ -171,9 +186,22 @@ pub struct Reply {
     pub withheld: bool,
     /// The provider stopped at the output limit.
     pub truncated: bool,
-    /// The model the provider says answered, when it says one.
+    /// The model the provider says answered, when it differs from the requested one.
     pub provider_model: Option<String>,
+    /// The model the provider says answered, whenever it reports one.
+    pub reported_model: Option<String>,
     pub usage: Usage,
+}
+
+/// One model advertised by a remote endpoint (`GET <base_url>models`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteModel {
+    pub id: String,
+    pub provider: Option<String>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub context_window: Option<u64>,
+    pub max_output_tokens: Option<u64>,
 }
 
 /// A model reached through one endpoint profile. It holds the key in memory only; `Debug` is not
@@ -199,6 +227,24 @@ fn count(value: Option<i32>) -> Option<u64> {
     value.and_then(|n| u64::try_from(n).ok())
 }
 
+fn build_http_client(base_url: &str, timeout: Duration) -> Result<reqwest::Client, ProviderError> {
+    // A redirect is not followed, so a key is never sent to a host the profile does not name.
+    // The proxy variables are honoured for another computer; a server on this one is reached
+    // directly: a proxy cannot reach it, and a key would cross the proxy in clear over `http`.
+    let mut http = reqwest::Client::builder()
+        .user_agent(concat!("mukade/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(CONNECT_TIMEOUT.min(timeout))
+        .redirect(reqwest::redirect::Policy::none());
+    if timeout != Duration::MAX {
+        http = http.timeout(timeout);
+    }
+    if profile::is_local(base_url) {
+        http = http.no_proxy();
+    }
+    http.build()
+        .map_err(|_| ProviderError::Other("no HTTP client could be made"))
+}
+
 impl Model {
     /// The model of a checked profile, with its key (`None`: the endpoint takes none) and the
     /// longest a call may take.
@@ -207,20 +253,27 @@ impl Model {
         key: Option<String>,
         timeout: Duration,
     ) -> Result<Self, ProviderError> {
-        // A redirect is not followed, so a key is never sent to a host the profile does not name.
-        // The proxy variables are honoured for another computer; a server on this one is reached
-        // directly: a proxy cannot reach it, and a key would cross the proxy in clear over `http`.
-        let mut http = reqwest::Client::builder()
-            .user_agent(concat!("mukade/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(timeout)
-            .redirect(reqwest::redirect::Policy::none());
-        if profile::is_local(&endpoint.base_url) {
-            http = http.no_proxy();
-        }
-        let http = http
-            .build()
-            .map_err(|_| ProviderError::Other("no HTTP client could be made"))?;
+        Self::for_target(
+            endpoint.protocol,
+            &endpoint.base_url,
+            &endpoint.model,
+            key,
+            endpoint.output_field,
+            timeout,
+        )
+    }
+
+    /// One model reached at a checked `base_url` with `protocol`, `model`, optional `key`,
+    /// optional `output_field` (`openai-chat` only) and `timeout` (`Duration::MAX`: no deadline).
+    pub fn for_target(
+        protocol: Protocol,
+        base_url: &str,
+        model: &str,
+        key: Option<String>,
+        output_field: Option<OutputField>,
+        timeout: Duration,
+    ) -> Result<Self, ProviderError> {
+        let http = build_http_client(base_url, timeout)?;
         let client = Client::builder()
             .with_reqwest(http)
             .build()
@@ -228,18 +281,16 @@ impl Model {
         // The target is given whole on every call: nothing is inferred from the model's name and
         // no default key variable is read.
         let target = ServiceTarget {
-            endpoint: BaseUrl::from_owned(endpoint.base_url.clone()),
+            endpoint: BaseUrl::from_owned(base_url.to_string()),
             auth: AuthData::from_single(key.clone().unwrap_or_else(|| NO_KEY.to_string())),
-            model: ModelIden::new(adapter(endpoint.protocol), endpoint.model.as_str()),
+            model: ModelIden::new(adapter(protocol), model),
         };
         Ok(Self {
             client,
             target,
-            model: endpoint.model.clone(),
+            model: model.to_string(),
             key,
-            output_field: endpoint
-                .output_field
-                .filter(|_| endpoint.protocol == Protocol::OpenaiChat),
+            output_field: output_field.filter(|_| protocol == Protocol::OpenaiChat),
         })
     }
 
@@ -257,6 +308,16 @@ impl Model {
     /// One answer to `context`, with at most `max_tokens` of output. The context is already
     /// masked ([`super::context`]).
     pub async fn ask(&self, context: &Context, max_tokens: u32) -> Result<Reply, ProviderError> {
+        self.ask_with(context, Some(max_tokens), None).await
+    }
+
+    /// One answer to `context`, with optional output token limit and reasoning effort keyword.
+    pub async fn ask_with(
+        &self,
+        context: &Context,
+        max_tokens: Option<u32>,
+        effort: Option<&str>,
+    ) -> Result<Reply, ProviderError> {
         let messages: Vec<ChatMessage> = context
             .turns
             .iter()
@@ -265,13 +326,25 @@ impl Model {
                 TurnRole::Assistant => ChatMessage::assistant(turn.text.as_str()),
             })
             .collect();
-        let request = ChatRequest::new(messages).with_system(context.system.as_str());
+        let mut request = ChatRequest::new(messages);
+        if !context.system.is_empty() {
+            request = request.with_system(context.system.as_str());
+        }
         // The output limit under the name the profile gives it, or the one the library chooses.
-        let options = match self.output_field {
-            Some(field) => ChatOptions::default()
-                .with_extra_body(serde_json::json!({ field.as_str(): max_tokens })),
-            None => ChatOptions::default().with_max_tokens(max_tokens),
-        };
+        let mut options = ChatOptions::default();
+        if let Some(limit) = max_tokens {
+            options = match self.output_field {
+                Some(field) => {
+                    options.with_extra_body(serde_json::json!({ field.as_str(): limit }))
+                }
+                None => options.with_max_tokens(limit),
+            };
+        }
+        if let Some(effort) = effort {
+            let parsed = ReasoningEffort::from_keyword(effort)
+                .ok_or(ProviderError::Other("unsupported reasoning effort"))?;
+            options = options.with_reasoning_effort(parsed);
+        }
         let response = self
             .client
             .exec_chat(self.target.clone(), request, Some(&options))
@@ -283,7 +356,7 @@ impl Model {
             .is_some_and(|reason| reason.is_max_tokens());
         // A name, as the provider reports it: only the characters of a model id, and short.
         let raw_model = response.provider_model_iden.model_name.to_string();
-        let provider_model = (!self.contains_key(&raw_model))
+        let reported_model = (!self.contains_key(&raw_model))
             .then(|| {
                 raw_model
                     .chars()
@@ -291,7 +364,8 @@ impl Model {
                     .take(MAX_PROVIDER_MODEL)
                     .collect::<String>()
             })
-            .filter(|name| !name.is_empty() && *name != self.model && !self.contains_key(name));
+            .filter(|name| !name.is_empty() && !self.contains_key(name));
+        let provider_model = reported_model.clone().filter(|name| *name != self.model);
         let usage = Usage {
             prompt_tokens: count(response.usage.prompt_tokens),
             completion_tokens: count(response.usage.completion_tokens),
@@ -301,6 +375,13 @@ impl Model {
                     .prompt_tokens_details
                     .as_ref()
                     .and_then(|details| details.cached_tokens),
+            ),
+            cache_creation_tokens: count(
+                response
+                    .usage
+                    .prompt_tokens_details
+                    .as_ref()
+                    .and_then(|details| details.cache_creation_tokens),
             ),
             reasoning_tokens: count(
                 response
@@ -329,9 +410,103 @@ impl Model {
             withheld,
             truncated,
             provider_model,
+            reported_model,
             usage,
         })
     }
+}
+
+/// Build `<base_url>models` while keeping any query parameters of `base_url`.
+pub(crate) fn models_url(base_url: &str) -> Result<reqwest::Url, ProviderError> {
+    let mut url = reqwest::Url::parse(base_url)
+        .map_err(|_| ProviderError::Other("the endpoint's address could not be used"))?;
+    let path = format!("{}models", url.path());
+    url.set_path(&path);
+    Ok(url)
+}
+
+/// Query `GET <base_url>models` on an OpenAI-compatible or Anthropic endpoint.
+/// No redirect is followed, loopback skips proxies, error response bodies are never read,
+/// and any text containing the configured key is dropped.
+pub async fn list_models(
+    protocol: Protocol,
+    base_url: &str,
+    key: Option<&str>,
+    timeout: Duration,
+) -> Result<Vec<RemoteModel>, ProviderError> {
+    let http = build_http_client(base_url, timeout)?;
+    let url = models_url(base_url)?;
+    let mut request = http.get(url);
+    match protocol {
+        Protocol::Anthropic => {
+            if let Some(key) = key {
+                request = request.header("x-api-key", key);
+            }
+            request = request.header("anthropic-version", ANTHROPIC_VERSION);
+        }
+        Protocol::OpenaiChat | Protocol::OpenaiResponses => {
+            if let Some(key) = key {
+                request = request.bearer_auth(key);
+            }
+        }
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|error| map_reqwest_error(&error))?;
+    let status = response.status();
+    if !status.is_success() {
+        let retry_after = retry_after_header(response.headers());
+        return Err(ProviderError::Http {
+            status: status.as_u16(),
+            retry_after,
+        });
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| map_reqwest_error(&error))?;
+    let body: Value =
+        serde_json::from_slice(&bytes).map_err(|_| ProviderError::BadResponse("invalid JSON"))?;
+    let items = body
+        .get("data")
+        .and_then(Value::as_array)
+        .ok_or(ProviderError::BadResponse("unexpected shape"))?;
+    let contains_key = |text: &str| key.is_some_and(|k| !k.is_empty() && text.contains(k));
+    let clean_str = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty() && !contains_key(text))
+            .map(str::to_string)
+    };
+    let mut models = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(id) = clean_str(item.get("id")) else {
+            continue;
+        };
+        let provider = clean_str(item.get("owned_by"));
+        let name = clean_str(item.get("display_name").or_else(|| item.get("name")));
+        let description = clean_str(item.get("description"));
+        let context_window = item
+            .get("context_length")
+            .or_else(|| item.get("context_window"))
+            .or_else(|| item.get("max_model_len"))
+            .and_then(Value::as_u64);
+        let max_output_tokens = item
+            .get("max_output_tokens")
+            .or_else(|| item.pointer("/top_provider/max_completion_tokens"))
+            .and_then(Value::as_u64);
+        models.push(RemoteModel {
+            id,
+            provider,
+            name,
+            description,
+            context_window,
+            max_output_tokens,
+        });
+    }
+    Ok(models)
 }
 
 /// The answer without the reasoning a model may write before it, the same for every protocol: a
@@ -348,9 +523,8 @@ fn without_thinking(text: &str) -> String {
 }
 
 /// `Retry-After` in whole seconds; the HTTP-date form is not read.
-fn retry_after(error: &genai::Error) -> Option<Duration> {
-    error
-        .headers()?
+fn retry_after_header(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    headers
         .get(reqwest::header::RETRY_AFTER)?
         .to_str()
         .ok()?
@@ -358,6 +532,22 @@ fn retry_after(error: &genai::Error) -> Option<Duration> {
         .parse::<u64>()
         .ok()
         .map(Duration::from_secs)
+}
+
+fn retry_after(error: &genai::Error) -> Option<Duration> {
+    retry_after_header(error.headers()?)
+}
+
+fn map_reqwest_error(error: &reqwest::Error) -> ProviderError {
+    if error.is_timeout() {
+        ProviderError::Timeout
+    } else if error.is_builder() {
+        ProviderError::Other("the request could not be built; check the key")
+    } else if error.is_connect() {
+        ProviderError::Transport("connection failed")
+    } else {
+        ProviderError::Transport("request failed")
+    }
 }
 
 /// The library's error as a reason of mukade's own. Nothing of the error's text is kept.
@@ -373,13 +563,7 @@ fn map_error(error: genai::Error) -> ProviderError {
     match &error {
         G::WebModelCall { webc_error, .. } | G::WebAdapterCall { webc_error, .. } => {
             match webc_error {
-                W::Reqwest(e) if e.is_timeout() => ProviderError::Timeout,
-                // A request that cannot be built (a key a header cannot carry) fails every time.
-                W::Reqwest(e) if e.is_builder() => {
-                    ProviderError::Other("the request could not be built; check the key")
-                }
-                W::Reqwest(e) if e.is_connect() => ProviderError::Transport("connection failed"),
-                W::Reqwest(_) => ProviderError::Transport("request failed"),
+                W::Reqwest(e) => map_reqwest_error(e),
                 W::ResponseFailedNotJson { .. } => ProviderError::BadResponse("not JSON"),
                 W::ResponseFailedInvalidJson { .. } => ProviderError::BadResponse("invalid JSON"),
                 _ => ProviderError::BadResponse("unexpected shape"),
@@ -473,5 +657,32 @@ mod tests {
             serde_json::to_value(usage).unwrap(),
             serde_json::json!({"prompt_tokens": 120, "completion_tokens": 30})
         );
+    }
+
+    #[test]
+    fn models_url_joins_path_and_keeps_query() {
+        assert_eq!(
+            models_url("https://api.openai.com/v1/").unwrap().as_str(),
+            "https://api.openai.com/v1/models"
+        );
+        assert_eq!(
+            models_url("https://api.deepseek.com/").unwrap().as_str(),
+            "https://api.deepseek.com/models"
+        );
+        assert_eq!(
+            models_url("https://x.example.com/openai/v1/?api-version=2024-10-21")
+                .unwrap()
+                .as_str(),
+            "https://x.example.com/openai/v1/models?api-version=2024-10-21"
+        );
+    }
+
+    #[test]
+    fn effort_keywords_match_the_provider_library() {
+        for effort in EFFORTS {
+            assert!(valid_effort(effort), "{effort}");
+        }
+        assert!(!valid_effort("turbo"));
+        assert!(!valid_effort(""));
     }
 }

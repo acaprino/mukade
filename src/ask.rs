@@ -676,6 +676,377 @@ pub(crate) fn deadline(timeout: Duration) -> String {
     }
 }
 
+// --------------------------------------------------------------------------------------- remote
+
+/// What the caller asks a remote API endpoint for (`mukade ask remote`).
+///
+/// Target an endpoint either by a saved profile name (`endpoint`, from `<data dir>/endpoints.json`),
+/// or directly with `base_url` and `model` (ad-hoc, protocol defaulting to `openai-chat`).
+/// When `endpoint` is set, `model`, `max_tokens` and `output_field` override the profile's values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteAskOpts {
+    /// Saved endpoint profile name from `<data dir>/endpoints.json`.
+    pub endpoint: Option<String>,
+    /// Direct endpoint base URL (ad-hoc mode; mutually exclusive with `endpoint`).
+    pub base_url: Option<String>,
+    /// Wire protocol (`openai-chat`, `openai-responses`, `anthropic`); defaults to `openai-chat`
+    /// in ad-hoc mode, refused alongside `endpoint`.
+    pub protocol: Option<String>,
+    /// Model id (required in ad-hoc mode; overrides the profile's model when set with `endpoint`).
+    pub model: Option<String>,
+    /// Environment variable holding the API key (ad-hoc mode; refused alongside `endpoint`).
+    pub key_env: Option<String>,
+    /// Reasoning effort keyword (`zero`, `none`, `low`, `medium`, `high`, `xhigh`, `max`, `minimal`).
+    pub effort: Option<String>,
+    /// Optional system instruction sent ahead of the prompt.
+    pub system: Option<String>,
+    /// Output token limit (`None`: the profile's `max_output`, or the provider's default in ad-hoc
+    /// mode).
+    pub max_tokens: Option<u32>,
+    /// Output limit field name for `openai-chat` (`max_tokens` or `max_completion_tokens`).
+    pub output_field: Option<String>,
+    /// The deadline of the request. [`Duration::MAX`] sets none.
+    pub timeout: Duration,
+}
+
+impl Default for RemoteAskOpts {
+    fn default() -> Self {
+        Self {
+            endpoint: None,
+            base_url: None,
+            protocol: None,
+            model: None,
+            key_env: None,
+            effort: None,
+            system: None,
+            max_tokens: None,
+            output_field: None,
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+}
+
+/// What a remote API endpoint answered, in the `mukade.ask/1` shape.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RemoteAskReply {
+    /// Always `"remote"`.
+    pub harness: &'static str,
+    pub harness_version: Option<String>,
+    /// The text of the final answer.
+    pub text: String,
+    /// Always `None`: remote calls are stateless.
+    pub session_id: Option<String>,
+    /// Always `true`: nothing is kept in a local store.
+    pub ephemeral: bool,
+    /// The model id sent to the endpoint.
+    pub model: Option<String>,
+    /// The profile name when `--endpoint` was used, else the wire protocol.
+    pub provider: Option<String>,
+    /// The model the endpoint reports answering with, when it reports one.
+    pub reported_model: Option<String>,
+    pub reported_provider: Option<String>,
+    /// The tokens the endpoint reported, when it reported any.
+    pub usage: Option<Usage>,
+    /// How long the request took.
+    pub duration_ms: u64,
+    /// Always `None`: remote calls leave no local session behind.
+    pub leftover: Option<String>,
+    /// The saved profile name when `--endpoint` was used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    /// The wire protocol used (`openai-chat`, `openai-responses`, `anthropic`).
+    pub protocol: String,
+    /// Whether the model stopped at its output token limit.
+    pub truncated: bool,
+}
+
+#[cfg(feature = "remote")]
+pub(crate) fn map_provider_error(error: crate::chat::remote::ProviderError) -> AskError {
+    use crate::chat::remote::ProviderError;
+    let kind = match &error {
+        ProviderError::Timeout => ErrorKind::Timeout,
+        ProviderError::BadResponse(_) | ProviderError::Empty { .. } => ErrorKind::Answer,
+        ProviderError::Http { .. } | ProviderError::Transport(_) | ProviderError::Other(_) => {
+            ErrorKind::Failed
+        }
+    };
+    AskError::new(kind, error.to_string())
+}
+
+#[cfg(feature = "remote")]
+pub(crate) fn map_chat_error(error: crate::bus::ChatError) -> AskError {
+    let kind = match error.code.as_str() {
+        "unsupported" => ErrorKind::Unsupported,
+        "invalid_endpoint"
+        | "unknown_endpoint"
+        | "endpoints_unreadable"
+        | "data_folder_refused"
+        | "key_missing"
+        | "key_unusable"
+        | "invalid_arguments" => ErrorKind::Invalid,
+        _ => ErrorKind::Failed,
+    };
+    AskError::new(kind, error.message)
+}
+
+#[cfg(feature = "remote")]
+pub(crate) struct ResolvedRemote {
+    pub endpoint_name: Option<String>,
+    pub protocol: crate::chat::remote::Protocol,
+    pub base_url: String,
+    pub model: Option<String>,
+    pub key_env: Option<String>,
+    pub max_output: Option<u32>,
+    pub output_field: Option<crate::chat::remote::OutputField>,
+}
+
+/// Resolve a remote target from either a saved profile (`endpoint`) or direct flags (`base_url`,
+/// `protocol`, `key_env`). When `data_dir` is `None`, saved profiles load from
+/// `crate::chat::lifecycle::Paths::from_env()`.
+#[cfg(feature = "remote")]
+pub(crate) fn resolve_remote_target(
+    data_dir: Option<&Path>,
+    endpoint: Option<&str>,
+    base_url: Option<&str>,
+    protocol: Option<&str>,
+    key_env: Option<&str>,
+) -> Result<ResolvedRemote, AskError> {
+    use crate::chat::remote::{Endpoints, Protocol, profile};
+    match (endpoint, base_url) {
+        (Some(_), Some(_)) => Err(AskError::invalid("use --endpoint or --base-url, not both")),
+        (None, None) => Err(AskError::invalid(
+            "name a saved profile with --endpoint <name> or an endpoint address with --base-url <url>",
+        )),
+        (Some(name), None) => {
+            if protocol.is_some() || key_env.is_some() {
+                return Err(AskError::invalid(
+                    "--protocol and --key-env belong to the saved profile; use --base-url for an \
+                     ad-hoc call or update the profile with `mukade endpoints add --replace`",
+                ));
+            }
+            if !profile::valid_name(name) {
+                return Err(AskError::invalid(
+                    "the endpoint name given is not one: a-z, 0-9, - and _, at most 32 characters, not all",
+                ));
+            }
+            let dir = match data_dir {
+                Some(dir) => dir.to_path_buf(),
+                None => {
+                    crate::chat::lifecycle::Paths::from_env()
+                        .map_err(map_chat_error)?
+                        .data_dir
+                }
+            };
+            let profiles = Endpoints::load(&dir).map_err(map_chat_error)?;
+            let profile = profiles.get(name).map_err(map_chat_error)?;
+            Ok(ResolvedRemote {
+                endpoint_name: Some(name.to_string()),
+                protocol: profile.protocol,
+                base_url: profile.base_url.clone(),
+                model: Some(profile.model.clone()),
+                key_env: profile.key_env.clone(),
+                max_output: Some(profile.max_output),
+                output_field: profile.output_field,
+            })
+        }
+        (None, Some(url)) => {
+            let protocol = match protocol {
+                Some(text) => Protocol::parse(text).ok_or_else(|| {
+                    AskError::invalid(format!(
+                        "--protocol takes one of {}",
+                        Protocol::ALL.map(Protocol::as_str).join(", ")
+                    ))
+                })?,
+                None => Protocol::OpenaiChat,
+            };
+            profile::check_key_env(protocol, key_env).map_err(map_chat_error)?;
+            let base_url = profile::check_base_url(protocol, url, key_env.is_some())
+                .map_err(map_chat_error)?;
+            Ok(ResolvedRemote {
+                endpoint_name: None,
+                protocol,
+                base_url,
+                model: None,
+                key_env: key_env.map(str::to_string),
+                max_output: None,
+                output_field: None,
+            })
+        }
+    }
+}
+
+/// Send one `prompt` to a remote API endpoint (OpenAI Chat Completions, OpenAI Responses, or
+/// Anthropic Messages), asynchronously.
+#[cfg(feature = "remote")]
+pub async fn ask_remote_async(
+    prompt: &str,
+    data_dir: Option<&Path>,
+    opts: &RemoteAskOpts,
+) -> Result<RemoteAskReply, AskError> {
+    use crate::chat::remote::{Context, Model, OutputField, Turn, TurnRole, profile, provider};
+    if prompt.trim().is_empty() {
+        return Err(AskError::invalid("the prompt is empty"));
+    }
+    if prompt.contains('\0') {
+        return Err(AskError::invalid("the prompt holds a NUL character"));
+    }
+    if opts
+        .system
+        .as_deref()
+        .is_some_and(|text| text.contains('\0'))
+    {
+        return Err(AskError::invalid("the system prompt holds a NUL character"));
+    }
+    if opts.timeout.is_zero() {
+        return Err(AskError::invalid("the deadline is zero"));
+    }
+    if opts.max_tokens == Some(0) {
+        return Err(AskError::invalid("--max-tokens must be at least 1"));
+    }
+    if let Some(effort) = &opts.effort {
+        check_value("the effort", effort)?;
+        if !provider::valid_effort(effort) {
+            return Err(AskError::invalid(format!(
+                "unsupported --effort for remote: {effort:?} (one of {})",
+                provider::EFFORTS.join(", ")
+            )));
+        }
+    }
+    let resolved = resolve_remote_target(
+        data_dir,
+        opts.endpoint.as_deref(),
+        opts.base_url.as_deref(),
+        opts.protocol.as_deref(),
+        opts.key_env.as_deref(),
+    )?;
+    let model_id = match (&opts.model, resolved.model) {
+        (Some(explicit), _) => profile::check_model(explicit).map_err(map_chat_error)?,
+        (None, Some(from_profile)) => from_profile,
+        (None, None) => {
+            return Err(AskError::invalid("an ad-hoc remote ask needs --model <id>"));
+        }
+    };
+    let output_field = match &opts.output_field {
+        Some(text) => Some(OutputField::parse(text).ok_or_else(|| {
+            AskError::invalid("--output-field takes max_tokens or max_completion_tokens")
+        })?),
+        None => resolved.output_field,
+    };
+    profile::check_output_field(resolved.protocol, output_field).map_err(map_chat_error)?;
+    let max_tokens = opts.max_tokens.or(resolved.max_output);
+    let key = profile::read_key(resolved.key_env.as_deref(), |name| std::env::var(name).ok())
+        .map_err(map_chat_error)?;
+    let model = Model::for_target(
+        resolved.protocol,
+        &resolved.base_url,
+        &model_id,
+        key,
+        output_field,
+        opts.timeout,
+    )
+    .map_err(map_provider_error)?;
+    let context = Context {
+        system: opts.system.clone().unwrap_or_default(),
+        turns: vec![Turn {
+            role: TurnRole::User,
+            text: prompt.to_string(),
+        }],
+        first_event: None,
+        last_event: None,
+        events: 1,
+        estimated_tokens: 0,
+    };
+    let started = Instant::now();
+    let reply = model
+        .ask_with(&context, max_tokens, opts.effort.as_deref())
+        .await
+        .map_err(map_provider_error)?;
+    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    if reply.withheld {
+        return Err(AskError::new(
+            ErrorKind::Answer,
+            "the answer contained the configured API key and was withheld",
+        ));
+    }
+    let text = reply.text.trim().to_string();
+    if text.is_empty() {
+        return Err(AskError::new(
+            ErrorKind::Answer,
+            "the provider returned no answer",
+        ));
+    }
+    let cache_read = reply.usage.cached_tokens;
+    let cache_write = reply.usage.cache_creation_tokens;
+    let input_tokens = reply.usage.prompt_tokens.map(|total| {
+        total
+            .saturating_sub(cache_read.unwrap_or(0))
+            .saturating_sub(cache_write.unwrap_or(0))
+    });
+    let usage = Usage {
+        input_tokens,
+        output_tokens: reply.usage.completion_tokens,
+        cache_read_tokens: cache_read,
+        cache_write_tokens: cache_write,
+        reasoning_tokens: reply.usage.reasoning_tokens,
+        cost_usd: None,
+    };
+    let protocol = resolved.protocol.as_str().to_string();
+    let provider = Some(
+        resolved
+            .endpoint_name
+            .clone()
+            .unwrap_or_else(|| protocol.clone()),
+    );
+    Ok(RemoteAskReply {
+        harness: crate::chat::remote::HARNESS,
+        harness_version: None,
+        text,
+        session_id: None,
+        ephemeral: true,
+        model: Some(model_id),
+        provider,
+        reported_model: reply.reported_model,
+        reported_provider: None,
+        usage: (!usage.is_empty()).then_some(usage),
+        duration_ms,
+        leftover: None,
+        endpoint: resolved.endpoint_name,
+        protocol,
+        truncated: reply.truncated,
+    })
+}
+
+/// Send one `prompt` to a remote API endpoint synchronously. For async callers already inside a
+/// Tokio runtime, call [`ask_remote_async`].
+#[cfg(feature = "remote")]
+pub fn ask_remote(
+    prompt: &str,
+    data_dir: Option<&Path>,
+    opts: &RemoteAskOpts,
+) -> Result<RemoteAskReply, AskError> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| {
+            AskError::new(
+                ErrorKind::Spawn,
+                format!("could not start runtime: {error}"),
+            )
+        })?;
+    runtime.block_on(ask_remote_async(prompt, data_dir, opts))
+}
+
+#[cfg(not(feature = "remote"))]
+pub fn ask_remote(
+    _prompt: &str,
+    _data_dir: Option<&Path>,
+    _opts: &RemoteAskOpts,
+) -> Result<RemoteAskReply, AskError> {
+    Err(AskError::unsupported(
+        "this mukade was built without remote endpoints (the cargo feature remote)",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

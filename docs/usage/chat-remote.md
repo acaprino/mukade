@@ -62,9 +62,9 @@ Each prints the profile as it was saved, the base URL ending with `/`:
 
 | command | what it does |
 |---|---|
-| `mukade chat endpoints` | every profile, one JSON line each; `key_set` says whether its variable is set in this terminal, never its value |
-| `mukade chat endpoints add <name> …` | add a profile; the name is also the member's default name in a room |
-| `mukade chat endpoints remove <name>` | take one out; a name no profile has is refused (`unknown_endpoint`, exit 2) |
+| `mukade endpoints` (`mukade chat endpoints`) | every profile, one JSON line each; `key_set` says whether its variable is set in this terminal, never its value |
+| `mukade endpoints add <name> …` | add a profile (also under `mukade chat endpoints add`); shared by `mukade chat remote`, `mukade ask remote --endpoint`, and `mukade models remote --endpoint` |
+| `mukade endpoints remove <name>` | take one out (also under `mukade chat endpoints remove`); a name no profile has is refused (`unknown_endpoint`, exit 2) |
 
 A profile's name is `a`-`z`, `0`-`9`, `-` and `_`, at most 32 characters, starting with a letter or
 a digit, and not `all`. The profiles are kept in `<data folder>/endpoints.json`, private to the user

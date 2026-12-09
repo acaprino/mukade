@@ -180,6 +180,17 @@ More in [Host and automation options](automation.md#host-and-automation-options)
 | `--root <store>` | ask, models | the harness's store: its variable is set for the run |
 | `--<harness>-exe <path>` | ask, models | the harness's executable |
 | `-- <args>…` | ask | handed to the harness as they are, before the prompt |
+| `--endpoint <name>` | ask remote, models remote | saved endpoint profile from `mukade endpoints` (`endpoints.json`) |
+| `--base-url <url>` | ask remote, models remote | ad-hoc endpoint base URL (mutually exclusive with `--endpoint`) |
+| `--protocol <name>` | ask remote, models remote | ad-hoc wire protocol: `openai-chat` (default), `openai-responses`, `anthropic` |
+| `--key-env <VAR>` | ask remote, models remote | ad-hoc environment variable holding the API key |
+| `--system <text>` | ask remote | optional system instruction sent ahead of the prompt |
+| `--max-tokens <n>` | ask remote | output token limit for one answer |
+| `--output-field <name>` | ask remote | `openai-chat` output limit field: `max_tokens` or `max_completion_tokens` |
+
+`mukade endpoints [list | add | remove]` is a top-level alias of `mukade chat endpoints` and
+manages the same `<data dir>/endpoints.json` profiles used by `mukade chat remote`, `mukade ask
+remote`, and `mukade models remote`.
 
 ### Options of `chat`
 
