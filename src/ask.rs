@@ -875,6 +875,41 @@ pub(crate) fn resolve_remote_target(
     }
 }
 
+/// Async wrapper around [`resolve_remote_target`] that offloads saved-profile filesystem I/O onto
+/// Tokio's blocking pool so async callers never block an executor worker thread.
+#[cfg(feature = "remote")]
+pub(crate) async fn resolve_remote_target_async(
+    data_dir: Option<&Path>,
+    endpoint: Option<&str>,
+    base_url: Option<&str>,
+    protocol: Option<&str>,
+    key_env: Option<&str>,
+) -> Result<ResolvedRemote, AskError> {
+    if endpoint.is_some() && base_url.is_none() {
+        let data_dir = data_dir.map(Path::to_path_buf);
+        let endpoint = endpoint.map(str::to_string);
+        let protocol = protocol.map(str::to_string);
+        let key_env = key_env.map(str::to_string);
+        return tokio::task::spawn_blocking(move || {
+            resolve_remote_target(
+                data_dir.as_deref(),
+                endpoint.as_deref(),
+                None,
+                protocol.as_deref(),
+                key_env.as_deref(),
+            )
+        })
+        .await
+        .map_err(|error| {
+            AskError::new(
+                ErrorKind::Spawn,
+                format!("could not read endpoint profile: {error}"),
+            )
+        })?;
+    }
+    resolve_remote_target(data_dir, endpoint, base_url, protocol, key_env)
+}
+
 /// Send one `prompt` to a remote API endpoint (OpenAI Chat Completions, OpenAI Responses, or
 /// Anthropic Messages), asynchronously.
 #[cfg(feature = "remote")]
@@ -903,22 +938,23 @@ pub async fn ask_remote_async(
     if opts.max_tokens == Some(0) {
         return Err(AskError::invalid("--max-tokens must be at least 1"));
     }
-    if let Some(effort) = &opts.effort {
-        check_value("the effort", effort)?;
-        if !provider::valid_effort(effort) {
-            return Err(AskError::invalid(format!(
-                "unsupported --effort for remote: {effort:?} (one of {})",
-                provider::EFFORTS.join(", ")
-            )));
-        }
+    if let Some(effort) = &opts.effort
+        && !provider::valid_effort(effort)
+    {
+        // Never echo the raw value: a caller may have mistyped an API key here.
+        return Err(AskError::invalid(format!(
+            "unsupported --effort for remote (must be one of {})",
+            provider::EFFORTS.join(", ")
+        )));
     }
-    let resolved = resolve_remote_target(
+    let resolved = resolve_remote_target_async(
         data_dir,
         opts.endpoint.as_deref(),
         opts.base_url.as_deref(),
         opts.protocol.as_deref(),
         opts.key_env.as_deref(),
-    )?;
+    )
+    .await?;
     let model_id = match (&opts.model, resolved.model) {
         (Some(explicit), _) => profile::check_model(explicit).map_err(map_chat_error)?,
         (None, Some(from_profile)) => from_profile,
@@ -934,6 +970,11 @@ pub async fn ask_remote_async(
     };
     profile::check_output_field(resolved.protocol, output_field).map_err(map_chat_error)?;
     let max_tokens = opts.max_tokens.or(resolved.max_output);
+    if opts.output_field.is_some() && max_tokens.is_none() {
+        return Err(AskError::invalid(
+            "--output-field names the output limit field and requires --max-tokens (or a saved profile)",
+        ));
+    }
     let key = profile::read_key(resolved.key_env.as_deref(), |name| std::env::var(name).ok())
         .map_err(map_chat_error)?;
     let model = Model::for_target(

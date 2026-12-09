@@ -308,7 +308,8 @@ pub fn check_model(model: &str) -> Result<String, ChatError> {
     }
     if rewritten_model(model) {
         return Err(invalid(format!(
-            "model {model} cannot be used as it is named: the provider library would send a name ending in -{} as a reasoning setting, and a name with :: as a namespace",
+            "model {} cannot be used as it is named: the provider library would send a name ending in -{} as a reasoning setting, and a name with :: as a namespace",
+            secrets::mask(model),
             REWRITTEN_SUFFIXES.join(", -")
         )));
     }

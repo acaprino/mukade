@@ -26,6 +26,16 @@ const ANTHROPIC_VERSION: &str = "2023-06-01";
 pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
 /// The longest model name a provider's answer may report.
 const MAX_PROVIDER_MODEL: usize = 128;
+/// The longest model id accepted from `GET /models` (matches `profile::MAX_MODEL`).
+const MAX_LISTED_MODEL_ID: usize = 256;
+/// The longest metadata field kept from `GET /models` (`provider`, `name`, `description`).
+const MAX_LISTED_TEXT: usize = 1024;
+/// Maximum HTTP response body read from `GET /models` (16 MiB).
+const MAX_MODELS_BODY: usize = 16 * 1024 * 1024;
+/// Maximum pages followed for paginated Anthropic `GET /v1/models`.
+const MAX_MODEL_PAGES: usize = 10;
+/// Maximum models kept from one `GET /models` listing.
+const MAX_MODELS_COUNT: usize = 10_000;
 /// Reasoning effort keywords accepted by the provider library (`genai 0.7.7`).
 pub const EFFORTS: [&str; 8] = [
     "zero", "none", "low", "medium", "high", "xhigh", "max", "minimal",
@@ -202,6 +212,14 @@ pub struct RemoteModel {
     pub description: Option<String>,
     pub context_window: Option<u64>,
     pub max_output_tokens: Option<u64>,
+}
+
+/// Models returned by `GET <base_url>models`, with whether pagination was capped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteModelsPage {
+    pub models: Vec<RemoteModel>,
+    /// True when the server reported more pages past our pagination ceiling.
+    pub truncated: bool,
 }
 
 /// A model reached through one endpoint profile. It holds the key in memory only; `Debug` is not
@@ -416,97 +434,207 @@ impl Model {
     }
 }
 
+/// Whether `c` is safe to show on a terminal without control or bidi formatting effects.
+fn is_safe_display_char(c: char) -> bool {
+    !(c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+        ))
+}
+
 /// Build `<base_url>models` while keeping any query parameters of `base_url`.
 pub(crate) fn models_url(base_url: &str) -> Result<reqwest::Url, ProviderError> {
     let mut url = reqwest::Url::parse(base_url)
         .map_err(|_| ProviderError::Other("the endpoint's address could not be used"))?;
-    let path = format!("{}models", url.path());
+    let path = if url.path().ends_with('/') {
+        format!("{}models", url.path())
+    } else {
+        format!("{}/models", url.path())
+    };
     url.set_path(&path);
     Ok(url)
 }
 
+/// Read an HTTP response body up to `max_bytes`, failing without buffering past the ceiling.
+async fn read_bounded_body(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, ProviderError> {
+    if response
+        .content_length()
+        .is_some_and(|len| len > max_bytes as u64)
+    {
+        return Err(ProviderError::BadResponse("response too large"));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| map_reqwest_error(&error))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(ProviderError::BadResponse("response too large"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 /// Query `GET <base_url>models` on an OpenAI-compatible or Anthropic endpoint.
 /// No redirect is followed, loopback skips proxies, error response bodies are never read,
-/// and any text containing the configured key is dropped.
+/// response size is bounded, control/bidi characters are sanitized, and any text containing
+/// the configured key is dropped.
 pub async fn list_models(
     protocol: Protocol,
     base_url: &str,
     key: Option<&str>,
     timeout: Duration,
-) -> Result<Vec<RemoteModel>, ProviderError> {
+) -> Result<RemoteModelsPage, ProviderError> {
     let http = build_http_client(base_url, timeout)?;
-    let url = models_url(base_url)?;
-    let mut request = http.get(url);
-    match protocol {
-        Protocol::Anthropic => {
-            if let Some(key) = key {
-                request = request.header("x-api-key", key);
-            }
-            request = request.header("anthropic-version", ANTHROPIC_VERSION);
-        }
-        Protocol::OpenaiChat | Protocol::OpenaiResponses => {
-            if let Some(key) = key {
-                request = request.bearer_auth(key);
-            }
-        }
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|error| map_reqwest_error(&error))?;
-    let status = response.status();
-    if !status.is_success() {
-        let retry_after = retry_after_header(response.headers());
-        return Err(ProviderError::Http {
-            status: status.as_u16(),
-            retry_after,
-        });
-    }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| map_reqwest_error(&error))?;
-    let body: Value =
-        serde_json::from_slice(&bytes).map_err(|_| ProviderError::BadResponse("invalid JSON"))?;
-    let items = body
-        .get("data")
-        .and_then(Value::as_array)
-        .ok_or(ProviderError::BadResponse("unexpected shape"))?;
+    let base = models_url(base_url)?;
     let contains_key = |text: &str| key.is_some_and(|k| !k.is_empty() && text.contains(k));
-    let clean_str = |value: Option<&Value>| {
-        value
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty() && !contains_key(text))
-            .map(str::to_string)
+    let clean_id = |value: Option<&Value>| -> Option<String> {
+        let raw = value.and_then(Value::as_str)?;
+        // Reject leading/trailing or embedded whitespace, control/bidi chars, leading '-', and
+        // oversized ids so plain-text output cannot forge lines or emit unusable `--model` values.
+        if raw.is_empty()
+            || raw.len() > MAX_LISTED_MODEL_ID
+            || raw.starts_with('-')
+            || raw
+                .chars()
+                .any(|c| c.is_whitespace() || !is_safe_display_char(c))
+            || contains_key(raw)
+        {
+            return None;
+        }
+        Some(raw.to_string())
     };
-    let mut models = Vec::with_capacity(items.len());
-    for item in items {
-        let Some(id) = clean_str(item.get("id")) else {
-            continue;
-        };
-        let provider = clean_str(item.get("owned_by"));
-        let name = clean_str(item.get("display_name").or_else(|| item.get("name")));
-        let description = clean_str(item.get("description"));
-        let context_window = item
-            .get("context_length")
-            .or_else(|| item.get("context_window"))
-            .or_else(|| item.get("max_model_len"))
-            .and_then(Value::as_u64);
-        let max_output_tokens = item
-            .get("max_output_tokens")
-            .or_else(|| item.pointer("/top_provider/max_completion_tokens"))
-            .and_then(Value::as_u64);
-        models.push(RemoteModel {
-            id,
-            provider,
-            name,
-            description,
-            context_window,
-            max_output_tokens,
-        });
+    let clean_text = |value: Option<&Value>| -> Option<String> {
+        let raw = value.and_then(Value::as_str)?;
+        if contains_key(raw) {
+            return None;
+        }
+        let cleaned: String = raw
+            .chars()
+            .filter_map(|c| match c {
+                '\n' | '\r' | '\t' => Some(' '),
+                c if is_safe_display_char(c) => Some(c),
+                _ => None,
+            })
+            .take(MAX_LISTED_TEXT)
+            .collect();
+        let trimmed = cleaned.trim();
+        (!trimmed.is_empty() && !contains_key(trimmed)).then(|| trimmed.to_string())
+    };
+
+    let mut models = Vec::new();
+    let mut after_id: Option<String> = None;
+    let mut seen_cursors = std::collections::HashSet::new();
+    let mut truncated = false;
+
+    for page in 0..MAX_MODEL_PAGES {
+        let mut url = base.clone();
+        if protocol == Protocol::Anthropic {
+            url.query_pairs_mut().append_pair("limit", "1000");
+            if let Some(cursor) = &after_id {
+                url.query_pairs_mut().append_pair("after_id", cursor);
+            }
+        }
+        let mut request = http.get(url);
+        match protocol {
+            Protocol::Anthropic => {
+                if let Some(key) = key {
+                    request = request.header("x-api-key", key);
+                }
+                request = request.header("anthropic-version", ANTHROPIC_VERSION);
+            }
+            Protocol::OpenaiChat | Protocol::OpenaiResponses => {
+                if let Some(key) = key {
+                    request = request.bearer_auth(key);
+                }
+            }
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|error| map_reqwest_error(&error))?;
+        let status = response.status();
+        if !status.is_success() {
+            let retry_after = retry_after_header(response.headers());
+            return Err(ProviderError::Http {
+                status: status.as_u16(),
+                retry_after,
+            });
+        }
+        let bytes = read_bounded_body(response, MAX_MODELS_BODY).await?;
+        let body: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| ProviderError::BadResponse("invalid JSON"))?;
+        let items = body
+            .get("data")
+            .and_then(Value::as_array)
+            .ok_or(ProviderError::BadResponse("unexpected shape"))?;
+        for item in items {
+            if models.len() >= MAX_MODELS_COUNT {
+                truncated = true;
+                break;
+            }
+            let Some(id) = clean_id(item.get("id")) else {
+                continue;
+            };
+            let provider = clean_text(item.get("owned_by"));
+            let name = clean_text(item.get("display_name").or_else(|| item.get("name")));
+            let description = clean_text(item.get("description"));
+            let context_window = item
+                .get("context_length")
+                .or_else(|| item.get("context_window"))
+                .or_else(|| item.get("max_model_len"))
+                .and_then(Value::as_u64);
+            let max_output_tokens = item
+                .get("max_output_tokens")
+                .or_else(|| item.pointer("/top_provider/max_completion_tokens"))
+                .and_then(Value::as_u64);
+            models.push(RemoteModel {
+                id,
+                provider,
+                name,
+                description,
+                context_window,
+                max_output_tokens,
+            });
+        }
+        if truncated || protocol != Protocol::Anthropic {
+            break;
+        }
+        let has_more = body
+            .get("has_more")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !has_more {
+            break;
+        }
+        let next_cursor = body
+            .get("last_id")
+            .and_then(Value::as_str)
+            .filter(|cursor| !cursor.is_empty());
+        match next_cursor {
+            Some(cursor)
+                if page + 1 < MAX_MODEL_PAGES && seen_cursors.insert(cursor.to_string()) =>
+            {
+                after_id = Some(cursor.to_string());
+            }
+            _ => {
+                truncated = true;
+                break;
+            }
+        }
     }
-    Ok(models)
+    Ok(RemoteModelsPage { models, truncated })
 }
 
 /// The answer without the reasoning a model may write before it, the same for every protocol: a
@@ -663,6 +791,10 @@ mod tests {
     fn models_url_joins_path_and_keeps_query() {
         assert_eq!(
             models_url("https://api.openai.com/v1/").unwrap().as_str(),
+            "https://api.openai.com/v1/models"
+        );
+        assert_eq!(
+            models_url("https://api.openai.com/v1").unwrap().as_str(),
             "https://api.openai.com/v1/models"
         );
         assert_eq!(

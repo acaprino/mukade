@@ -109,7 +109,7 @@ fn timeout(value: &str) -> Result<Duration> {
     let seconds: u64 = value
         .parse()
         .ok()
-        .with_context(|| format!("--timeout takes a number of seconds, not {value:?}"))?;
+        .context("--timeout takes a number of seconds")?;
     Ok(if seconds == 0 {
         Duration::MAX
     } else {
@@ -187,38 +187,10 @@ fn safe_flag(arg: &str) -> String {
     crate::bus::secrets::mask(name)
 }
 
-#[cfg(all(feature = "remote", unix))]
-async fn next_signal(slot: Option<tokio::signal::unix::Signal>) {
-    match slot {
-        Some(mut sig) => {
-            sig.recv().await;
-        }
-        None => std::future::pending::<()>().await,
-    }
-}
-
 #[cfg(feature = "remote")]
 async fn wait_for_stop() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let sigint = signal(SignalKind::interrupt()).ok();
-        let sigterm = signal(SignalKind::terminate()).ok();
-        let sighup = signal(SignalKind::hangup()).ok();
-        tokio::select! {
-            () = next_signal(sigint) => {}
-            () = next_signal(sigterm) => {}
-            () = next_signal(sighup) => {}
-        }
-    }
-    #[cfg(windows)]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        std::future::pending::<()>().await;
-    }
+    let mut stops = super::chat::Stops::listen();
+    stops.after(0).await;
 }
 
 #[cfg(feature = "remote")]
@@ -391,10 +363,9 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         [target] => (*target, None),
         [target, prompt] => (*target, Some(*prompt)),
         [] => anyhow::bail!("name the harness to ask\n\n{ASK_USAGE}"),
-        [_, _, extra, ..] => anyhow::bail!(
-            "one prompt only: quote it as one argument (an unexpected {extra:?})\n\n{ASK_USAGE}"
-        ),
+        [_, _, ..] => anyhow::bail!("one prompt only: quote it as one argument\n\n{ASK_USAGE}"),
     };
+    let mut out = crate::output::Stdout;
     if target == "remote" {
         let prompt = read_prompt(prompt, prompt_file.as_deref())?;
         let unsupported = if opts.session.is_some() {
@@ -424,45 +395,18 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             Some(reason) => Err(AskError::unsupported(reason)),
             None => prompt.and_then(|prompt| run_remote_ask(&prompt, &remote_opts)),
         };
-        let mut out = crate::output::Stdout;
         return match result {
             Ok(reply) => {
-                let printed = if shared.json {
-                    let mut value = serde_json::to_value(&reply)?;
-                    if let Value::Object(fields) = &mut value {
-                        let mut head = serde_json::Map::new();
-                        head.insert("schema".into(), json!("mukade.ask/1"));
-                        head.insert("ok".into(), json!(true));
-                        head.extend(std::mem::take(fields));
-                        *fields = head;
-                    }
-                    writeln!(out, "{value}")
-                } else {
-                    if reply.truncated {
-                        eprintln!(
-                            "mukade: remote: the model stopped at its output limit; raise --max-tokens if the answer is incomplete"
-                        );
-                    }
-                    writeln!(out, "{}", reply.text)
-                };
+                let printed = write_ask_ok(&mut out, &reply, &reply.text, shared.json)?;
                 printed?;
-                Ok(())
-            }
-            Err(error) => {
-                if shared.json {
-                    let _ = writeln!(
-                        out,
-                        "{}",
-                        json!({
-                            "schema": "mukade.ask/1",
-                            "ok": false,
-                            "harness": "remote",
-                            "error": error_json(&error),
-                        })
+                if !shared.json && reply.truncated {
+                    eprintln!(
+                        "mukade: remote: the model stopped at its output limit; raise --max-tokens if the answer is incomplete"
                     );
                 }
-                Err(error.into())
+                Ok(())
             }
+            Err(error) => write_ask_err(&mut out, "remote", shared.json, error),
         };
     }
     let harness: HarnessId = target.parse()?;
@@ -470,7 +414,6 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         opts.timeout = timeout;
     }
     let prompt = read_prompt(prompt, prompt_file.as_deref())?;
-    let mut out = crate::output::Stdout;
     let result = if let Some(flag) = first_remote_ask_flag(&remote_opts) {
         Err(AskError::unsupported(format!(
             "{flag} is only for `mukade ask remote`"
@@ -484,19 +427,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     };
     match result {
         Ok(reply) => {
-            let printed = if shared.json {
-                let mut value = serde_json::to_value(&reply)?;
-                if let Value::Object(fields) = &mut value {
-                    let mut head = serde_json::Map::new();
-                    head.insert("schema".into(), json!("mukade.ask/1"));
-                    head.insert("ok".into(), json!(true));
-                    head.extend(std::mem::take(fields));
-                    *fields = head;
-                }
-                writeln!(out, "{value}")
-            } else {
-                writeln!(out, "{}", reply.text)
-            };
+            let printed = write_ask_ok(&mut out, &reply, &reply.text, shared.json)?;
             // What the run left behind is said even when the answer found the output closed.
             if let Some(leftover) = &reply.leftover {
                 eprintln!(
@@ -506,24 +437,54 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             printed?;
             Ok(())
         }
-        Err(error) => {
-            if shared.json {
-                // The failure is reported with its own code whether or not its line was printed:
-                // a closed output does not hide it.
-                let _ = writeln!(
-                    out,
-                    "{}",
-                    json!({
-                        "schema": "mukade.ask/1",
-                        "ok": false,
-                        "harness": harness,
-                        "error": error_json(&error),
-                    })
-                );
-            }
-            Err(error.into())
-        }
+        Err(error) => write_ask_err(&mut out, harness.as_str(), shared.json, error),
     }
+}
+
+/// Write a successful `mukade ask` answer as plain text or `mukade.ask/1` JSON (`schema` and `ok`
+/// first). Returns the inner I/O result so callers can emit post-run notices even on a closed pipe.
+fn write_ask_ok<T: serde::Serialize>(
+    out: &mut impl Write,
+    reply: &T,
+    text: &str,
+    as_json: bool,
+) -> Result<std::io::Result<()>> {
+    if as_json {
+        let mut value = serde_json::to_value(reply)?;
+        if let Value::Object(fields) = &mut value {
+            let mut head = serde_json::Map::new();
+            head.insert("schema".into(), json!("mukade.ask/1"));
+            head.insert("ok".into(), json!(true));
+            head.extend(std::mem::take(fields));
+            *fields = head;
+        }
+        Ok(writeln!(out, "{value}"))
+    } else {
+        Ok(writeln!(out, "{text}"))
+    }
+}
+
+/// Write a `mukade.ask/1` failure object when `--json` was requested and return the `AskError` so
+/// its exit code is never hidden by a closed output.
+fn write_ask_err(
+    out: &mut impl Write,
+    harness: &str,
+    as_json: bool,
+    error: AskError,
+) -> Result<()> {
+    if as_json {
+        let _ = writeln!(
+            out,
+            "{}",
+            json!({
+                "schema": "mukade.ask/1",
+                "ok": false,
+                "harness": harness,
+                "error": error_json(&error),
+            })
+        );
+    }
+    Err(error.into())
 }
 
 /// The prompt: the argument, a file, or stdin (`-`, or piped in with neither given). A prompt that
@@ -651,7 +612,7 @@ pub fn run_models(rest: &[String]) -> Result<()> {
     let only: Option<HarnessId> = match positional.as_slice() {
         [] => None,
         [harness] => Some(harness.parse()?),
-        [_, extra, ..] => anyhow::bail!("one harness at most (an unexpected {extra:?})"),
+        [_, _, ..] => anyhow::bail!("one harness at most\n\n{MODELS_USAGE}"),
     };
     if only.is_none() && first_remote_models_flag(&remote_opts).is_some() {
         anyhow::bail!(

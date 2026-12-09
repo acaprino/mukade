@@ -300,7 +300,7 @@ pub async fn list_remote_models_async(
     data_dir: Option<&Path>,
     opts: &RemoteModelsOpts,
 ) -> Result<RemoteModelList, AskError> {
-    use crate::ask::{map_chat_error, map_provider_error, resolve_remote_target};
+    use crate::ask::{map_chat_error, map_provider_error, resolve_remote_target_async};
     use crate::chat::remote::{profile, provider};
     if opts.offline {
         return Err(AskError::unsupported(
@@ -310,17 +310,18 @@ pub async fn list_remote_models_async(
     if opts.timeout.is_zero() {
         return Err(AskError::invalid("the deadline is zero"));
     }
-    let resolved = resolve_remote_target(
+    let resolved = resolve_remote_target_async(
         data_dir,
         opts.endpoint.as_deref(),
         opts.base_url.as_deref(),
         opts.protocol.as_deref(),
         opts.key_env.as_deref(),
-    )?;
+    )
+    .await?;
     let key = profile::read_key(resolved.key_env.as_deref(), |name| std::env::var(name).ok())
         .map_err(map_chat_error)?;
     let url = provider::models_url(&resolved.base_url).map_err(map_provider_error)?;
-    let raw = provider::list_models(
+    let listing = provider::list_models(
         resolved.protocol,
         &resolved.base_url,
         key.as_deref(),
@@ -328,7 +329,8 @@ pub async fn list_remote_models_async(
     )
     .await
     .map_err(map_provider_error)?;
-    let models = raw
+    let models = listing
+        .models
         .into_iter()
         .map(|entry| ModelInfo {
             spec: entry.id.clone(),
@@ -341,6 +343,11 @@ pub async fn list_remote_models_async(
             ..ModelInfo::default()
         })
         .collect();
+    let note = if listing.truncated {
+        format!("models returned by {url} (list truncated by server pagination or item limit)")
+    } else {
+        format!("models returned by {url}")
+    };
     Ok(RemoteModelList {
         harness: crate::chat::remote::HARNESS,
         harness_version: None,
@@ -350,7 +357,7 @@ pub async fn list_remote_models_async(
         protocol: resolved.protocol.as_str().to_string(),
         base_url: resolved.base_url,
         models,
-        note: Some(format!("models returned by {url}")),
+        note: Some(note),
     })
 }
 

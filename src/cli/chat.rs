@@ -388,7 +388,7 @@ pub fn parse(args: &[String]) -> Result<Command, ChatError> {
             });
         }
         "remote" => return parse_remote(rest),
-        "endpoints" => return parse_endpoints(rest),
+        "endpoints" => return parse_endpoints(rest).map(Command::Endpoints),
         "start" | "serve" => {
             let (mut port, mut parent_id) = (None, None);
             let mut i = 0;
@@ -596,9 +596,9 @@ fn is_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
 }
 
-fn parse_endpoints(args: &[String]) -> Result<Command, ChatError> {
+fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
     let Some((action, rest)) = args.split_first() else {
-        return Ok(Command::Endpoints(Endpoints::List));
+        return Ok(Endpoints::List);
     };
     let name_of = |rest: &[String], i: usize| -> Result<String, ChatError> {
         let name = rest
@@ -611,16 +611,16 @@ fn parse_endpoints(args: &[String]) -> Result<Command, ChatError> {
         Ok(name.clone())
     };
     match action.as_str() {
-        "-h" | "--help" | "help" => Ok(Command::Endpoints(Endpoints::Help)),
-        "list" if rest.is_empty() => Ok(Command::Endpoints(Endpoints::List)),
+        "-h" | "--help" | "help" => Ok(Endpoints::Help),
+        "list" if rest.is_empty() => Ok(Endpoints::List),
         "list" => Err(usage("chat endpoints list takes no argument")),
         "remove" => {
             if rest.len() != 1 {
                 return Err(usage("chat endpoints remove takes one profile name"));
             }
-            Ok(Command::Endpoints(Endpoints::Remove {
+            Ok(Endpoints::Remove {
                 name: name_of(rest, 0)?,
-            }))
+            })
         }
         "add" => {
             let name = name_of(rest, 0)?;
@@ -687,7 +687,7 @@ fn parse_endpoints(args: &[String]) -> Result<Command, ChatError> {
                     "--protocol takes openai-chat, openai-responses or anthropic",
                 ));
             }
-            Ok(Command::Endpoints(Endpoints::Add {
+            Ok(Endpoints::Add {
                 name,
                 protocol,
                 base_url: needed(base_url, "--base-url")?,
@@ -699,7 +699,7 @@ fn parse_endpoints(args: &[String]) -> Result<Command, ChatError> {
                 max_output,
                 output_field,
                 replace,
-            }))
+            })
         }
         other if is_name(other) => Err(usage(format!(
             "unknown chat endpoints command {other}; one of list, add, remove"
@@ -864,9 +864,7 @@ async fn export_to(
 
 /// Top-level `mukade endpoints …`, sharing `<data dir>/endpoints.json` with `mukade chat endpoints`.
 pub fn run_endpoints_cli(args: &[String]) -> anyhow::Result<()> {
-    let Command::Endpoints(endpoints) = parse_endpoints(args)? else {
-        unreachable!("parse_endpoints always returns Command::Endpoints");
-    };
+    let endpoints = parse_endpoints(args)?;
     if matches!(endpoints, Endpoints::Help) {
         crate::output::out!("{ENDPOINTS_USAGE}")?;
         return Ok(());
@@ -1360,7 +1358,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
 /// comes while the member joins is kept, and the member leaves first. A closing Windows console
 /// gives the process about five seconds, enough to leave a room on this computer.
 #[cfg(feature = "remote")]
-struct Stops {
+pub(crate) struct Stops {
     count: tokio::sync::watch::Receiver<u64>,
     /// Kept so that the count never closes, whichever signals could be listened to.
     _sender: std::sync::Arc<tokio::sync::watch::Sender<u64>>,
@@ -1389,7 +1387,7 @@ fn ignored_at_start(signal: libc::c_int) -> bool {
 
 #[cfg(feature = "remote")]
 impl Stops {
-    fn listen() -> Self {
+    pub(crate) fn listen() -> Self {
         let (sender, count) = tokio::sync::watch::channel(0u64);
         let sender = std::sync::Arc::new(sender);
         macro_rules! watch {
@@ -1436,7 +1434,7 @@ impl Stops {
     }
 
     /// Wait for a stop beyond the `seen` first ones; at once when one came already.
-    async fn after(&mut self, seen: u64) {
+    pub(crate) async fn after(&mut self, seen: u64) {
         // The sender is kept: the count never closes.
         let _ = self.count.wait_for(|count| *count > seen).await;
     }

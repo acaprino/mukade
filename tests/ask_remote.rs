@@ -5,13 +5,14 @@
 
 use axum::{
     Json, Router,
+    body::Body,
     extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use mukade::ask::{ErrorKind, RemoteAskOpts, ask_remote_async};
-use mukade::chat::remote::{Endpoint, Endpoints, Protocol, provider};
+use mukade::chat::remote::{Endpoint, Endpoints, Protocol, ProviderError, provider};
 use mukade::models::{ModelSource, RemoteModelsOpts, list_remote_models_async};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -383,7 +384,8 @@ async fn list_remote_models_parses_openai_and_anthropic_listings_and_filters_key
     assert_eq!(seen[0].query.as_deref(), Some("api-version=2026-01"));
     assert!(seen[0].headers.get("authorization").is_none());
 
-    // Anthropic headers + display_name + configured key stripped if ever echoed.
+    // Anthropic headers + pagination (limit=1000 & after_id) + sanitization of unsafe IDs/metadata
+    // + configured key stripped if ever echoed.
     mock.script(
         200,
         json!({
@@ -391,16 +393,97 @@ async fn list_remote_models_parses_openai_and_anthropic_listings_and_filters_key
                 {
                     "type": "model",
                     "id": "claude-sonnet-5-5",
-                    "display_name": "Claude Sonnet 5.5"
+                    "display_name": "Claude\x1b[31m\u{202E} Sonnet\n5.5",
+                    "description": "Fast\tmodel\u{200B}"
                 },
                 {
                     "type": "model",
                     "id": format!("leaked-{KEY}")
+                },
+                {
+                    "type": "model",
+                    "id": "bad\nforged-line"
+                },
+                {
+                    "type": "model",
+                    "id": "bad\x1b[31mansi"
+                },
+                {
+                    "type": "model",
+                    "id": "-flag-like"
+                },
+                {
+                    "type": "model",
+                    "id": "has space"
+                },
+                {
+                    "type": "model",
+                    "id": "x".repeat(257)
                 }
-            ]
+            ],
+            "has_more": true,
+            "last_id": "cursor-page-1"
         }),
     );
-    let models = provider::list_models(
+    mock.script(
+        200,
+        json!({
+            "data": [
+                {
+                    "type": "model",
+                    "id": "claude-haiku-5-5",
+                    "display_name": "Claude Haiku 5.5"
+                }
+            ],
+            "has_more": false,
+            "last_id": "claude-haiku-5-5"
+        }),
+    );
+    let page = provider::list_models(
+        Protocol::Anthropic,
+        // Deliberately omit trailing slash to verify `models_url` handles direct callers safely.
+        &base,
+        Some(KEY),
+        Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
+    assert!(!page.truncated);
+    assert_eq!(page.models.len(), 2);
+    assert_eq!(page.models[0].id, "claude-sonnet-5-5");
+    // ANSI ESC (\x1b) and bidi override (\u{202E}) stripped; newline/tab turned into spaces.
+    assert!(!page.models[0].name.as_deref().unwrap().contains('\x1b'));
+    assert!(!page.models[0].name.as_deref().unwrap().contains('\u{202E}'));
+    assert!(!page.models[0].name.as_deref().unwrap().contains('\n'));
+    assert_eq!(page.models[0].description.as_deref(), Some("Fast model"));
+    assert_eq!(page.models[1].id, "claude-haiku-5-5");
+    let seen = mock.seen();
+    assert_eq!(seen[1].headers["x-api-key"], KEY);
+    assert_eq!(seen[1].headers["anthropic-version"], "2023-06-01");
+    assert_eq!(seen[1].query.as_deref(), Some("limit=1000"));
+    assert_eq!(
+        seen[2].query.as_deref(),
+        Some("limit=1000&after_id=cursor-page-1")
+    );
+
+    // Repeated cursor from a misbehaving server stops pagination and marks `truncated = true`.
+    mock.script(
+        200,
+        json!({
+            "data": [{"id": "claude-1"}],
+            "has_more": true,
+            "last_id": "same-cursor"
+        }),
+    );
+    mock.script(
+        200,
+        json!({
+            "data": [{"id": "claude-2"}],
+            "has_more": true,
+            "last_id": "same-cursor"
+        }),
+    );
+    let capped = provider::list_models(
         Protocol::Anthropic,
         &format!("{base}/"),
         Some(KEY),
@@ -408,12 +491,37 @@ async fn list_remote_models_parses_openai_and_anthropic_listings_and_filters_key
     )
     .await
     .unwrap();
-    assert_eq!(models.len(), 1);
-    assert_eq!(models[0].id, "claude-sonnet-5-5");
-    assert_eq!(models[0].name.as_deref(), Some("Claude Sonnet 5.5"));
-    let seen = mock.seen();
-    assert_eq!(seen[1].headers["x-api-key"], KEY);
-    assert_eq!(seen[1].headers["anthropic-version"], "2023-06-01");
+    assert!(capped.truncated);
+    assert_eq!(capped.models.len(), 2);
+}
+
+#[tokio::test]
+async fn list_remote_models_rejects_oversized_response_body() {
+    let app = Router::new().route(
+        "/v1/models",
+        get(|| async {
+            // Stream >16 MiB in chunks (no Content-Length header) to exercise bounded reading.
+            let chunk = vec![b' '; 1024 * 1024];
+            let chunks = (0..17).map(move |_| Ok::<Vec<u8>, std::io::Error>(chunk.clone()));
+            Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "application/json")
+                .body(Body::from_stream(futures_util::stream::iter(chunks)))
+                .unwrap()
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let error = provider::list_models(
+        Protocol::OpenaiChat,
+        &format!("http://{address}/v1/"),
+        None,
+        Duration::from_secs(5),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error, ProviderError::BadResponse("response too large"));
 }
 
 // ----------------------------------------------------------------------------- CLI end-to-end
@@ -648,7 +756,7 @@ async fn cli_ask_remote_refusals_security_and_failures_match_exit_codes() {
     let dir = scratch("cli-errors");
     let data = dir.join("data");
 
-    // Exit 1: secret flags are refused without repeating the key.
+    // Exit 1: secret flags and mistyped secrets in timeout / extra positional args never echo key.
     let api_key_eq = format!("--api-key={KEY}");
     let api_token_eq = format!("--api-token={KEY}");
     for args in [
@@ -657,6 +765,9 @@ async fn cli_ask_remote_refusals_security_and_failures_match_exit_codes() {
         &["ask", "remote", "--token", KEY, "hi"],
         &["models", "remote", &api_token_eq],
         &["ask", "remote", "--max-tokens", "0", "hi"],
+        &["ask", "remote", "--timeout", KEY, "hi"],
+        &["ask", "remote", "hi", KEY],
+        &["models", "remote", KEY],
         &["models", "--base-url", &base],
     ] {
         let out = run_cli(&data, args, &[], None).await;
@@ -766,6 +877,36 @@ async fn cli_ask_remote_refusals_security_and_failures_match_exit_codes() {
                 "m",
                 "--effort",
                 "turbo",
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--effort",
+                KEY,
+                "--json",
+                "hi",
+            ],
+            "invalid",
+        ),
+        (
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--model",
+                "m",
+                "--output-field",
+                "max_completion_tokens",
                 "--json",
                 "hi",
             ],
@@ -1044,6 +1185,247 @@ async fn cli_ask_remote_refusals_security_and_failures_match_exit_codes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[tokio::test]
+async fn cli_ask_remote_handles_timeout_zero_truncation_output_limit_effort_and_git_dir() {
+    let (mock, base) = Mock::start().await;
+    let dir = scratch("cli-edges");
+    let data = dir.join("data");
+
+    // 1. `--timeout 0` (Duration::MAX) succeeds without panicking reqwest/tokio.
+    let no_deadline = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "m",
+            "--timeout",
+            "0",
+            "hi",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(no_deadline.status.code(), Some(0), "{no_deadline:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&no_deadline.stdout),
+        "Hello from mock.\n"
+    );
+
+    // 2. Truncated answer (`finish_reason: "length"`): plain text warns on stderr; JSON sets `truncated: true`.
+    let cut_reply = json!({
+        "id": "chatcmpl-cut",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "m",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "Partial answer"},
+            "finish_reason": "length"
+        }],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 64, "total_tokens": 74}
+    });
+    mock.script(200, cut_reply.clone());
+    let plain_cut = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "m",
+            "--max-tokens",
+            "64",
+            "hi",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(plain_cut.status.code(), Some(0), "{plain_cut:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&plain_cut.stdout),
+        "Partial answer\n"
+    );
+    assert!(
+        String::from_utf8_lossy(&plain_cut.stderr).contains("stopped at its output limit"),
+        "{}",
+        String::from_utf8_lossy(&plain_cut.stderr)
+    );
+
+    mock.script(200, cut_reply);
+    let json_cut = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "m",
+            "--max-tokens",
+            "64",
+            "--json",
+            "hi",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(json_cut.status.code(), Some(0), "{json_cut:?}");
+    assert_eq!(json_out(&json_cut)["truncated"], true);
+
+    // 3. Output limit spent before writing text -> exit 4, `kind: "answer"`, mentions `--max-tokens`.
+    mock.script(
+        200,
+        json!({
+            "id": "chatcmpl-empty-cut",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": ""},
+                "finish_reason": "length"
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 64, "total_tokens": 74}
+        }),
+    );
+    let empty_cut = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "m",
+            "--max-tokens",
+            "64",
+            "--json",
+            "hi",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(empty_cut.status.code(), Some(4), "{empty_cut:?}");
+    let empty_json = json_out(&empty_cut);
+    assert_eq!(empty_json["error"]["kind"], "answer");
+    assert!(
+        empty_json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--max-tokens"),
+        "{empty_json}"
+    );
+
+    // 4. `--effort high` works across `openai-responses` and `anthropic`.
+    mock.script(
+        200,
+        json!({
+            "id": "resp-effort",
+            "object": "response",
+            "status": "completed",
+            "model": "gpt-6-sol",
+            "output": [{
+                "type": "message",
+                "id": "m1",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "ok-resp", "annotations": []}]
+            }],
+            "usage": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
+        }),
+    );
+    let resp_effort = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--protocol",
+            "openai-responses",
+            "--model",
+            "gpt-6-sol",
+            "--effort",
+            "high",
+            "hi",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(resp_effort.status.code(), Some(0), "{resp_effort:?}");
+
+    mock.script(
+        200,
+        json!({
+            "id": "msg-effort",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-sonnet-5-5",
+            "content": [{"type": "text", "text": "ok-ant"}],
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "usage": {"input_tokens": 5, "output_tokens": 2}
+        }),
+    );
+    let ant_effort = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--protocol",
+            "anthropic",
+            "--model",
+            "claude-sonnet-5-5",
+            "--key-env",
+            "MUKADE_TEST_ASK_KEY",
+            "--effort",
+            "high",
+            "hi",
+        ],
+        &[("MUKADE_TEST_ASK_KEY", KEY)],
+        None,
+    )
+    .await;
+    assert_eq!(ant_effort.status.code(), Some(0), "{ant_effort:?}");
+
+    // 5. Inside a `.git` repo, ad-hoc `--base-url` works while `--endpoint` refuses unsafe data dir.
+    let git_repo = dir.join("repo");
+    std::fs::create_dir_all(git_repo.join(".git")).unwrap();
+    let git_data = git_repo.join("mukade-data");
+    let adhoc_in_git = run_cli(
+        &git_data,
+        &["ask", "remote", "--base-url", &base, "--model", "m", "hi"],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(adhoc_in_git.status.code(), Some(0), "{adhoc_in_git:?}");
+    let profile_in_git = run_cli(
+        &git_data,
+        &["ask", "remote", "--endpoint", "local", "--json", "hi"],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(profile_in_git.status.code(), Some(2), "{profile_in_git:?}");
+    assert_eq!(json_out(&profile_in_git)["error"]["kind"], "invalid");
+
+    let seen = mock.seen();
+    assert_eq!(seen[4].body["reasoning"]["effort"], "high");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn sigterm_interrupts_in_flight_ask_remote() {
@@ -1083,5 +1465,44 @@ async fn sigterm_interrupts_in_flight_ask_remote() {
         .unwrap();
     assert_eq!(output.status.code(), Some(4), "{output:?}");
     assert_eq!(json_out(&output)["error"]["kind"], "interrupted");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn ignored_sighup_does_not_interrupt_ask_remote() {
+    use std::os::unix::process::CommandExt;
+    let (mock, base) = Mock::start().await;
+    mock.slow(Duration::from_millis(300), "survived nohup");
+    let dir = scratch("cli-nohup");
+    let data = dir.join("data");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mukade"));
+    cmd.args(["ask", "remote", "--base-url", &base, "--model", "m", "hi"])
+        .env("MUKADE_DATA_DIR", &data)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // SAFETY: `libc::signal(SIGHUP, SIG_IGN)` is async-signal-safe before exec, emulating `nohup`.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::signal(libc::SIGHUP, libc::SIG_IGN);
+            Ok(())
+        });
+    }
+    let child = cmd.spawn().unwrap();
+    for _ in 0..100 {
+        if !mock.seen().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!mock.seen().is_empty(), "request never reached mock");
+    let pid = libc::pid_t::try_from(child.id()).unwrap();
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGHUP) }, 0);
+    let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "survived nohup\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
