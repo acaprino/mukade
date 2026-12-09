@@ -1,12 +1,16 @@
 # Harness catalog
 
-`catalog/harnesses.json` (schema `mukade.harness-catalog/1`, read by `src/catalog.rs`) is the one
-place that states, per harness: binary name, override and installer locations; the store's variable,
-default and layout; the configuration folder; the lineage it records; the resume commands mukade returns.
+`src/catalog.rs` combines two embedded JSON halves: `vago-core`'s program catalog (re-exported as
+`mukade::vago::catalog`) supplies `display`, `binary.name`, `binary.locations`,
+`binary.beside_store`, `config` and path token expansion for the seven harnesses Vago manages;
+`catalog/harnesses.json` (schema `mukade.harness-catalog/1`) supplies Mukade's store variable,
+default and layout, override flag/env, recorded lineage and resume commands, plus the complete
+entries of the two read-only IDE harnesses Vago does not manage (`antigravity_ide`,
+`vscode_copilot`).
 
 Find a harness: [Finding existing installations](#finding-existing-installations). Edit when an
-installer or store moves: [Changing it](#changing-it). It is embedded with `include_str!`, so a
-copied `mukade.exe` needs no file beside it.
+installer or store moves: [Changing it](#changing-it). Both halves are embedded with `include_str!`,
+so a copied `mukade.exe` needs no file beside it.
 
 ## What an entry holds
 

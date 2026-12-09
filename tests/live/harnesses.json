@@ -1,6 +1,6 @@
 {
   "schema": "mukade.live-harnesses/1",
-  "description": "The harnesses the live runner (tests/live/run.mjs) installs, at the versions pinned here, and how each one is kept inside its own folder. `env` and `store` are relative to the harness's home in the run folder; they must equal the adapter's sandbox description (src/harnesses/<id>.rs, `sandbox_install`), and `store.env` the store variable of catalog/harnesses.json: tests/live_table.rs checks both. `latest` with --latest is looked up, never written here.",
+  "description": "The harnesses the live runner (tests/live/run.mjs) installs, at the versions pinned here, and how each one is kept inside its own folder. `env` and `store` are relative to the harness's home in the run folder; tests/live_table.rs checks `store.env`, `bin`, `exe_flag`, npm packages and isolation variables against Mukade's catalog and vago-core. `latest` with --latest is looked up, never written here.",
   "harnesses": [
     {
       "id": "claude_code",

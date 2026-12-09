@@ -345,6 +345,72 @@ fn hop_writes_into_the_installation_dest_root_names() {
     );
 }
 
+#[test]
+fn hop_into_a_vago_portable_writes_its_store_and_resumes_with_its_launcher() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-dest-vago-portable");
+    let _ = stage_fixture(HarnessId::Codex, &scratch);
+    let portable = scratch.join("claude-work");
+    let home = portable.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let launcher_name = if cfg!(windows) {
+        "claude.exe"
+    } else {
+        "claude"
+    };
+    let launcher = portable.join(launcher_name);
+    std::fs::write(&launcher, b"launcher").unwrap();
+    let marker = serde_json::json!({
+        "schema": "vago.portable/1",
+        "requires": ["env", "unset", "guards"],
+        "harness": "claude_code",
+        "name": "claude-work",
+        "home": "home",
+        "program": {
+            "source": "npm",
+            "package": "@anthropic-ai/claude-code",
+            "current": "2.1.340"
+        },
+        "env": {
+            "CLAUDE_CONFIG_DIR": { "home": "." }
+        }
+    });
+    std::fs::write(
+        portable.join(mukade::vago::marker::MARKER_FILE),
+        marker.to_string(),
+    )
+    .unwrap();
+
+    let (ok, stdout, stderr) = cli(
+        &scratch,
+        &[
+            "hop",
+            "codex",
+            "01a17e07",
+            "claude_code",
+            "--dest-root",
+            portable.to_str().unwrap(),
+            "--dest-version",
+            "2.1.340",
+        ],
+    );
+    assert!(ok, "{stderr}");
+    let printed: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+    let location =
+        mukade::vago::marker::canonicalize_clean(Path::new(printed["location"].as_str().unwrap()));
+    let expected_home = mukade::vago::marker::canonicalize_clean(&home);
+    assert!(
+        location.starts_with(&expected_home),
+        "{} is not in {}",
+        location.display(),
+        expected_home.display()
+    );
+    let expected_launcher = mukade::vago::marker::canonicalize_clean(&launcher);
+    assert_eq!(
+        mukade::vago::marker::canonicalize_clean(Path::new(printed["resume"][0].as_str().unwrap())),
+        expected_launcher
+    );
+}
+
 /// A hop of the staged Codex rollout into `dest`, filed under `<scratch>/work`: what it printed.
 fn hop_codex_into(scratch: &Path, dest: HarnessId, extra: &[&str]) -> Value {
     let work = scratch.join("work");
@@ -2469,6 +2535,201 @@ fn harnesses_json_names_what_was_found_and_where_each_harness_is_configured() {
     assert!(ok, "{stderr}");
     let one: serde_json::Value = serde_json::from_str(&stdout).expect("one JSON object");
     assert_eq!(one["harnesses"], serde_json::json!([claude]));
+}
+
+/// Golden check for `harnesses --json` under a completely fixed environment: verifies every
+/// harness row (`mukade.harnesses/1`) stays identical across the migration to `vago-core`.
+#[test]
+fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-harnesses-golden");
+    let home = scratch.join("home");
+    let isolated = scratch.join("isolated");
+    let path_bin = isolated.join("bin");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&path_bin).unwrap();
+
+    let claude_exe = support::launcher(
+        &scratch.join("env-bin"),
+        "claude",
+        "echo 2.1.340 (Claude Code)",
+        "echo 2.1.340 (Claude Code)",
+    );
+    let codex_exe = support::launcher(
+        &path_bin,
+        "codex",
+        "echo codex-cli 0.172.0",
+        "echo codex-cli 0.172.0",
+    );
+    let pi_catalog_exe = support::launcher(
+        &home.join(".pi").join("agent").join("bin"),
+        "pi",
+        "echo pi 1.7.0",
+        "echo pi 1.7.0",
+    );
+    let data = scratch.join("probe-data");
+
+    let mut command = Command::new(BIN);
+    command
+        .args(["harnesses", "--json"])
+        .env("PATH", &path_bin)
+        .env("USERPROFILE", &home)
+        .env("HOME", &home)
+        .env("APPDATA", &isolated)
+        .env("LOCALAPPDATA", &isolated)
+        .env("XDG_DATA_HOME", home.join("xdg-data"))
+        .env("XDG_CONFIG_HOME", home.join("xdg-config"))
+        .env("CLAUDE_CONFIG_DIR", home.join("custom-claude"))
+        .env("MUKADE_CLAUDE_EXE", &claude_exe)
+        .env("MUKADE_DATA_DIR", &data);
+    for var in [
+        "CODEX_HOME",
+        "OPENCODE_DB",
+        "PI_CODING_AGENT_DIR",
+        "HERMES_HOME",
+        "DSH_HOME",
+        "MUKADE_AGY_HOME",
+        "MUKADE_AGY_IDE_HOME",
+        "MUKADE_VSCODE_COPILOT_HOME",
+        "MUKADE_CODEX_EXE",
+        "MUKADE_OPENCODE_EXE",
+        "MUKADE_PI_EXE",
+        "MUKADE_HERMES_EXE",
+        "MUKADE_DSH_EXE",
+        "MUKADE_AGY_EXE",
+        "MUKADE_AGY_IDE_EXE",
+        "MUKADE_VSCODE_EXE",
+    ] {
+        command.env_remove(var);
+    }
+    let output = command.output().expect("harnesses --json runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let actual: Value =
+        serde_json::from_slice(&output.stdout).expect("harnesses --json prints one JSON object");
+    let text = |p: PathBuf| p.to_string_lossy().into_owned();
+    let hermes_default = if cfg!(windows) {
+        isolated.join("hermes")
+    } else {
+        home.join(".hermes")
+    };
+    let expected = serde_json::json!({
+        "schema": "mukade.harnesses/1",
+        "harnesses": [
+            {
+                "harness": "claude_code",
+                "name": "Claude Code",
+                "executable": { "path": text(claude_exe), "source": "environment" },
+                "version": "2.1.340",
+                "config": {
+                    "path": text(home.join("custom-claude")),
+                    "source": "environment",
+                    "default": text(home.join(".claude"))
+                },
+                "ask": true,
+                "models": "catalog"
+            },
+            {
+                "harness": "codex",
+                "name": "Codex CLI",
+                "executable": { "path": text(codex_exe), "source": "path" },
+                "version": "0.172.0",
+                "config": {
+                    "path": text(home.join(".codex")),
+                    "source": "default",
+                    "default": text(home.join(".codex"))
+                },
+                "ask": true,
+                "models": "harness"
+            },
+            {
+                "harness": "opencode",
+                "name": "OpenCode",
+                "executable": null,
+                "version": null,
+                "config": {
+                    "path": text(home.join("xdg-config").join("opencode")),
+                    "source": "default",
+                    "default": text(home.join("xdg-config").join("opencode"))
+                },
+                "ask": true,
+                "models": "harness"
+            },
+            {
+                "harness": "pi",
+                "name": "Pi",
+                "executable": { "path": text(pi_catalog_exe), "source": "catalog" },
+                "version": "1.7.0",
+                "config": {
+                    "path": text(home.join(".pi").join("agent")),
+                    "source": "default",
+                    "default": text(home.join(".pi").join("agent"))
+                },
+                "ask": true,
+                "models": "harness"
+            },
+            {
+                "harness": "hermes",
+                "name": "Hermes Agent",
+                "executable": null,
+                "version": null,
+                "config": {
+                    "path": text(hermes_default.clone()),
+                    "source": "default",
+                    "default": text(hermes_default)
+                },
+                "ask": true,
+                "models": null
+            },
+            {
+                "harness": "deepseek_harness",
+                "name": "DeepSeek Harness",
+                "executable": null,
+                "version": null,
+                "config": null,
+                "ask": true,
+                "models": null
+            },
+            {
+                "harness": "antigravity",
+                "name": "Antigravity CLI",
+                "executable": null,
+                "version": null,
+                "config": {
+                    "path": text(home.join(".gemini").join("config")),
+                    "source": "default",
+                    "default": text(home.join(".gemini").join("config"))
+                },
+                "ask": true,
+                "models": null
+            },
+            {
+                "harness": "antigravity_ide",
+                "name": "Antigravity IDE",
+                "executable": null,
+                "version": null,
+                "config": {
+                    "path": text(home.join(".gemini").join("config")),
+                    "source": "default",
+                    "default": text(home.join(".gemini").join("config"))
+                },
+                "ask": false,
+                "models": null
+            },
+            {
+                "harness": "vscode_copilot",
+                "name": "VS Code Copilot",
+                "executable": null,
+                "version": null,
+                "config": null,
+                "ask": false,
+                "models": null
+            }
+        ]
+    });
+    assert_eq!(actual, expected);
 }
 
 /// `--identity` is machine-readable and takes no arguments.

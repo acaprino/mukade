@@ -217,7 +217,6 @@ fn the_window_lists_reads_and_exports_through_serve() {
     assert!(work.get("folder").is_some(), "{work}");
     let harnesses = serve.ask("harness_inventory", json!({}));
     assert_eq!(harnesses.as_array().unwrap().len(), HarnessId::ALL.len());
-    assert_eq!(serve.ask("sandboxes", json!({})), json!([]));
     let scan = serve.ask("scan_folder", json!({"dir": scratch.join("out")}));
     assert_eq!(scan["found"], json!([]));
     let gone = serve.refusal(

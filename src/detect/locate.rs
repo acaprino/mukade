@@ -15,10 +15,17 @@ pub enum Located {
     Several(Vec<Installation>),
 }
 
-/// The installation `path` names, of `harness` when one is given. The path itself wins: a store
-/// is that store, even when other installations sit below it. Otherwise the path is scanned and
-/// must hold exactly one installation.
+/// The installation `path` names, of `harness` when one is given. A Vago portable marker at `path`
+/// wins first; otherwise the path itself as a store wins, even when other installations sit below
+/// it. Otherwise the path is scanned and must hold exactly one installation.
 pub fn locate_installation(path: &Path, harness: Option<HarnessId>) -> Located {
+    if let Some(portable) = super::portable::portable_installation(path) {
+        return if harness.is_none_or(|wanted| portable.harness == wanted) {
+            Located::One(portable)
+        } else {
+            Located::Nothing
+        };
+    }
     let of_harness = |depth: usize| -> Vec<Installation> {
         scan_installations(path, depth)
             .installations
@@ -87,6 +94,50 @@ mod tests {
             locate_installation(&root, Some(HarnessId::Pi)),
             Located::One(_)
         ));
+        assert_eq!(
+            locate_installation(&root, Some(HarnessId::Codex)),
+            Located::Nothing
+        );
+    }
+
+    #[test]
+    fn a_vago_portable_folder_locates_its_store_and_launcher() {
+        let root = scratch("locate-portable");
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        let launcher_name = if cfg!(windows) {
+            "claude.exe"
+        } else {
+            "claude"
+        };
+        let launcher = root.join(launcher_name);
+        std::fs::write(&launcher, b"launcher").unwrap();
+        let marker = serde_json::json!({
+            "schema": "vago.portable/1",
+            "requires": ["env"],
+            "harness": "claude_code",
+            "name": "claude-box",
+            "home": "home",
+            "program": { "source": "npm", "current": "2.1.340" },
+            "env": { "CLAUDE_CONFIG_DIR": { "home": "." } }
+        });
+        std::fs::write(
+            root.join(vago_core::marker::MARKER_FILE),
+            marker.to_string(),
+        )
+        .unwrap();
+
+        let canonical = vago_core::marker::canonicalize_clean(&root);
+        match locate_installation(&root, None) {
+            Located::One(found) => {
+                assert_eq!(found.harness, HarnessId::ClaudeCode);
+                assert_eq!(found.store, canonical.join("home"));
+                assert_eq!(
+                    found.exe,
+                    Some(vago_core::marker::canonicalize_clean(&launcher))
+                );
+            }
+            other => panic!("{other:?}"),
+        }
         assert_eq!(
             locate_installation(&root, Some(HarnessId::Codex)),
             Located::Nothing

@@ -104,7 +104,7 @@ Every argument in these tables is required unless it is marked optional.
 
 | operation | arguments | answers |
 |---|---|---|
-| `installations` | `scan` (optional): folders to scan | the standard store of each harness, then what the folders and the sandboxes hold, each with its session count or why it could not be listed; `scans`: what each folder added. It reads every store again |
+| `installations` | `scan` (optional): folders to scan | the standard store of each harness, then what the folders hold (including Vago portable copies), each with its session count or why it could not be listed; `scans`: what each folder added. It reads every store again |
 | `sessions` | `installation`: a key `installations` gave (a standard store's key is the harness's CLI name, `codex`) | the sessions it listed, children and forks included |
 | `transcript` | `installation`, `id`, `turns` (0: all), `fresh` (optional: read the file again) | the conversation as rows, the last `turns` user turns |
 | `session_stamp` | `installation`, `id` | `size:modified-ms` of the session's file, or null |
@@ -123,18 +123,13 @@ Every argument in these tables is required unless it is marked optional.
 | `handoff_options` | `installation`, `id` | the destinations and the composed note, or why not |
 | `handoff` | `installation`, `id`, `dest`, `note` | saves the note and starts the destination in a new terminal |
 
-**Harnesses and sandboxes**
+**Harnesses**
 
 | operation | arguments | answers |
 |---|---|---|
-| `harness_inventory` | none | each harness's binary, version, store, variables and install commands |
+| `harness_inventory` | none | each harness's binary, version, store and variables |
 | `system_roots` | none | the folders a system scan reads |
 | `scan_folder` | `dir` | the installations found below it |
-| `install_system` | `harness` | runs the harness's own installer in a new terminal |
-| `sandboxes` | none | the sandboxes recorded in `mukade-data/sandboxes.json` |
-| `sandbox_install` | `harness`, `name` | installs the harness with npm into a sandbox; answers when npm is done |
-| `sandbox_forget`, `sandbox_run` | `root` | unlists a sandbox; opens one in a new terminal |
-| `sandbox_restore` | `sandbox`: a record `sandboxes` gave | lists it again |
 
 **Chat** ([Local chat](chat.md))
 

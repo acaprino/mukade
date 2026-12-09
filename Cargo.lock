@@ -2220,6 +2220,7 @@ dependencies = [
  "toml_edit 0.25.19+spec-1.1.0",
  "tower",
  "uuid",
+ "vago-core",
  "windows-sys 0.61.2",
 ]
 
@@ -4678,6 +4679,15 @@ dependencies = [
  "js-sys",
  "serde_core",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "vago-core"
+version = "0.1.0"
+source = "git+https://github.com/acaprino/vago?rev=aa598a9fa7b60e096378a7675ea4893773c1df2b#aa598a9fa7b60e096378a7675ea4893773c1df2b"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

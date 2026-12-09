@@ -1,49 +1,30 @@
 // The harnesses page: a card for every harness with its binary, version and standard store; under it the other installations found for
-// it (portable ones, sandboxes); a scan of the whole computer, one folder at a time; installs: the harness's own command in a terminal,
-// or a sandbox the window installs with npm, with a store of its own. It has no sidebar: the page is the cards.
+// it (Vago portable copies and custom stores); a scan of the whole computer, one folder at a time. It has no sidebar: the page is the cards.
 import { Empty, DescriptionList, ItemList, ItemRow, Note } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
 import {
-  Badge, Button, Card, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Grid, Heading, Icon, Progress, Section, Split, Text,
+  Badge, Button, Card, Cluster, Column, Grid, Heading, Icon, Progress, Section, Split, Text,
 } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
-import type { HarnessView, Installation, Sandbox } from '../types.ts';
+import type { HarnessView, Installation } from '../types.ts';
 import { useController, useStore } from './hooks.ts';
 import { HarnessMark } from './mark.tsx';
 
 const STATUS_TEXT: Record<HarnessView['status'], string> = { installed: 'installed', configured: 'configured', missing: 'not found' };
 
-/** The installations of a harness besides the standard one: the ones a scan found and the sandboxes the window made. */
-function More({ c, others, sandboxes }: { c: Controller; others: Installation[]; sandboxes: Sandbox[] }) {
-  const loose = sandboxes.filter((one) => !others.some((item) => item.store === one.store));
+/** The installations of a harness besides the standard one: the ones a scan found (including Vago portable copies). */
+function More({ c, others }: { c: Controller; others: Installation[] }) {
   return (
-    <Section title={`More installations · ${others.length + loose.length}`} level={4} icon={<Icon name="layers" />}>
+    <Section title={`More installations · ${others.length}`} level={4} icon={<Icon name="layers" />}>
       <ItemList aria-label="More installations">
-        {others.map((item) => {
-          const sandbox = sandboxes.find((one) => one.store === item.store);
-          return (
-            <ItemRow
-              key={item.key}
-              title={item.label}
-              description={item.engine ? `${item.store ?? ''} · engine ${item.engine}` : item.store}
-              meta={item.error ? 'error' : `${item.count} sessions`}
-              end={sandbox ? <Badge variant="secondary">sandbox</Badge> : undefined}
-              disabled={item.count === 0}
-              onClick={() => { c.chooseView('sessions'); void c.pickInstallation(item.key); }}
-              control={sandbox ? <SandboxMenu c={c} sandbox={sandbox} /> : undefined}
-              controlSide="end"
-            />
-          );
-        })}
-        {loose.map((sandbox) => (
+        {others.map((item) => (
           <ItemRow
-            key={sandbox.root}
-            title={`sandbox ${sandbox.name}`}
-            description={`${sandbox.root} · its store appears at the first run`}
-            end={<Badge variant="secondary">sandbox</Badge>}
-            disabled
-            control={<SandboxMenu c={c} sandbox={sandbox} />}
-            controlSide="end"
+            key={item.key}
+            title={item.label}
+            description={item.engine ? `${item.store ?? ''} · engine ${item.engine}` : item.store}
+            meta={item.error ? 'error' : `${item.count} sessions`}
+            disabled={item.count === 0}
+            onClick={() => { c.chooseView('sessions'); void c.pickInstallation(item.key); }}
           />
         ))}
       </ItemList>
@@ -51,38 +32,18 @@ function More({ c, others, sandboxes }: { c: Controller; others: Installation[];
   );
 }
 
-function SandboxMenu({ c, sandbox }: { c: Controller; sandbox: Sandbox }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={`Sandbox ${sandbox.name}`} title={`Sandbox ${sandbox.name}`}><Icon name="more" /></Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => void c.harnesses.runSandbox(sandbox)}>Run in a terminal</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void c.harnesses.forgetSandbox(sandbox)}>Forget sandbox</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 function HarnessCard({ c, harness }: { c: Controller; harness: HarnessView }) {
-  const h = c.harnesses;
   const installations = c.state.installations;
   const standard = installations.find((item) => item.key === harness.id);
   const others = installations.filter((item) => item.harness === harness.id && item.scanned);
-  const sandboxes = h.sandboxes.filter((one) => one.harness === harness.id);
-  const installing = h.installing.has(harness.id);
   return (
     <Card as="section" aria-label={harness.display}>
-      <Split>
-        <Cluster gap="sm">
-          <HarnessMark harness={harness.id} size="md" />
-          <Heading size="card" level={3}>{harness.display}</Heading>
-          <Badge tone={harness.status === 'missing' ? 'danger' : 'success'}>{STATUS_TEXT[harness.status]}</Badge>
-          {harness.version ? <Text mono variant="muted">{harness.version}</Text> : null}
-        </Cluster>
-        <Button variant="outline" size="sm" disabled={installing} onClick={() => c.open({ kind: 'install', harness })}><Icon name="download" />{installing ? 'Installing…' : 'Install…'}</Button>
-      </Split>
+      <Cluster gap="sm">
+        <HarnessMark harness={harness.id} size="md" />
+        <Heading size="card" level={3}>{harness.display}</Heading>
+        <Badge tone={harness.status === 'missing' ? 'danger' : 'success'}>{STATUS_TEXT[harness.status]}</Badge>
+        {harness.version ? <Text mono variant="muted">{harness.version}</Text> : null}
+      </Cluster>
       <DescriptionList
         aria-label={`${harness.display}: binary and store`}
         items={[
@@ -96,7 +57,7 @@ function HarnessCard({ c, harness }: { c: Controller; harness: HarnessView }) {
       {standard && standard.count > 0 ? (
         <Cluster><Button variant="outline" size="sm" onClick={() => { c.chooseView('sessions'); void c.pickInstallation(standard.key); }}><Icon name="history" />Show sessions</Button></Cluster>
       ) : null}
-      {others.length || sandboxes.length ? <More c={c} others={others} sandboxes={sandboxes} /> : null}
+      {others.length ? <More c={c} others={others} /> : null}
     </Card>
   );
 }

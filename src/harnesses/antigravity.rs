@@ -101,13 +101,6 @@ impl Harness for Antigravity {
         HarnessId::Antigravity
     }
 
-    /// winget's package on Windows (seen on the owner's machine). Elsewhere the official script is
-    /// not verified, so no command is named. agy is not an npm package and its store cannot be
-    /// isolated: it has no sandbox install.
-    fn system_install_command(&self) -> Option<&'static str> {
-        cfg!(windows).then_some("winget install Google.AntigravityCLI")
-    }
-
     fn reader(&self) -> &'static dyn Reader {
         &crate::reader::antigravity::Antigravity
     }

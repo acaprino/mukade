@@ -111,12 +111,6 @@ fn main() {
             commands::harness_inventory,
             commands::system_roots,
             commands::scan_folder,
-            commands::install_system,
-            commands::sandboxes,
-            commands::sandbox_install,
-            commands::sandbox_forget,
-            commands::sandbox_restore,
-            commands::sandbox_run,
             commands::quit,
         ])
         .build(tauri::generate_context!())

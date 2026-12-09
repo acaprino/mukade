@@ -1,6 +1,6 @@
 //! Pi: sessions under `PI_CODING_AGENT_DIR/sessions/`.
 
-use super::{Destination, Harness, InterchangeDocument, SandboxInstall, StoreStats};
+use super::{Destination, Harness, InterchangeDocument, StoreStats};
 use crate::ask::{self, Answer, AskCommand, AskError, AskOpts};
 use crate::hop::HopError;
 use crate::model::{CanonicalTool, HarnessId, Opaque, Protocol, Session};
@@ -35,24 +35,6 @@ fn session_file(session: &str, roots: &StoreRoots) -> Result<PathBuf, AskError> 
 impl Harness for Pi {
     fn id(&self) -> HarnessId {
         HarnessId::Pi
-    }
-
-    fn sandbox_install(&self) -> Option<SandboxInstall> {
-        Some(SandboxInstall {
-            package: "@earendil-works/pi-coding-agent",
-            ignore_scripts: true,
-            env: &[("PI_CODING_AGENT_DIR", ".pi/agent")],
-            store: ".pi/agent",
-            store_folders: &["sessions"],
-        })
-    }
-
-    fn system_install_command(&self) -> Option<&'static str> {
-        Some(if cfg!(windows) {
-            "irm https://pi.dev/install.ps1 | iex"
-        } else {
-            "curl -fsSL https://pi.dev/install.sh | sh"
-        })
     }
 
     fn reader(&self) -> &'static dyn Reader {

@@ -80,23 +80,17 @@ requests! {
     /// The folders a system scan reads, one at a time.
     fn system_roots();
     fn scan_folder(dir: String);
-    /// The system install of a harness, in a new terminal: answers the command it runs.
-    fn install_system(harness: String);
-    fn sandboxes();
-    /// Install a harness into a sandbox with npm; answers when npm is done.
-    fn sandbox_install(harness: String, name: String);
-    fn sandbox_forget(root: String);
-    /// The notice's Undo of «Forget sandbox»: the sandbox is listed again.
-    fn sandbox_restore(sandbox: Value);
-    fn sandbox_run(root: String);
 }
 
-/// What the command line asked for: `--turns N` and each `--scan <dir>`; and, when `mukade serve`
-/// cannot be used (missing, of another release, ended at once), why: the page says it once.
+/// What the command line asked for: `--turns N` and each `--scan <dir>`; any legacy sandbox
+/// folders migrated from `mukade-data/sandboxes.json`; and, when `mukade serve` cannot be used
+/// (missing, of another release, ended at once), why: the page says it once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Startup {
     pub turns: usize,
     pub scan: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub migrated_scan: Vec<String>,
     pub version: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cli: Option<CmdError>,
@@ -131,9 +125,57 @@ pub fn parse_args(args: &[String]) -> Startup {
     Startup {
         turns,
         scan,
+        migrated_scan: Vec::new(),
         version: env!("CARGO_PKG_VERSION"),
         cli: None,
     }
+}
+
+/// Read legacy sandbox folders from `mukade-data/sandboxes.json` (read-only) so the window adds
+/// them to its kept scan folders before dropping its old sandbox registry; the file itself stays
+/// on disk for `vago scan` / `vago adopt`.
+fn legacy_sandbox_folders() -> Vec<String> {
+    let data = legacy_data_dir();
+    data.as_deref()
+        .map(legacy_sandbox_folders_in)
+        .unwrap_or_default()
+}
+
+fn legacy_data_dir() -> Option<std::path::PathBuf> {
+    if let Some(value) = std::env::var_os("MUKADE_DATA_DIR") {
+        let path = std::path::PathBuf::from(value);
+        return path.is_absolute().then_some(path);
+    }
+    let anchor = std::env::var_os(crate::cli::VARIABLE)
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_exe().ok())?;
+    anchor.parent().map(|dir| dir.join("mukade-data"))
+}
+
+fn legacy_sandbox_folders_in(data_dir: &std::path::Path) -> Vec<String> {
+    let Ok(raw) = std::fs::read_to_string(data_dir.join("sandboxes.json")) else {
+        return Vec::new();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return Vec::new();
+    };
+    let Some(entries) = value.as_array() else {
+        return Vec::new();
+    };
+    let mut dirs = Vec::new();
+    for entry in entries {
+        let Some(root) = entry.get("root").and_then(Value::as_str) else {
+            continue;
+        };
+        if std::path::Path::new(root).is_dir() {
+            let folder = root.to_string();
+            if !dirs.contains(&folder) {
+                dirs.push(folder);
+            }
+        }
+    }
+    dirs
 }
 
 /// The page's first call. The window started `mukade serve` as it opened; this waits until it has
@@ -141,6 +183,7 @@ pub fn parse_args(args: &[String]) -> Startup {
 #[tauri::command]
 pub async fn startup(state: State<'_, AppState>) -> CmdResult<Startup> {
     let mut startup = parse_args(&std::env::args().collect::<Vec<_>>());
+    startup.migrated_scan = legacy_sandbox_folders();
     let state = state.inner().clone();
     startup.cli = blocking(move || Ok(state.start_cli().err())).await?;
     Ok(startup)
@@ -429,5 +472,28 @@ mod tests {
             )
             .unwrap_err();
         assert_eq!(missing.kind, "not_found", "{}", missing.message);
+    }
+
+    #[test]
+    fn legacy_sandboxes_json_migrates_only_existing_folders_once() {
+        let scratch = Scratch::new("legacy-sandboxes");
+        let existing = scratch.0.join("sandboxes").join("claude_code-try");
+        let gone = scratch.0.join("sandboxes").join("codex-gone");
+        std::fs::create_dir_all(&existing).unwrap();
+        std::fs::write(
+            scratch.0.join("sandboxes.json"),
+            serde_json::json!([
+                { "harness": "claude_code", "name": "try", "root": existing.to_string_lossy() },
+                { "harness": "claude_code", "name": "dup", "root": existing.to_string_lossy() },
+                { "harness": "codex", "name": "gone", "root": gone.to_string_lossy() }
+            ])
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            legacy_sandbox_folders_in(&scratch.0),
+            vec![existing.to_string_lossy().into_owned()]
+        );
+        assert!(legacy_sandbox_folders_in(&scratch.0.join("empty")).is_empty());
     }
 }

@@ -23,7 +23,6 @@ mod chat;
 pub mod error;
 mod inventory;
 mod locations;
-mod sandbox;
 mod sessions;
 mod state;
 mod terminal;
@@ -36,7 +35,6 @@ mod testing;
 pub mod actions;
 pub mod receipt;
 
-use crate::model::HarnessId;
 use error::{CmdError, CmdResult};
 use locations::{InstallationView, ScanNote};
 use serde::de::DeserializeOwned;
@@ -52,7 +50,7 @@ use std::sync::{Arc, Mutex, mpsc};
 pub const SCHEMA: &str = "mukade.serve/1";
 
 /// Every operation `serve` answers, in the order `docs/usage/automation.md` describes them.
-pub const OPERATIONS: [&str; 29] = [
+pub const OPERATIONS: [&str; 23] = [
     "installations",
     "sessions",
     "transcript",
@@ -69,12 +67,6 @@ pub const OPERATIONS: [&str; 29] = [
     "harness_inventory",
     "system_roots",
     "scan_folder",
-    "install_system",
-    "sandboxes",
-    "sandbox_install",
-    "sandbox_forget",
-    "sandbox_restore",
-    "sandbox_run",
     "chat_status",
     "chat_rooms",
     "chat_members",
@@ -84,7 +76,7 @@ pub const OPERATIONS: [&str; 29] = [
     "chat_stop",
 ];
 
-/// `chat_launch` is the thirtieth: it is listed apart because it starts a terminal.
+/// `chat_launch` is the twenty-fourth: it is listed apart because it starts a terminal.
 pub const CHAT_LAUNCH: &str = "chat_launch";
 
 /// The first line `serve` prints.
@@ -253,18 +245,6 @@ struct Installation {
 struct One {
     installation: String,
     id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Harness {
-    harness: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Root {
-    root: String,
 }
 
 /// The arguments of an operation that takes none: `{}`, or none at all.
@@ -440,41 +420,6 @@ pub fn handle(state: &AppState, op: &str, args: Value) -> CmdResult<Value> {
             let args: Args = parse(op, args)?;
             value(scan_folder(args.dir))
         }
-        "install_system" => {
-            let args: Harness = parse(op, args)?;
-            value(sandbox::install_system(harness_id(&args.harness)?)?)
-        }
-        "sandboxes" => {
-            parse::<Nothing>(op, args)?;
-            value(sandbox::list()?)
-        }
-        "sandbox_install" => {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Args {
-                harness: String,
-                name: String,
-            }
-            let args: Args = parse(op, args)?;
-            value(sandbox::install(harness_id(&args.harness)?, &args.name)?)
-        }
-        "sandbox_forget" => {
-            let args: Root = parse(op, args)?;
-            value(sandbox::forget(&args.root)?)
-        }
-        "sandbox_restore" => {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Args {
-                sandbox: sandbox::Sandbox,
-            }
-            let args: Args = parse(op, args)?;
-            value(sandbox::restore(args.sandbox)?)
-        }
-        "sandbox_run" => {
-            let args: Root = parse(op, args)?;
-            value(sandbox::run(&args.root)?)
-        }
         _ => chat_op(op, args),
     }
 }
@@ -620,12 +565,6 @@ fn runtime() -> CmdResult<&'static tokio::runtime::Runtime> {
     Ok(RUNTIME.get_or_init(|| made))
 }
 
-fn harness_id(harness: &str) -> CmdResult<HarnessId> {
-    harness
-        .parse()
-        .map_err(|_| CmdError::refused(format!("unknown harness {harness}")))
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct InstallationList {
     pub installations: Vec<InstallationView>,
@@ -640,8 +579,6 @@ pub fn installations_for(state: &AppState, scan: &[String]) -> InstallationList 
     let mut found = locations::standard_locations(state.standard());
     let folders: Vec<PathBuf> = scan.iter().map(PathBuf::from).collect();
     let scans = locations::scan_folders(&mut found, &folders, state.standard());
-    // The sandboxes the window installed, listed even before their first session.
-    locations::add_installations(&mut found, &sandbox::installations(), state.standard());
     let installations = found
         .iter()
         .map(|location| {
@@ -781,6 +718,7 @@ fn scan_folder(dir: String) -> FolderScan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::HarnessId;
     use crate::scratch::Scratch;
     use crate::serve::testing::{CLAUDE_FIXTURE, claude_store};
 

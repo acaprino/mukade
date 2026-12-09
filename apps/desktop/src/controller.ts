@@ -11,7 +11,7 @@ import { createState, currentInstallation, selectedRow, visiblePlaces, type Read
 import { Store } from './store.ts';
 import { toTranscript } from './transcript.ts';
 import { ancestors } from './tree.ts';
-import type { Exported, HarnessView, Installation, Resumed, SessionRow, Startup, Work } from './types.ts';
+import type { Exported, Installation, Resumed, SessionRow, Startup, Work } from './types.ts';
 import { canStartIn, workCache } from './work.ts';
 
 /** What the one open dialog is. A dialog holds its own form; the controller only says which one is open and what it was opened for. */
@@ -27,7 +27,6 @@ export type Dialog =
   | { kind: 'settings' }
   | { kind: 'new-room' }
   | { kind: 'launch' }
-  | { kind: 'install'; harness: HarnessView }
   | { kind: 'confirm'; title: string; description: string; confirmLabel: string; destructive?: boolean; run: () => void | Promise<void> };
 
 /** What a notice may carry besides its words: an error stays until it is closed, and Undo takes the action back. */
@@ -41,6 +40,7 @@ const WORK_DELAY = 200;
 /** A live session open in the reader is read again when its file changes, looked at this often. */
 const LIVE_MS = 3000;
 const SCAN_KEY = 'mukade.scan';
+const SANDBOX_MIGRATED_KEY = 'mukade.sandboxes_migrated';
 
 function keptFolders(): string[] {
   try { const kept = JSON.parse(localStorage.getItem(SCAN_KEY) ?? '[]'); return Array.isArray(kept) ? kept.map(String) : []; } catch { return []; }
@@ -140,7 +140,19 @@ export class Controller extends Store {
       const startup = await api.startup();
       this.state.defaultTurns = startup.turns;
       this.startupScan = [...startup.scan];
-      this.state.scan = [...new Set([...startup.scan, ...keptFolders()])];
+      const kept = keptFolders();
+      if (startup.migrated_scan?.length) {
+        let shouldMigrate = true;
+        try { shouldMigrate = localStorage.getItem(SANDBOX_MIGRATED_KEY) !== '1'; } catch { /* private window */ }
+        if (shouldMigrate) {
+          for (const dir of startup.migrated_scan) if (!kept.includes(dir)) kept.push(dir);
+          try {
+            localStorage.setItem(SCAN_KEY, JSON.stringify(kept));
+            localStorage.setItem(SANDBOX_MIGRATED_KEY, '1');
+          } catch { /* private window: not persisted */ }
+        }
+      }
+      this.state.scan = [...new Set([...startup.scan, ...kept])];
       this.programVersion = startup.version;
       if (this.commandLineFailed(startup.cli)) {
         await this.recoverWrite();
@@ -591,10 +603,4 @@ export class Controller extends Store {
 
   /** The installations a harness page lists, for the screens that need them. */
   get installations(): Installation[] { return this.state.installations; }
-
-  /** A sandbox of the harnesses page was installed, forgotten or restored: the harnesses and the stores are read again. */
-  async afterSandboxChange(): Promise<void> {
-    await this.harnesses.refresh();
-    await this.loadInventory();
-  }
 }

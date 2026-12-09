@@ -29,6 +29,7 @@ mod layout;
 mod locate;
 mod opencode;
 mod pi;
+mod portable;
 mod scan;
 mod vscode_copilot;
 

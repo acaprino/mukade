@@ -1,23 +1,19 @@
 // The harnesses page (state, no screen): every harness with its binary, version and standard store; the other installations found for
-// it (portable ones, sandboxes); a scan of the whole computer, one folder at a time; installs: the harness's own command in a
-// terminal, or a sandbox the window installs with npm, with a store of its own. screens/harnesses.tsx draws it.
+// it (Vago portable copies and custom stores); a scan of the whole computer, one folder at a time. screens/harnesses.tsx draws it.
 
 import { api, errorText } from './api.ts';
 import type { Controller } from './controller.ts';
 import { Store } from './store.ts';
-import type { HarnessView, Sandbox } from './types.ts';
+import type { HarnessView } from './types.ts';
 
 export interface ScanState { root: string; done: number; total: number; found: number }
 
 export class HarnessController extends Store {
   inventory: HarnessView[] | null = null;
-  sandboxes: Sandbox[] = [];
   error: string | null = null;
   reading = false;
   scan: ScanState | null = null;
   private stopped = false;
-  /** Sandboxes on their way, by harness: npm takes minutes. */
-  installing = new Set<string>();
 
   constructor(private readonly app: Controller) { super(); }
 
@@ -26,15 +22,13 @@ export class HarnessController extends Store {
     if (!this.inventory && !this.reading) await this.refresh();
   }
 
-  /** Reads the binaries, versions and sandboxes again. */
+  /** Reads the binaries and versions again. */
   async refresh(): Promise<void> {
     if (this.reading) return;
     this.reading = true;
     this.changed();
     try {
-      const [inventory, sandboxes] = await Promise.all([api.harnessInventory(), api.sandboxes()]);
-      this.inventory = inventory;
-      this.sandboxes = sandboxes;
+      this.inventory = await api.harnessInventory();
       this.error = null;
     } catch (error) {
       this.error = errorText(error);
@@ -92,63 +86,5 @@ export class HarnessController extends Store {
   async forgetFolder(dir: string): Promise<void> {
     await this.app.forgetFolder(dir);
     this.app.report(`Forgot the folder ${dir}`, false, () => this.app.addFolders([dir]));
-  }
-
-  /** The harness's own install command, in a new terminal. */
-  async installSystem(harness: HarnessView): Promise<boolean> {
-    try {
-      await api.installSystem(harness.id);
-      this.app.report(`The install of ${harness.display} runs in a new terminal; check again when it ends`);
-      return true;
-    } catch (error) {
-      this.app.report(`The install of ${harness.display} could not start: ${errorText(error)}`, true);
-      return false;
-    }
-  }
-
-  /** npm installs the harness into a sandbox of its own: answers the sandbox, or throws what went wrong. */
-  async installSandbox(harness: HarnessView, name: string): Promise<Sandbox> {
-    if (this.installing.has(harness.id)) throw new Error(`${harness.display} is being installed already`);
-    this.installing.add(harness.id);
-    this.changed();
-    try {
-      const made = await api.sandboxInstall(harness.id, name);
-      this.app.report(`${harness.display} installed in a sandbox: ${made.root}`);
-      await this.app.afterSandboxChange();
-      return made;
-    } catch (error) {
-      this.app.report(`The sandbox install of ${harness.display} failed: ${errorText(error)}`, true);
-      throw error;
-    } finally {
-      this.installing.delete(harness.id);
-      this.changed();
-    }
-  }
-
-  async runSandbox(sandbox: Sandbox): Promise<void> {
-    try {
-      await api.sandboxRun(sandbox.root);
-      this.app.report(`Sandbox ${sandbox.name} opened in a terminal`);
-    } catch (error) {
-      this.app.report(errorText(error), true);
-    }
-  }
-
-  /** A sandbox is forgotten at once (its folder stays), and the notice has Undo: it lists the sandbox again. */
-  async forgetSandbox(sandbox: Sandbox): Promise<void> {
-    try {
-      await api.sandboxForget(sandbox.root);
-      this.app.report(`Sandbox ${sandbox.name} is no longer listed; its folder stays: ${sandbox.root}`, false, async () => {
-        try {
-          await api.sandboxRestore(sandbox);
-          await this.app.afterSandboxChange();
-        } catch (error) {
-          this.app.report(errorText(error), true);
-        }
-      });
-      await this.app.afterSandboxChange();
-    } catch (error) {
-      this.app.report(errorText(error), true);
-    }
   }
 }

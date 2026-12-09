@@ -6,7 +6,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
 import type {
   ChatEvent, ChatStatus, CmdError, Exported, FolderScan, HandedOff, HandoffOptions, HarnessView, HopArgs, HopOptions, InstallationList,
-  Member, Page, RawPage, WriteOperation, Resumed, Room, Sandbox, SessionRow, Startup, TranscriptView, Work,
+  Member, Page, RawPage, WriteOperation, Resumed, Room, SessionRow, Startup, TranscriptView, Work,
 } from './types.ts';
 
 export const inTauri = typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined';
@@ -73,15 +73,6 @@ export const api = {
   /** The folders a system scan reads, one at a time. */
   systemRoots: () => invoke<string[]>('system_roots'),
   scanFolder: (dir: string) => invoke<FolderScan>('scan_folder', { dir }),
-  /** The harness's own install command, in a new terminal. */
-  installSystem: (harness: string) => invoke<string[]>('install_system', { harness }),
-  sandboxes: () => invoke<Sandbox[]>('sandboxes'),
-  /** npm installs the harness into a sandbox of its own; answers when it is done. */
-  sandboxInstall: (harness: string, name: string) => invoke<Sandbox>('sandbox_install', { harness, name }),
-  sandboxForget: (root: string) => invoke<null>('sandbox_forget', { root }),
-  /** Lists a forgotten sandbox again (the notice's Undo); its folder must still be there. */
-  sandboxRestore: (sandbox: Sandbox) => invoke<null>('sandbox_restore', { sandbox }),
-  sandboxRun: (root: string) => invoke<string[]>('sandbox_run', { root }),
   quit: () => invoke<void>('quit'),
 };
 

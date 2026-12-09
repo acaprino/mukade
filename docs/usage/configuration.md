@@ -140,9 +140,10 @@ point).
 
 ### `--dest-root`: a hop into a named installation
 
-The installation's executable, the one [`scan`](finding-sessions.md#mukade-scan) reports beside the
-store, writes the session and appears in the resume command. It wins over `MUKADE_*_EXE` and
-`PATH`; only an explicit `--<harness>-exe` wins over it. Into a portable JanuraCode:
+The installation's executable — the launcher of a Vago portable folder (`vago-portable.json`), or
+the executable [`scan`](finding-sessions.md#mukade-scan) reports beside the store — writes the
+session and appears in the resume command. It wins over `MUKADE_*_EXE` and `PATH`; only an explicit
+`--<harness>-exe` wins over it. Into a portable JanuraCode:
 
 ```powershell
 mukade hop claude_code YOUR_CLAUDE_SESSION_ID opencode --dest-root 'D:\Apps\JanuraCode' --cwd 'C:\work\my-project'
@@ -211,7 +212,10 @@ refuses any data folder (`data_folder_refused: MUKADE_DATA_DIR must be absolute`
 | `mukade-data/endpoints.json` | the [endpoint profiles](chat-remote.md#endpoint-profiles) of `mukade chat endpoints add`: protocol, base URL, model, the *name* of the key's variable, window and output limit; private, written whole. No key |
 | `mukade-data/manifests/<harness>-<id>.json` | the manifest of each hop the [desktop app](../desktop.md) makes through [`mukade serve`](automation.md#mukade-serve) |
 | `mukade-data/exports/<harness>-<id>.json` | a session's interchange document, when the desktop app exports one through `mukade serve` without naming a file |
-| `mukade-data/sandboxes.json`, `mukade-data/sandboxes/<harness>-<name>/` | the harnesses the [desktop app](../desktop.md) installed with npm into a sandbox: the record, and each sandbox's package (`app`), store (`home`) and launcher |
+
+Legacy `mukade-data/sandboxes.json` entries from earlier releases are no longer created or edited by
+mukade; the desktop app migrates their existing folders once into its kept scan folders so they stay
+listed until Vago adopts them (`vago scan <mukade-data>`).
 
 - Nothing of mukade's own is written to the user profile, the application-data folders, the
   Windows registry or the system's temporary folder.

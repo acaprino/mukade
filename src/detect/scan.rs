@@ -83,6 +83,12 @@ pub fn scan_installations(root: &Path, max_depth: usize) -> Scan {
             break;
         }
         scan.visited += 1;
+        if let Some(portable) = super::portable::portable_installation(&path) {
+            // A Vago portable copy (or legacy Mukade sandbox) names its own store and launcher;
+            // skip descending into its `home/` and `versions/` trees so it is listed once.
+            scan.installations.push(portable);
+            continue;
+        }
         let folder = Folder::read(&path);
         let mut session_folders: Vec<&str> = Vec::new();
         for layout in layouts() {
@@ -226,5 +232,46 @@ mod tests {
         assert_eq!(scan.installations.len(), 1);
         assert_eq!(scan.installations[0].store, db);
         assert_eq!(scan.installations[0].exe.as_deref(), Some(engine.as_path()));
+    }
+
+    #[test]
+    fn a_scan_counts_vago_portable_json_as_evidence_without_duplicating_its_home() {
+        let root = scratch("scan-vago-portable");
+        let box_dir = root.join("boxes/claude-work");
+        touch(
+            &box_dir.join("home/projects/C--work/0c1d2e3f-0000-4000-8000-000000000009.jsonl"),
+            b"{}\n",
+        );
+        let launcher_name = if cfg!(windows) {
+            "claude.exe"
+        } else {
+            "claude"
+        };
+        let launcher = box_dir.join(launcher_name);
+        std::fs::write(&launcher, b"launcher").unwrap();
+        let marker = serde_json::json!({
+            "schema": "vago.portable/1",
+            "requires": ["env"],
+            "harness": "claude_code",
+            "name": "claude-work",
+            "home": "home",
+            "program": { "source": "npm", "current": "2.1.340" },
+            "env": { "CLAUDE_CONFIG_DIR": { "home": "." } }
+        });
+        std::fs::write(
+            box_dir.join(vago_core::marker::MARKER_FILE),
+            marker.to_string(),
+        )
+        .unwrap();
+
+        let scan = scan_installations(&root, DEFAULT_SCAN_DEPTH);
+        assert_eq!(scan.installations.len(), 1, "{:?}", scan.installations);
+        let canonical = vago_core::marker::canonicalize_clean(&box_dir);
+        assert_eq!(scan.installations[0].harness, HarnessId::ClaudeCode);
+        assert_eq!(scan.installations[0].store, canonical.join("home"));
+        assert_eq!(
+            scan.installations[0].exe,
+            Some(vago_core::marker::canonicalize_clean(&launcher))
+        );
     }
 }

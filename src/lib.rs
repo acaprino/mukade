@@ -53,4 +53,5 @@ pub use hop::{HopError, HopRequest, Receipt, export, hop, hop_into, import, impo
 pub use manifest::Manifest;
 pub use model::{Entry, HarnessId, Kind, Meta, Session};
 pub use reader::Reader;
+pub use vago_core as vago;
 pub use writer::{WriteOpts, Writer, Written};

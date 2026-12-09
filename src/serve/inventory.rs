@@ -32,12 +32,6 @@ pub struct HarnessView {
     pub store_env: String,
     /// Whether mukade writes it: a hop or an import can land there.
     pub destination: bool,
-    /// The command that installs it on the system, run in a terminal.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub install_command: Option<&'static str>,
-    /// The npm package a sandbox installs; none when the harness is not one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sandbox_package: Option<&'static str>,
 }
 
 /// Every harness, in the catalog's order. A version costs a `--version` the first time a binary
@@ -78,8 +72,6 @@ pub fn inventory(standard: &StoreRoots) -> Vec<HarnessView> {
                 binary_env: entry.binary.env.clone(),
                 store_env: catalog::store_env(harness).to_string(),
                 destination: adapter.destination().is_some(),
-                install_command: adapter.system_install_command(),
-                sandbox_package: adapter.sandbox_install().map(|spec| spec.package),
             }
         })
         .collect()
@@ -124,10 +116,12 @@ pub fn system_roots() -> Vec<PathBuf> {
 /// Whether a store found by a system scan sits inside a git checkout, below `root`: test homes and
 /// fixtures live there, never a harness's own store.
 pub fn in_checkout(store: &Path, root: &Path) -> bool {
+    let store = vago_core::marker::canonicalize_clean(store);
+    let root = vago_core::marker::canonicalize_clean(root);
     store
         .ancestors()
         .skip(1)
-        .take_while(|dir| dir.starts_with(root))
+        .take_while(|dir| dir.starts_with(&root))
         .any(|dir| dir.join(".git").exists())
 }
 

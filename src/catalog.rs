@@ -1,57 +1,55 @@
-//! The harness catalog: one versioned JSON file that names, per harness and per platform, the
-//! binary, the canonical install locations, the store variable and default, the store's layout,
-//! the folder its own configuration lives in, the lineage it records and the resume command mukade
-//! returns.
+//! The harness catalog: Mukade's store, lineage, override and resume metadata combined with
+//! `vago-core`'s program catalog.
 //!
-//! `catalog/harnesses.json` ships inside the executable (`include_str!`), so the single-file build
-//! still needs nothing beside it. The catalog is data, not a second source of truth about the
-//! formats: a reader still decides what a store holds, and `detect` still reports what it saw.
+//! For the seven harnesses Vago manages (`claude_code`, `codex`, `opencode`, `pi`, `hermes`,
+//! `deepseek_harness`, `antigravity`), display names, binary names, well-known locations,
+//! beside-store launchers, configuration folders and path expansions come from `vago_core::catalog`.
+//! Mukade's `catalog/harnesses.json` holds the store half (`store.*`, `binary.flag`, `binary.env`,
+//! `lineage`, `resume`, `interactive_*`) plus the complete entries of the read-only IDE harnesses
+//! Vago does not manage (`antigravity_ide`, `vscode_copilot`).
 //!
-//! Platform selection is a compile-time fact (`windows`, `macos`, `linux`), and a location that
-//! needs a variable the platform does not have (`{app_data}` elsewhere) is skipped rather than
-//! guessed at. `{home}` is `USERPROFILE` on Windows and `HOME` elsewhere; `{xdg_data_home}` is
-//! `XDG_DATA_HOME`, else `{home}/.local/share`; `{xdg_config_home}` is `XDG_CONFIG_HOME`, else
-//! `{home}/.config`.
+//! Both halves are embedded with `include_str!`, so the single-file build needs nothing beside it.
+//! The catalog is data, not a second source of truth about the formats: a reader still decides
+//! what a store holds, and `detect` still reports what it saw.
 
 use crate::model::HarnessId;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// The catalog as it ships.
+pub use vago_core::catalog::{Config, Locations, PlatformDefault, Vars, expand, platform};
+
+/// Mukade's store-side catalog as it ships.
 const CATALOG_JSON: &str = include_str!("../catalog/harnesses.json");
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct Catalog {
     pub schema: String,
     pub harnesses: Vec<Entry>,
 }
 
-/// One harness's entry.
-#[derive(Debug, Deserialize)]
+/// One harness's merged entry (Vago's program half + Mukade's store half).
+#[derive(Debug)]
 pub struct Entry {
     pub id: HarnessId,
     pub display: String,
     pub binary: Binary,
     pub store: Store,
     /// The folder the harness keeps its own settings, plugins and MCP servers in. `None` where the
-    /// catalog has not established it (DeepSeek Harness).
-    #[serde(default)]
+    /// catalog has not established it (DeepSeek Harness, VS Code Copilot).
     pub config: Option<Config>,
     pub lineage: Lineage,
     /// The argv mukade returns as the native resume command. `{exe}`, `{id}` and `{file}` are
     /// filled in by [`resume`].
     pub resume: Vec<String>,
     /// The argv that opens the session interactively in the harness's own TUI.
-    #[serde(default)]
     pub interactive_resume: Vec<String>,
     /// The argv that starts a new interactive session with a first prompt; `{exe}` and `{prompt}`
     /// are filled in by [`interactive_start`]. Empty: the form has not been verified.
-    #[serde(default)]
     pub interactive_start: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct Binary {
     pub name: String,
     pub flag: String,
@@ -59,25 +57,14 @@ pub struct Binary {
     pub locations: Locations,
     /// Where a self-contained (portable or custom) installation keeps its executable, relative to
     /// the store's folder or one of its nearest ancestors. Read by [`crate::detect`].
-    #[serde(default)]
     pub beside_store: Locations,
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub struct Locations {
-    #[serde(default)]
-    pub windows: Vec<String>,
-    #[serde(default)]
-    pub macos: Vec<String>,
-    #[serde(default)]
-    pub linux: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct Store {
     pub env: String,
     /// The variable is mukade's own: it moves where mukade reads the store, never the harness,
-    /// which has no variable of its own (Antigravity CLI).
+    /// which has no variable of its own (Antigravity CLI, Antigravity IDE, VS Code Copilot).
     #[serde(default)]
     pub env_is_mukades_own: bool,
     pub default: String,
@@ -89,42 +76,6 @@ pub struct Store {
     pub layout: Vec<String>,
 }
 
-/// A harness's configuration folder. It is the store's folder for every harness but OpenCode,
-/// whose store is a database under the data directory and whose configuration is under
-/// `XDG_CONFIG_HOME`.
-#[derive(Debug, Deserialize)]
-pub struct Config {
-    /// The variable that moves the folder; `None` when only the tokens' own variables do.
-    #[serde(default)]
-    pub env: Option<String>,
-    pub default: String,
-    #[serde(default)]
-    pub default_on: PlatformDefault,
-}
-
-/// A default per platform key; `None` keeps the entry's own `default`.
-#[derive(Debug, Default, Deserialize)]
-pub struct PlatformDefault {
-    #[serde(default)]
-    pub windows: Option<String>,
-    #[serde(default)]
-    pub macos: Option<String>,
-    #[serde(default)]
-    pub linux: Option<String>,
-}
-
-impl PlatformDefault {
-    /// The default of `platform`, else `fallback`.
-    fn on<'a>(&'a self, platform: &str, fallback: &'a str) -> &'a str {
-        let own = match platform {
-            "windows" => &self.windows,
-            "macos" => &self.macos,
-            _ => &self.linux,
-        };
-        own.as_deref().unwrap_or(fallback)
-    }
-}
-
 #[derive(Debug, Deserialize)]
 pub struct Lineage {
     pub recorded: bool,
@@ -132,54 +83,106 @@ pub struct Lineage {
     pub note: String,
 }
 
-/// The variables a location is expanded with. Kept as a value so tests can state them instead of
-/// reading the machine they run on.
-#[derive(Debug, Clone, Default)]
-pub struct Vars {
-    pub home: Option<PathBuf>,
-    pub app_data: Option<PathBuf>,
-    pub local_app_data: Option<PathBuf>,
-    pub xdg_data_home: Option<PathBuf>,
-    pub xdg_config_home: Option<PathBuf>,
+#[derive(Debug, Deserialize)]
+struct RawCatalog {
+    schema: String,
+    harnesses: Vec<RawEntry>,
 }
 
-impl Vars {
-    /// The variables this process has.
-    pub fn from_env() -> Self {
-        let var = |name: &str| {
-            std::env::var_os(name)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
+#[derive(Debug, Deserialize)]
+struct RawEntry {
+    id: HarnessId,
+    #[serde(default)]
+    display: Option<String>,
+    binary: RawBinary,
+    store: Store,
+    #[serde(default)]
+    config: Option<Config>,
+    lineage: Lineage,
+    resume: Vec<String>,
+    #[serde(default)]
+    interactive_resume: Vec<String>,
+    #[serde(default)]
+    interactive_start: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawBinary {
+    #[serde(default)]
+    name: Option<String>,
+    flag: String,
+    env: String,
+    #[serde(default)]
+    locations: Option<Locations>,
+    #[serde(default)]
+    beside_store: Option<Locations>,
+}
+
+fn merge_entry(raw: RawEntry) -> Entry {
+    if let Some(vago) = vago_core::catalog::entry(raw.id.as_str()) {
+        assert!(
+            raw.display.is_none()
+                && raw.binary.name.is_none()
+                && raw.binary.locations.is_none()
+                && raw.binary.beside_store.is_none()
+                && raw.config.is_none(),
+            "catalog/harnesses.json must not duplicate vago-core program fields for {}",
+            raw.id
+        );
+        return Entry {
+            id: raw.id,
+            display: vago.display.clone(),
+            binary: Binary {
+                name: vago.binary.name.clone(),
+                flag: raw.binary.flag,
+                env: raw.binary.env,
+                locations: vago.binary.locations.clone(),
+                beside_store: vago.binary.beside_store.clone(),
+            },
+            store: raw.store,
+            config: vago.config.clone(),
+            lineage: raw.lineage,
+            resume: raw.resume,
+            interactive_resume: raw.interactive_resume,
+            interactive_start: raw.interactive_start,
         };
-        let home = var(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-            .or_else(|| var("HOME"))
-            .or_else(|| var("USERPROFILE"));
-        Vars {
-            home,
-            app_data: var("APPDATA"),
-            local_app_data: var("LOCALAPPDATA"),
-            xdg_data_home: var("XDG_DATA_HOME"),
-            xdg_config_home: var("XDG_CONFIG_HOME"),
-        }
+    }
+
+    let id = raw.id;
+    Entry {
+        id,
+        display: raw
+            .display
+            .unwrap_or_else(|| panic!("mukade-only harness {id} must declare display")),
+        binary: Binary {
+            name: raw
+                .binary
+                .name
+                .unwrap_or_else(|| panic!("mukade-only harness {id} must declare binary.name")),
+            flag: raw.binary.flag,
+            env: raw.binary.env,
+            locations: raw.binary.locations.unwrap_or_default(),
+            beside_store: raw.binary.beside_store.unwrap_or_default(),
+        },
+        store: raw.store,
+        config: raw.config,
+        lineage: raw.lineage,
+        resume: raw.resume,
+        interactive_resume: raw.interactive_resume,
+        interactive_start: raw.interactive_start,
     }
 }
 
-/// The platform key a location list is read from.
-pub fn platform() -> &'static str {
-    if cfg!(windows) {
-        "windows"
-    } else if cfg!(target_os = "macos") {
-        "macos"
-    } else {
-        "linux"
-    }
-}
-
-/// The catalog, parsed once.
+/// The catalog, parsed and merged with `vago-core` once.
 pub fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        serde_json::from_str(CATALOG_JSON).expect("catalog/harnesses.json is valid at build time")
+        let raw: RawCatalog = serde_json::from_str(CATALOG_JSON)
+            .expect("catalog/harnesses.json is valid at build time");
+        Catalog {
+            schema: raw.schema,
+            harnesses: raw.harnesses.into_iter().map(merge_entry).collect(),
+        }
     })
 }
 
@@ -195,13 +198,14 @@ pub fn entry(harness: HarnessId) -> &'static Entry {
 /// The well-known binary locations of a platform, expanded. An entry that needs an unset variable
 /// is skipped: a location that cannot be named is not a candidate.
 pub fn binary_candidates_with(harness: HarnessId, platform: &str, vars: &Vars) -> Vec<PathBuf> {
-    let entry = entry(harness);
-    let list = match platform {
-        "windows" => &entry.binary.locations.windows,
-        "macos" => &entry.binary.locations.macos,
-        _ => &entry.binary.locations.linux,
-    };
-    list.iter()
+    if vago_core::catalog::entry(harness.as_str()).is_some() {
+        return vago_core::catalog::binary_candidates_with(harness.as_str(), platform, vars);
+    }
+    entry(harness)
+        .binary
+        .locations
+        .on(platform)
+        .iter()
         .filter_map(|location| expand(location, vars))
         .collect()
 }
@@ -209,12 +213,10 @@ pub fn binary_candidates_with(harness: HarnessId, platform: &str, vars: &Vars) -
 /// The executable paths a self-contained installation may keep beside its store, relative to the
 /// store's folder or an ancestor of it, for a platform.
 pub fn engines_beside_store(harness: HarnessId, platform: &str) -> &'static [String] {
-    let entry = entry(harness);
-    match platform {
-        "windows" => &entry.binary.beside_store.windows,
-        "macos" => &entry.binary.beside_store.macos,
-        _ => &entry.binary.beside_store.linux,
+    if vago_core::catalog::entry(harness.as_str()).is_some() {
+        return vago_core::catalog::engines_beside_store(harness.as_str(), platform);
     }
+    entry(harness).binary.beside_store.on(platform)
 }
 
 /// [`binary_candidates_with`] for this machine's platform and variables.
@@ -241,6 +243,9 @@ pub fn store_default_on(harness: HarnessId, platform: &str, vars: &Vars) -> Opti
 /// The harness's default configuration folder on a platform, with the variables stated. `None`
 /// when the catalog has not established it or a token cannot be expanded.
 pub fn config_default_on(harness: HarnessId, platform: &str, vars: &Vars) -> Option<PathBuf> {
+    if vago_core::catalog::entry(harness.as_str()).is_some() {
+        return vago_core::catalog::config_default_on(harness.as_str(), platform, vars);
+    }
     let config = entry(harness).config.as_ref()?;
     expand(config.default_on.on(platform, &config.default), vars)
 }
@@ -252,12 +257,18 @@ pub fn config_default_with(harness: HarnessId, vars: &Vars) -> Option<PathBuf> {
 
 /// The variable that moves a harness's configuration folder, when one does.
 pub fn config_env(harness: HarnessId) -> Option<&'static str> {
+    if vago_core::catalog::entry(harness.as_str()).is_some() {
+        return vago_core::catalog::config_env(harness.as_str());
+    }
     entry(harness).config.as_ref()?.env.as_deref()
 }
 
 /// Where the harness keeps its configuration on this machine, and why: its variable when set
 /// (`"environment"`), else its own default (`"default"`).
 pub fn config_root(harness: HarnessId) -> Option<(PathBuf, &'static str)> {
+    if vago_core::catalog::entry(harness.as_str()).is_some() {
+        return vago_core::catalog::config_root(harness.as_str());
+    }
     let set = config_env(harness)
         .and_then(std::env::var_os)
         .filter(|value| !value.is_empty());
@@ -357,38 +368,6 @@ pub fn interactive_start(harness: HarnessId, exe: &str, prompt: &str) -> Option<
     )
 }
 
-/// Expand `{home}` and the data-directory tokens of a catalog path. A token the platform does not
-/// provide makes the whole location unknown (`None`), never a path with a literal `{token}` in it.
-pub fn expand(location: &str, vars: &Vars) -> Option<PathBuf> {
-    // Only the catalog text is a template. Directory names may contain tokens themselves, or
-    // native filename bytes that cannot be represented by a Rust string.
-    let mut path = std::ffi::OsString::new();
-    let mut rest = location;
-    while let Some((literal, after_open)) = rest.split_once('{') {
-        path.push(literal.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let (token, after_close) = after_open.split_once('}')?;
-        let directory = match token {
-            "home" => vars.home.clone(),
-            "app_data" => vars.app_data.clone(),
-            "local_app_data" => vars.local_app_data.clone(),
-            "xdg_data_home" => vars.xdg_data_home.clone().or_else(|| {
-                vars.home
-                    .as_ref()
-                    .map(|home| home.join(".local").join("share"))
-            }),
-            "xdg_config_home" => vars
-                .xdg_config_home
-                .clone()
-                .or_else(|| vars.home.as_ref().map(|home| home.join(".config"))),
-            _ => return None,
-        }?;
-        path.push(directory);
-        rest = after_close;
-    }
-    path.push(rest.replace('/', std::path::MAIN_SEPARATOR_STR));
-    Some(path.into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,6 +392,39 @@ mod tests {
             assert!(!entry.display.is_empty());
             assert!(!entry.store.layout.is_empty());
             assert_eq!(entry.binary.env, crate::exe::env_var_name(harness));
+        }
+    }
+
+    /// Every Vago id is a Mukade id, every Mukade id except the two read-only IDE harnesses is in
+    /// Vago, and each Vago-managed harness's default store lies inside Vago's default home.
+    #[test]
+    fn mukade_and_vago_catalogs_agree_on_ids_and_default_store_homes() {
+        let v = vars();
+        for vago_entry in &vago_core::catalog::catalog().harnesses {
+            let id: HarnessId = vago_entry
+                .id
+                .parse()
+                .expect("every Vago harness id is a Mukade HarnessId");
+            for plat in ["windows", "macos", "linux"] {
+                let home = vago_core::catalog::home_default_on(&vago_entry.id, plat, &v)
+                    .expect("Vago home default expands");
+                let store = store_default_on(id, plat, &v).expect("Mukade store default expands");
+                assert!(
+                    store.starts_with(&home),
+                    "{id} on {plat}: store default {} does not lie inside Vago home {}",
+                    store.display(),
+                    home.display()
+                );
+            }
+        }
+        for id in HarnessId::ALL {
+            let managed_by_vago =
+                !matches!(id, HarnessId::AntigravityIde | HarnessId::VsCodeCopilot);
+            assert_eq!(
+                vago_core::catalog::entry(id.as_str()).is_some(),
+                managed_by_vago,
+                "{id}"
+            );
         }
     }
 

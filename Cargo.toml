@@ -35,6 +35,9 @@ genai = { version = "=0.7.7", optional = true, default-features = false }
 # Decodes the frames of a DeepSeek Harness session log. Without its `hash` feature: the content
 # checksum is compared by `reader::zstd_frames`, which carries its own XXH64.
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
+# Harness program catalog, executable discovery, and portable markers (Vago).
+# Pinned to a full rev of Vago's `develop` until Vago publishes its release tag.
+vago-core = { git = "https://github.com/acaprino/vago", rev = "aa598a9fa7b60e096378a7675ea4893773c1df2b" }
 
 [features]
 # The local chat service (MCP server and client, HTTP, async runtime). The session readers and

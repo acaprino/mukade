@@ -8,11 +8,15 @@ use std::path::{Path, PathBuf};
 /// `<app>/resources/opencode-cli/opencode.exe`).
 const SEARCH_LEVELS: usize = 3;
 
-/// The harness's executable kept beside a store: the catalog's `beside_store` paths, tried from
-/// the store's folder and its nearest ancestors. `None` when no such file exists: the standard
+/// The harness's executable kept beside a store: an enclosing Vago portable launcher (or legacy
+/// Mukade sandbox launcher) wins first, then the catalog's `beside_store` paths tried from the
+/// store's folder and its nearest ancestors. `None` when no such file exists: the standard
 /// resolution then applies.
 pub fn engine_beside_store(harness: HarnessId, store: &Path) -> Option<PathBuf> {
-    let start = if store.is_file() {
+    if let Some(launcher) = super::portable::portable_engine_for_store(harness, store) {
+        return Some(launcher);
+    }
+    let start = if store.is_file() || crate::catalog::store_is_file(harness) {
         store.parent()?
     } else {
         store
