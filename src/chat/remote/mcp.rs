@@ -863,15 +863,16 @@ mod tests {
 
         let mut secret_header = BTreeMap::new();
         secret_header.insert("Authorization".into(), "Bearer supersecret".into());
-        let err = validate_http(
+        let Err(err) = validate_http(
             0,
             None,
             "http://10.0.0.5:8080/mcp",
             None,
             &BTreeMap::new(),
             &secret_header,
-        )
-        .unwrap_err();
+        ) else {
+            panic!("expected plain HTTP non-loopback with Authorization to fail");
+        };
         assert_eq!(err.kind, ErrorKind::Invalid);
         assert!(!err.message.contains("supersecret"));
 
