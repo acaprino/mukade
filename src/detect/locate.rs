@@ -25,17 +25,19 @@ pub enum Located {
 /// installation.
 pub fn locate_installation(path: &Path, harness: Option<HarnessId>) -> Located {
     match super::portable::probe_portable(path) {
-        super::portable::PortableProbe::Found(portable) => match harness {
-            Some(wanted) if portable.harness != wanted => Located::Refused(format!(
-                "{} is a {} portable copy, not {}",
-                path.display(),
-                portable.harness.as_str(),
-                wanted.as_str(),
-            )),
-            _ => Located::One(portable),
-        },
+        super::portable::PortableProbe::Found(portable) => {
+            return match harness {
+                Some(wanted) if portable.harness != wanted => Located::Refused(format!(
+                    "{} is a {} portable copy, not {}",
+                    path.display(),
+                    portable.harness.as_str(),
+                    wanted.as_str(),
+                )),
+                _ => Located::One(portable),
+            };
+        }
         super::portable::PortableProbe::Incompatible(reason) => {
-            Located::Refused(format!("cannot use portable copy: {reason}"))
+            return Located::Refused(format!("cannot use portable copy: {reason}"));
         }
         super::portable::PortableProbe::Absent => {}
     }
