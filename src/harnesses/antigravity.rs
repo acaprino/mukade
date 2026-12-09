@@ -56,6 +56,13 @@ impl Harness for AntigravityIde {
         &mut roots.agy_ide_home
     }
 
+    /// Antigravity CLI: the IDE's store has the CLI's layout (the same conversation databases,
+    /// schema and `conversation_summaries.db`), and only its folder's name differs, which is no
+    /// evidence. Detection reports it as `antigravity`; `antigravity_ide` is named by hand.
+    fn detected_as(&self) -> HarnessId {
+        HarnessId::Antigravity
+    }
+
     /// Nothing: Antigravity IDE has no variable that moves its store; `MUKADE_AGY_IDE_HOME` is
     /// mukade's own.
     fn apply_store_env(&self, _roots: &StoreRoots, _command: &mut std::process::Command) {}

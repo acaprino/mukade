@@ -142,6 +142,13 @@ pub trait Harness: Send + Sync {
         path.starts_with(root)
     }
 
+    /// The harness detection (`mukade detect`, `scan`, a `--root` without a harness) names for a
+    /// store of this harness: its own, unless it keeps another harness's layout and nothing on
+    /// disk tells the two apart.
+    fn detected_as(&self) -> HarnessId {
+        self.id()
+    }
+
     /// This harness's store in `roots`.
     fn store_root<'a>(&self, roots: &'a StoreRoots) -> Option<&'a Path>;
 

@@ -2064,14 +2064,95 @@ fn harness_inventory_does_not_treat_opencode_memory_as_a_file() {
     assert!(section.contains("sessions: unknown"), "{section}");
 }
 
+/// One harness's block of the inventory.
+fn inventory_section<'a>(stdout: &'a str, harness: &str) -> &'a str {
+    let section = stdout
+        .split(&format!("\n{harness} ("))
+        .nth(1)
+        .unwrap_or_else(|| panic!("no {harness} section in {stdout}"));
+    section.split("\n\n").next().unwrap_or(section)
+}
+
 #[test]
 fn harness_inventory_counts_an_explicit_empty_store_as_zero() {
     let scratch = support::scratch(HarnessId::ClaudeCode, "cli-harnesses-empty-store");
     let (ok, stdout, stderr) = harnesses_with(&scratch, &[]);
     assert!(ok, "{stderr}");
-    let section = stdout.split("\nclaude_code (").nth(1).unwrap();
-    assert!(section.contains("status:   recognized"), "{section}");
+    let section = inventory_section(&stdout, "claude_code");
+    // An empty store is said to be empty, not recognized: it has no layout to recognize.
+    assert!(section.contains("status:   empty"), "{section}");
     assert!(section.contains("sessions: 0"), "{section}");
+}
+
+/// A store a variable names is said to be what was found there: `recognized` only for the
+/// harness's own layout, `empty` for a folder that holds no file, and otherwise a configured store
+/// whose layout is not recognized.
+#[test]
+fn harness_inventory_says_what_an_explicit_store_holds() {
+    let scratch = support::scratch(HarnessId::Pi, "cli-harnesses-explicit-status");
+    let empty = scratch.join("home").join("empty-pi");
+    std::fs::create_dir_all(empty.join("sessions")).unwrap();
+    let other = scratch.join("home").join("other-pi");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("notes.txt"), "not a Pi store").unwrap();
+
+    let (ok, stdout, stderr) = harnesses_with(
+        &scratch,
+        &[("PI_CODING_AGENT_DIR", empty.to_str().unwrap())],
+    );
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "pi");
+    assert!(section.contains("status:   empty"), "{section}");
+    assert!(section.contains("sessions: 0"), "{section}");
+    assert!(
+        section.contains("[PI_CODING_AGENT_DIR; environment]"),
+        "{section}"
+    );
+
+    let (ok, stdout, stderr) = harnesses_with(
+        &scratch,
+        &[("PI_CODING_AGENT_DIR", other.to_str().unwrap())],
+    );
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "pi");
+    assert!(
+        section.contains("status:   configured, layout not recognized"),
+        "{section}"
+    );
+    assert!(!section.contains("status:   recognized"), "{section}");
+
+    // The same store with a Pi session in it is Pi's.
+    support::stage_fixture(HarnessId::Pi, &scratch);
+    let (ok, stdout, stderr) = harnesses_with(&scratch, &[]);
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "pi");
+    assert!(section.contains("status:   recognized"), "{section}");
+    assert!(section.contains("sessions: 1"), "{section}");
+}
+
+/// Antigravity IDE keeps Antigravity CLI's layout: its standard store is recognized as the IDE's,
+/// though detection names the CLI for it.
+#[test]
+fn harness_inventory_recognizes_the_antigravity_ide_store_in_its_standard_place() {
+    let scratch = support::scratch(HarnessId::AntigravityIde, "cli-harnesses-agy-ide");
+    let staged = support::stage_antigravity_ide(&scratch);
+    let standard = scratch.join("home").join(".gemini").join("antigravity");
+    std::fs::create_dir_all(standard.parent().unwrap()).unwrap();
+    std::fs::rename(&staged, &standard).unwrap();
+    // Empty is unset: the inventory looks at the standard store.
+    let (ok, stdout, stderr) = harnesses_with(&scratch, &[("MUKADE_AGY_IDE_HOME", "")]);
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "antigravity_ide");
+    assert!(
+        section.contains(&standard.display().to_string()),
+        "{section}"
+    );
+    assert!(
+        section.contains("[MUKADE_AGY_IDE_HOME; default]"),
+        "{section}"
+    );
+    assert!(section.contains("status:   recognized"), "{section}");
+    assert!(!section.contains("sessions: 0"), "{section}");
 }
 
 #[test]
@@ -3337,6 +3418,43 @@ fn a_store_that_is_not_named_is_refused_alike_by_every_reading_command() {
             assert_eq!(code, Some(2), "{args:?}: {stderr}");
             assert_eq!(stderr.trim(), read, "{args:?}");
         }
+    }
+}
+
+/// A store that does not exist holds no session: `list` lists nothing and succeeds, whatever the
+/// harness, the database ones (OpenCode, Hermes) as the folder ones, and makes nothing there.
+#[test]
+fn list_of_a_store_that_does_not_exist_lists_nothing_for_every_harness() {
+    let scratch = support::scratch(HarnessId::Hermes, "cli-list-missing-store");
+    let missing = scratch.join("home").join("missing");
+    for (harness, variable, _) in STORE_VARIABLES {
+        // OpenCode's variable names its database file; the others name a folder.
+        let store = if harness == "opencode" {
+            missing.join("opencode.db")
+        } else {
+            missing.clone()
+        };
+        for args in [vec!["list", harness], vec!["list", harness, "--children"]] {
+            let (code, stdout, stderr) = support::cli_in(
+                &scratch,
+                &scratch,
+                &args,
+                &[(variable, store.to_str().unwrap())],
+            );
+            assert_eq!(code, Some(0), "{args:?}: {stderr}");
+            assert!(stdout.is_empty(), "{args:?}: {stdout}");
+        }
+        let (code, stdout, stderr) = support::cli_code(
+            &scratch,
+            &["list", harness, "--root", store.to_str().unwrap()],
+        );
+        assert_eq!(code, Some(0), "list {harness} --root: {stderr}");
+        assert!(stdout.is_empty(), "list {harness} --root: {stdout}");
+        assert!(
+            !missing.exists(),
+            "list {harness} made {}",
+            missing.display()
+        );
     }
 }
 

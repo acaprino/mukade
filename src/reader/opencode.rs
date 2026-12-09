@@ -506,7 +506,9 @@ impl Reader for Opencode {
 /// (`opencode.db`, `opencode-<channel>.db`) the other such files beside it are listed too, because
 /// OpenCode starts a new file for a new channel and leaves the old one behind with its sessions.
 /// Those sessions are marked unreadable (see [`databases`]); a sibling that cannot be read is
-/// skipped, while the selected one is an error as before.
+/// skipped, while the selected one is an error as before. A selected database that does not exist
+/// holds no session, as a file harness's store folder that does not exist: nothing is listed from
+/// it (a destination store may not be made yet).
 fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     let selected = roots.opencode_db.as_ref().ok_or_else(|| {
         super::Lookup::NoStore("OPENCODE_DB is not set: no OpenCode store to list".into())
@@ -515,6 +517,9 @@ fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     let mut found: Vec<(i64, SessionInfo)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (index, path) in databases(selected).into_iter().enumerate() {
+        if index == 0 && does_not_exist(&path) {
+            continue;
+        }
         let rows = match sessions_in(&path, roots_only) {
             Ok(rows) => rows,
             Err(error) if index == 0 => return Err(error),
@@ -536,6 +541,12 @@ fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     }
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
     Ok(found.into_iter().map(|(_, info)| info).collect())
+}
+
+/// Whether `path` is surely not there: an error asking (a folder that cannot be read) is not
+/// taken for absence, so it is still reported by the open that follows.
+fn does_not_exist(path: &Path) -> bool {
+    matches!(path.try_exists(), Ok(false))
 }
 
 fn file_name(path: &Path) -> String {

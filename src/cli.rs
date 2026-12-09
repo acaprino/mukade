@@ -51,7 +51,11 @@ mukade serve                                            (the desktop window's re
 
 `harnesses` lists every supported harness with the executable and store mukade finds on this
 machine, its version, session/fork counts and lineage support. Store reads are read-only; discovered
-executables are asked for `--version`.
+executables are asked for `--version`. A store's status says what is there: `recognized` (the
+harness's own layout, or sessions read where its variable points), `empty` (no file in it),
+`configured, layout not recognized` (its variable names something else), `present, layout not
+recognized` (so does its standard place, which is then not read), `non-persistent (:memory:)`
+(OPENCODE_DB=:memory:) or `not found`; `, read error: <why>` follows a store that could not be read.
 
 `harnesses --json` is the form for a program: one JSON object with each harness's name, the
 executable mukade finds (null when there is none), its version and its configuration folder, for
@@ -118,7 +122,9 @@ travel into Antigravity CLI as text; Antigravity IDE and VS Code Copilot are sou
 session_index.jsonl, Pi's models.json, Hermes's state.db, Antigravity's conversation databases and
 conversation_summaries.db, VS Code's chatSessions or OpenCode's opencode.db (that file can be
 passed directly; other SQLite files, e.g. Codex's state_*.sqlite, are not OpenCode). An empty
-directory tree infers nothing. With `--root <dir>` (non-empty) the harness may be omitted from
+directory tree infers nothing. Antigravity IDE keeps Antigravity CLI's layout and nothing in its
+store tells the two apart: its store is reported as `antigravity`, so name `antigravity_ide`
+yourself. With `--root <dir>` (non-empty) the harness may be omitted from
 `list`, `overview`, `work`, `handoff`, `dump` and a `hop`'s source: it is inferred from the
 directory's own layout when exactly one harness is recognized. `--root` names the store of the
 session a command reads (a hop's or a document's source), and `write`'s destination; for OpenCode a
@@ -1078,16 +1084,20 @@ fn inspect_store(harness: HarnessId, roots: &StoreRoots) -> HarnessStoreInfo {
     let path = store_path(harness, roots).map(Path::to_path_buf);
     let explicit = std::env::var_os(store_env_name(harness)).is_some_and(|value| !value.is_empty());
     let origin = if explicit { "environment" } else { "default" };
+    // The forks of a store whose harness records no lineage, or `count` (nothing read: unknown).
+    let forks_or = |count: &str| {
+        if crate::catalog::lineage_recorded(harness) {
+            count.to_string()
+        } else {
+            "unknown (not recorded)".to_string()
+        }
+    };
     let missing = || HarnessStoreInfo {
         path: path.clone(),
         origin,
         state: "not found".into(),
         sessions: "unknown".into(),
-        forks: if !crate::catalog::lineage_recorded(harness) {
-            "unknown (not recorded)".into()
-        } else {
-            "unknown".into()
-        },
+        forks: forks_or("unknown"),
     };
     let Some(path) = path.clone() else {
         return missing();
@@ -1104,28 +1114,44 @@ fn inspect_store(harness: HarnessId, roots: &StoreRoots) -> HarnessStoreInfo {
     if !path.exists() {
         return missing();
     }
-    let detections = crate::detect::detect_store(&path);
-    let recognized = detections
+    // Nothing in it (no file, at any depth): no session, and no layout to recognize.
+    if holds_no_file(&path) {
+        return HarnessStoreInfo {
+            path: Some(path),
+            origin,
+            state: "empty".into(),
+            sessions: "0".into(),
+            forks: forks_or("0"),
+        };
+    }
+    // Antigravity IDE keeps Antigravity CLI's layout: detection names the CLI for both.
+    let layout = crate::harnesses::get(harness).detected_as();
+    let recognized = crate::detect::detect_store(&path)
         .iter()
-        .any(|detection| detection.harness == harness);
+        .any(|detection| detection.harness == layout);
     if !recognized && !explicit {
         return HarnessStoreInfo {
             path: Some(path),
             origin,
             state: "present, layout not recognized".into(),
             sessions: "unknown".into(),
-            forks: if !crate::catalog::lineage_recorded(harness) {
-                "unknown (not recorded)".into()
-            } else {
-                "unknown".into()
-            },
+            forks: forks_or("unknown"),
         };
     }
     let stats = crate::harnesses::get(harness).store_stats(roots);
     let oneline = |error: &str| error.replace(['\r', '\n'], " ");
-    let state = match &stats.sessions {
-        Ok(_) => "recognized".to_string(),
-        Err(error) => format!("recognized, read error: {}", oneline(error)),
+    // A store the variable names is read even when detection does not recognize it (an OpenCode
+    // database under another name than opencode.db): it is recognized when sessions are read from
+    // it, and otherwise said to be what it is, a configured store whose layout is not this one.
+    let state = match (&stats.sessions, recognized) {
+        (Ok(_), true) => "recognized".to_string(),
+        (Err(error), true) => format!("recognized, read error: {}", oneline(error)),
+        (Ok(count), false) if *count > 0 => "recognized".to_string(),
+        (Ok(_), false) => "configured, layout not recognized".to_string(),
+        (Err(error), false) => format!(
+            "configured, layout not recognized, read error: {}",
+            oneline(error)
+        ),
     };
     let sessions = stats
         .sessions
@@ -1143,6 +1169,26 @@ fn inspect_store(harness: HarnessId, roots: &StoreRoots) -> HarnessStoreInfo {
         sessions,
         forks,
     }
+}
+
+/// Whether the store at `path` holds no file at all: an empty file, or a folder whose tree has
+/// only folders in it. A link inside it is not followed and counts as something held; whatever
+/// cannot be read does too.
+fn holds_no_file(path: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_dir() {
+        return meta.is_file() && meta.len() == 0;
+    }
+    let Ok(mut entries) = std::fs::read_dir(path) else {
+        return false;
+    };
+    entries.all(|entry| {
+        entry.is_ok_and(|entry| {
+            entry.file_type().is_ok_and(|kind| kind.is_dir()) && holds_no_file(&entry.path())
+        })
+    })
 }
 
 fn print_harnesses() -> Result<()> {

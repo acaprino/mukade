@@ -505,6 +505,26 @@ fn claude_code_codex_deepseek_harness_hermes_and_antigravity_flatten_result_bloc
     }
 }
 
+/// Detection names a store by its own harness, but Antigravity IDE's: that store has Antigravity
+/// CLI's layout, and nothing on disk tells the two apart.
+#[test]
+fn only_antigravity_ide_is_detected_as_another_harness() {
+    for id in HarnessId::ALL {
+        let expected = match id {
+            HarnessId::AntigravityIde => HarnessId::Antigravity,
+            other => other,
+        };
+        assert_eq!(get(id).detected_as(), expected, "{id}");
+    }
+    let scratch = support::scratch(HarnessId::AntigravityIde, "adapter-detected-as");
+    let store = support::stage_antigravity_ide(&scratch);
+    let found: Vec<HarnessId> = mukade::detect::detect_store(&store)
+        .into_iter()
+        .map(|detection| detection.harness)
+        .collect();
+    assert_eq!(found, [get(HarnessId::AntigravityIde).detected_as()]);
+}
+
 #[test]
 fn store_stats_count_the_fixture_store() {
     for id in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {

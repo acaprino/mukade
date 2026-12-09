@@ -299,8 +299,43 @@ fn terminal_command(
     env: &[(OsString, Option<OsString>)],
 ) -> Result<Command, String> {
     use std::os::unix::fs::PermissionsExt;
+    let path = resume_script_path(crate::portable::data_dir().as_deref())?;
+    let script = resume_script(&path, program, args, cwd, env);
+    std::fs::write(&path, script).map_err(|error| format!("{}: {error}", path.display()))?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut command = Command::new("open");
+    command.arg("-a").arg("Terminal").arg(path);
+    Ok(command)
+}
+
+/// Where the `.command` script of a macOS resume goes: mukade's own temporary folder
+/// (`mukade-data/tmp` under `data`), never the system's. Terminal.app reads the script after
+/// `open` has returned, so it cannot be removed then: the script removes itself when it runs, and
+/// one Terminal never ran is removed by a later resume once it is stale.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn resume_script_path(data: Option<&Path>) -> Result<std::path::PathBuf, String> {
+    // The name the sweep knows the scripts by.
+    const PREFIX: &str = "mukade-resume-";
+    const SUFFIX: &str = ".command";
+    let dir = crate::portable::temp_dir_in(data).map_err(|error| error.to_string())?;
+    crate::portable::sweep_stale(&dir, PREFIX, SUFFIX, crate::portable::STALE_AFTER);
+    Ok(dir.join(format!("{PREFIX}{}{SUFFIX}", uuid::Uuid::new_v4().simple())))
+}
+
+/// The script at `path` that removes itself, moves to `cwd`, sets `env` and runs the command.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn resume_script(
+    path: &Path,
+    program: &str,
+    args: &[String],
+    cwd: Option<&Path>,
+    env: &[(OsString, Option<OsString>)],
+) -> String {
     let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
     let mut script = String::from("#!/bin/sh\n");
+    // The shell holds the script open: removing it now loses nothing.
+    script.push_str(&format!("rm -f -- {}\n", quote(&path.to_string_lossy())));
     if let Some(cwd) = cwd {
         script.push_str(&format!("cd {} || exit 1\n", quote(&cwd.to_string_lossy())));
     }
@@ -320,19 +355,7 @@ fn terminal_command(
         script.push_str(&quote(part));
     }
     script.push('\n');
-    let path = std::env::temp_dir().join(format!(
-        "mukade-resume-{}-{}.command",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |time| time.as_millis())
-    ));
-    std::fs::write(&path, script).map_err(|error| format!("{}: {error}", path.display()))?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut command = Command::new("open");
-    command.arg("-a").arg("Terminal").arg(path);
-    Ok(command)
+    script
 }
 
 /// `$TERMINAL`, else the Debian alternative every desktop installs. Terminals disagree on how a
@@ -439,6 +462,78 @@ mod tests {
     #[test]
     fn nothing_to_run_is_refused() {
         assert!(launch(&[], None, &[]).is_err());
+    }
+
+    /// The macOS resume's `.command` script goes to `mukade-data/tmp`, like mukade's other
+    /// temporary files, never to the system's temporary folder; a stale one is swept there.
+    #[test]
+    fn a_resume_script_goes_to_mukades_own_temporary_folder() {
+        let scratch = crate::scratch::Scratch::new("terminal-resume-script");
+        let data = scratch.join("mukade-data");
+        let tmp = data.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let aged = |name: &str| {
+            let path = tmp.join(name);
+            std::fs::write(&path, "#!/bin/sh\n").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(
+                    std::time::SystemTime::now() - std::time::Duration::from_secs(48 * 60 * 60),
+                )
+                .unwrap();
+            path
+        };
+        let stale = aged("mukade-resume-old.command");
+        let other = aged("notes.command");
+
+        let path = resume_script_path(Some(&data)).unwrap();
+        assert_eq!(path.parent(), Some(tmp.as_path()), "{}", path.display());
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("mukade-resume-") && name.ends_with(".command"),
+            "{name}"
+        );
+        assert!(!stale.exists(), "a stale resume script is swept");
+        assert!(other.exists(), "a file that is not one stays");
+        assert_ne!(
+            resume_script_path(Some(&data)).unwrap(),
+            path,
+            "one per resume"
+        );
+        assert!(
+            resume_script_path(None).is_err(),
+            "no data folder is an error, not the system's temporary folder"
+        );
+    }
+
+    #[test]
+    fn a_resume_script_removes_itself_then_runs_the_harness_in_its_folder() {
+        let path = Path::new("/data/mukade-data/tmp/mukade-resume-1.command");
+        let env = [
+            (
+                OsString::from("CODEX_HOME"),
+                Some(OsString::from("/stores/it's")),
+            ),
+            (OsString::from("CLAUDE_CONFIG_DIR"), None),
+        ];
+        let script = resume_script(
+            path,
+            "codex",
+            &["resume".to_string(), "id".to_string()],
+            Some(Path::new("/work")),
+            &env,
+        );
+        assert_eq!(
+            script,
+            "#!/bin/sh\n\
+             rm -f -- '/data/mukade-data/tmp/mukade-resume-1.command'\n\
+             cd '/work' || exit 1\n\
+             export CODEX_HOME='/stores/it'\\''s'\n\
+             unset CLAUDE_CONFIG_DIR\n\
+             exec 'codex' 'resume' 'id'\n"
+        );
     }
 
     #[cfg(target_os = "linux")]
