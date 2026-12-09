@@ -2576,7 +2576,7 @@ fn every_command_refuses_an_option_it_does_not_use() {
         ),
         (
             vec!["list", "claude_code", "--dest-version", "1.0"],
-            format!("--dest-version is {by_hop_write}"),
+            format!("--dest-version {by_hop_write}"),
         ),
         (
             vec!["list", "claude_code", "--project-id", "global"],
@@ -2703,7 +2703,10 @@ fn every_command_refuses_an_option_it_does_not_use() {
         let (code, stdout, stderr) = cli_code(&scratch, &args);
         assert_eq!(code, Some(1), "{args:?}: {stderr}");
         assert!(stdout.is_empty(), "{args:?}: {stdout}");
-        assert!(stderr.contains(&expected), "{args:?}: {stderr}");
+        assert!(
+            stderr.contains(&expected),
+            "{args:?}: expected {expected:?} in {stderr:?}"
+        );
         assert!(!Path::new(out).exists(), "{args:?} wrote {out}");
     }
 }
