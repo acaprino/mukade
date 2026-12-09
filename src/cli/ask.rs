@@ -214,13 +214,16 @@ fn run_remote_ask(
             )
         })?;
     runtime.block_on(async {
-        tokio::select! {
-            result = crate::ask::ask_remote_async(prompt, None, opts) => result,
-            () = wait_for_stop() => Err(AskError::new(
-                ErrorKind::Interrupted,
-                "remote request was stopped: mukade was asked to stop",
-            )),
-        }
+        let mut stops = super::chat::Stops::listen();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let stop_token = cancel.clone();
+        let stopper = tokio::spawn(async move {
+            stops.after(0).await;
+            stop_token.cancel();
+        });
+        let result = crate::ask::ask_remote_cancellable(prompt, None, opts, Some(&cancel)).await;
+        stopper.abort();
+        result
     })
 }
 

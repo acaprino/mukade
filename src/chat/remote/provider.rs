@@ -494,7 +494,11 @@ impl Model {
         if let Some(effort) = effort {
             let parsed = ReasoningEffort::from_keyword(effort)
                 .ok_or(ProviderError::Other("unsupported reasoning effort"))?;
+            let preserve_reasoning = !tools.is_empty() && !matches!(parsed, ReasoningEffort::Zero);
             options = options.with_reasoning_effort(parsed);
+            if preserve_reasoning {
+                options = options.with_capture_reasoning_content(true);
+            }
         }
         if let Some(schema) = schema {
             if !valid_schema_name(&schema.name) {
@@ -575,9 +579,29 @@ impl Model {
             })
             .collect();
         if !calls.is_empty() {
-            if let Some(assistant) = response.into_assistant_message_for_tool_use() {
-                conversation.request.messages.push(assistant);
+            if truncated {
+                return Err(ProviderError::Empty { cut: true, usage });
             }
+            let call_leaks_key = calls.iter().any(|call| {
+                self.contains_key(&call.call_id)
+                    || self.contains_key(&call.name)
+                    || serde_json::to_string(&call.arguments)
+                        .is_ok_and(|raw| self.contains_key(&raw))
+            });
+            if call_leaks_key {
+                return Ok(TurnOutcome::Final(Reply {
+                    text: String::new(),
+                    withheld: true,
+                    truncated,
+                    provider_model,
+                    reported_model,
+                    usage,
+                }));
+            }
+            let assistant = response.into_assistant_message_for_tool_use().ok_or(
+                ProviderError::BadResponse("missing assistant tool call message"),
+            )?;
+            conversation.request.messages.push(assistant);
             return Ok(TurnOutcome::ToolCalls {
                 calls,
                 reported_model,
@@ -610,7 +634,7 @@ impl Model {
 }
 
 /// Whether `c` is safe to show on a terminal without control or bidi formatting effects.
-fn is_safe_display_char(c: char) -> bool {
+pub(crate) fn is_safe_display_char(c: char) -> bool {
     !(c.is_control()
         || matches!(
             c,

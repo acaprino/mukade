@@ -324,19 +324,40 @@ impl Drained {
     }
 }
 
-/// Stop a process and what it started.
+/// Stop a process tree rooted at `pid` (best effort).
 #[cfg(windows)]
-fn kill_tree(child: &mut std::process::Child) {
+pub(crate) fn kill_pid_tree(pid: u32) {
     let taskkill = std::env::var_os("SystemRoot")
         .map(|root| Path::new(&root).join("System32").join("taskkill.exe"))
         .unwrap_or_else(|| "taskkill.exe".into());
     let _ = Command::new(taskkill)
-        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+}
+
+/// Stop a process and what it started.
+#[cfg(windows)]
+fn kill_tree(child: &mut std::process::Child) {
+    kill_pid_tree(child.id());
     let _ = child.kill();
+}
+
+/// Stop `root` and every descendant process below it (best effort).
+#[cfg(not(windows))]
+pub(crate) fn kill_pid_tree(root: u32) {
+    let first = descendants(root);
+    signal(libc::SIGSTOP, &first);
+    let mut all = descendants(root);
+    for pid in first {
+        if !all.contains(&pid) {
+            all.push(pid);
+        }
+    }
+    signal(libc::SIGKILL, &[root]);
+    signal(libc::SIGKILL, &all);
 }
 
 /// Elsewhere the child and every process below it are stopped. The child stays in mukade's own
@@ -346,17 +367,8 @@ fn kill_tree(child: &mut std::process::Child) {
 /// detached itself (a daemon that left the tree) is not found this way.
 #[cfg(not(windows))]
 fn kill_tree(child: &mut std::process::Child) {
-    let root = child.id();
-    let first = descendants(root);
-    signal(libc::SIGSTOP, &first);
-    let mut all = descendants(root);
-    for pid in first {
-        if !all.contains(&pid) {
-            all.push(pid);
-        }
-    }
+    kill_pid_tree(child.id());
     let _ = child.kill();
-    signal(libc::SIGKILL, &all);
 }
 
 /// Send `signal` to `pids` directly: no `kill` program is looked up, so a mukade started with an

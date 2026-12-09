@@ -684,6 +684,10 @@ pub(crate) fn deadline(timeout: Duration) -> String {
 pub const DEFAULT_MAX_TOOL_ROUNDS: u32 = 20;
 /// Maximum allowed value for `--max-tool-rounds`.
 pub const MAX_TOOL_ROUNDS_LIMIT: u32 = 200;
+/// Maximum tool calls accepted from the model in a single provider round.
+pub const MAX_TOOL_CALLS_PER_ROUND: usize = 64;
+/// Maximum total tool calls executed across an entire `mukade ask remote --mcp` run.
+pub const MAX_TOOL_CALLS_PER_RUN: usize = 512;
 /// Maximum size of a `--schema` or `--mcp` JSON input/file (1 MiB).
 const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 
@@ -724,7 +728,7 @@ impl McpServerSpec {
 }
 
 /// How mukade connects to an MCP server during `mukade ask remote --mcp`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum McpTransport {
     /// Streamable HTTP MCP endpoint (`http://` or `https://`).
     Http {
@@ -747,6 +751,45 @@ pub enum McpTransport {
     },
 }
 
+impl std::fmt::Debug for McpTransport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        struct RedactedMap<'a>(&'a BTreeMap<String, String>);
+        impl std::fmt::Debug for RedactedMap<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_map()
+                    .entries(self.0.keys().map(|k| (k, "[redacted]")))
+                    .finish()
+            }
+        }
+        match self {
+            McpTransport::Http {
+                url,
+                bearer_env,
+                headers_env,
+                headers,
+            } => f
+                .debug_struct("Http")
+                .field("url", &crate::bus::secrets::mask(url))
+                .field("bearer_env", bearer_env)
+                .field("headers_env", headers_env)
+                .field("headers", &RedactedMap(headers))
+                .finish(),
+            McpTransport::Stdio {
+                command,
+                args,
+                env,
+                cwd,
+            } => f
+                .debug_struct("Stdio")
+                .field("command", command)
+                .field("args", args)
+                .field("env", &RedactedMap(env))
+                .field("cwd", cwd)
+                .finish(),
+        }
+    }
+}
+
 /// Summary of one MCP tool invocation performed during `mukade ask remote --mcp`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RemoteToolCall {
@@ -758,10 +801,11 @@ pub struct RemoteToolCall {
 }
 
 fn read_bounded_config_file(path: &Path, what: &str) -> Result<String, AskError> {
+    let safe_path = || crate::bus::secrets::mask(&path.to_string_lossy());
     let file = std::fs::File::open(path).map_err(|error| {
         AskError::invalid(format!(
             "could not read {what} file {}: {error}",
-            path.display()
+            safe_path()
         ))
     })?;
     let mut bytes = Vec::new();
@@ -770,7 +814,7 @@ fn read_bounded_config_file(path: &Path, what: &str) -> Result<String, AskError>
         .map_err(|error| {
             AskError::invalid(format!(
                 "could not read {what} file {}: {error}",
-                path.display()
+                safe_path()
             ))
         })?;
     if bytes.len() > MAX_CONFIG_BYTES {
@@ -784,16 +828,16 @@ fn read_bounded_config_file(path: &Path, what: &str) -> Result<String, AskError>
     Ok(text.strip_prefix('\u{FEFF}').unwrap_or(&text).to_string())
 }
 
-/// Parse a `--schema` CLI argument: inline JSON if it starts with `{`, otherwise a file path.
+/// Parse a `--schema` CLI argument: inline JSON if it starts with `{` or `[`, otherwise a file path.
 pub fn parse_schema_input(raw: &str) -> Result<Value, AskError> {
     if raw.contains('\0') {
         return Err(AskError::invalid("--schema holds a NUL character"));
     }
-    let trimmed = raw.trim();
+    let trimmed = raw.trim().trim_start_matches('\u{FEFF}').trim();
     if trimmed.is_empty() {
         return Err(AskError::invalid("--schema is empty"));
     }
-    let text = if trimmed.starts_with('{') {
+    let text = if trimmed.starts_with('{') || trimmed.starts_with('[') {
         if trimmed.len() > MAX_CONFIG_BYTES {
             return Err(AskError::invalid(format!(
                 "--schema exceeds {} KiB",
@@ -818,14 +862,20 @@ pub fn parse_mcp_input(raw: &str) -> Result<Vec<McpServerSpec>, AskError> {
     if raw.contains('\0') {
         return Err(AskError::invalid("--mcp holds a NUL character"));
     }
-    let trimmed = raw.trim();
+    let trimmed = raw.trim().trim_start_matches('\u{FEFF}').trim();
     if trimmed.is_empty() {
         return Err(AskError::invalid("--mcp is empty"));
     }
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+    let is_http_url = trimmed
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+        || trimmed
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"));
+    if is_http_url {
         return Ok(vec![McpServerSpec::http(trimmed)]);
     }
-    let text = if trimmed.starts_with('{') {
+    let text = if trimmed.starts_with('{') || trimmed.starts_with('[') {
         if trimmed.len() > MAX_CONFIG_BYTES {
             return Err(AskError::invalid(format!(
                 "--mcp exceeds {} KiB",
@@ -833,6 +883,16 @@ pub fn parse_mcp_input(raw: &str) -> Result<Vec<McpServerSpec>, AskError> {
             )));
         }
         trimmed.to_string()
+    } else if let Some(scheme_end) = trimmed.find("://")
+        && scheme_end > 0
+        && trimmed.as_bytes()[0].is_ascii_alphabetic()
+        && trimmed[..scheme_end]
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    {
+        return Err(AskError::invalid(
+            "MCP URL must start with https:// or http://",
+        ));
     } else {
         read_bounded_config_file(Path::new(trimmed), "--mcp")?
     };
@@ -847,9 +907,12 @@ fn parse_string_map(value: &Value, field: &str) -> Result<BTreeMap<String, Strin
         .ok_or_else(|| AskError::invalid(format!("MCP '{field}' must be a JSON object")))?;
     let mut map = BTreeMap::new();
     for (k, v) in obj {
-        let s = v
-            .as_str()
-            .ok_or_else(|| AskError::invalid(format!("MCP '{field}.{k}' must be a JSON string")))?;
+        let s = v.as_str().ok_or_else(|| {
+            AskError::invalid(format!(
+                "MCP '{field}.{}' must be a JSON string",
+                crate::bus::secrets::mask(k)
+            ))
+        })?;
         map.insert(k.clone(), s.to_string());
     }
     Ok(map)
@@ -878,7 +941,8 @@ fn parse_mcp_server_entry(
     for key in obj.keys() {
         if !ALLOWED.contains(&key.as_str()) {
             return Err(AskError::invalid(format!(
-                "unknown MCP server field '{key}'"
+                "unknown MCP server field '{}'",
+                crate::bus::secrets::mask(key)
             )));
         }
         if key == "name" && map_name.is_some() {
@@ -1079,7 +1143,13 @@ fn json_matches_type(value: &Value, expected: &str) -> bool {
         "array" => value.is_array(),
         "string" => value.is_string(),
         "number" => value.is_number(),
-        "integer" => value.as_i64().is_some() || value.as_u64().is_some(),
+        "integer" => {
+            value.as_i64().is_some()
+                || value.as_u64().is_some()
+                || value
+                    .as_f64()
+                    .is_some_and(|f| f.is_finite() && f.fract() == 0.0)
+        }
         "boolean" => value.is_boolean(),
         "null" => value.is_null(),
         _ => true,
@@ -1087,7 +1157,8 @@ fn json_matches_type(value: &Value, expected: &str) -> bool {
 }
 
 /// Verify that `text` returned under `--schema` is valid JSON and satisfies the root schema's
-/// top-level `type` and `required` keys (when the root does not use combinators/`$ref`).
+/// top-level `type` (string or type-list) and `required` keys (when the root does not delegate
+/// through `$ref`, `anyOf`, or `oneOf`).
 #[cfg(any(feature = "remote", test))]
 pub(crate) fn validate_json_against_schema(
     text: &str,
@@ -1110,20 +1181,39 @@ pub(crate) fn validate_json_against_schema(
     let Some(schema_obj) = schema.as_object() else {
         return Ok(());
     };
-    let has_combinator = schema_obj.contains_key("$ref")
-        || schema_obj.contains_key("allOf")
+    let skips_root_checks = schema_obj.contains_key("$ref")
         || schema_obj.contains_key("anyOf")
         || schema_obj.contains_key("oneOf");
-    if has_combinator {
+    if skips_root_checks {
         return Ok(());
     }
-    if let Some(expected) = schema_obj.get("type").and_then(Value::as_str)
-        && !json_matches_type(&parsed, expected)
-    {
-        return Err(AskError::new(
-            ErrorKind::Answer,
-            format!("the provider's JSON answer does not match --schema root type \"{expected}\""),
-        ));
+    if let Some(type_val) = schema_obj.get("type") {
+        match type_val {
+            Value::String(expected) => {
+                if !json_matches_type(&parsed, expected) {
+                    return Err(AskError::new(
+                        ErrorKind::Answer,
+                        format!(
+                            "the provider's JSON answer does not match --schema root type \"{expected}\""
+                        ),
+                    ));
+                }
+            }
+            Value::Array(types) => {
+                let expected: Vec<&str> = types.iter().filter_map(Value::as_str).collect();
+                if !expected.is_empty() && !expected.iter().any(|ty| json_matches_type(&parsed, ty))
+                {
+                    return Err(AskError::new(
+                        ErrorKind::Answer,
+                        format!(
+                            "the provider's JSON answer does not match --schema root type [{}]",
+                            expected.join(", ")
+                        ),
+                    ));
+                }
+            }
+            _ => {}
+        }
     }
     if let (Value::Object(obj), Some(required)) = (
         &parsed,
@@ -1419,9 +1509,10 @@ async fn run_mcp_loop(
     conversation: &mut crate::chat::remote::Conversation,
     max_rounds: u32,
     deadline: Option<tokio::time::Instant>,
+    cancel: Option<&tokio_util::sync::CancellationToken>,
 ) -> Result<(crate::chat::remote::Reply, Usage, u32, Vec<RemoteToolCall>), AskError> {
     use crate::chat::remote::TurnOutcome;
-    use crate::chat::remote::mcp::with_deadline;
+    use crate::chat::remote::mcp::with_deadline_or_cancel;
 
     let mut total_usage = Usage::default();
     let mut rounds_used: u32 = 0;
@@ -1429,9 +1520,10 @@ async fn run_mcp_loop(
     let mut last_reported_model: Option<String> = None;
 
     loop {
-        let outcome = with_deadline(deadline, "remote request", model.step(conversation))
-            .await?
-            .map_err(map_provider_error)?;
+        let outcome =
+            with_deadline_or_cancel(deadline, cancel, "remote request", model.step(conversation))
+                .await?
+                .map_err(map_provider_error)?;
         match outcome {
             TurnOutcome::Final(mut reply) => {
                 total_usage.add(&provider_usage_to_ask(reply.usage));
@@ -1457,10 +1549,39 @@ async fn run_mcp_loop(
                         ),
                     ));
                 }
+                if calls.len() > MAX_TOOL_CALLS_PER_ROUND {
+                    return Err(AskError::new(
+                        ErrorKind::Answer,
+                        format!(
+                            "the model requested {} tool calls in one round (limit {MAX_TOOL_CALLS_PER_ROUND})",
+                            calls.len()
+                        ),
+                    ));
+                }
+                if tool_calls.len().saturating_add(calls.len()) > MAX_TOOL_CALLS_PER_RUN {
+                    return Err(AskError::new(
+                        ErrorKind::Answer,
+                        format!(
+                            "the model exceeded {MAX_TOOL_CALLS_PER_RUN} total tool calls in one run"
+                        ),
+                    ));
+                }
+                let call_leaks_secret = calls.iter().any(|call| {
+                    pool.contains_secret(&call.call_id)
+                        || pool.contains_secret(&call.name)
+                        || serde_json::to_string(&call.arguments)
+                            .is_ok_and(|raw| pool.contains_secret(&raw))
+                });
+                if call_leaks_secret {
+                    return Err(AskError::new(
+                        ErrorKind::Answer,
+                        "the model attempted to pass a configured credential in a tool call and the run was withheld",
+                    ));
+                }
                 rounds_used += 1;
                 let mut results = Vec::with_capacity(calls.len());
                 for call in &calls {
-                    let (result, record) = pool.call(call, deadline).await?;
+                    let (result, record) = pool.call(call, deadline, cancel).await?;
                     tool_calls.push(record);
                     results.push(result);
                 }
@@ -1478,6 +1599,16 @@ pub async fn ask_remote_async(
     prompt: &str,
     data_dir: Option<&Path>,
     opts: &RemoteAskOpts,
+) -> Result<RemoteAskReply, AskError> {
+    ask_remote_cancellable(prompt, data_dir, opts, None).await
+}
+
+#[cfg(feature = "remote")]
+pub(crate) async fn ask_remote_cancellable(
+    prompt: &str,
+    data_dir: Option<&Path>,
+    opts: &RemoteAskOpts,
+    cancel: Option<&tokio_util::sync::CancellationToken>,
 ) -> Result<RemoteAskReply, AskError> {
     use crate::chat::remote::{
         Context, DEFAULT_SCHEMA_NAME, Model, OutputField, ResponseSchema, Turn, TurnRole, mcp,
@@ -1572,6 +1703,9 @@ pub async fn ask_remote_async(
     }
     let key = profile::read_key(resolved.key_env.as_deref(), |name| std::env::var(name).ok())
         .map_err(map_chat_error)?;
+    let llm_key_for_mcp = (!opts.mcp_servers.is_empty())
+        .then(|| key.clone())
+        .flatten();
     let model = Model::for_target(
         resolved.protocol,
         &resolved.base_url,
@@ -1597,8 +1731,9 @@ pub async fn ask_remote_async(
         .then(|| tokio::time::Instant::now().checked_add(opts.timeout))
         .flatten();
     let (reply, usage, tool_rounds, tool_calls) = if opts.mcp_servers.is_empty() {
-        let reply = mcp::with_deadline(
+        let reply = mcp::with_deadline_or_cancel(
             deadline,
+            cancel,
             "remote request",
             model.ask_with_schema(
                 &context,
@@ -1613,7 +1748,14 @@ pub async fn ask_remote_async(
         (reply, usage, None, Vec::new())
     } else {
         let max_rounds = opts.max_tool_rounds.unwrap_or(DEFAULT_MAX_TOOL_ROUNDS);
-        let pool = mcp::McpPool::connect(&opts.mcp_servers, deadline).await?;
+        let pool = mcp::McpPool::connect(
+            &opts.mcp_servers,
+            resolved.key_env.as_deref(),
+            llm_key_for_mcp.as_deref(),
+            deadline,
+            cancel,
+        )
+        .await?;
         let outcome = match model
             .start_conversation(
                 &context,
@@ -1625,12 +1767,29 @@ pub async fn ask_remote_async(
             .map_err(map_provider_error)
         {
             Ok(mut conversation) => {
-                run_mcp_loop(&model, &pool, &mut conversation, max_rounds, deadline).await
+                run_mcp_loop(
+                    &model,
+                    &pool,
+                    &mut conversation,
+                    max_rounds,
+                    deadline,
+                    cancel,
+                )
+                .await
             }
             Err(error) => Err(error),
         };
+        let leaked_mcp_secret = outcome
+            .as_ref()
+            .is_ok_and(|(reply, _, _, _)| pool.contains_secret(&reply.text));
         pool.close().await;
         let (reply, usage, rounds_used, calls) = outcome?;
+        if leaked_mcp_secret && !reply.withheld {
+            return Err(AskError::new(
+                ErrorKind::Answer,
+                "the answer contained a configured MCP credential and was withheld",
+            ));
+        }
         (reply, usage, Some(rounds_used), calls)
     };
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -2002,11 +2161,87 @@ mod tests {
         assert_eq!(missing.kind, ErrorKind::Answer);
         assert!(missing.message.contains("\"note\""), "{missing}");
 
-        // Combinator root skips top-level type/required check while still requiring valid JSON.
+        // Combinator root ($ref / anyOf / oneOf) skips top-level type/required check while still
+        // requiring valid JSON.
         let union_schema = serde_json::json!({
             "anyOf": [{"type": "object"}, {"type": "array"}]
         });
         assert!(validate_json_against_schema("[1]", &union_schema, false).is_ok());
         assert!(validate_json_against_schema("not json", &union_schema, false).is_err());
+
+        // `allOf` keeps explicit top-level `type` and `required` checks active.
+        let all_of_schema = serde_json::json!({
+            "type": "object",
+            "required": ["id"],
+            "allOf": [{"properties": {"id": {"type": "integer"}}}]
+        });
+        assert!(validate_json_against_schema(r#"{"id":1}"#, &all_of_schema, false).is_ok());
+        assert!(validate_json_against_schema(r#"{}"#, &all_of_schema, false).is_err());
+
+        // Array root `type` and whole-number floats for `integer` are accepted.
+        let nullable_obj = serde_json::json!({"type": ["object", "null"]});
+        assert!(validate_json_against_schema("null", &nullable_obj, false).is_ok());
+        assert!(validate_json_against_schema("{}", &nullable_obj, false).is_ok());
+        assert!(validate_json_against_schema("42", &nullable_obj, false).is_err());
+
+        let int_schema = serde_json::json!({"type": "integer"});
+        assert!(validate_json_against_schema("1.0", &int_schema, false).is_ok());
+        assert!(validate_json_against_schema("1.5", &int_schema, false).is_err());
+    }
+
+    #[test]
+    fn parse_schema_and_mcp_inputs_handle_bom_schemes_arrays_and_mask_secrets() {
+        let secret = "sk-test-0123456789abcdefghijklmnop";
+
+        // UTF-8 BOM stripped on inline JSON.
+        let bom_schema = parse_schema_input("\u{FEFF}{\"type\":\"object\"}").unwrap();
+        assert_eq!(bom_schema["type"], "object");
+        let bom_mcp = parse_mcp_input("\u{FEFF}{\"url\":\"http://127.0.0.1:8080/mcp\"}").unwrap();
+        assert_eq!(bom_mcp.len(), 1);
+
+        // Inline JSON array refused as non-object, not missing file.
+        let arr_schema = parse_schema_input("[1,2,3]").unwrap_err();
+        assert!(arr_schema.message.contains("JSON object"), "{arr_schema}");
+        let arr_mcp = parse_mcp_input("[1,2,3]").unwrap_err();
+        assert!(arr_mcp.message.contains("JSON object"), "{arr_mcp}");
+
+        // Uppercase HTTP(S) URL recognized as URL; non-HTTP scheme refused without echoing secret.
+        let upper = parse_mcp_input("HTTPS://127.0.0.1:8080/mcp").unwrap();
+        assert_eq!(
+            upper,
+            vec![McpServerSpec::http("HTTPS://127.0.0.1:8080/mcp")]
+        );
+        let ftp = parse_mcp_input(&format!("ftp://user:{secret}@mcp.example/mcp")).unwrap_err();
+        assert_eq!(ftp.kind, ErrorKind::Invalid);
+        assert!(!ftp.message.contains(secret), "{ftp}");
+
+        // Mistyped secret as file path is masked in missing-file error.
+        let missing_schema = parse_schema_input(secret).unwrap_err();
+        assert_eq!(missing_schema.kind, ErrorKind::Invalid);
+        assert!(!missing_schema.message.contains(secret), "{missing_schema}");
+        let missing_mcp = parse_mcp_input(secret).unwrap_err();
+        assert_eq!(missing_mcp.kind, ErrorKind::Invalid);
+        assert!(!missing_mcp.message.contains(secret), "{missing_mcp}");
+
+        // Manual Debug on McpTransport redacts header and env values.
+        let http = McpTransport::Http {
+            url: format!("https://user:{secret}@mcp.example/mcp"),
+            bearer_env: Some("TOK".into()),
+            headers_env: BTreeMap::new(),
+            headers: BTreeMap::from([("Authorization".into(), format!("Bearer {secret}"))]),
+        };
+        let http_dbg = format!("{http:?}");
+        assert!(!http_dbg.contains(secret), "{http_dbg}");
+        assert!(http_dbg.contains("[redacted]"), "{http_dbg}");
+
+        let stdio = McpTransport::Stdio {
+            command: "node".into(),
+            args: vec!["s.mjs".into()],
+            env: BTreeMap::from([("MY_SECRET".into(), secret.into())]),
+            cwd: None,
+        };
+        let stdio_dbg = format!("{stdio:?}");
+        assert!(!stdio_dbg.contains(secret), "{stdio_dbg}");
+        assert!(stdio_dbg.contains("[redacted]"), "{stdio_dbg}");
     }
 }
