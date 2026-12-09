@@ -2756,7 +2756,7 @@ rl.on("line", (line) => {
     );
 
     // 2. Stdio MCP server does not inherit the LLM API key env var, keeps explicit env, and
-    //    normalizes `{"type":"object"}` (missing `properties`) + empty-string arguments `""`.
+    //    normalizes `{"type":"object"}` (missing `properties`) to include `"properties": {}`.
     let env_js = dir.join("env-check.mjs");
     std::fs::write(
         &env_js,
@@ -2812,7 +2812,7 @@ rl.on("line", (line) => {
                     "tool_calls": [{
                         "id": "call_env",
                         "type": "function",
-                        "function": { "name": "inspect_env", "arguments": "" }
+                        "function": { "name": "inspect_env", "arguments": "{}" }
                     }]
                 },
                 "finish_reason": "tool_calls"
