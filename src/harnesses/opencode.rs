@@ -401,6 +401,12 @@ impl Harness for OpenCode {
                             "could not check OpenCode session {session}: {error:#}"
                         ))
                     })?;
+                    if let Some(other) = found.as_deref().filter(|other| *other != db) {
+                        return Err(AskError::invalid(format!(
+                            "OpenCode session {session} is in {}; select that database with --root or OPENCODE_DB",
+                            other.display()
+                        )));
+                    }
                     Some(found.is_some())
                 }
                 _ => store_holds(roots, session),

@@ -143,7 +143,7 @@ not a store itself, it must hold exactly one installation (of the harness named,
 options: each goes with the commands it names; any other command refuses it (exit 1).
 hop, write and document, for the destination:
   --cwd <dir>              the project the destination files the session under
-  --dest-version <v>       the destination's own version stamp
+  --dest-version <v>       hop and write: the destination's own version stamp
   --dest-protocol <p>      anthropic-messages | openai-responses | openai-chat, or a provider's
                            name for one, in any case (anthropic, claude; openai, responses, codex;
                            chat, chat-completions, openai-completions); any other is refused
@@ -834,6 +834,8 @@ pub fn run(args: &[String]) -> Result<()> {
             crate::harnesses::destination(harness)?;
             flags.check_exes("write", &[harness], None)?;
             let path = operands.first().context("write needs a document file")?;
+            flags.check_write_flags(harness)?;
+            flags.check_destination(harness, &roots, false)?;
             let text = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
             let doc: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
                 .with_context(|| format!("parse {path}"))?;
@@ -1123,7 +1125,8 @@ fn inspect_store(harness: HarnessId, roots: &StoreRoots) -> HarnessStoreInfo {
         };
     }
     // Antigravity IDE keeps Antigravity CLI's layout: detection names the CLI for both.
-    let layout = crate::harnesses::get(harness).detected_as();
+    let adapter = crate::harnesses::get(harness);
+    let layout = adapter.detected_as();
     let recognized = crate::detect::detect_store(&path)
         .iter()
         .any(|detection| detection.harness == layout);
@@ -1136,13 +1139,14 @@ fn inspect_store(harness: HarnessId, roots: &StoreRoots) -> HarnessStoreInfo {
             forks: forks_or("unknown"),
         };
     }
-    let stats = crate::harnesses::get(harness).store_stats(roots);
+    let stats = adapter.store_stats(roots);
     let oneline = |error: &str| error.replace(['\r', '\n'], " ");
-    // A successful OpenCode count confirms its session table, including an empty one.
+    // A successful count for a database-file store confirms its session table, even when empty.
+    let database_file = path.is_file() && adapter.store_folder(&path) != path;
     let state = match (&stats.sessions, recognized) {
         (Ok(_), true) => "recognized".to_string(),
         (Err(error), true) => format!("recognized, read error: {}", oneline(error)),
-        (Ok(count), false) if *count > 0 || path.is_file() => "recognized".to_string(),
+        (Ok(count), false) if *count > 0 || database_file => "recognized".to_string(),
         (Ok(_), false) => "configured, layout not recognized".to_string(),
         (Err(error), false) => format!(
             "configured, layout not recognized, read error: {}",

@@ -99,7 +99,7 @@ pub fn catalogue(home: &Path) -> Catalogue {
 }
 
 /// Check the catalogue for a reserved id. A database that cannot be read is not proof of absence.
-pub(super) fn thread_database(home: &Path, id: &str) -> anyhow::Result<Option<PathBuf>> {
+pub(super) fn thread_database(home: &Path, id: uuid::Uuid) -> anyhow::Result<Option<PathBuf>> {
     use anyhow::Context;
     let Some(path) = newest_database(home) else {
         return Ok(None);
@@ -112,8 +112,8 @@ pub(super) fn thread_database(home: &Path, id: &str) -> anyhow::Result<Option<Pa
         db.busy_timeout(std::time::Duration::from_secs(2))?;
         Ok(columns(&db, "threads")?.contains("id")
             && db
-                .prepare("SELECT 1 FROM threads WHERE id = ?1")?
-                .exists([id])?)
+                .prepare("SELECT 1 FROM threads WHERE id COLLATE NOCASE IN (?1, ?2)")?
+                .exists([id.hyphenated().to_string(), id.simple().to_string()])?)
     })()
     .with_context(|| format!("read {}", path.display()))?;
     Ok(found.then_some(path))

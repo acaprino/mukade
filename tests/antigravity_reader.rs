@@ -922,8 +922,6 @@ fn the_cli_exports_a_conversation_as_an_opencode_document() {
             "opencode",
             "antigravity",
             TOOLS,
-            "--dest-version",
-            "2.1.4",
             "--project-id",
             "global",
             "--model-provider",

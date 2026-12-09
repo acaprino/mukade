@@ -77,7 +77,7 @@ Unknown is shown as unknown, never guessed.
 
 | state | meaning |
 |---|---|
-| `recognized` | the store holds files in that harness's own layout and mukade listed them, or a store variable names a store mukade read sessions from (an OpenCode database under another name than `opencode.db`) |
+| `recognized` | the store matches the harness's layout or yields sessions when read. An OpenCode database under a custom filename also counts when mukade can read its session table, even if it is empty |
 | `recognized, read error: <reason>` | the layout is right, but the harness reader could not open it or count its sessions |
 | `empty` | the store holds no file at all; `sessions: 0` |
 | `configured, layout not recognized` | a store variable names it and mukade read it, but it holds something else: no file matches that harness's layout and no session was read. `mukade detect <dir>` prints the evidence |

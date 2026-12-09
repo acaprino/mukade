@@ -11,12 +11,12 @@ writes it are on the [technical page](../../harnesses/opencode.md).
 |---|---|
 | CLI name | `opencode` |
 | Source, destination | both |
-| Store | `OPENCODE_DB`, the database file, plus the `XDG_*` variables your installation uses; `--root` names another database (a folder means its `opencode.db`). With `OPENCODE_DB` unset, `dump`, `hop` and `write` use OpenCode's own configured store (through its export and import), while `list`, `overview`, `work` and `handoff` refuse (exit 2: `not found: OPENCODE_DB is not set: no OpenCode store to list`, or `… store to read` for the other three) ([Notes](#notes)). Default, which only `mukade harnesses` falls back to: `%USERPROFILE%\.local\share\opencode\opencode.db` on Windows, `~/.local/share/opencode/opencode.db` on macOS and Linux (`$XDG_DATA_HOME/opencode/opencode.db` when set) |
+| Store | `OPENCODE_DB`, the database file, plus the `XDG_*` variables your installation uses. `--root` selects another database or a directory containing `opencode.db`. Without a selection, native exports and ordinary imports use OpenCode's configured store. `list`, `overview`, `work` and `handoff` require a selected database (exit 2). The inventory command falls back to `%USERPROFILE%\.local\share\opencode\opencode.db` on Windows or `~/.local/share/opencode/opencode.db` on macOS and Linux, with `$XDG_DATA_HOME/opencode/opencode.db` taking precedence |
 | Configuration | `~/.config/opencode` (`$XDG_CONFIG_HOME/opencode`), or the file `OPENCODE_CONFIG` names; for a store in an XDG data layout, the configuration beside it |
 | Executable | as a destination: `--opencode-exe <path>`, else `MUKADE_OPENCODE_EXE`, else `opencode` on `PATH`, else `%APPDATA%\npm\node_modules\@opencode\cli\bin\opencode.exe`, `%APPDATA%\npm\opencode.cmd` or `%USERPROFILE%\.opencode\bin\opencode.exe` (Windows), `~/.opencode/bin/opencode`, else the bare name `opencode`. As a source, the same without the flag ([A custom OpenCode source](#a-custom-opencode-source)) |
 | Read by | `list` and `overview`: the database. `dump` and `hop`: `opencode session export <id> --standalone` |
 | Written by | `opencode session import --standalone` of an interchange document mukade writes; it needs a project ID, a provider and a model ([A custom OpenCode destination](#a-custom-opencode-destination)) |
-| Session id | `ses_…`; `--dest-id ses_<id>` reserves one the database does not hold (one it holds: exit 2, `unsupported: OpenCode already has a session <id> (<db>): --dest-id must name an id its store does not hold`). `--dest-path` is refused (exit 2): the import allocates the file. With `--dest-id` or `--metadata-file`, `OPENCODE_DB` must name the destination, and an import that cannot be confirmed is exit 5 ([Host and automation options](../automation.md#host-and-automation-options)) |
+| Session id | `ses_…`. To import with `--dest-id` or `--metadata-file`, select a persistent database with `OPENCODE_DB`, `hop --dest-root` or `write --root`. A missing selection, `:memory:` or an existing ID is refused before import (exit 2). An import that runs but cannot be confirmed exits 5. OpenCode allocates the file, so `--dest-path` is refused (exit 2) |
 | Destination only | `--dest-agent` (the primary agent) and `--metadata-file` (JSON session metadata) |
 | Tool calls | translated; one with no OpenCode equivalent travels as text, counted. The shell OpenCode runs: [technical page](../../harnesses/opencode.md#how-mukade-writes-it) |
 | Reasoning | a signature or an encrypted payload. OpenCode speaks whatever provider it is configured with, so without `--dest-protocol` every reasoning block toward it is dropped |
@@ -116,9 +116,9 @@ OpenCode source is read with the executable that variable, or the default resolu
 
 The rules shared by every harness stay on their topic pages. What they say about OpenCode:
 
-- **Inventory.** `mukade harnesses` says `non-persistent (:memory:)` when `OPENCODE_DB` points at an
-  in-memory database, and `recognized` for a database `OPENCODE_DB` names under another name than
-  `opencode.db` once sessions are read from it ([`mukade harnesses`](../finding-sessions.md#mukade-harnesses)).
+- **Inventory.** `mukade harnesses` says `non-persistent (:memory:)` for an in-memory database.
+  A database under a custom filename is `recognized` when its session table can be read, even
+  when it is empty ([`mukade harnesses`](../finding-sessions.md#mukade-harnesses)).
 - **Detection.** An `opencode.db` can be passed directly; Codex's `state_*.sqlite` is not OpenCode; for
   a nonstandard filename pass `opencode` and the file path ([`mukade detect`](../finding-sessions.md#mukade-detect)).
 - **Portable copies.** A portable JanuraCode is an OpenCode installation: store
@@ -135,7 +135,7 @@ The rules shared by every harness stay on their topic pages. What they say about
 - **Ask and models.** A model is `provider/model`, an effort its `#variant`; `--ephemeral` deletes the
   session the run made (or its fork of the one continued), and one it leaves is exit 5 with the
   command that removes it; `--no-tools` runs an agent of mukade's
-  with every tool denied; a `--session` id no database holds is refused
+  with every tool denied. To continue a session, select the database holding its ID
   ([`mukade ask`](../ask-and-models.md#mukade-ask), [`mukade models`](../ask-and-models.md#mukade-models)).
 - **Chat.** The launched instance runs its own private server (`--standalone`; `--server` is refused),
   joins with its first prompt, and gets the room's messages as a synthetic message

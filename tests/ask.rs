@@ -1346,7 +1346,6 @@ fn opencode_continuation_of_a_session_the_store_lacks_is_refused() {
         error.message
     );
     assert!(asking("ses_kept", false, &roots).is_ok());
-    assert!(asking("ses_beta", false, &roots).is_ok());
     // An ephemeral run forks the session it names: a mistyped id is refused the same way, never
     // handed to OpenCode.
     let error = asking("ses_typo", true, &roots).unwrap_err();
@@ -1357,8 +1356,18 @@ fn opencode_continuation_of_a_session_the_store_lacks_is_refused() {
         error.message
     );
     assert!(asking("ses_kept", true, &roots).is_ok());
-    assert!(asking("ses_beta", true, &roots).is_ok());
+    let beta = StoreRoots {
+        opencode_db: Some(db.with_file_name("opencode-beta.db")),
+        ..roots.clone()
+    };
     for ephemeral in [false, true] {
+        let error = asking("ses_beta", ephemeral, &roots).unwrap_err();
+        assert!(
+            error.message.contains("select that database"),
+            "{}",
+            error.message
+        );
+        assert!(asking("ses_beta", ephemeral, &beta).is_ok());
         let error = asking("ses_typo", ephemeral, &no_stores(&dir.join("elsewhere"))).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Invalid);
         assert!(
@@ -2046,9 +2055,12 @@ mod run {
     fn opencode_ephemeral_continuation_deletes_its_fork_and_never_the_session() {
         let _one = RUNS.lock().unwrap_or_else(|e| e.into_inner());
         let dir = scratch("ask-run-oc-fork");
-        // The session continued is looked up in the store: one mukade cannot read refuses nothing,
-        // whatever OpenCode store this machine has.
+        // The continuation must resolve in the selected store before OpenCode is started.
         let roots = no_stores(&dir);
+        opencode_store(
+            roots.opencode_db.as_deref().unwrap(),
+            &[("ses_old", "/w", 1, None)],
+        );
         let exe = opencode(&dir, &events("ses_fork"), 0);
         let opts = AskOpts {
             ephemeral: true,

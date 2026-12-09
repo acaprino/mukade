@@ -1631,6 +1631,7 @@ pub(crate) fn thread_held(roots: &StoreRoots, id: &str) -> Result<Option<String>
     let Some(home) = roots.codex_home.as_deref() else {
         return Ok(None);
     };
+    let id = uuid::Uuid::parse_str(id)?;
     for dir in [roots.codex_sessions(), roots.codex_archived_sessions()]
         .into_iter()
         .flatten()
@@ -1638,12 +1639,14 @@ pub(crate) fn thread_held(roots: &StoreRoots, id: &str) -> Result<Option<String>
         let files = rollout_files(&dir)?;
         let held = files
             .iter()
-            .find(|file| rollout_id(file) == id)
+            .find(|file| super::matches_uuid(id, &rollout_id(file)))
             .or_else(|| {
                 files.iter().find(|file| {
                     file.is_file()
                         && peek_first_row(file).is_some_and(|row| {
-                            row.pointer("/payload/id").and_then(Value::as_str) == Some(id)
+                            row.pointer("/payload/id")
+                                .and_then(Value::as_str)
+                                .is_some_and(|stored| super::matches_uuid(id, stored))
                         })
                 })
             });

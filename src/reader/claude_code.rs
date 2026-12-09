@@ -1937,16 +1937,19 @@ pub(crate) fn transcript_of(roots: &StoreRoots, id: &str) -> Result<Option<PathB
     let Some(projects) = roots.claude_projects() else {
         return Ok(None);
     };
+    let id = uuid::Uuid::parse_str(id)?;
     let files = session_files(&projects)?;
-    let named = files
-        .iter()
-        .find(|file| file.file_stem().and_then(|stem| stem.to_str()) == Some(id));
+    let named = files.iter().find(|file| {
+        file.file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| super::matches_uuid(id, stem))
+    });
     if let Some(file) = named {
         return Ok(Some(file.clone()));
     }
     Ok(files
         .into_iter()
-        .find(|file| file.is_file() && peek(file).id == id))
+        .find(|file| file.is_file() && super::matches_uuid(id, &peek(file).id)))
 }
 
 /// Every session file under a Claude Code `projects/` directory.

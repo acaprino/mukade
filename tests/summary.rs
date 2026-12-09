@@ -360,7 +360,7 @@ fn a_hermes_or_deepseek_session_is_refused_a_summary_with_the_reason() {
 
 /// Antigravity CLI, Antigravity IDE and VS Code Copilot have no summary run, and their readers
 /// keep no compaction record, so `--compaction portable` is refused from them too: the summary
-/// refusal points at `--compaction native` alone, never at portable.
+/// refusal points at the whole session, available to both dump and hop.
 #[test]
 fn a_source_without_a_compaction_record_is_not_pointed_at_portable() {
     use mukade::hop::{Compaction, KeepFrom, SummarySource};
@@ -379,7 +379,11 @@ fn a_source_without_a_compaction_record_is_not_pointed_at_portable() {
         let HopError::Unsupported(why) = &error else {
             panic!("{harness}: {error:?}");
         };
-        assert!(why.contains("--compaction native"), "{harness}: {why}");
+        assert!(
+            why.contains("omitting the compaction options"),
+            "{harness}: {why}"
+        );
+        assert!(!why.contains("--compaction native"), "{harness}: {why}");
         assert!(!why.contains("portable"), "{harness}: {why}");
 
         let portable = Compaction::Portable {

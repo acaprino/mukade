@@ -150,6 +150,11 @@ pub trait Reader {
     }
 }
 
+/// Compare a reserved id with the UUID a store records, regardless of textual spelling.
+fn matches_uuid(id: uuid::Uuid, stored: &str) -> bool {
+    uuid::Uuid::parse_str(stored).is_ok_and(|stored| stored == id)
+}
+
 /// A session a reader could not hand back for a reason that is a refusal, not a file it failed to
 /// understand: the store is not configured, the session is not there, the id names several, or the
 /// session is in a form mukade does not read. A hop refuses these (exit 2); any other read error

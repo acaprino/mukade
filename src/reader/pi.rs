@@ -957,14 +957,22 @@ pub(crate) fn session_file_of(roots: &StoreRoots, id: &str) -> Result<Option<Pat
     let Some(sessions) = roots.pi_sessions() else {
         return Ok(None);
     };
+    let id = uuid::Uuid::parse_str(id)?;
     let files = session_files(&sessions)?;
-    if let Some(file) = files.iter().find(|file| pi_id(file) == id) {
+    if let Some(file) = files
+        .iter()
+        .find(|file| super::matches_uuid(id, &pi_id(file)))
+    {
         return Ok(Some(file.clone()));
     }
     Ok(files.into_iter().find(|file| {
         file.is_file()
-            && read_header(file)
-                .is_ok_and(|header| header.get("id").and_then(Value::as_str) == Some(id))
+            && read_header(file).is_ok_and(|header| {
+                header
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|stored| super::matches_uuid(id, stored))
+            })
     }))
 }
 

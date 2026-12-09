@@ -207,10 +207,10 @@ How it continues a session, keeps nothing, and takes the tools away:
 
 mukade checks `--session` where the harness would not say:
 
-- **OpenCode** makes a new session for an id its store lacks, so an id that is in none of its
-  databases is refused (exit 2, `no OpenCode session <id> in <db>`) instead of answered in a new
-  conversation. With `--ephemeral` the run forks the session instead, and the id is looked up the
-  same way first: a mistyped one is refused before OpenCode runs.
+- **OpenCode** makes a new session for an ID its store lacks. When you select a database, Mukade
+  checks the ID before launching OpenCode, including for `--ephemeral` forks. A missing ID exits 2
+  with `no OpenCode session <id> in <db>`. If the ID belongs to a sibling database, select that
+  file with `--root` or `OPENCODE_DB`.
 - **Pi** is given the session's file, so it continues it from any folder instead of asking on stdin
   whether to fork it. An id its store lacks is refused (exit 2).
 - **Antigravity CLI** starts a new conversation for an id it does not find: an answer from another

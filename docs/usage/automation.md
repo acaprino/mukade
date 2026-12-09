@@ -233,7 +233,9 @@ Given to a command that does not take them, `--expect-sha256`, `--dest-id`, `--d
     `--dest-id` needs anyway (above). After an uncertain import (exit 5), the same hop finds the ID
     there, if the import did write it, and is refused (exit 2) without starting the import again.
   - A `--dest-path` file that exists already is refused when the write starts:
-    `write failed: destination already exists` (exit 4).
+    `write failed: destination already exists` (exit 4). If you wrote the file outside the
+    harness's session directories or with an extension it does not list, repeat its exact
+    `--dest-path` on a retry so Mukade can check that file.
 - **Tool map file.** A JSON array of `[source, destination, original, mapped]` tuples: two tool
   names (1 to 256 bytes each) and the two JSON objects the conversation holds and the destination
   should receive. An entry applies to a call of that source tool with exactly that input. A regular

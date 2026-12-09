@@ -593,7 +593,7 @@ fn a_reserved_id_the_destination_store_holds_is_refused() {
         );
         let renamed = written.with_file_name("custom-name.jsonl");
         std::fs::rename(&written, &renamed).unwrap();
-        let (code, stdout, stderr) = hop(&scratch.join("three"), id);
+        let (code, stdout, stderr) = hop(&scratch.join("three"), &id.to_ascii_uppercase());
         assert_eq!(code, Some(2), "{dest}: {stdout}{stderr}");
         assert!(stderr.contains("custom-name.jsonl"), "{dest}: {stderr}");
 
@@ -2180,6 +2180,18 @@ fn harness_inventory_says_what_an_explicit_store_holds() {
     );
     assert!(!section.contains("status:   recognized"), "{section}");
 
+    let notes = other.join("notes.txt");
+    let (ok, stdout, stderr) = harnesses_with(
+        &scratch,
+        &[("MUKADE_VSCODE_COPILOT_HOME", notes.to_str().unwrap())],
+    );
+    assert!(ok, "{stderr}");
+    let section = inventory_section(&stdout, "vscode_copilot");
+    assert!(
+        section.contains("status:   configured, layout not recognized"),
+        "{section}"
+    );
+
     // The same store with a Pi session in it is Pi's.
     support::stage_fixture(HarnessId::Pi, &scratch);
     let (ok, stdout, stderr) = harnesses_with(&scratch, &[]);
@@ -2564,7 +2576,7 @@ fn every_command_refuses_an_option_it_does_not_use() {
         ),
         (
             vec!["list", "claude_code", "--dest-version", "1.0"],
-            format!("--dest-version is {writers}"),
+            format!("--dest-version is {by_hop_write}"),
         ),
         (
             vec!["list", "claude_code", "--project-id", "global"],

@@ -76,6 +76,23 @@ fn a_reserved_import_requires_a_persistent_selected_database() {
         );
         assert!(!observed.exists());
     }
+    let (code, stdout, stderr) = support::cli_in(
+        &scratch,
+        &scratch,
+        &[
+            "write",
+            "opencode",
+            "missing.json",
+            "--dest-id",
+            "ses_reserved",
+        ],
+        &[("OPENCODE_DB", "")],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("requires a persistent destination database"),
+        "{stderr}"
+    );
 }
 
 #[test]
