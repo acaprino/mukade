@@ -359,6 +359,17 @@ pub fn build(system: String, history: &[Said], window: u32, max_tokens: u32) -> 
 /// left out; then what came before it, newest first, until one does not fit. The conversation
 /// starts and ends with the user's turn: the member's own answers at either end are left out.
 pub fn build_within(system: String, history: &[Said], budget: u64) -> Context {
+    build_for_turn(system, history, budget, None).0
+}
+
+/// Also keep the event that triggered this turn when the same snapshot contains a newer request.
+/// Return the exact event IDs the resulting prompt contains.
+pub(super) fn build_for_turn(
+    system: String,
+    history: &[Said],
+    budget: u64,
+    trigger: Option<u64>,
+) -> (Context, Vec<u64>) {
     let system_cost = cost(&system);
     // The question: the newest message addressed to the member, else the newest from another.
     let anchor = history
@@ -369,6 +380,17 @@ pub fn build_within(system: String, history: &[Said], budget: u64) -> Context {
     let mut kept: Vec<(usize, String)> = Vec::new();
     let mut left = budget;
     if let Some(at) = anchor {
+        let earlier_trigger = trigger.and_then(|id| {
+            history[..at]
+                .iter()
+                .position(|said| said.event_id == id && said.to_me)
+        });
+        if let Some(index) = earlier_trigger
+            && let Some(text) = fitted(&history[index].text, budget / 2, 16)
+        {
+            left = left.saturating_sub(cost(&text));
+            kept.push((index, text));
+        }
         if let Some(text) = fitted(&history[at].text, left, 16) {
             left = left.saturating_sub(cost(&text));
             kept.push((at, text));
@@ -382,6 +404,9 @@ pub fn build_within(system: String, history: &[Said], budget: u64) -> Context {
         }
         // What came before it, newest first, whole, until one does not fit.
         for at in (0..at).rev() {
+            if Some(at) == earlier_trigger && kept.first().is_some_and(|(index, _)| *index == at) {
+                continue;
+            }
             let text = &history[at].text;
             if cost(text) > left {
                 break;
@@ -418,15 +443,16 @@ pub fn build_within(system: String, history: &[Said], budget: u64) -> Context {
             }),
         }
     }
-    let ids = || kept.iter().map(|(at, _)| history[*at].event_id);
-    Context {
+    let ids: Vec<_> = kept.iter().map(|(at, _)| history[*at].event_id).collect();
+    let context = Context {
         system,
         turns,
-        first_event: ids().min(),
-        last_event: ids().max(),
+        first_event: ids.iter().copied().min(),
+        last_event: ids.iter().copied().max(),
         events: kept.len(),
         estimated_tokens: system_cost + kept.iter().map(|(_, text)| cost(text)).sum::<u64>(),
-    }
+    };
+    (context, ids)
 }
 
 #[cfg(test)]

@@ -167,6 +167,8 @@ pub struct Usage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
     pub text: String,
+    /// The provider echoed the configured credential. Its text was withheld.
+    pub withheld: bool,
     /// The provider stopped at the output limit.
     pub truncated: bool,
     /// The model the provider says answered, when it says one.
@@ -180,6 +182,7 @@ pub struct Model {
     client: Client,
     target: ServiceTarget,
     model: String,
+    key: Option<String>,
     /// The output limit's name in an `openai-chat` request, when the profile names one.
     output_field: Option<OutputField>,
 }
@@ -226,13 +229,14 @@ impl Model {
         // no default key variable is read.
         let target = ServiceTarget {
             endpoint: BaseUrl::from_owned(endpoint.base_url.clone()),
-            auth: AuthData::from_single(key.unwrap_or_else(|| NO_KEY.to_string())),
+            auth: AuthData::from_single(key.clone().unwrap_or_else(|| NO_KEY.to_string())),
             model: ModelIden::new(adapter(endpoint.protocol), endpoint.model.as_str()),
         };
         Ok(Self {
             client,
             target,
             model: endpoint.model.clone(),
+            key,
             output_field: endpoint
                 .output_field
                 .filter(|_| endpoint.protocol == Protocol::OpenaiChat),
@@ -242,6 +246,12 @@ impl Model {
     /// The model's id, as the profile names it.
     pub fn name(&self) -> &str {
         &self.model
+    }
+
+    pub(super) fn contains_key(&self, text: &str) -> bool {
+        self.key
+            .as_deref()
+            .is_some_and(|key| !key.is_empty() && text.contains(key))
     }
 
     /// One answer to `context`, with at most `max_tokens` of output. The context is already
@@ -272,17 +282,16 @@ impl Model {
             .as_ref()
             .is_some_and(|reason| reason.is_max_tokens());
         // A name, as the provider reports it: only the characters of a model id, and short.
-        let provider_model = Some(
-            response
-                .provider_model_iden
-                .model_name
-                .to_string()
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || "._:/@+-".contains(*c))
-                .take(MAX_PROVIDER_MODEL)
-                .collect::<String>(),
-        )
-        .filter(|name| !name.is_empty() && *name != self.model);
+        let raw_model = response.provider_model_iden.model_name.to_string();
+        let provider_model = (!self.contains_key(&raw_model))
+            .then(|| {
+                raw_model
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || "._:/@+-".contains(*c))
+                    .take(MAX_PROVIDER_MODEL)
+                    .collect::<String>()
+            })
+            .filter(|name| !name.is_empty() && *name != self.model && !self.contains_key(name));
         let usage = Usage {
             prompt_tokens: count(response.usage.prompt_tokens),
             completion_tokens: count(response.usage.completion_tokens),
@@ -302,8 +311,14 @@ impl Model {
             ),
         };
         // Every text part: an Anthropic answer may come in several blocks.
-        let text = without_thinking(&response.into_texts().join("\n\n"));
-        if !text.chars().any(|c| !c.is_whitespace() && !c.is_control()) {
+        let raw = response.into_texts().join("\n\n");
+        let withheld = self.contains_key(&raw);
+        let text = if withheld {
+            String::new()
+        } else {
+            without_thinking(&raw)
+        };
+        if !withheld && !text.chars().any(|c| !c.is_whitespace() && !c.is_control()) {
             return Err(ProviderError::Empty {
                 cut: truncated,
                 usage,
@@ -311,6 +326,7 @@ impl Model {
         }
         Ok(Reply {
             text,
+            withheld,
             truncated,
             provider_model,
             usage,

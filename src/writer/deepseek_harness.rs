@@ -56,7 +56,7 @@ impl Writer for DeepSeekHarness {
         plan: &plan::Plan,
         opts: &WriteOpts,
     ) -> Result<Written> {
-        crate::harnesses::destination(HarnessId::DeepSeekHarness)?.validate_write(opts)?;
+        let _reservation = super::lock_reserved_write(HarnessId::DeepSeekHarness, opts)?;
         let sessions = opts.roots.dsh_sessions().ok_or_else(|| {
             super::StoreNotSet(
                 "DSH_HOME is not set: nowhere to write the DeepSeek Harness session".into(),

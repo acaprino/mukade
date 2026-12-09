@@ -213,7 +213,7 @@ impl Writer for Antigravity {
         plan: &plan::Plan,
         opts: &WriteOpts,
     ) -> Result<Written> {
-        crate::harnesses::destination(HarnessId::Antigravity)?.validate_write(opts)?;
+        let _reservation = super::lock_reserved_write(HarnessId::Antigravity, opts)?;
         let dir = opts.roots.agy_conversations().ok_or_else(|| {
             super::StoreNotSet(
                 "MUKADE_AGY_HOME is not set: nowhere to write the Antigravity conversation".into(),

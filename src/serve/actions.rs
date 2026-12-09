@@ -26,7 +26,6 @@ use crate::work::{Work, work_in};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 /// The listing's title, else the id.
 fn label(info: &SessionInfo) -> String {
@@ -429,10 +428,7 @@ pub fn export(state: &AppState, key: &str, id: &str, to: Option<&str>) -> CmdRes
         crate::portable::protect_export_source(&path, source)
             .map_err(|error| CmdError::refused(error.to_string()))?;
     }
-    let session = match state.cached_session(key, id) {
-        Some(session) => session,
-        None => Arc::new(crate::serve::sessions::read(&location, id)?),
-    };
+    let session = crate::serve::sessions::read(&location, id)?;
     if let Some(actual) = session
         .meta
         .source_path

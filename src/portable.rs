@@ -109,6 +109,37 @@ pub(crate) fn atomic_replace(
     result
 }
 
+/// Move a staged file into place on Windows, keeping an existing destination intact.
+#[cfg(windows)]
+pub(crate) fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+
+    fn wide(path: &Path) -> std::io::Result<Vec<u16>> {
+        let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
+        if name.as_encoded_bytes().contains(&0) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let parent = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        // Canonicalize the directory for Win32 long paths, leaving the last component alone.
+        let absolute = parent.canonicalize()?.join(name);
+        Ok(absolute.as_os_str().encode_wide().chain([0]).collect())
+    }
+
+    let from = wide(from)?;
+    let to = wide(to)?;
+    // SAFETY: both buffers are live NUL-terminated Win32 paths. The flags permit neither
+    // replacement nor a copy across volumes.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
+        return Err(Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Refuse an export that would replace a selected session or one of its database sidecars.
 pub(crate) fn protect_export_source(path: &Path, source: &Path) -> anyhow::Result<()> {
     use std::io::ErrorKind;
@@ -147,7 +178,7 @@ pub(crate) fn protect_export_source(path: &Path, source: &Path) -> anyhow::Resul
     Ok(())
 }
 
-fn resolve_write_path(path: &Path) -> std::io::Result<PathBuf> {
+pub(crate) fn resolve_write_path(path: &Path) -> std::io::Result<PathBuf> {
     use std::io::ErrorKind;
     match path.canonicalize() {
         Ok(path) => Ok(path),

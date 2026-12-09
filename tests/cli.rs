@@ -613,6 +613,52 @@ fn a_reserved_id_the_destination_store_holds_is_refused() {
     }
 }
 
+#[test]
+fn simultaneous_hops_to_different_projects_share_a_destination_reservation() {
+    let dest = HarnessId::ClaudeCode;
+    let scratch = support::scratch(dest, "cli-dest-id-concurrent");
+    let source = stage_fixture(dest, &scratch);
+    let id = "5ab1c0de-0000-4000-8000-0000000000cc";
+    let start = std::sync::Barrier::new(2);
+    let hop = |project: &str| {
+        let cwd = scratch.join(project);
+        start.wait();
+        cli_code(
+            &scratch,
+            &[
+                "hop",
+                dest.as_str(),
+                &source,
+                dest.as_str(),
+                "--dest-version",
+                "0.164.0",
+                "--dest-id",
+                id,
+                "--cwd",
+                cwd.to_str().unwrap(),
+            ],
+        )
+    };
+    let runs = std::thread::scope(|scope| {
+        let one = scope.spawn(|| hop("one"));
+        let two = scope.spawn(|| hop("two"));
+        [one.join().unwrap(), two.join().unwrap()]
+    });
+    let mut codes = runs.each_ref().map(|(code, _, _)| *code);
+    codes.sort();
+    assert_eq!(codes, [Some(0), Some(2)], "{runs:?}");
+    let (_, _, refusal) = runs.iter().find(|(code, _, _)| *code == Some(2)).unwrap();
+    assert!(refusal.contains("--dest-id"), "{refusal}");
+    let files = support::files_under(&scratch.join("home/projects"));
+    assert_eq!(
+        files
+            .iter()
+            .filter(|file| file.ends_with(format!("{id}.jsonl")))
+            .count(),
+        1
+    );
+}
+
 /// What Hermes and DeepSeek Harness refuse of a write is refused before anything runs, with the
 /// exit codes every destination gives: a flag the destination takes no part of (`--dest-id` toward
 /// Hermes, `--dest-agent`, `--metadata-file`) is a command-line mistake (exit 1), and what it cannot
@@ -884,6 +930,70 @@ fn a_manifest_that_cannot_be_saved_needs_recovery_even_with_a_closed_output() {
         )),
         "{stderr}"
     );
+}
+
+#[test]
+fn a_manifest_cannot_replace_the_import_document_or_the_reserved_destination() {
+    let (_, doc) = dump(HarnessId::ClaudeCode, "c45db7bc");
+    let scratch = support::scratch(HarnessId::Pi, "cli-manifest-collision");
+    let input = scratch.join("document.json");
+    let original = serde_json::to_vec(&doc).unwrap();
+    std::fs::write(&input, &original).unwrap();
+    let alias = scratch.join("import-alias.json");
+    std::fs::hard_link(&input, &alias).unwrap();
+    let destination = scratch.join("home/sessions/reserved.jsonl");
+    let sidecar = scratch.join("home/opencode.db-wal");
+    let other_db = scratch.join("profile-custom.db");
+    rusqlite::Connection::open(&other_db)
+        .unwrap()
+        .execute("CREATE TABLE retained (text)", [])
+        .unwrap();
+    let other_sidecar = scratch.join("profile-custom.db-wal");
+    let opaque = std::fs::read(&other_db).unwrap();
+    for path in [&alias, &destination, &other_db, &other_sidecar] {
+        let (code, _, stderr) = cli_code(
+            &scratch,
+            &[
+                "write",
+                "pi",
+                input.to_str().unwrap(),
+                "--dest-version",
+                "1.2.0",
+                "--dest-path",
+                destination.to_str().unwrap(),
+                "--manifest",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.contains("--manifest"), "{stderr}");
+        assert!(!destination.exists());
+        assert_eq!(std::fs::read(&input).unwrap(), original);
+        assert_eq!(std::fs::read(&other_db).unwrap(), opaque);
+        assert!(!other_sidecar.exists());
+    }
+
+    let session = stage_fixture(HarnessId::ClaudeCode, &scratch);
+    let source =
+        scratch.join("home/projects/claude-project/c45db7bc-542c-4201-89de-b590c6fdb797.jsonl");
+    let original = std::fs::read(&source).unwrap();
+    for (harness, path) in [("pi", &source), ("opencode", &sidecar)] {
+        let (code, _, stderr) = cli_code(
+            &scratch,
+            &[
+                "hop",
+                "claude_code",
+                &session,
+                harness,
+                "--manifest",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.contains("--manifest"), "{stderr}");
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        assert!(!sidecar.exists());
+    }
 }
 
 /// Once the session is written, its receipt reaches stdout whatever fails after: a caller that

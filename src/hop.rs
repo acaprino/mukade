@@ -454,6 +454,9 @@ pub(crate) fn import_inner(
     let written: Written = dest_writer
         .write_planned(session, &plan, &write_opts)
         .map_err(|error| {
+            if let Some(refusal) = error.downcast_ref::<HopError>() {
+                return refusal.clone();
+            }
             if let Some(unknown) = error.downcast_ref::<writer::WriteOutcomeUnknown>() {
                 return HopError::WriteUncertain {
                     reason: unknown.reason.clone(),

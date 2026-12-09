@@ -68,9 +68,7 @@ impl Writer for Opencode {
         plan: &plan::Plan,
         opts: &WriteOpts,
     ) -> Result<Written> {
-        let destination = crate::harnesses::destination(HarnessId::OpenCode)?;
-        destination.validate_write_store(opts)?;
-        destination.validate_write(opts)?;
+        let _reservation = super::lock_reserved_write(HarnessId::OpenCode, opts)?;
         let id = match opts.dest_id.as_deref() {
             Some(id) => {
                 validate_session_id(id)?;

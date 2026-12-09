@@ -316,6 +316,17 @@ impl Fixture {
         settings: Settings,
         output_field: Option<OutputField>,
     ) -> Member<'_> {
+        self.member_with_key(base_url, settings, output_field, KEY)
+            .await
+    }
+
+    async fn member_with_key(
+        &self,
+        base_url: &str,
+        settings: Settings,
+        output_field: Option<OutputField>,
+        key: &str,
+    ) -> Member<'_> {
         let endpoint = Endpoint {
             protocol: Protocol::OpenaiChat,
             base_url: base_url.into(),
@@ -327,7 +338,7 @@ impl Fixture {
         }
         .checked()
         .unwrap();
-        let model = Model::new(&endpoint, Some(KEY.into()), Duration::from_secs(10)).unwrap();
+        let model = Model::new(&endpoint, Some(key.into()), Duration::from_secs(10)).unwrap();
         Member::join(&self.client, &endpoint, model, settings)
             .await
             .unwrap()
@@ -862,6 +873,40 @@ async fn an_answer_that_looks_like_a_key_is_withheld() {
     f.done().await;
 }
 
+#[tokio::test]
+async fn the_configured_key_is_removed_from_successful_provider_responses() {
+    let key = uuid::Uuid::new_v4().to_string();
+    for (text, status) in [
+        (format!("The provider echoed {key}"), "withheld"),
+        ("The plan holds.".to_string(), "replied"),
+    ] {
+        let f = fixture(status).await;
+        let (mock, base) = Mock::start().await;
+        let mut response = answer(&text);
+        response["model"] = json!(&key);
+        mock.script(200, None, response);
+        let codex = f.other().await;
+        let mut member = f.member_with_key(&base, f.settings(1, 5), None, &key).await;
+        f.send(&codex, "@gpt review the plan").await;
+        let mut out = Vec::new();
+        assert_eq!(member.serve(&mut out).await.unwrap(), Outcome::MaxReplies);
+        member.leave().await.unwrap();
+
+        let report = lines(&out);
+        assert_eq!(report[0]["status"], status, "{report:?}");
+        assert_eq!(report[0]["usage"]["completion_tokens"], 7);
+        let received = f.unread(&codex).await;
+        let everything = format!("{received:?}{}", String::from_utf8_lossy(&out));
+        assert!(!everything.contains(&key));
+        assert!(everything.contains(if status == "withheld" {
+            "gpt's answer was not posted"
+        } else {
+            "The plan holds."
+        }));
+        f.done().await;
+    }
+}
+
 /// A member the host made an observer stops without calling its provider.
 #[tokio::test]
 async fn a_member_that_can_no_longer_send_stops_without_a_call() {
@@ -1153,6 +1198,71 @@ async fn the_room_closed_during_a_call_ends_the_member_cleanly() {
     f.done().await;
 }
 
+#[tokio::test]
+async fn reading_through_a_snapshot_keeps_later_messages_unread() {
+    let f = fixture("bounded-read").await;
+    let sender = f.other().await;
+    let reader = f.other().await;
+    let question = f
+        .send(&sender, &format!("@{} review this", reader.name))
+        .await;
+    let through = f.send(&sender, "context for the review").await;
+    let mut page = f
+        .client
+        .call(
+            "wait",
+            json!({
+                "room_id": f.room, "member_handle": reader.handle, "budget_chars": 1,
+                "addressed_only": true, "timeout_seconds": 0,
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page["trigger_event_id"], question);
+    assert_eq!(page["high_water"], through);
+    let later = f
+        .send(&sender, &format!("@{} a separate question", reader.name))
+        .await;
+
+    let mut delivered = Vec::new();
+    loop {
+        delivered.extend(
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|event| event["event_id"].as_str().unwrap().to_string()),
+        );
+        f.client
+            .call(
+                "ack",
+                json!({"room_id": f.room, "member_handle": reader.handle,
+                                   "batch_id": page["batch_id"]}),
+            )
+            .await
+            .unwrap();
+        if page["remaining"] == 0 {
+            break;
+        }
+        page = f
+            .client
+            .call(
+                "read",
+                json!({"room_id": f.room, "member_handle": reader.handle,
+            "through_event_id": through, "budget_chars": 1}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(page["high_water"], through);
+    }
+    assert_eq!(delivered.last(), Some(&through));
+    assert!(!delivered.contains(&later));
+    let unread = f.unread(&reader).await;
+    assert_eq!(unread.len(), 1);
+    assert_eq!(unread[0]["event_id"], later);
+    f.done().await;
+}
+
 /// More than one batch of the room (`remaining` above 0): read in a row, one call, and the
 /// question at the end is what the model reads last.
 #[tokio::test]
@@ -1161,6 +1271,7 @@ async fn several_batches_are_read_in_a_row() {
     let (mock, base) = Mock::start().await;
     let codex = f.other().await;
     let mut member = f.member(&base, f.settings(10, 1)).await;
+    let trigger = f.send(&codex, "@gpt start of the review").await;
     let block: String = (0..12_000).map(|n| format!("w{:04} ", n % 9973)).collect();
     for _ in 0..20 {
         f.send(&codex, &block[..60_000]).await;
@@ -1172,10 +1283,11 @@ async fn several_batches_are_read_in_a_row() {
     assert_eq!(mock.count(), 1);
     let report = lines(&out);
     assert_eq!(report.len(), 1, "{report:?}");
-    assert_eq!(report[0]["answered"], json!([question]));
+    assert_eq!(report[0]["answered"], json!([trigger, question]));
     assert_eq!(report[0]["context"]["last_event"], json!(question));
     let messages = mock.seen()[0].1["messages"].as_array().unwrap().clone();
     let last = messages.last().unwrap()["content"].as_str().unwrap();
+    assert!(last.contains("@gpt start of the review"));
     assert!(last.ends_with("codex-1 to you: @gpt what is all this?"));
     f.done().await;
 }
@@ -1368,6 +1480,47 @@ fn cli(data: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> std::proc
         command.env(name, value);
     }
     command.output().unwrap()
+}
+
+#[test]
+fn simultaneous_endpoint_adds_keep_each_profile() {
+    let data = scratch("cli-concurrent-endpoints").join("data");
+    const NAMES: [&str; 6] = ["one", "two", "three", "four", "five", "six"];
+    let start = std::sync::Barrier::new(NAMES.len());
+    std::thread::scope(|scope| {
+        for name in NAMES {
+            let (start, data) = (&start, &data);
+            scope.spawn(move || {
+                start.wait();
+                let result = cli(
+                    data,
+                    &[
+                        "endpoints",
+                        "add",
+                        name,
+                        "--protocol",
+                        "openai-chat",
+                        "--base-url",
+                        "http://127.0.0.1:8000/v1",
+                        "--model",
+                        "mock",
+                        "--context-window",
+                        "8192",
+                    ],
+                    &[],
+                );
+                assert!(result.status.success(), "{name}: {result:?}");
+            });
+        }
+    });
+    let listed = cli(&data, &["endpoints"], &[]);
+    assert!(listed.status.success(), "{listed:?}");
+    let mut names: Vec<_> = lines(&listed.stdout)
+        .into_iter()
+        .map(|profile| profile["name"].as_str().unwrap().to_string())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["five", "four", "one", "six", "three", "two"]);
 }
 
 /// EX-001, EX-004, EX-007 and EX-008 through the program: the profile file, the exit codes, and

@@ -28,6 +28,7 @@ use crate::writer::WriteOpts;
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "\
 mukade harnesses [[<harness>] --json]
@@ -836,6 +837,16 @@ pub fn run(args: &[String]) -> Result<()> {
             let path = operands.first().context("write needs a document file")?;
             flags.check_write_flags(harness)?;
             flags.check_destination(harness, &roots, false)?;
+            let manifest = ManifestOutput::prepare(
+                flags.manifest.as_deref(),
+                &[
+                    Some(path),
+                    flags.dest_path.as_deref(),
+                    flags.metadata_file.as_deref(),
+                    flags.tool_map.as_deref(),
+                ],
+                &[(harness, &roots)],
+            )?;
             let text = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
             let doc: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
                 .with_context(|| format!("parse {path}"))?;
@@ -863,7 +874,7 @@ pub fn run(args: &[String]) -> Result<()> {
             } else {
                 crate::hop::import_document(harness, &doc, &session, &opts)
             };
-            deliver(result, flags.manifest.as_deref())?;
+            deliver(result, manifest)?;
         }
         "document" => {
             no_more(operands, 2)?;
@@ -987,6 +998,17 @@ pub fn run(args: &[String]) -> Result<()> {
                 }
             }
             .map_err(anyhow::Error::new)?;
+            let manifest = ManifestOutput::prepare(
+                flags.manifest.as_deref(),
+                &[
+                    flags.from_file.as_deref(),
+                    source.meta.source_path.as_deref(),
+                    flags.dest_path.as_deref(),
+                    flags.metadata_file.as_deref(),
+                    flags.tool_map.as_deref(),
+                ],
+                &[(harness, &roots), (dest, &destination_roots)],
+            )?;
             if let Some(expected) = flags.expect_sha256.as_deref() {
                 let actual = SourceFacts::of(&source).content_sha256;
                 if !expected.eq_ignore_ascii_case(&actual) {
@@ -1012,7 +1034,7 @@ pub fn run(args: &[String]) -> Result<()> {
             } else {
                 crate::hop::import(dest, &selected, &opts)
             };
-            deliver(result, flags.manifest.as_deref())?;
+            deliver(result, manifest)?;
         }
         other => anyhow::bail!("unknown command {other}\n\n{USAGE}"),
     }
@@ -1306,7 +1328,7 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
 /// keeps its own exit code: a resume that failed after the write (§5), a subagent session that
 /// was not written, a manifest that could not be saved ([`ManifestUnsaved`], exit 5). A closed
 /// output hides none of them.
-fn deliver(result: Result<Receipt, HopError>, manifest: Option<&str>) -> Result<()> {
+fn deliver(result: Result<Receipt, HopError>, manifest: Option<ManifestOutput<'_>>) -> Result<()> {
     let (receipt, failure) = match result {
         Ok(receipt) => (receipt, None),
         Err(HopError::ResumeFailed { reason, receipt }) => {
@@ -1352,16 +1374,12 @@ fn deliver(result: Result<Receipt, HopError>, manifest: Option<&str>) -> Result<
             crate::registry::ENV
         );
     }
-    let unsaved = manifest.and_then(|path| {
-        serde_json::to_string_pretty(&receipt.manifest)
-            .map_err(std::io::Error::from)
-            .and_then(|text| std::fs::write(path, text))
-            .err()
-            .map(|cause| ManifestUnsaved {
-                location: receipt.location.clone(),
-                path: path.to_string(),
-                cause,
-            })
+    let unsaved = manifest.and_then(|output| {
+        output.save(&receipt).err().map(|cause| ManifestUnsaved {
+            location: receipt.location.clone(),
+            path: output.path.display().to_string(),
+            cause,
+        })
     });
     let printed = outln!(
         "{}",
@@ -1385,13 +1403,135 @@ fn deliver(result: Result<Receipt, HopError>, manifest: Option<&str>) -> Result<
     }
 }
 
+struct ManifestOutput<'a> {
+    path: &'a Path,
+    protected: Vec<PathBuf>,
+}
+
+impl<'a> ManifestOutput<'a> {
+    fn prepare(
+        path: Option<&'a str>,
+        files: &[Option<&str>],
+        stores: &[(HarnessId, &StoreRoots)],
+    ) -> Result<Option<Self>> {
+        let Some(path) = path else { return Ok(None) };
+        let path = Path::new(path);
+        let mut protected: Vec<_> = files
+            .iter()
+            .flatten()
+            .map(|file| PathBuf::from(*file))
+            .collect();
+        protected.extend(stores.iter().filter_map(|(harness, roots)| {
+            match harness {
+                HarnessId::Hermes => roots.hermes_state_db(),
+                HarnessId::OpenCode => crate::reader::opencode::store_database(roots)
+                    .filter(|path| !crate::harnesses::get(*harness).store_is_in_memory(path)),
+                _ => None,
+            }
+        }));
+        protected.sort_unstable();
+        protected.dedup();
+        for file in &protected {
+            crate::portable::protect_export_source(path, file).map_err(|error| {
+                HopError::Unsupported(format!("unsafe --manifest path: {error:#}"))
+            })?;
+        }
+        let output = Self { path, protected };
+        output
+            .check_existing()
+            .map_err(|error| HopError::Unsupported(format!("unsafe --manifest path: {error:#}")))?;
+        Ok(Some(output))
+    }
+
+    // Let callers reuse a previous manifest or an empty output file. This also protects native
+    // files whose paths only the harness knows, including an implicit OpenCode database.
+    fn check_existing(&self) -> Result<()> {
+        use serde::de::IgnoredAny;
+        use std::fs::File;
+        use std::io::{ErrorKind, Read};
+
+        #[derive(serde::Deserialize)]
+        struct Library {
+            name: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct SavedManifest {
+            library: Library,
+            #[serde(rename = "source")]
+            _source: IgnoredAny,
+            #[serde(rename = "dest")]
+            _dest: IgnoredAny,
+        }
+
+        let target = crate::portable::resolve_write_path(self.path)?;
+        if let Some(name) = target.file_name().and_then(|name| name.to_str())
+            && let Some(base) = ["-wal", "-shm", "-journal"]
+                .into_iter()
+                .find_map(|suffix| name.strip_suffix(suffix))
+        {
+            let database = target.with_file_name(base);
+            if database.is_file() {
+                let mut header = [0; 16];
+                match File::open(&database)?.read_exact(&mut header) {
+                    Ok(()) => anyhow::ensure!(
+                        &header != b"SQLite format 3\0",
+                        "would replace a sidecar of {}",
+                        database.display()
+                    ),
+                    Err(error) if error.kind() == ErrorKind::UnexpectedEof => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        let metadata = match target.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        anyhow::ensure!(
+            metadata.is_file(),
+            "{} is not a regular file",
+            self.path.display()
+        );
+        if metadata.len() > 0 {
+            let reader = std::io::BufReader::new(File::open(target)?);
+            anyhow::ensure!(
+                serde_json::from_reader::<_, SavedManifest>(reader)
+                    .is_ok_and(|manifest| manifest.library.name == crate::wire::LIBRARY),
+                "{} holds something other than a Mukade manifest",
+                self.path.display()
+            );
+        }
+        Ok(())
+    }
+
+    fn save(&self, receipt: &Receipt) -> Result<()> {
+        let children = receipt.manifest["children"]
+            .as_array()
+            .into_iter()
+            .flatten();
+        let written = std::iter::once(receipt.location.as_str())
+            .chain(children.filter_map(|child| child["dest_path"].as_str()))
+            .map(Path::new);
+        // Generated paths and children are known only after the native writer returns.
+        for path in self.protected.iter().map(PathBuf::as_path).chain(written) {
+            crate::portable::protect_export_source(self.path, path)?;
+        }
+        self.check_existing()?;
+        crate::portable::atomic_replace(self.path, |file| {
+            serde_json::to_writer_pretty(file, &receipt.manifest)?;
+            Ok(())
+        })
+    }
+}
+
 /// A manifest that could not be saved once its session was written: the session is there and the
 /// caller has to recover its record, so the command exits 5, as after a failed resume.
 #[derive(Debug)]
 struct ManifestUnsaved {
     location: String,
     path: String,
-    cause: std::io::Error,
+    cause: anyhow::Error,
 }
 
 impl std::fmt::Display for ManifestUnsaved {
@@ -1406,7 +1546,7 @@ impl std::fmt::Display for ManifestUnsaved {
 
 impl std::error::Error for ManifestUnsaved {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.cause)
+        Some(self.cause.as_ref())
     }
 }
 

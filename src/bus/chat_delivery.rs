@@ -126,6 +126,9 @@ fn stage(
     }
 
     let high = domain::high_water(&tx, &room)?;
+    let high = arg(args, "through_event_id")
+        .and_then(|id| id.parse::<i64>().ok())
+        .map_or(high, |through| high.min(through));
     let count: i64 = tx.query_row(
         "SELECT count(*) FROM events WHERE room=?1 AND seq>?2 AND seq<=?3",
         params![room.name, member.cursor, high],

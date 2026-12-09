@@ -237,6 +237,12 @@ hopped into Pi with `--compaction portable` (long paths shortened):
 `id`, `location`, `resume` and `resume_output` are the receipt's own keys; the others are keys of
 its `manifest`.
 
+Give `--manifest` a separate file. Mukade rejects paths that alias the input, the destination
+file or the selected session database and its sidecars. You can reuse an empty file or a previous
+Mukade manifest. Mukade checks generated session paths again after the write. If it finds a
+collision then, the session is kept and exit 5 returns the receipt so you can save the manifest
+elsewhere.
+
 | field | what it tells you |
 |---|---|
 | `id`, `location`, `resume` | the new session's ID, where it was written, and the destination's command to continue it (keep its store variable set when you run it by hand) |

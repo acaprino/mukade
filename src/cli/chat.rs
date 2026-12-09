@@ -1231,9 +1231,12 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
     let paths = lifecycle::Paths::from_env()?;
     // A profile that no longer checks blocks a member and the list, never its own removal or
     // replacement.
-    let mut profiles = match command {
-        Endpoints::List => Profiles::load(&paths.data_dir)?,
-        _ => Profiles::load_to_change(&paths.data_dir)?,
+    let (mut profiles, lock) = match command {
+        Endpoints::List => (Profiles::load(&paths.data_dir)?, None),
+        _ => {
+            let lock = Profiles::lock_changes(&paths.data_dir)?;
+            (Profiles::load_to_change(&paths.data_dir)?, Some(lock))
+        }
     };
     let shown = |name: &str, endpoint: &Endpoint| {
         let mut value = json!({"name": name, "protocol": endpoint.protocol.as_str(),
@@ -1260,6 +1263,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
             profiles.get(name)?;
             profiles.endpoints.remove(name);
             profiles.save(&paths.data_dir)?;
+            drop(lock);
             print_value(out, &json!({"status": "removed", "name": name}))
         }
         Endpoints::Add {
@@ -1300,6 +1304,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
             let value = shown(name, &endpoint);
             profiles.endpoints.insert(name.clone(), endpoint);
             profiles.save(&paths.data_dir)?;
+            drop(lock);
             let mut report = json!({"status": if exists { "replaced" } else { "added" }});
             if let (Some(report), Some(value)) = (report.as_object_mut(), value.as_object()) {
                 report.extend(value.clone());

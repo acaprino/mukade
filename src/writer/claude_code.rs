@@ -53,7 +53,7 @@ impl Writer for ClaudeCode {
         plan: &plan::Plan,
         opts: &WriteOpts,
     ) -> Result<Written> {
-        crate::harnesses::destination(HarnessId::ClaudeCode)?.validate_write(opts)?;
+        let _reservation = super::lock_reserved_write(HarnessId::ClaudeCode, opts)?;
         if let Some(of) = &opts.subagents.of {
             return write_child(session, plan, opts, of);
         }

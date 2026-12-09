@@ -25,8 +25,8 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  # A build of develop started again replaces the one before; a release on main always finishes.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # A new dispatch can replace the queued run. A running release must finish publishing.
+  cancel-in-progress: false
 
 jobs:
   plan:

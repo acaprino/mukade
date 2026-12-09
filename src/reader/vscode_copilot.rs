@@ -331,7 +331,7 @@ fn peek_file(path: &Path, cwd: Option<String>) -> (SessionInfo, Option<SystemTim
     let result = if path.extension().and_then(|e| e.to_str()) == Some("json") {
         peek_json(path)
     } else {
-        peek_jsonl(path)
+        peek_jsonl(path, true)
     };
     match result {
         Ok((id, title, created_ms)) => {
@@ -372,7 +372,7 @@ fn peek_json(path: &Path) -> Result<(Option<String>, Option<String>, Option<i64>
     Ok((id, custom_title.or(first_prompt), created))
 }
 
-fn peek_jsonl(path: &Path) -> Result<(Option<String>, Option<String>, Option<i64>)> {
+fn peek_jsonl(path: &Path, details: bool) -> Result<(Option<String>, Option<String>, Option<i64>)> {
     let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut reader = BufReader::new(file);
     let mut line = String::new();
@@ -393,12 +393,13 @@ fn peek_jsonl(path: &Path) -> Result<(Option<String>, Option<String>, Option<i64
         if trimmed.is_empty() {
             continue;
         }
-        // Fast skip: after the initial snapshot, only parse lines that touch customTitle or
-        // requests (when we still need the first prompt). This skips multi-MB response/edit patches.
-        if saw_first {
-            let wants_title = trimmed.contains("\"customTitle\"");
-            let wants_req = first_prompt.is_none() && trimmed.contains("\"requests\"");
-            if !wants_title && !wants_req {
+        // The usual append/set patches start with their kind. Always examine snapshots and
+        // other layouts: a later snapshot can reopen the chat with a different sessionId.
+        if saw_first && (trimmed.starts_with("{\"kind\":1,") || trimmed.starts_with("{\"kind\":2,"))
+        {
+            let wants_title = details && trimmed.contains("\"customTitle\"");
+            let wants_req = details && first_prompt.is_none() && trimmed.contains("\"requests\"");
+            if !wants_title && !wants_req && !trimmed.contains("\"sessionId\"") {
                 continue;
             }
         }
@@ -416,11 +417,9 @@ fn peek_jsonl(path: &Path) -> Result<(Option<String>, Option<String>, Option<i64
                     .get("sessionId")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                created_ms = v.get("creationDate").and_then(Value::as_i64);
-                if let Some(t) = v.get("customTitle").and_then(Value::as_str) {
-                    custom_title = title_line(Some(t));
-                }
-                if first_prompt.is_none() {
+                if details {
+                    created_ms = v.get("creationDate").and_then(Value::as_i64);
+                    custom_title = title_line(v.get("customTitle").and_then(Value::as_str));
                     first_prompt = v
                         .get("requests")
                         .and_then(Value::as_array)
@@ -432,7 +431,10 @@ fn peek_jsonl(path: &Path) -> Result<(Option<String>, Option<String>, Option<i64
             continue;
         }
         let key_path = obj.get("k").and_then(Value::as_array);
-        if let Some(k) = key_path {
+        if kind == Some(1) && key_path.is_some_and(|k| k.len() == 1 && k[0] == "sessionId") {
+            session_id = obj["v"].as_str().map(str::to_owned);
+        }
+        if details && let Some(k) = key_path {
             if k.len() == 1 && k[0].as_str() == Some("customTitle") {
                 if let Some(t) = obj.get("v").and_then(Value::as_str) {
                     custom_title = title_line(Some(t));
@@ -794,10 +796,19 @@ impl Reader for VsCodeCopilot {
 
     fn list(&self, roots: &StoreRoots) -> Result<Vec<SessionInfo>> {
         let root = store_root(roots, "list")?;
+        let mut index = IdIndex::open(&root);
         let mut out: Vec<(SessionInfo, Option<SystemTime>)> = discover_files(&root)?
             .into_iter()
-            .map(|d| peek_file(&d.path, d.cwd))
+            .map(|d| {
+                let stamp = index.stamp(&d.path);
+                let (info, time) = peek_file(&d.path, d.cwd);
+                if info.unreadable.is_none() {
+                    index.remember(&d.path, stamp, &info.id);
+                }
+                (info, time)
+            })
             .collect();
+        index.save();
         out.sort_by(|(a, a_time), (b, b_time)| b_time.cmp(a_time).then_with(|| a.id.cmp(&b.id)));
         Ok(out.into_iter().map(|(info, _)| info).collect())
     }
@@ -805,19 +816,152 @@ impl Reader for VsCodeCopilot {
     fn read(&self, id: &str, roots: &StoreRoots) -> Result<Session> {
         let root = store_root(roots, "read")?;
         let files = discover_files(&root)?;
-        let one = find_chat(&files, id)?;
-        read_file_with_cwd(&one.path, one.cwd.clone())
+        let one = find_chat(&root, &files, id)?;
+        let session = read_file_with_cwd(&one.path, one.cwd.clone())?;
+        if !session.meta.id.starts_with(id) && !file_id(&one.path).starts_with(id) {
+            return Err(Lookup::NotFound(format!(
+                "VS Code Copilot session {id:?} changed while it was read"
+            ))
+            .into());
+        }
+        Ok(session)
+    }
+}
+
+fn recorded_id(path: &Path) -> Result<Option<String>> {
+    if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+        return Ok(peek_jsonl(path, false)?.0);
+    }
+    #[derive(serde::Deserialize)]
+    struct SnapshotId {
+        #[serde(rename = "sessionId")]
+        id: Option<Value>,
+    }
+    let snapshot: SnapshotId = serde_json::from_reader(BufReader::new(File::open(path)?))?;
+    Ok(snapshot
+        .id
+        .as_ref()
+        .and_then(Value::as_str)
+        .map(str::to_owned))
+}
+
+// A metadata change, such as a same-length restoration with the old mtime, invalidates the ID.
+#[cfg(unix)]
+fn change_stamp(path: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let m = path.metadata().ok()?;
+    Some(format!(
+        "{}:{}:{}:{}",
+        m.dev(),
+        m.ino(),
+        m.ctime(),
+        m.ctime_nsec()
+    ))
+}
+
+#[cfg(windows)]
+fn change_stamp(path: &Path) -> Option<String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandleEx,
+    };
+    let file = File::open(path).ok()?;
+    let mut info = FILE_BASIC_INFO::default();
+    // SAFETY: the File owns the live handle and info is an aligned output buffer of the size
+    // FileBasicInfo requires.
+    let found = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileBasicInfo,
+            (&raw mut info).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    (found != 0).then(|| format!("{}:{}", info.CreationTime, info.ChangeTime))
+}
+
+/// A listing seeds the index. Direct lookups only scan logs that have no matching file stamp.
+struct IdIndex {
+    cache: Option<(PathBuf, String)>,
+    saved: serde_json::Map<String, Value>,
+    current: serde_json::Map<String, Value>,
+}
+
+impl IdIndex {
+    fn open(root: &Path) -> Self {
+        let cache = crate::cache::dir()
+            .zip(std::path::absolute(root).ok())
+            .map(|(dir, root)| {
+                (
+                    dir,
+                    crate::cache::table_name("copilot-ids", &root.to_string_lossy()),
+                )
+            });
+        let saved = cache
+            .as_ref()
+            .map(|(dir, name)| crate::cache::load_table(dir, name))
+            .unwrap_or_default();
+        Self {
+            cache,
+            saved,
+            current: serde_json::Map::new(),
+        }
+    }
+
+    fn stamp(&self, path: &Path) -> Option<String> {
+        self.cache.as_ref()?;
+        Some(format!(
+            "{}|{}",
+            crate::cache::identity(path)?,
+            change_stamp(path)?
+        ))
+    }
+
+    fn remember(&mut self, path: &Path, stamp: Option<String>, id: &str) {
+        if let Some(stamp) = stamp
+            && self.stamp(path).as_deref() == Some(stamp.as_str())
+        {
+            self.current.insert(stamp, json!(id));
+        }
+    }
+
+    fn id(&mut self, path: &Path) -> String {
+        let stamp = self.stamp(path);
+        if let Some(stamp) = stamp.as_ref()
+            && let Some(id) = self.saved.get(stamp).and_then(Value::as_str)
+        {
+            self.current.insert(stamp.clone(), json!(id));
+            return id.to_string();
+        }
+        let Ok(found) = recorded_id(path) else {
+            return file_id(path);
+        };
+        let id = found
+            .filter(|id| !id.is_empty())
+            .unwrap_or_else(|| file_id(path));
+        self.remember(path, stamp, &id);
+        id
+    }
+
+    fn save(self) {
+        if self.current != self.saved
+            && let Some((dir, name)) = self.cache
+        {
+            crate::cache::store_table(&dir, &name, &self.current);
+        }
     }
 }
 
 /// The chat `id` names, as the listing names it: the `sessionId` the chat records, else its file's
 /// name ([`peek_file`]). A file's own name still finds it when no chat records that id; then the
 /// start of either, when it is one chat's alone.
-fn find_chat<'a>(files: &'a [Discovered], id: &str) -> Result<&'a Discovered> {
-    let listed: Vec<(&Discovered, String)> = files
+fn find_chat<'a>(root: &Path, files: &'a [Discovered], id: &str) -> Result<&'a Discovered> {
+    let mut index = IdIndex::open(root);
+    let listed: Vec<_> = files
         .iter()
-        .map(|d| (d, peek_file(&d.path, None).0.id))
+        .map(|file| (file, index.id(&file.path)))
         .collect();
+    index.save();
     let exact: Vec<&Discovered> = listed
         .iter()
         .filter(|(_, listed)| listed == id)

@@ -366,6 +366,30 @@ fn malformed_utf8_does_not_interrupt_an_accepted_import() {
 }
 
 #[test]
+fn exporting_an_open_session_reads_its_latest_content() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-export-fresh");
+    let (mut serve, _) = Serve::start(&scratch);
+    serve.ask("installations", json!({}));
+    let args = json!({"installation": "claude_code", "id": CLAUDE_FIXTURE, "turns": 0});
+    let before = serve.ask("transcript", args);
+    assert!(before.to_string().contains("H27-TOOLS"));
+
+    let source = scratch.join(format!("claude/projects/p/{CLAUDE_FIXTURE}.jsonl"));
+    let changed = std::fs::read_to_string(&source)
+        .unwrap()
+        .replace("H27-TOOLS", "UPDATED-TOOLS");
+    std::fs::write(source, changed).unwrap();
+    let to = scratch.join("export.json");
+    serve.ask(
+        "export",
+        json!({"installation": "claude_code", "id": CLAUDE_FIXTURE, "to": to}),
+    );
+    let exported = std::fs::read_to_string(to).unwrap();
+    assert!(exported.contains("UPDATED-TOOLS"), "{exported}");
+    assert!(!exported.contains("H27-TOOLS"));
+}
+
+#[test]
 fn reloading_a_listing_refreshes_the_open_transcript() {
     let scratch = support::scratch(HarnessId::ClaudeCode, "serve-reload-transcript");
     let (mut serve, _) = Serve::start(&scratch);

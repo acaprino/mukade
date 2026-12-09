@@ -253,6 +253,70 @@ fn a_reopened_chat_is_found_by_its_listed_id_and_duplicate_ids_are_refused() {
 }
 
 #[test]
+fn a_changed_log_refreshes_its_indexed_session_id() {
+    let scratch = support::scratch(HarnessId::VsCodeCopilot, "changed-id");
+    let store = support::stage_vscode_copilot(&scratch);
+    let path = store.join("workspaceStorage/ws1/chatSessions/copied.jsonl");
+    std::fs::write(
+        &path,
+        "{\"kind\":0,\"v\":{\"sessionId\":\"before\",\"requests\":[]}}\n",
+    )
+    .unwrap();
+    let reader = vscode_copilot::VsCodeCopilot;
+    let roots = support::roots(&scratch);
+    assert_eq!(reader.read("before", &roots).unwrap().meta.id, "before");
+
+    use std::io::Write;
+    let mut log = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+    writeln!(
+        log,
+        "{{\"v\":{{\"sessionId\":\"after-reopen\"}},\"kind\":0}}"
+    )
+    .unwrap();
+    drop(log);
+    assert_eq!(
+        reader.read("after-reopen", &roots).unwrap().meta.id,
+        "after-reopen"
+    );
+    assert!(reader.read("before", &roots).is_err());
+    assert_eq!(
+        reader.overview("after-reopen", &roots).unwrap().id,
+        "after-reopen"
+    );
+}
+
+#[test]
+fn a_replaced_log_cannot_reuse_a_cached_id_when_its_mtime_matches() {
+    let scratch = support::scratch(HarnessId::VsCodeCopilot, "replaced-id");
+    let store = support::stage_vscode_copilot(&scratch);
+    let path = store.join("workspaceStorage/ws1/chatSessions/copied.jsonl");
+    let replacement = path.with_extension("tmp");
+    let row = |id| format!("{{\"kind\":0,\"v\":{{\"sessionId\":\"{id}\",\"requests\":[]}}}}\n");
+    std::fs::write(&path, row("old-id")).unwrap();
+    let mtime = path.metadata().unwrap().modified().unwrap();
+    let reader = vscode_copilot::VsCodeCopilot;
+    let roots = support::roots(&scratch);
+    assert!(
+        reader
+            .list(&roots)
+            .unwrap()
+            .iter()
+            .any(|info| info.id == "old-id")
+    );
+
+    std::fs::write(&replacement, row("new-id")).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&replacement)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(mtime))
+        .unwrap();
+    std::fs::rename(replacement, &path).unwrap();
+    assert_eq!(reader.read("new-id", &roots).unwrap().meta.id, "new-id");
+    assert!(reader.read("old-id", &roots).is_err());
+}
+
+#[test]
 fn missing_store_root_is_refused_with_variable_name() {
     let err = vscode_copilot::VsCodeCopilot
         .list(&StoreRoots::default())

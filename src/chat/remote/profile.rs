@@ -369,6 +369,20 @@ impl Endpoints {
         data_dir.join(FILE)
     }
 
+    /// Serialize a profile edit from the first read through the atomic replacement.
+    pub(crate) fn lock_changes(data_dir: &Path) -> Result<std::fs::File, ChatError> {
+        let failed = |error| {
+            ChatError::new(
+                "storage_failure",
+                format!("could not lock endpoint profiles: {error}"),
+            )
+        };
+        security::create_private_directory(data_dir).map_err(failed)?;
+        let lock = security::open_lock(&data_dir.join("endpoints.lock"), true).map_err(failed)?;
+        lock.lock().map_err(failed)?;
+        Ok(lock)
+    }
+
     /// The profiles in `data_dir`; none when the file is not there. A file that another account
     /// could write, or that does not parse, or that holds a profile that does not check, is refused
     /// whole: its base URLs decide where a key is sent.

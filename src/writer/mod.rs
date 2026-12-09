@@ -320,6 +320,45 @@ impl Writer for Refused {
     }
 }
 
+/// Keep the final availability check and the native write under the same store lock. A fixed
+/// lock file also covers different spellings of a session ID and distinct project directories.
+fn lock_reserved_write(harness: HarnessId, opts: &WriteOpts) -> Result<Option<std::fs::File>> {
+    use anyhow::Context;
+    use std::path::Path;
+
+    crate::hop::check_write_target(harness, opts, false)?;
+    let Some(store) = opts
+        .roots
+        .root(harness)
+        .filter(|_| opts.dest_id.is_some() && !opts.subagents.assigned_id)
+    else {
+        return Ok(None);
+    };
+    let database;
+    let dir = if harness == HarnessId::OpenCode {
+        // Different paths to the same database must take the same lock.
+        database = match store.canonicalize() {
+            Ok(path) => path,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => store.to_path_buf(),
+            Err(error) => {
+                return Err(error).with_context(|| format!("resolve {}", store.display()));
+            }
+        };
+        database
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+    } else {
+        store
+    };
+    std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    let path = dir.join(format!(".mukade-{}-reservations.lock", harness.as_str()));
+    let lock = crate::portable::lock_file(&path)
+        .with_context(|| format!("lock destination reservations in {}", dir.display()))?;
+    crate::hop::check_write_target(harness, opts, false)?;
+    Ok(Some(lock))
+}
+
 /// Write a session's rows to a file, as JSON Lines with a trailing newline.
 pub(crate) fn write_jsonl(path: &std::path::Path, rows: &[serde_json::Value]) -> Result<()> {
     use anyhow::Context;
@@ -370,8 +409,12 @@ pub(crate) fn write_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
             file.sync_all()
                 .with_context(|| format!("flush {}", temporary.display()))?;
         }
-        std::fs::hard_link(&temporary, path)
-            .with_context(|| format!("publish {} without overwriting", path.display()))?;
+        #[cfg(windows)]
+        let published = crate::portable::rename_new(&temporary, path);
+        #[cfg(not(windows))]
+        let published = std::fs::hard_link(&temporary, path);
+        published.with_context(|| format!("publish {} without overwriting", path.display()))?;
+        #[cfg(not(windows))]
         let _ = std::fs::remove_file(&temporary);
         Ok(())
     })();

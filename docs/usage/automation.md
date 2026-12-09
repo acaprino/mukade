@@ -116,7 +116,7 @@ Every argument in these tables is required unless it is marked optional.
 |---|---|---|
 | `hop_options` | `source`, `id` | the destinations, compactions, intents, subagents and forks of a hop, and whether the source can carry every branch (`all_branches_supported`) |
 | `hop` | `args`: `source`, `id`, `dest`, `compaction`, and the options of the hop dialog (optional): `children`, `all_branches`, `reasoning`, `dest_shell`, `prompt` (the resume prompt), `intent`, `summary_model`, `keep_turns`, `context_window` (required with `native`), `max_output_tokens`, `model`, `model_provider`, `without_tools`, `interrupted` | the receipt, with a `warning` when the session was written but its resume prompt or a subagent session failed; the manifest is saved under `mukade-data/manifests/` |
-| `export` | `installation`, `id`, `to` (optional; none: `mukade-data/exports/`) | the path and the message count |
+| `export` | `installation`, `id`, `to` (optional; none: `mukade-data/exports/`) | the path and the message count from a fresh read of the native store |
 | `import` | `document`, `into`, `prompt` (optional) | the receipt |
 | `resume` | `installation`, `id` | opens the interactive resume in a new terminal; with a refusal, the command that continues it instead |
 | `work` | `installation`, `id` | [`mukade work`](work-and-handoff.md#mukade-work) as JSON |
@@ -224,6 +224,7 @@ Given to a command that does not take them, `--expect-sha256`, `--dest-id`, `--d
 - **Retrying safely.** State both `--dest-id` and `--expect-sha256`, so the second run lands on
   the same destination, and only while the source is unchanged. What the first run wrote is never
   overwritten; the second run is refused before anything is written:
+  - Two Mukade processes reserving an ID in the same store take turns checking and writing it.
   - An ID the destination's store already holds is refused, whatever `--cwd` names (exit 2):
     `unsupported: Codex already has a session <id> (<where>): --dest-id must name an id its store does not hold`.
     `<where>` is the file that holds it (Claude Code, Codex, Pi), the session's folder (DeepSeek

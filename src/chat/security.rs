@@ -163,7 +163,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 pub fn publish_new(tmp: &Path, path: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
-        platform::move_new(tmp, path)
+        crate::portable::rename_new(tmp, path)
     }
     #[cfg(unix)]
     {
@@ -398,15 +398,6 @@ mod platform {
                 wide(a.as_os_str()).as_ptr(),
                 wide(b.as_os_str()).as_ptr(),
                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            ))
-        }
-    }
-    pub fn move_new(a: &Path, b: &Path) -> io::Result<()> {
-        unsafe {
-            win(MoveFileExW(
-                wide(a.as_os_str()).as_ptr(),
-                wide(b.as_os_str()).as_ptr(),
-                MOVEFILE_WRITE_THROUGH,
             ))
         }
     }

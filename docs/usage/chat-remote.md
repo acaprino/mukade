@@ -70,8 +70,8 @@ A profile's name is `a`-`z`, `0`-`9`, `-` and `_`, at most 32 characters, starti
 a digit, and not `all`. The profiles are kept in `<data folder>/endpoints.json`, private to the user
 and written whole ([where its files go](configuration.md#where-its-files-go)), so these commands
 refuse a data folder that chat refuses (`data_folder_refused`, exit 2;
-[the data folder](chat.md#the-data-folder)). The service
-need not be running to add, list or remove one, and no key is read then: its variable is needed
+[the data folder](chat.md#the-data-folder)). Concurrent edits take turns updating the profile file.
+The service need not be running to add, list or remove one, and no key is read then. Its variable is needed
 only in the terminal that runs `mukade chat remote`.
 
 | option of `add` | rule |
@@ -258,6 +258,8 @@ mukade: local (qwen3-32b, remote) is in room design: what is addressed to it goe
    and with the member credential, never the host's: what it writes is never the user's.
 2. It waits for a message or a signal addressed to it (`@gpt …`). One written to the whole room is
    no reason to call the model: it is read with the next addressed one.
+   It reads one page at a time and keeps a bounded history for the model. The first page fixes the
+   last event for the turn. New arrivals can trigger another turn after the current reply.
 3. It sends the model the room as one conversation: its own earlier messages as its turns, the
    others' as the user's, each headed with the sender, `(the user)` for the host, `to you` when
    addressed to it.
@@ -271,8 +273,8 @@ mukade: local (qwen3-32b, remote) is in room design: what is addressed to it goe
      letters and digits (an id, a hash, base64), and what its script takes for a character outside
      ASCII. It counts about 1.8 times what OpenAI counts for English and code, more for some
      scripts: the model then reads less of the history, never more than fits.
-   - The newest message addressed to it is always there (its start cut if it alone is too long),
-     then what came after it, then what came before it, newest first; the oldest are left out.
+   - The newest message addressed to it and the one that woke it have priority. Mukade can cut
+     their starts to make room. It spends the rest of the window on the messages around them.
    - Its own answer comes right after what it answered, even when another question arrived during
      the call; its notices are not part of it.
    - Every text is masked (`[masked: …]`) where it looks like a credential, and loses its control
@@ -282,17 +284,19 @@ mukade: local (qwen3-32b, remote) is in room design: what is addressed to it goe
    (`"status":"replied"`): the event it sent, the events it answered, the range of events the model
    read with the estimate of their tokens, and the usage the provider reported (prompt, completion,
    cached and reasoning tokens). mukade computes no cost and keeps no price.
-   - Several messages addressed to it in one batch get one answer, to all their senders. An answer
-     longer than a room message (65,536 bytes) is cut and ends with
+   - Several messages addressed to it in one batch get one answer, to all their senders. If some
+     addressed events did not fit in the prompt, `out_of_context` lists their IDs. An answer longer
+     than a room message (65,536 bytes) is cut and ends with
      `[mukade cut this answer: it was longer than a room message]`.
    - A `warning` says when the provider counted fewer than half the prompt tokens it counted before
      for as much text (on the first answer, fewer than an eighth of the estimate): the server may
      have cut the context (Ollama does it silently: raise its context length).
    - An answer the provider stopped at the output limit (`"truncated":true`) reaches the room with
      `[the model stopped at its output limit: this answer may be incomplete]` at its end.
-   - An answer that looks like a credential is not posted (`"status":"withheld"`): the senders get a
-     notice. One the room refused otherwise is still reported (`"status":"unsent"`). Both were paid
-     for and count against `--max-replies`.
+   - The member withholds an answer that contains its configured key or matches the room's
+     credential filter (`"status":"withheld"`) and sends a notice. A provider-reported model name
+     containing that key is omitted from the report. Other rejected replies are reported as
+     `"status":"unsent"`. Both withheld and unsent replies count against `--max-replies`.
 5. Failures:
    - A 408, 409, 429, 5xx, a timeout (300 s for a call, 10 s to connect) or a lost
      connection is tried again up to three times in all, after the `Retry-After` the provider asked

@@ -34,6 +34,8 @@ const BACKOFF: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(4)];
 const WAIT_SLICE: u64 = 30;
 /// The most characters one batch may hold (the service's own ceiling).
 const BUDGET_CHARS: u64 = 1_048_576;
+/// Once this many addressed events have accumulated, answer at the end of the current page.
+const ADDRESSED_PER_REPLY: usize = 256;
 /// The longest room message, in bytes (the service's own limit).
 const MESSAGE_LIMIT: usize = 65_536;
 /// What ends an answer cut to fit one room message.
@@ -242,7 +244,10 @@ fn write_line(out: &mut impl Write, value: &Value) {
 }
 
 /// What a batch addressed to the member asks of it.
+#[derive(Default)]
 struct Addressed {
+    /// The addressed event that woke this member.
+    trigger: Option<u64>,
     /// The events it answers.
     events: Vec<String>,
     /// Who wrote them, in order, once each.
@@ -362,12 +367,10 @@ impl<'c> Member<'c> {
                 }
                 continue;
             }
-            let items = match ended(self.take_whole(staged).await)? {
-                Ok(items) => items,
+            let addressed = match ended(self.take_turn(staged).await)? {
+                Ok(Some(addressed)) => addressed,
+                Ok(None) => continue,
                 Err(outcome) => return Ok(outcome),
-            };
-            let Some(addressed) = self.keep(&items) else {
-                continue;
             };
             if let Some(outcome) = self.answer(addressed, out).await? {
                 return Ok(outcome);
@@ -376,14 +379,27 @@ impl<'c> Member<'c> {
         }
     }
 
-    /// Every event up to the end of the room, batch after batch, each acknowledged once read.
-    async fn take_whole(&self, mut staged: Value) -> Result<Vec<Value>, ChatError> {
-        let mut items = Vec::new();
-        loop {
-            items.extend(staged["items"].as_array().cloned().unwrap_or_default());
-            let Some(batch) = staged["batch_id"].as_str() else {
-                return Ok(items);
-            };
+    /// Keep a bounded history through the first page's snapshot; newer events are for another turn.
+    async fn take_turn(&mut self, mut staged: Value) -> Result<Option<Addressed>, ChatError> {
+        let through = staged["high_water"]
+            .as_str()
+            .ok_or_else(|| {
+                ChatError::new(
+                    "invalid_response",
+                    "the chat service did not give a room snapshot",
+                )
+            })?
+            .to_string();
+        let mut addressed = Addressed {
+            trigger: staged["trigger_event_id"]
+                .as_str()
+                .and_then(|id| id.parse().ok()),
+            ..Addressed::default()
+        };
+        while let Some(batch) = staged["batch_id"].as_str() {
+            if let Some(items) = staged["items"].as_array() {
+                self.keep(items, &mut addressed);
+            }
             self.client
                 .call(
                     "ack",
@@ -391,26 +407,25 @@ impl<'c> Member<'c> {
                            "batch_id": batch}),
                 )
                 .await?;
-            if staged["remaining"].as_i64().unwrap_or(0) <= 0 {
-                return Ok(items);
+            if staged["remaining"].as_i64().unwrap_or(0) <= 0
+                || addressed.events.len() >= ADDRESSED_PER_REPLY
+            {
+                break;
             }
             staged = self
                 .client
                 .call(
                     "read",
                     json!({"room_id": self.settings.room_id, "member_handle": self.member_handle,
-                           "budget_chars": BUDGET_CHARS}),
+                           "budget_chars": BUDGET_CHARS, "through_event_id": through}),
                 )
                 .await?;
         }
+        Ok((!addressed.events.is_empty()).then_some(addressed))
     }
 
-    /// Keep the events of a batch; what in it is addressed to the member, if anything.
-    fn keep(&mut self, items: &[Value]) -> Option<Addressed> {
-        let mut addressed = Addressed {
-            events: Vec::new(),
-            senders: Vec::new(),
-        };
+    /// Keep what a page adds to the conversation and the reply's addresses.
+    fn keep(&mut self, items: &[Value], addressed: &mut Addressed) {
         for item in items {
             if item["kind"] == "role"
                 && item["payload"]["member_id"] == self.member_id.as_str()
@@ -421,7 +436,7 @@ impl<'c> Member<'c> {
             let Some(said) = Said::from_event(item, &self.member_id) else {
                 continue;
             };
-            if said.mine && self.posted.contains(&said.event_id) {
+            if said.mine && self.posted.remove(&said.event_id) {
                 continue;
             }
             if said.to_me {
@@ -434,23 +449,26 @@ impl<'c> Member<'c> {
             }
             self.history.push(said);
         }
-        // What can no longer fit in the window is not kept, the oldest first; the question this
-        // batch asks never goes.
-        let limit = (self.window as usize).saturating_mul(KEPT_PER_TOKEN);
-        let question = self
-            .history
-            .iter()
-            .rposition(|said| said.to_me)
-            .filter(|_| !addressed.events.is_empty())
-            .unwrap_or(self.history.len().saturating_sub(1));
-        let mut total: usize = self.history.iter().map(|s| s.text.chars().count()).sum();
-        let mut drop = 0;
-        while total > limit && drop < question {
-            total -= self.history[drop].text.chars().count();
-            drop += 1;
+        // Keep the question and a recent suffix. Include the message crossing the limit: it can
+        // still add its ending to the prompt, and the room bounds each individual message.
+        let mut left = (self.window as usize).saturating_mul(KEPT_PER_TOKEN);
+        let question = self.history.iter().rposition(|said| said.to_me);
+        let pinned = |index: usize, said: &Said| {
+            Some(index) == question || Some(said.event_id) == addressed.trigger
+        };
+        let mut first = self.history.len();
+        while first > 0 && left > 0 {
+            first -= 1;
+            if !pinned(first, &self.history[first]) {
+                left = left.saturating_sub(self.history[first].text.chars().count());
+            }
         }
-        self.history.drain(..drop);
-        (!addressed.events.is_empty()).then_some(addressed)
+        let mut index = 0;
+        self.history.retain(|said| {
+            let keep = index >= first || pinned(index, said);
+            index += 1;
+            keep
+        });
     }
 
     /// The model's answer, after at most [`ATTEMPTS`] calls.
@@ -486,7 +504,7 @@ impl<'c> Member<'c> {
             &self.role,
             self.model.name(),
         );
-        let mut context = self.context(&system);
+        let (mut context, mut included) = self.context(&system, addressed.trigger);
         if context.turns.is_empty() {
             // Nothing to ask: the window holds no message. Never a call without a question.
             write_line(
@@ -510,12 +528,13 @@ impl<'c> Member<'c> {
                 break;
             }
             self.limit = Some(sent / 2);
-            let smaller = self.context(&system);
+            let (smaller, smaller_ids) = self.context(&system, addressed.trigger);
             if smaller.turns.is_empty() {
                 break;
             }
             refused.get_or_insert((context.estimated_tokens, error.status().unwrap_or(0)));
             context = smaller;
+            included = smaller_ids;
             let (again, more) = self.ask(&context).await;
             result = again;
             attempts += more;
@@ -558,12 +577,24 @@ impl<'c> Member<'c> {
         } else {
             room_text(&reply.text)
         };
-        let mut line = json!({"status": "replied", "answered": addressed.events,
+        let (answered, omitted): (Vec<_>, Vec<_>) = addressed
+            .events
+            .iter()
+            .partition(|id| id.parse::<u64>().is_ok_and(|id| included.contains(&id)));
+        let mut line = json!({"status": "replied", "answered": answered,
                               "to": addressed.senders, "context": covered,
                               "usage": reply.usage, "truncated": reply.truncated,
                               "attempts": attempts, "replies": self.replies});
-        if let Some(model) = &reply.provider_model {
-            line["provider_model"] = json!(context::masked(model));
+        if !omitted.is_empty() {
+            line["out_of_context"] = json!(omitted);
+        }
+        if let Some(model) = reply
+            .provider_model
+            .as_deref()
+            .map(context::masked)
+            .filter(|model| !self.model.contains_key(model))
+        {
+            line["provider_model"] = json!(model);
         }
         // Every answer counts towards what a later one is compared with, even one sent smaller.
         let cut = self.cut_warning(&reply, context.estimated_tokens);
@@ -576,7 +607,15 @@ impl<'c> Member<'c> {
         } else if let Some(warning) = cut {
             line["warning"] = json!(warning);
         }
-        match self.send(&text, &addressed.senders).await {
+        let sent = if reply.withheld || self.model.contains_key(&text) {
+            Err(ChatError::new(
+                "secret_refused",
+                "the answer contained the configured provider key",
+            ))
+        } else {
+            self.send(&text, &addressed.senders).await
+        };
+        match sent {
             Ok(sent) => {
                 line["event_id"] = sent["event_id"].clone();
                 if let Some(id) = sent["event_id"].as_str().and_then(|id| id.parse().ok()) {
@@ -620,10 +659,10 @@ impl<'c> Member<'c> {
     }
 
     /// The context for the next call, within the window and the limit a refusal set.
-    fn context(&self, system: &str) -> context::Context {
+    fn context(&self, system: &str, trigger: Option<u64>) -> (context::Context, Vec<u64>) {
         let budget = context::history_budget(system, self.window, self.settings.max_tokens)
             .min(self.limit.unwrap_or(u64::MAX));
-        context::build_within(system.to_string(), &self.history, budget)
+        context::build_for_turn(system.to_string(), &self.history, budget, trigger)
     }
 
     /// The end once `--max-replies` answers are spent.
