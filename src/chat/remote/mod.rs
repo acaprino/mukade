@@ -11,6 +11,7 @@
 //! makes no remote call.
 
 pub mod context;
+pub mod mcp;
 pub mod member;
 pub mod profile;
 pub mod provider;
@@ -18,7 +19,10 @@ pub mod provider;
 pub use context::{Context, Turn, TurnRole};
 pub use member::{Member, Outcome, Settings};
 pub use profile::{Endpoint, Endpoints, OutputField, Protocol};
-pub use provider::{Model, ProviderError, RemoteModel, RemoteModelsPage, Reply, Usage};
+pub use provider::{
+    Conversation, DEFAULT_SCHEMA_NAME, Model, ProviderError, RemoteModel, RemoteModelsPage, Reply,
+    ResponseSchema, ToolCall, ToolDef, ToolResult, TurnOutcome, Usage,
+};
 
 /// The harness label every remote member joins with: it marks the member as remote in `members`,
 /// in the join event and in an export.

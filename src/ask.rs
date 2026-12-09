@@ -12,6 +12,8 @@
 //! ([`crate::harnesses::Harness::ask_command`], [`crate::harnesses::Harness::parse_ask_reply`]);
 //! this module checks what the caller asked for, runs the command and shapes the result.
 
+use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -678,6 +680,469 @@ pub(crate) fn deadline(timeout: Duration) -> String {
 
 // --------------------------------------------------------------------------------------- remote
 
+/// Default ceiling on MCP tool-calling rounds for `mukade ask remote --mcp`.
+pub const DEFAULT_MAX_TOOL_ROUNDS: u32 = 20;
+/// Maximum allowed value for `--max-tool-rounds`.
+pub const MAX_TOOL_ROUNDS_LIMIT: u32 = 200;
+/// Maximum size of a `--schema` or `--mcp` JSON input/file (1 MiB).
+const MAX_CONFIG_BYTES: usize = 1024 * 1024;
+
+/// One MCP server configured for `mukade ask remote --mcp`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpServerSpec {
+    /// Optional server label (from `mcpServers` map key or `"name"`), used for diagnostics.
+    pub name: Option<String>,
+    pub transport: McpTransport,
+}
+
+impl McpServerSpec {
+    /// Convenience constructor for a keyless Streamable HTTP MCP endpoint.
+    pub fn http(url: impl Into<String>) -> Self {
+        Self {
+            name: None,
+            transport: McpTransport::Http {
+                url: url.into(),
+                bearer_env: None,
+                headers_env: BTreeMap::new(),
+                headers: BTreeMap::new(),
+            },
+        }
+    }
+
+    /// Convenience constructor for a local stdio MCP server process.
+    pub fn stdio(command: impl Into<String>, args: Vec<String>) -> Self {
+        Self {
+            name: None,
+            transport: McpTransport::Stdio {
+                command: command.into(),
+                args,
+                env: BTreeMap::new(),
+                cwd: None,
+            },
+        }
+    }
+}
+
+/// How mukade connects to an MCP server during `mukade ask remote --mcp`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum McpTransport {
+    /// Streamable HTTP MCP endpoint (`http://` or `https://`).
+    Http {
+        url: String,
+        /// Environment variable holding a Bearer token (never the raw token).
+        bearer_env: Option<String>,
+        /// Custom HTTP headers whose values come from environment variables (`Header -> ENV`).
+        headers_env: BTreeMap<String, String>,
+        /// Static custom HTTP headers (`Header -> value`).
+        headers: BTreeMap<String, String>,
+    },
+    /// Local stdio MCP server spawned for the duration of this `ask`.
+    Stdio {
+        command: String,
+        args: Vec<String>,
+        /// Extra environment variables passed to the child process.
+        env: BTreeMap<String, String>,
+        /// Optional working directory for the child process.
+        cwd: Option<PathBuf>,
+    },
+}
+
+/// Summary of one MCP tool invocation performed during `mukade ask remote --mcp`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RemoteToolCall {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    pub is_error: bool,
+    pub duration_ms: u64,
+}
+
+fn read_bounded_config_file(path: &Path, what: &str) -> Result<String, AskError> {
+    let file = std::fs::File::open(path).map_err(|error| {
+        AskError::invalid(format!(
+            "could not read {what} file {}: {error}",
+            path.display()
+        ))
+    })?;
+    let mut bytes = Vec::new();
+    file.take((MAX_CONFIG_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| {
+            AskError::invalid(format!(
+                "could not read {what} file {}: {error}",
+                path.display()
+            ))
+        })?;
+    if bytes.len() > MAX_CONFIG_BYTES {
+        return Err(AskError::invalid(format!(
+            "{what} file exceeds {} KiB",
+            MAX_CONFIG_BYTES / 1024
+        )));
+    }
+    let text = String::from_utf8(bytes)
+        .map_err(|_| AskError::invalid(format!("{what} file is not UTF-8 text")))?;
+    Ok(text.strip_prefix('\u{FEFF}').unwrap_or(&text).to_string())
+}
+
+/// Parse a `--schema` CLI argument: inline JSON if it starts with `{`, otherwise a file path.
+pub fn parse_schema_input(raw: &str) -> Result<Value, AskError> {
+    if raw.contains('\0') {
+        return Err(AskError::invalid("--schema holds a NUL character"));
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(AskError::invalid("--schema is empty"));
+    }
+    let text = if trimmed.starts_with('{') {
+        if trimmed.len() > MAX_CONFIG_BYTES {
+            return Err(AskError::invalid(format!(
+                "--schema exceeds {} KiB",
+                MAX_CONFIG_BYTES / 1024
+            )));
+        }
+        trimmed.to_string()
+    } else {
+        read_bounded_config_file(Path::new(trimmed), "--schema")?
+    };
+    let parsed: Value = serde_json::from_str(&text)
+        .map_err(|error| AskError::invalid(format!("--schema is not valid JSON: {error}")))?;
+    if !parsed.is_object() {
+        return Err(AskError::invalid("--schema must be a JSON object"));
+    }
+    Ok(parsed)
+}
+
+/// Parse a `--mcp` CLI argument: a direct `http(s)://` URL, inline JSON starting with `{`, or a
+/// path to a JSON config file (either `{"mcpServers": {...}}` or a single server object).
+pub fn parse_mcp_input(raw: &str) -> Result<Vec<McpServerSpec>, AskError> {
+    if raw.contains('\0') {
+        return Err(AskError::invalid("--mcp holds a NUL character"));
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(AskError::invalid("--mcp is empty"));
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return Ok(vec![McpServerSpec::http(trimmed)]);
+    }
+    let text = if trimmed.starts_with('{') {
+        if trimmed.len() > MAX_CONFIG_BYTES {
+            return Err(AskError::invalid(format!(
+                "--mcp exceeds {} KiB",
+                MAX_CONFIG_BYTES / 1024
+            )));
+        }
+        trimmed.to_string()
+    } else {
+        read_bounded_config_file(Path::new(trimmed), "--mcp")?
+    };
+    let parsed: Value = serde_json::from_str(&text)
+        .map_err(|error| AskError::invalid(format!("--mcp config is not valid JSON: {error}")))?;
+    parse_mcp_json(&parsed)
+}
+
+fn parse_string_map(value: &Value, field: &str) -> Result<BTreeMap<String, String>, AskError> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| AskError::invalid(format!("MCP '{field}' must be a JSON object")))?;
+    let mut map = BTreeMap::new();
+    for (k, v) in obj {
+        let s = v
+            .as_str()
+            .ok_or_else(|| AskError::invalid(format!("MCP '{field}.{k}' must be a JSON string")))?;
+        map.insert(k.clone(), s.to_string());
+    }
+    Ok(map)
+}
+
+fn parse_mcp_server_entry(
+    map_name: Option<&str>,
+    value: &Value,
+) -> Result<McpServerSpec, AskError> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| AskError::invalid("MCP server entry must be a JSON object"))?;
+
+    const ALLOWED: &[&str] = &[
+        "type",
+        "name",
+        "url",
+        "bearer_env",
+        "headers_env",
+        "headers",
+        "command",
+        "args",
+        "env",
+        "cwd",
+    ];
+    for key in obj.keys() {
+        if !ALLOWED.contains(&key.as_str()) {
+            return Err(AskError::invalid(format!(
+                "unknown MCP server field '{key}'"
+            )));
+        }
+        if key == "name" && map_name.is_some() {
+            return Err(AskError::invalid(
+                "MCP server inside 'mcpServers' uses its map key as its name; omit 'name'",
+            ));
+        }
+    }
+
+    let name = match (map_name, obj.get("name")) {
+        (Some(key), _) => Some(key.to_string()),
+        (None, Some(v)) => Some(
+            v.as_str()
+                .ok_or_else(|| AskError::invalid("MCP 'name' must be a string"))?
+                .to_string(),
+        ),
+        (None, None) => None,
+    };
+
+    let explicit_type = match obj.get("type") {
+        Some(v) => {
+            let kind = v
+                .as_str()
+                .ok_or_else(|| AskError::invalid("MCP 'type' must be a string"))?;
+            match kind {
+                "http" | "streamable-http" => Some("http"),
+                "stdio" => Some("stdio"),
+                "sse" => {
+                    return Err(AskError::unsupported(
+                        "MCP legacy SSE transport is not supported; use streamable HTTP or stdio",
+                    ));
+                }
+                _ => {
+                    return Err(AskError::invalid(
+                        "MCP 'type' must be 'http', 'streamable-http', or 'stdio'",
+                    ));
+                }
+            }
+        }
+        None => None,
+    };
+
+    let has_url = obj.contains_key("url");
+    let has_command = obj.contains_key("command");
+    let has_http_only = obj.contains_key("bearer_env")
+        || obj.contains_key("headers_env")
+        || obj.contains_key("headers");
+    let has_stdio_only =
+        obj.contains_key("args") || obj.contains_key("env") || obj.contains_key("cwd");
+
+    if has_url && has_command {
+        return Err(AskError::invalid(
+            "MCP server cannot specify both 'url' and 'command'",
+        ));
+    }
+
+    let is_http = match explicit_type {
+        Some("http") => {
+            if !has_url {
+                return Err(AskError::invalid("HTTP MCP server requires a 'url' field"));
+            }
+            true
+        }
+        Some("stdio") => {
+            if !has_command {
+                return Err(AskError::invalid(
+                    "stdio MCP server requires a 'command' field",
+                ));
+            }
+            false
+        }
+        _ if has_url => true,
+        _ if has_command => false,
+        _ => {
+            return Err(AskError::invalid(
+                "MCP server must specify either 'url' (HTTP) or 'command' (stdio)",
+            ));
+        }
+    };
+
+    if is_http {
+        if has_command || has_stdio_only {
+            return Err(AskError::invalid(
+                "HTTP MCP server cannot specify stdio fields ('command', 'args', 'env', 'cwd')",
+            ));
+        }
+        let url = obj
+            .get("url")
+            .and_then(Value::as_str)
+            .ok_or_else(|| AskError::invalid("MCP 'url' must be a string"))?
+            .to_string();
+        let bearer_env = match obj.get("bearer_env") {
+            Some(v) => Some(
+                v.as_str()
+                    .ok_or_else(|| AskError::invalid("MCP 'bearer_env' must be a string"))?
+                    .to_string(),
+            ),
+            None => None,
+        };
+        let headers_env = match obj.get("headers_env") {
+            Some(v) => parse_string_map(v, "headers_env")?,
+            None => BTreeMap::new(),
+        };
+        let headers = match obj.get("headers") {
+            Some(v) => parse_string_map(v, "headers")?,
+            None => BTreeMap::new(),
+        };
+        Ok(McpServerSpec {
+            name,
+            transport: McpTransport::Http {
+                url,
+                bearer_env,
+                headers_env,
+                headers,
+            },
+        })
+    } else {
+        if has_url || has_http_only {
+            return Err(AskError::invalid(
+                "stdio MCP server cannot specify HTTP fields ('url', 'bearer_env', 'headers_env', 'headers')",
+            ));
+        }
+        let command = obj
+            .get("command")
+            .and_then(Value::as_str)
+            .ok_or_else(|| AskError::invalid("MCP 'command' must be a string"))?
+            .to_string();
+        let args = match obj.get("args") {
+            Some(v) => v
+                .as_array()
+                .ok_or_else(|| AskError::invalid("MCP 'args' must be an array of strings"))?
+                .iter()
+                .map(|item| {
+                    item.as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| AskError::invalid("MCP 'args' entries must be strings"))
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            None => Vec::new(),
+        };
+        let env = match obj.get("env") {
+            Some(v) => parse_string_map(v, "env")?,
+            None => BTreeMap::new(),
+        };
+        let cwd = match obj.get("cwd") {
+            Some(v) => {
+                let path = v
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| AskError::invalid("MCP 'cwd' must be a non-empty string"))?;
+                Some(PathBuf::from(path))
+            }
+            None => None,
+        };
+        Ok(McpServerSpec {
+            name,
+            transport: McpTransport::Stdio {
+                command,
+                args,
+                env,
+                cwd,
+            },
+        })
+    }
+}
+
+/// Parse an MCP server config JSON value (`{"mcpServers": {...}}` or a single server object).
+pub fn parse_mcp_json(value: &Value) -> Result<Vec<McpServerSpec>, AskError> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| AskError::invalid("--mcp config must be a JSON object"))?;
+    if let Some(servers_val) = obj.get("mcpServers") {
+        if obj.len() > 1 {
+            return Err(AskError::invalid(
+                "--mcp config with 'mcpServers' cannot carry other top-level fields",
+            ));
+        }
+        let servers_map = servers_val
+            .as_object()
+            .ok_or_else(|| AskError::invalid("MCP 'mcpServers' must be a JSON object"))?;
+        if servers_map.is_empty() {
+            return Err(AskError::invalid("MCP 'mcpServers' contains no servers"));
+        }
+        let mut specs = Vec::with_capacity(servers_map.len());
+        for (name, entry) in servers_map {
+            specs.push(parse_mcp_server_entry(Some(name), entry)?);
+        }
+        Ok(specs)
+    } else {
+        Ok(vec![parse_mcp_server_entry(None, value)?])
+    }
+}
+
+#[cfg(any(feature = "remote", test))]
+fn json_matches_type(value: &Value, expected: &str) -> bool {
+    match expected {
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "string" => value.is_string(),
+        "number" => value.is_number(),
+        "integer" => value.as_i64().is_some() || value.as_u64().is_some(),
+        "boolean" => value.is_boolean(),
+        "null" => value.is_null(),
+        _ => true,
+    }
+}
+
+/// Verify that `text` returned under `--schema` is valid JSON and satisfies the root schema's
+/// top-level `type` and `required` keys (when the root does not use combinators/`$ref`).
+#[cfg(any(feature = "remote", test))]
+pub(crate) fn validate_json_against_schema(
+    text: &str,
+    schema: &Value,
+    truncated: bool,
+) -> Result<(), AskError> {
+    let parsed: Value = serde_json::from_str(text).map_err(|_| {
+        if truncated {
+            AskError::new(
+                ErrorKind::Answer,
+                "the model stopped at its output limit before finishing the JSON answer; raise --max-tokens",
+            )
+        } else {
+            AskError::new(
+                ErrorKind::Answer,
+                "the provider's answer is not valid JSON matching --schema",
+            )
+        }
+    })?;
+    let Some(schema_obj) = schema.as_object() else {
+        return Ok(());
+    };
+    let has_combinator = schema_obj.contains_key("$ref")
+        || schema_obj.contains_key("allOf")
+        || schema_obj.contains_key("anyOf")
+        || schema_obj.contains_key("oneOf");
+    if has_combinator {
+        return Ok(());
+    }
+    if let Some(expected) = schema_obj.get("type").and_then(Value::as_str)
+        && !json_matches_type(&parsed, expected)
+    {
+        return Err(AskError::new(
+            ErrorKind::Answer,
+            format!("the provider's JSON answer does not match --schema root type \"{expected}\""),
+        ));
+    }
+    if let (Value::Object(obj), Some(required)) = (
+        &parsed,
+        schema_obj.get("required").and_then(Value::as_array),
+    ) {
+        for key in required.iter().filter_map(Value::as_str) {
+            if !obj.contains_key(key) {
+                return Err(AskError::new(
+                    ErrorKind::Answer,
+                    format!(
+                        "the provider's JSON answer is missing required field \"{key}\" from --schema"
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What the caller asks a remote API endpoint for (`mukade ask remote`).
 ///
 /// Target an endpoint either by a saved profile name (`endpoint`, from `<data dir>/endpoints.json`),
@@ -705,6 +1170,14 @@ pub struct RemoteAskOpts {
     pub max_tokens: Option<u32>,
     /// Output limit field name for `openai-chat` (`max_tokens` or `max_completion_tokens`).
     pub output_field: Option<String>,
+    /// Optional strict JSON Schema object for structured output (`--schema`).
+    pub schema: Option<Value>,
+    /// Optional schema name (`--schema-name`; defaults to `"response"` when `schema` is set).
+    pub schema_name: Option<String>,
+    /// MCP servers whose tools are exposed to the model in a tool-calling loop (`--mcp`).
+    pub mcp_servers: Vec<McpServerSpec>,
+    /// Ceiling on MCP tool-calling rounds (`None`: [`DEFAULT_MAX_TOOL_ROUNDS`]).
+    pub max_tool_rounds: Option<u32>,
     /// The deadline of the request. [`Duration::MAX`] sets none.
     pub timeout: Duration,
 }
@@ -721,6 +1194,10 @@ impl Default for RemoteAskOpts {
             system: None,
             max_tokens: None,
             output_field: None,
+            schema: None,
+            schema_name: None,
+            mcp_servers: Vec::new(),
+            max_tool_rounds: None,
             timeout: DEFAULT_TIMEOUT,
         }
     }
@@ -758,6 +1235,12 @@ pub struct RemoteAskReply {
     pub protocol: String,
     /// Whether the model stopped at its output token limit.
     pub truncated: bool,
+    /// Number of MCP tool-calling rounds executed (present only when `--mcp` was used).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_rounds: Option<u32>,
+    /// Summary of MCP tool calls executed (omitted when none were called).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<RemoteToolCall>,
 }
 
 #[cfg(feature = "remote")]
@@ -910,15 +1393,96 @@ pub(crate) async fn resolve_remote_target_async(
     resolve_remote_target(data_dir, endpoint, base_url, protocol, key_env)
 }
 
+#[cfg(feature = "remote")]
+fn provider_usage_to_ask(u: crate::chat::remote::Usage) -> Usage {
+    let cache_read = u.cached_tokens;
+    let cache_write = u.cache_creation_tokens;
+    let input_tokens = u.prompt_tokens.map(|total| {
+        total
+            .saturating_sub(cache_read.unwrap_or(0))
+            .saturating_sub(cache_write.unwrap_or(0))
+    });
+    Usage {
+        input_tokens,
+        output_tokens: u.completion_tokens,
+        cache_read_tokens: cache_read,
+        cache_write_tokens: cache_write,
+        reasoning_tokens: u.reasoning_tokens,
+        cost_usd: None,
+    }
+}
+
+#[cfg(feature = "remote")]
+async fn run_mcp_loop(
+    model: &crate::chat::remote::Model,
+    pool: &crate::chat::remote::mcp::McpPool,
+    conversation: &mut crate::chat::remote::Conversation,
+    max_rounds: u32,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<(crate::chat::remote::Reply, Usage, u32, Vec<RemoteToolCall>), AskError> {
+    use crate::chat::remote::TurnOutcome;
+    use crate::chat::remote::mcp::with_deadline;
+
+    let mut total_usage = Usage::default();
+    let mut rounds_used: u32 = 0;
+    let mut tool_calls: Vec<RemoteToolCall> = Vec::new();
+    let mut last_reported_model: Option<String> = None;
+
+    loop {
+        let outcome = with_deadline(deadline, "remote request", model.step(conversation))
+            .await?
+            .map_err(map_provider_error)?;
+        match outcome {
+            TurnOutcome::Final(mut reply) => {
+                total_usage.add(&provider_usage_to_ask(reply.usage));
+                if reply.reported_model.is_none() {
+                    reply.reported_model = last_reported_model;
+                }
+                return Ok((reply, total_usage, rounds_used, tool_calls));
+            }
+            TurnOutcome::ToolCalls {
+                calls,
+                reported_model,
+                usage,
+            } => {
+                total_usage.add(&provider_usage_to_ask(usage));
+                if reported_model.is_some() {
+                    last_reported_model = reported_model;
+                }
+                if rounds_used >= max_rounds {
+                    return Err(AskError::new(
+                        ErrorKind::Answer,
+                        format!(
+                            "the model did not finish after {max_rounds} tool round(s); raise --max-tool-rounds"
+                        ),
+                    ));
+                }
+                rounds_used += 1;
+                let mut results = Vec::with_capacity(calls.len());
+                for call in &calls {
+                    let (result, record) = pool.call(call, deadline).await?;
+                    tool_calls.push(record);
+                    results.push(result);
+                }
+                conversation.push_tool_results(results);
+            }
+        }
+    }
+}
+
 /// Send one `prompt` to a remote API endpoint (OpenAI Chat Completions, OpenAI Responses, or
-/// Anthropic Messages), asynchronously.
+/// Anthropic Messages), asynchronously. Supports optional strict JSON Schema structured output
+/// (`--schema`) and multi-round MCP tool loops (`--mcp`).
 #[cfg(feature = "remote")]
 pub async fn ask_remote_async(
     prompt: &str,
     data_dir: Option<&Path>,
     opts: &RemoteAskOpts,
 ) -> Result<RemoteAskReply, AskError> {
-    use crate::chat::remote::{Context, Model, OutputField, Turn, TurnRole, profile, provider};
+    use crate::chat::remote::{
+        Context, DEFAULT_SCHEMA_NAME, Model, OutputField, ResponseSchema, Turn, TurnRole, mcp,
+        profile, provider,
+    };
     if prompt.trim().is_empty() {
         return Err(AskError::invalid("the prompt is empty"));
     }
@@ -937,6 +1501,37 @@ pub async fn ask_remote_async(
     }
     if opts.max_tokens == Some(0) {
         return Err(AskError::invalid("--max-tokens must be at least 1"));
+    }
+    if opts.schema_name.is_some() && opts.schema.is_none() {
+        return Err(AskError::invalid("--schema-name requires --schema"));
+    }
+    let response_schema = match &opts.schema {
+        Some(schema) => {
+            if !schema.is_object() {
+                return Err(AskError::invalid("--schema must be a JSON object"));
+            }
+            let name = opts.schema_name.as_deref().unwrap_or(DEFAULT_SCHEMA_NAME);
+            if !provider::valid_schema_name(name) {
+                return Err(AskError::invalid(
+                    "--schema-name takes 1 to 64 ASCII letters, digits, '-' or '_'",
+                ));
+            }
+            Some(ResponseSchema {
+                name: name.to_string(),
+                schema: schema.clone(),
+            })
+        }
+        None => None,
+    };
+    if opts.max_tool_rounds.is_some() && opts.mcp_servers.is_empty() {
+        return Err(AskError::invalid("--max-tool-rounds requires --mcp"));
+    }
+    if let Some(rounds) = opts.max_tool_rounds
+        && (rounds == 0 || rounds > MAX_TOOL_ROUNDS_LIMIT)
+    {
+        return Err(AskError::invalid(format!(
+            "--max-tool-rounds takes a whole number from 1 to {MAX_TOOL_ROUNDS_LIMIT}"
+        )));
     }
     if let Some(effort) = &opts.effort
         && !provider::valid_effort(effort)
@@ -998,10 +1593,46 @@ pub async fn ask_remote_async(
         estimated_tokens: 0,
     };
     let started = Instant::now();
-    let reply = model
-        .ask_with(&context, max_tokens, opts.effort.as_deref())
-        .await
+    let deadline = (opts.timeout != Duration::MAX)
+        .then(|| tokio::time::Instant::now().checked_add(opts.timeout))
+        .flatten();
+    let (reply, usage, tool_rounds, tool_calls) = if opts.mcp_servers.is_empty() {
+        let reply = mcp::with_deadline(
+            deadline,
+            "remote request",
+            model.ask_with_schema(
+                &context,
+                max_tokens,
+                opts.effort.as_deref(),
+                response_schema.as_ref(),
+            ),
+        )
+        .await?
         .map_err(map_provider_error)?;
+        let usage = provider_usage_to_ask(reply.usage);
+        (reply, usage, None, Vec::new())
+    } else {
+        let max_rounds = opts.max_tool_rounds.unwrap_or(DEFAULT_MAX_TOOL_ROUNDS);
+        let pool = mcp::McpPool::connect(&opts.mcp_servers, deadline).await?;
+        let outcome = match model
+            .start_conversation(
+                &context,
+                pool.tools(),
+                max_tokens,
+                opts.effort.as_deref(),
+                response_schema.as_ref(),
+            )
+            .map_err(map_provider_error)
+        {
+            Ok(mut conversation) => {
+                run_mcp_loop(&model, &pool, &mut conversation, max_rounds, deadline).await
+            }
+            Err(error) => Err(error),
+        };
+        pool.close().await;
+        let (reply, usage, rounds_used, calls) = outcome?;
+        (reply, usage, Some(rounds_used), calls)
+    };
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     if reply.withheld {
         return Err(AskError::new(
@@ -1016,21 +1647,9 @@ pub async fn ask_remote_async(
             "the provider returned no answer",
         ));
     }
-    let cache_read = reply.usage.cached_tokens;
-    let cache_write = reply.usage.cache_creation_tokens;
-    let input_tokens = reply.usage.prompt_tokens.map(|total| {
-        total
-            .saturating_sub(cache_read.unwrap_or(0))
-            .saturating_sub(cache_write.unwrap_or(0))
-    });
-    let usage = Usage {
-        input_tokens,
-        output_tokens: reply.usage.completion_tokens,
-        cache_read_tokens: cache_read,
-        cache_write_tokens: cache_write,
-        reasoning_tokens: reply.usage.reasoning_tokens,
-        cost_usd: None,
-    };
+    if let Some(schema) = &opts.schema {
+        validate_json_against_schema(&text, schema, reply.truncated)?;
+    }
     let protocol = resolved.protocol.as_str().to_string();
     let provider = Some(
         resolved
@@ -1054,6 +1673,8 @@ pub async fn ask_remote_async(
         endpoint: resolved.endpoint_name,
         protocol,
         truncated: reply.truncated,
+        tool_rounds,
+        tool_calls,
     })
 }
 
@@ -1308,5 +1929,84 @@ mod tests {
             values,
             vec![serde_json::json!({"a":1}), serde_json::json!({"b":2})]
         );
+    }
+
+    #[test]
+    fn parse_mcp_input_supports_url_single_object_and_mcp_servers_map() {
+        let url = parse_mcp_input("http://127.0.0.1:8765/mcp").unwrap();
+        assert_eq!(url, vec![McpServerSpec::http("http://127.0.0.1:8765/mcp")]);
+
+        let single_stdio =
+            parse_mcp_input(r#"{"command":"node","args":["server.js"],"env":{"A":"1"}}"#).unwrap();
+        assert_eq!(single_stdio.len(), 1);
+        assert_eq!(single_stdio[0].name, None);
+        assert!(matches!(
+            &single_stdio[0].transport,
+            McpTransport::Stdio { command, args, env, cwd }
+                if command == "node" && args == &["server.js"] && env.get("A").map(String::as_str) == Some("1") && cwd.is_none()
+        ));
+
+        let map = parse_mcp_input(
+            r#"{"mcpServers":{"http_srv":{"type":"streamable-http","url":"https://mcp.example/mcp","bearer_env":"MCP_TOKEN"},"cli":{"type":"stdio","command":"tool","args":["--mcp"]}}}"#,
+        )
+        .unwrap();
+        assert_eq!(map.len(), 2);
+        assert_eq!(map[0].name.as_deref(), Some("http_srv"));
+        assert_eq!(map[1].name.as_deref(), Some("cli"));
+    }
+
+    #[test]
+    fn parse_mcp_input_refuses_invalid_shapes_and_legacy_sse() {
+        for bad in [
+            "",
+            "  ",
+            "a\0b",
+            "{}",
+            r#"{"mcpServers":{}}"#,
+            r#"{"mcpServers":{"a":{"url":"http://127.0.0.1/mcp"}},"extra":1}"#,
+            r#"{"url":"http://127.0.0.1/mcp","command":"node"}"#,
+            r#"{"url":"http://127.0.0.1/mcp","args":["x"]}"#,
+            r#"{"command":"node","bearer_env":"TOK"}"#,
+            r#"{"url":"http://127.0.0.1/mcp","unknown":1}"#,
+            r#"{"mcpServers":{"a":{"name":"dup","url":"http://127.0.0.1/mcp"}}}"#,
+        ] {
+            let err = parse_mcp_input(bad).unwrap_err();
+            assert_eq!(err.kind, ErrorKind::Invalid, "{bad}");
+        }
+        let sse = parse_mcp_input(r#"{"type":"sse","url":"http://127.0.0.1/sse"}"#).unwrap_err();
+        assert_eq!(sse.kind, ErrorKind::Unsupported);
+    }
+
+    #[test]
+    fn validate_json_against_schema_enforces_valid_json_root_type_and_required_keys() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {"answer": {"type": "string"}, "note": {"type": ["string", "null"]}},
+            "required": ["answer", "note"],
+            "additionalProperties": false
+        });
+        assert!(
+            validate_json_against_schema(r#"{"answer":"ok","note":null}"#, &schema, false).is_ok()
+        );
+        let not_json = validate_json_against_schema("plain text", &schema, false).unwrap_err();
+        assert_eq!(not_json.kind, ErrorKind::Answer);
+        let truncated =
+            validate_json_against_schema(r#"{"answer":"cut"#, &schema, true).unwrap_err();
+        assert_eq!(truncated.kind, ErrorKind::Answer);
+        assert!(truncated.message.contains("--max-tokens"), "{truncated}");
+        let wrong_type = validate_json_against_schema("[1,2]", &schema, false).unwrap_err();
+        assert_eq!(wrong_type.kind, ErrorKind::Answer);
+        assert!(wrong_type.message.contains("root type"), "{wrong_type}");
+        let missing =
+            validate_json_against_schema(r#"{"answer":"ok"}"#, &schema, false).unwrap_err();
+        assert_eq!(missing.kind, ErrorKind::Answer);
+        assert!(missing.message.contains("\"note\""), "{missing}");
+
+        // Combinator root skips top-level type/required check while still requiring valid JSON.
+        let union_schema = serde_json::json!({
+            "anyOf": [{"type": "object"}, {"type": "array"}]
+        });
+        assert!(validate_json_against_schema("[1]", &union_schema, false).is_ok());
+        assert!(validate_json_against_schema("not json", &union_schema, false).is_err());
     }
 }

@@ -8,7 +8,10 @@
 use super::context::{Context, TurnRole};
 use super::profile::{self, Endpoint, OutputField, Protocol};
 use genai::adapter::AdapterKind;
-use genai::chat::{ChatMessage, ChatOptions, ChatRequest, ReasoningEffort};
+use genai::chat::{
+    ChatMessage, ChatOptions, ChatRequest, ChatResponseFormat, JsonSpec, ReasoningEffort,
+    Tool as GenaiTool, ToolName as GenaiToolName, ToolResponse as GenaiToolResponse,
+};
 use genai::resolver::{AuthData, Endpoint as BaseUrl};
 use genai::{Client, ModelIden, ServiceTarget};
 use serde::Serialize;
@@ -40,10 +43,95 @@ const MAX_MODELS_COUNT: usize = 10_000;
 pub const EFFORTS: [&str; 8] = [
     "zero", "none", "low", "medium", "high", "xhigh", "max", "minimal",
 ];
+/// Default name sent for strict structured output schemas when `--schema-name` is omitted.
+pub const DEFAULT_SCHEMA_NAME: &str = "response";
+/// Maximum length of a schema name (OpenAI structured output requirement).
+const MAX_SCHEMA_NAME: usize = 64;
 
 /// Whether `effort` is a reasoning effort keyword the provider library accepts.
 pub fn valid_effort(effort: &str) -> bool {
     ReasoningEffort::from_keyword(effort).is_some()
+}
+
+/// Whether `name` is a valid structured-output schema name (`^[A-Za-z0-9_-]{1,64}$`).
+pub fn valid_schema_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_SCHEMA_NAME
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Strict JSON Schema specification passed to providers that support constrained structured output
+/// (`openai-chat`, `openai-responses`, `anthropic`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResponseSchema {
+    pub name: String,
+    pub schema: Value,
+}
+
+/// Provider-neutral tool definition offered to the model in a tool-enabled `ask remote` run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolDef {
+    pub name: String,
+    pub description: Option<String>,
+    pub schema: Value,
+}
+
+/// One tool invocation requested by the model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCall {
+    pub call_id: String,
+    pub name: String,
+    pub arguments: Value,
+}
+
+/// Result of one executed tool call, paired back to the model by `call_id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolResult {
+    pub call_id: String,
+    pub name: String,
+    pub content: String,
+}
+
+/// Outcome of one provider call in a multi-turn conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnOutcome {
+    /// The model produced a final text answer (no tool calls).
+    Final(Reply),
+    /// The model requested one or more tool invocations. Pass their results to
+    /// [`Conversation::push_tool_results`] and invoke [`Model::step`] again.
+    ToolCalls {
+        calls: Vec<ToolCall>,
+        reported_model: Option<String>,
+        usage: Usage,
+    },
+}
+
+/// Opaque multi-turn conversation state kept inside `provider.rs` so no `genai` type leaves this
+/// module (ADR-0007 INV-006), while preserving provider continuation metadata (thinking blocks,
+/// thought signatures, OpenRouter `reasoning_details`) across tool rounds.
+pub struct Conversation {
+    request: ChatRequest,
+    options: ChatOptions,
+}
+
+impl Conversation {
+    /// Append tool execution results for the most recent [`TurnOutcome::ToolCalls`] turn as a
+    /// single tool-role message (which `genai` fans out per tool on OpenAI and combines into one
+    /// `user` turn on Anthropic).
+    pub fn push_tool_results(&mut self, results: Vec<ToolResult>) {
+        if results.is_empty() {
+            return;
+        }
+        let responses: Vec<GenaiToolResponse> = results
+            .into_iter()
+            .map(|result| {
+                GenaiToolResponse::new(result.call_id, result.content).with_fn_name(result.name)
+            })
+            .collect();
+        self.request.messages.push(ChatMessage::from(responses));
+    }
 }
 
 /// Why a call gave no answer. Its text never holds what the provider sent.
@@ -336,6 +424,37 @@ impl Model {
         max_tokens: Option<u32>,
         effort: Option<&str>,
     ) -> Result<Reply, ProviderError> {
+        self.ask_with_schema(context, max_tokens, effort, None)
+            .await
+    }
+
+    /// One answer to `context`, with optional output token limit, reasoning effort, and strict
+    /// JSON Schema structured output constraint.
+    pub async fn ask_with_schema(
+        &self,
+        context: &Context,
+        max_tokens: Option<u32>,
+        effort: Option<&str>,
+        schema: Option<&ResponseSchema>,
+    ) -> Result<Reply, ProviderError> {
+        let mut conversation = self.start_conversation(context, &[], max_tokens, effort, schema)?;
+        match self.step(&mut conversation).await? {
+            TurnOutcome::Final(reply) => Ok(reply),
+            TurnOutcome::ToolCalls { .. } => {
+                Err(ProviderError::BadResponse("unexpected tool call"))
+            }
+        }
+    }
+
+    /// Prepare a conversation with optional tools and strict JSON Schema constraint.
+    pub fn start_conversation(
+        &self,
+        context: &Context,
+        tools: &[ToolDef],
+        max_tokens: Option<u32>,
+        effort: Option<&str>,
+        schema: Option<&ResponseSchema>,
+    ) -> Result<Conversation, ProviderError> {
         let messages: Vec<ChatMessage> = context
             .turns
             .iter()
@@ -347,6 +466,20 @@ impl Model {
         let mut request = ChatRequest::new(messages);
         if !context.system.is_empty() {
             request = request.with_system(context.system.as_str());
+        }
+        if !tools.is_empty() {
+            let genai_tools: Vec<GenaiTool> = tools
+                .iter()
+                .map(|def| {
+                    let mut tool = GenaiTool::new(GenaiToolName::Custom(def.name.clone()))
+                        .with_schema(def.schema.clone());
+                    if let Some(description) = &def.description {
+                        tool = tool.with_description(description.clone());
+                    }
+                    tool
+                })
+                .collect();
+            request = request.with_tools(genai_tools);
         }
         // The output limit under the name the profile gives it, or the one the library chooses.
         let mut options = ChatOptions::default();
@@ -363,9 +496,32 @@ impl Model {
                 .ok_or(ProviderError::Other("unsupported reasoning effort"))?;
             options = options.with_reasoning_effort(parsed);
         }
+        if let Some(schema) = schema {
+            if !valid_schema_name(&schema.name) {
+                return Err(ProviderError::Other("invalid schema name"));
+            }
+            options = options.with_response_format(ChatResponseFormat::JsonSpec(JsonSpec::new(
+                schema.name.clone(),
+                schema.schema.clone(),
+            )));
+        }
+        Ok(Conversation { request, options })
+    }
+
+    /// Execute one provider turn of `conversation`. When the model emits tool calls, the
+    /// assistant turn (with any provider reasoning/signature blocks intact) is appended to
+    /// `conversation` and [`TurnOutcome::ToolCalls`] is returned.
+    pub async fn step(
+        &self,
+        conversation: &mut Conversation,
+    ) -> Result<TurnOutcome, ProviderError> {
         let response = self
             .client
-            .exec_chat(self.target.clone(), request, Some(&options))
+            .exec_chat(
+                self.target.clone(),
+                conversation.request.clone(),
+                Some(&conversation.options),
+            )
             .await
             .map_err(map_error)?;
         let truncated = response
@@ -409,6 +565,25 @@ impl Model {
                     .and_then(|details| details.reasoning_tokens),
             ),
         };
+        let calls: Vec<ToolCall> = response
+            .tool_calls()
+            .into_iter()
+            .map(|call| ToolCall {
+                call_id: call.call_id.clone(),
+                name: call.fn_name.clone(),
+                arguments: call.fn_arguments.clone(),
+            })
+            .collect();
+        if !calls.is_empty() {
+            if let Some(assistant) = response.into_assistant_message_for_tool_use() {
+                conversation.request.messages.push(assistant);
+            }
+            return Ok(TurnOutcome::ToolCalls {
+                calls,
+                reported_model,
+                usage,
+            });
+        }
         // Every text part: an Anthropic answer may come in several blocks.
         let raw = response.into_texts().join("\n\n");
         let withheld = self.contains_key(&raw);
@@ -423,14 +598,14 @@ impl Model {
                 usage,
             });
         }
-        Ok(Reply {
+        Ok(TurnOutcome::Final(Reply {
             text,
             withheld,
             truncated,
             provider_model,
             reported_model,
             usage,
-        })
+        }))
     }
 }
 
@@ -816,5 +991,15 @@ mod tests {
         }
         assert!(!valid_effort("turbo"));
         assert!(!valid_effort(""));
+    }
+
+    #[test]
+    fn schema_names_match_provider_rules() {
+        assert!(valid_schema_name(DEFAULT_SCHEMA_NAME));
+        assert!(valid_schema_name("BlackBox_Output-v2"));
+        assert!(valid_schema_name(&"a".repeat(64)));
+        for bad in ["", "has space", "a.b", "a/b", &"a".repeat(65)] {
+            assert!(!valid_schema_name(bad), "{bad:?}");
+        }
     }
 }

@@ -188,7 +188,7 @@ const CREDENTIAL_PARAMETERS: [&str; 16] = [
 /// Whether `text` holds a credential by its shape: a provider's key prefix at the start of a word,
 /// a bearer token, a JWT, a private key, an assignment, a user and password. A long mix of letters
 /// and digits is not one here: account ids, gateway ids and deployment names look like that.
-fn shaped_credential(text: &str) -> bool {
+pub(crate) fn shaped_credential(text: &str) -> bool {
     secrets::find_shaped(text)
         .iter()
         .any(|finding| match finding.kind {
@@ -214,35 +214,35 @@ fn looks_like_a_key(name: &str) -> bool {
             && bytes.iter().any(u8::is_ascii_digit))
 }
 
-/// The base URL checked and made to end with `/`, before its query: the protocol's path is joined
-/// to it, and without the slash `…/v1` would lose `v1` or become `…/v1messages`. A URL that holds a
-/// credential is refused without being repeated.
-fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
+/// Check an HTTP(S) URL for credentials, fragment, scheme, host and plain-HTTP rules.
+fn parse_http_url(text: &str, keyed: bool, what: &str) -> Result<reqwest::Url, ChatError> {
     let holds_credential = || {
-        invalid(
-            "the base URL holds what looks like a credential; the key goes in its environment variable (--key-env)",
-        )
+        invalid(format!(
+            "{what} holds what looks like a credential; put credentials in environment variables"
+        ))
     };
     if shaped_credential(text) {
         return Err(holds_credential());
     }
-    let mut url = reqwest::Url::parse(text.trim())
+    let url = reqwest::Url::parse(text.trim())
         .map_err(|_| invalid(format!("{} is not a URL", secrets::mask(text))))?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(invalid("the base URL must start with https:// or http://"));
+        return Err(invalid(format!(
+            "{what} must start with https:// or http://"
+        )));
     }
     if url.host().is_none() {
-        return Err(invalid("the base URL names no host"));
+        return Err(invalid(format!("{what} names no host")));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(invalid(
-            "the base URL holds a user or a password; the key goes in its environment variable",
-        ));
+        return Err(invalid(format!(
+            "{what} holds a user or a password; put credentials in environment variables"
+        )));
     }
     if url.fragment().is_some() {
-        return Err(invalid("the base URL may not have a #fragment"));
+        return Err(invalid(format!("{what} may not have a #fragment")));
     }
-    // A query value is checked whole, a long mix of letters and digits included: a base URL's
+    // A query value is checked whole, a long mix of letters and digits included: a URL's
     // query holds a version or a deployment, never anything like a token.
     if url.query_pairs().any(|(name, value)| {
         let name = name.to_ascii_lowercase().replace('-', "_");
@@ -255,6 +255,14 @@ fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
             "a key would travel unencrypted to another computer: use https, or a server on this computer",
         ));
     }
+    Ok(url)
+}
+
+/// The base URL checked and made to end with `/`, before its query: the protocol's path is joined
+/// to it, and without the slash `…/v1` would lose `v1` or become `…/v1messages`. A URL that holds a
+/// credential is refused without being repeated.
+fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
+    let mut url = parse_http_url(text, keyed, "the base URL")?;
     if !url.path().ends_with('/') {
         let path = format!("{}/", url.path());
         url.set_path(&path);
@@ -262,20 +270,32 @@ fn base_url(text: &str, keyed: bool) -> Result<String, ChatError> {
     Ok(url.to_string())
 }
 
+/// Check an HTTP(S) endpoint URL (such as an MCP server URL) without appending a trailing `/`.
+pub fn check_http_url(text: &str, keyed: bool) -> Result<String, ChatError> {
+    Ok(parse_http_url(text, keyed, "the MCP URL")?.to_string())
+}
+
+/// Check that `name` is an environment variable name and not a pasted key/secret value.
+/// Never echoes `name` in errors.
+pub fn check_env_var_name(what: &str, name: &str) -> Result<(), ChatError> {
+    if looks_like_a_key(name) {
+        return Err(invalid(format!(
+            "the {what} value looks like a key: {what} takes the name of an environment variable, such as OPENAI_API_KEY"
+        )));
+    }
+    if !valid_key_env(name) {
+        return Err(invalid(format!(
+            "the {what} value is not the name of an environment variable (letters, digits and _, not starting with a digit)"
+        )));
+    }
+    Ok(())
+}
+
 /// Check the environment variable name holding a key (never the key itself).
 pub fn check_key_env(protocol: Protocol, key_env: Option<&str>) -> Result<(), ChatError> {
     // The value is never repeated: it may be the key itself, typed or expanded by the shell.
     if let Some(env) = key_env {
-        if looks_like_a_key(env) {
-            return Err(invalid(
-                "the --key-env value looks like a key: --key-env takes the name of the environment variable that holds the key, such as OPENAI_API_KEY",
-            ));
-        }
-        if !valid_key_env(env) {
-            return Err(invalid(
-                "the --key-env value is not the name of an environment variable (letters, digits and _, not starting with a digit)",
-            ));
-        }
+        check_env_var_name("--key-env", env)?;
     }
     if protocol == Protocol::Anthropic && key_env.is_none() {
         return Err(invalid("an anthropic endpoint needs --key-env"));
