@@ -400,6 +400,9 @@ fn peek_jsonl(path: &Path, details: bool) -> Result<(Option<String>, Option<Stri
             let wants_title = details && trimmed.contains("\"customTitle\"");
             let wants_req = details && first_prompt.is_none() && trimmed.contains("\"requests\"");
             if !wants_title && !wants_req && !trimmed.contains("\"sessionId\"") {
+                if serde_json::from_str::<serde::de::IgnoredAny>(trimmed).is_err() {
+                    break;
+                }
                 continue;
             }
         }
@@ -407,7 +410,7 @@ fn peek_jsonl(path: &Path, details: bool) -> Result<(Option<String>, Option<Stri
             if !saw_first {
                 anyhow::bail!("invalid JSONL header in {}", path.display());
             }
-            continue;
+            break;
         };
         let kind = obj.get("kind").and_then(Value::as_u64);
         if kind == Some(0) {
@@ -877,7 +880,13 @@ fn change_stamp(path: &Path) -> Option<String> {
             std::mem::size_of::<FILE_BASIC_INFO>() as u32,
         )
     };
-    (found != 0).then(|| format!("{}:{}", info.CreationTime, info.ChangeTime))
+    let (volume, index_high, index_low) = crate::portable::windows_file_identity(&file).ok()?;
+    (found != 0).then(|| {
+        format!(
+            "{volume}:{index_high}:{index_low}:{}:{}",
+            info.CreationTime, info.ChangeTime
+        )
+    })
 }
 
 /// A listing seeds the index. Direct lookups only scan logs that have no matching file stamp.

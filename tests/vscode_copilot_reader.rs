@@ -317,6 +317,23 @@ fn a_replaced_log_cannot_reuse_a_cached_id_when_its_mtime_matches() {
 }
 
 #[test]
+fn listing_and_lookup_stop_at_the_same_incomplete_log_row() {
+    let scratch = support::scratch(HarnessId::VsCodeCopilot, "partial-row");
+    let store = support::stage_vscode_copilot(&scratch);
+    let path = store.join("workspaceStorage/ws1/chatSessions/copied.jsonl");
+    std::fs::write(path, concat!(
+        "{\"kind\":0,\"v\":{\"sessionId\":\"valid-id\",\"requests\":[]}}\n",
+        "{\"kind\":1,\"k\":[\"lastMessageDate\"],\"v\":}\n",
+        "{\"kind\":0,\"v\":{\"sessionId\":\"ignored-id\",\"customTitle\":\"Never read\",\"requests\":[]}}\n",
+    )).unwrap();
+    let reader = vscode_copilot::VsCodeCopilot;
+    let roots = support::roots(&scratch);
+    assert_eq!(reader.overview("valid-id", &roots).unwrap().id, "valid-id");
+    assert_eq!(reader.read("valid-id", &roots).unwrap().meta.id, "valid-id");
+    assert!(reader.read("ignored-id", &roots).is_err());
+}
+
+#[test]
 fn missing_store_root_is_refused_with_variable_name() {
     let err = vscode_copilot::VsCodeCopilot
         .list(&StoreRoots::default())

@@ -1421,14 +1421,11 @@ impl<'a> ManifestOutput<'a> {
             .flatten()
             .map(|file| PathBuf::from(*file))
             .collect();
-        protected.extend(stores.iter().filter_map(|(harness, roots)| {
-            match harness {
-                HarnessId::Hermes => roots.hermes_state_db(),
-                HarnessId::OpenCode => crate::reader::opencode::store_database(roots)
-                    .filter(|path| !crate::harnesses::get(*harness).store_is_in_memory(path)),
-                _ => None,
-            }
-        }));
+        protected.extend(
+            stores.iter().filter_map(|(harness, roots)| {
+                crate::harnesses::get(*harness).store_database(roots)
+            }),
+        );
         protected.sort_unstable();
         protected.dedup();
         for file in &protected {
@@ -1437,15 +1434,16 @@ impl<'a> ManifestOutput<'a> {
             })?;
         }
         let output = Self { path, protected };
-        output
-            .check_existing()
+        crate::portable::resolve_write_path(path)
+            .map_err(anyhow::Error::from)
+            .and_then(|target| output.check_existing(&target))
             .map_err(|error| HopError::Unsupported(format!("unsafe --manifest path: {error:#}")))?;
         Ok(Some(output))
     }
 
     // Let callers reuse a previous manifest or an empty output file. This also protects native
     // files whose paths only the harness knows, including an implicit OpenCode database.
-    fn check_existing(&self) -> Result<()> {
+    fn check_existing(&self, target: &Path) -> Result<()> {
         use serde::de::IgnoredAny;
         use std::fs::File;
         use std::io::{ErrorKind, Read};
@@ -1463,7 +1461,6 @@ impl<'a> ManifestOutput<'a> {
             _dest: IgnoredAny,
         }
 
-        let target = crate::portable::resolve_write_path(self.path)?;
         if let Some(name) = target.file_name().and_then(|name| name.to_str())
             && let Some(base) = ["-wal", "-shm", "-journal"]
                 .into_iter()
@@ -1506,19 +1503,21 @@ impl<'a> ManifestOutput<'a> {
     }
 
     fn save(&self, receipt: &Receipt) -> Result<()> {
-        let children = receipt.manifest["children"]
-            .as_array()
-            .into_iter()
-            .flatten();
-        let written = std::iter::once(receipt.location.as_str())
-            .chain(children.filter_map(|child| child["dest_path"].as_str()))
-            .map(Path::new);
-        // Generated paths and children are known only after the native writer returns.
-        for path in self.protected.iter().map(PathBuf::as_path).chain(written) {
-            crate::portable::protect_export_source(self.path, path)?;
-        }
-        self.check_existing()?;
-        crate::portable::atomic_replace(self.path, |file| {
+        let check = |target: &Path| {
+            let children = receipt.manifest["children"]
+                .as_array()
+                .into_iter()
+                .flatten();
+            let written = std::iter::once(receipt.location.as_str())
+                .chain(children.filter_map(|child| child["dest_path"].as_str()))
+                .map(Path::new);
+            // Generated paths and children are known only after the native writer returns.
+            for path in self.protected.iter().map(PathBuf::as_path).chain(written) {
+                crate::portable::protect_export_source(target, path)?;
+            }
+            self.check_existing(target)
+        };
+        crate::portable::atomic_replace_checked(self.path, check, |file| {
             serde_json::to_writer_pretty(file, &receipt.manifest)?;
             Ok(())
         })

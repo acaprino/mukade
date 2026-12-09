@@ -220,6 +220,38 @@ impl Harness for OpenCode {
         root.as_os_str() == ":memory:"
     }
 
+    fn store_database(&self, roots: &StoreRoots) -> Option<PathBuf> {
+        crate::reader::opencode::store_database(roots).filter(|path| !self.store_is_in_memory(path))
+    }
+
+    fn reservation_directory(&self, root: &Path) -> anyhow::Result<PathBuf> {
+        let mut path = crate::portable::resolve_write_path(root)?;
+        // A new database might be named by a dangling symlink. Follow it before locking, just
+        // as for an already existing database, so its target and alias use the same directory.
+        for _ in 0..40 {
+            let parent = path
+                .parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            match path.symlink_metadata() {
+                Ok(info) if info.is_symlink() => {
+                    path = crate::portable::resolve_write_path(
+                        &parent.join(std::fs::read_link(&path)?),
+                    )?;
+                }
+                Ok(_) => return Ok(parent.to_path_buf()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok(parent.to_path_buf());
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        anyhow::bail!(
+            "too many symlinks in destination database path {}",
+            root.display()
+        );
+    }
+
     /// The database is passed, or the variable removed so the process does not inherit another
     /// store (L1). XDG variables must still be supplied by the caller when OpenCode needs them.
     fn apply_store_env(&self, roots: &StoreRoots, command: &mut std::process::Command) {
@@ -1319,6 +1351,23 @@ mod tests {
     use crate::tools::Shell;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_database_alias_shares_its_targets_reservation_directory() {
+        let scratch = Scratch::new("opencode-database-reservation");
+        let dir = scratch.join("database");
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("opencode.db");
+        let alias = scratch.join("alias.db");
+        std::os::unix::fs::symlink("database/opencode.db", &alias).unwrap();
+
+        let harness = crate::harnesses::get(crate::model::HarnessId::OpenCode);
+        assert_eq!(
+            harness.reservation_directory(&alias).unwrap(),
+            harness.reservation_directory(&path).unwrap()
+        );
+    }
 
     #[test]
     fn only_an_xdg_data_layout_has_a_configuration_beside_it() {

@@ -62,6 +62,24 @@ pub(crate) fn atomic_replace(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
+    atomic_output(path, write, None)
+}
+
+/// Check the resolved target before staging and again before publication. If it was absent,
+/// require it to stay absent until the complete file is published.
+pub(crate) fn atomic_replace_checked(
+    path: &Path,
+    check: impl Fn(&Path) -> anyhow::Result<()>,
+    write: impl FnOnce(&mut std::fs::File) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    atomic_output(path, write, Some(&check))
+}
+
+fn atomic_output(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> anyhow::Result<()>,
+    check: Option<&dyn Fn(&Path) -> anyhow::Result<()>>,
+) -> anyhow::Result<()> {
     use anyhow::Context;
     use std::fs::{File, OpenOptions};
     use std::io::ErrorKind;
@@ -73,6 +91,9 @@ pub(crate) fn atomic_replace(
         Err(error) if error.kind() == ErrorKind::NotFound => None,
         Err(error) => return Err(error).with_context(|| format!("read {}", path.display())),
     };
+    if let Some(check) = check {
+        check(&target)?;
+    }
     anyhow::ensure!(
         !previous
             .as_ref()
@@ -94,6 +115,7 @@ pub(crate) fn atomic_replace(
     let result = (|| {
         let mut file = file;
         write(&mut file)?;
+        let creating = previous.is_none();
         if let Some(permissions) = previous {
             file.set_permissions(permissions)
                 .with_context(|| format!("preserve permissions of {}", path.display()))?;
@@ -101,12 +123,66 @@ pub(crate) fn atomic_replace(
         file.sync_all()
             .with_context(|| format!("flush {}", path.display()))?;
         drop(file);
+        if let Some(check) = check {
+            check(&target)?;
+            if creating {
+                return publish_new(&temp, &target)
+                    .with_context(|| format!("write {}", path.display()));
+            }
+        }
         std::fs::rename(&temp, target).with_context(|| format!("write {}", path.display()))
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(temp);
     }
     result
+}
+
+/// Publish a staged file from the same directory without replacing an existing entry.
+#[cfg(windows)]
+pub(crate) fn publish_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    rename_new(from, to)
+}
+
+#[cfg(unix)]
+pub(crate) fn publish_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let from = CString::new(from.as_os_str().as_bytes())?;
+        let to = CString::new(to.as_os_str().as_bytes())?;
+        // SAFETY: both paths are live C strings. The kernel refuses an existing destination.
+        #[cfg(target_os = "linux")]
+        let status = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                from.as_ptr(),
+                libc::AT_FDCWD,
+                to.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        // SAFETY: both paths are live C strings. RENAME_EXCL makes publication exclusive.
+        #[cfg(target_os = "macos")]
+        let status = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+        if status == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ENOTSUP)
+            && !matches!(
+                error.raw_os_error(),
+                Some(libc::ENOSYS | libc::EOPNOTSUPP | libc::EINVAL)
+            )
+        {
+            return Err(error);
+        }
+    }
+    // Older kernels and volumes can lack exclusive rename. A hard link is also exclusive.
+    std::fs::hard_link(from, to)?;
+    let _ = std::fs::remove_file(from);
+    Ok(())
 }
 
 /// Move a staged file into place on Windows, keeping an existing destination intact.
@@ -209,15 +285,23 @@ fn file_identity(path: &Path) -> std::io::Result<(u64, u64)> {
 
 #[cfg(windows)]
 fn file_identity(path: &Path) -> std::io::Result<(u32, u32, u32)> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
-        GetFileInformationByHandle,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
     };
     let file = std::fs::OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
+    windows_file_identity(&file)
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_file_identity(file: &std::fs::File) -> std::io::Result<(u32, u32, u32)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the File owns a valid handle and Win32 initializes the output on success.
     if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
@@ -296,6 +380,25 @@ pub fn sweep_stale(dir: &Path, prefix: &str, suffix: &str, older_than: Duration)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checked_publication_keeps_a_file_that_reaches_the_path_first() {
+        use std::io::Write;
+
+        let scratch = crate::scratch::Scratch::new("exclusive-publication");
+        let path = scratch.join("output.json");
+        let result = atomic_replace_checked(
+            &path,
+            |_| Ok(()),
+            |staged| {
+                std::fs::write(&path, b"other writer")?;
+                staged.write_all(b"manifest")?;
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"other writer");
+    }
 
     #[test]
     fn an_export_cannot_create_a_sidecar_for_its_source() {

@@ -172,6 +172,17 @@ pub trait Harness: Send + Sync {
         false
     }
 
+    /// The shared native session database, if this harness keeps one. File-backed sessions have
+    /// their own paths, obtained from the session or the write receipt.
+    fn store_database(&self, _roots: &StoreRoots) -> Option<PathBuf> {
+        None
+    }
+
+    /// The directory in which all writers to this store take the same reservation lock.
+    fn reservation_directory(&self, root: &Path) -> anyhow::Result<PathBuf> {
+        Ok(self.store_folder(root))
+    }
+
     /// Point a process of this harness at its store in `roots`, through the variable it reads.
     fn apply_store_env(&self, roots: &StoreRoots, command: &mut std::process::Command);
 

@@ -1220,6 +1220,16 @@ async fn reading_through_a_snapshot_keeps_later_messages_unread() {
         .unwrap();
     assert_eq!(page["trigger_event_id"], question);
     assert_eq!(page["high_water"], through);
+    let conflict = f
+        .client
+        .call(
+            "read",
+            json!({"room_id": f.room, "member_handle": reader.handle,
+        "through_event_id": "0", "budget_chars": 1}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(conflict.code, "batch_pending");
     let later = f
         .send(&sender, &format!("@{} a separate question", reader.name))
         .await;

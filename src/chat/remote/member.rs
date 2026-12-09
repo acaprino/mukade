@@ -509,7 +509,7 @@ impl<'c> Member<'c> {
             // Nothing to ask: the window holds no message. Never a call without a question.
             write_line(
                 out,
-                &json!({"status": "skipped", "answered": addressed.events,
+                &json!({"status": "skipped", "answered": [], "out_of_context": addressed.events,
                         "context": covered(&context), "reason": "empty_context"}),
             );
             return Ok(None);
@@ -539,14 +539,22 @@ impl<'c> Member<'c> {
             result = again;
             attempts += more;
         }
-        let covered = covered(&context);
+        let (answered, omitted): (Vec<_>, Vec<_>) = addressed
+            .events
+            .iter()
+            .partition(|id| id.parse::<u64>().is_ok_and(|id| included.contains(&id)));
+        let mut line =
+            json!({"answered": answered, "context": covered(&context), "attempts": attempts});
+        if !omitted.is_empty() {
+            line["out_of_context"] = json!(omitted);
+        }
         let reply = match result {
             Ok(reply) => reply,
             Err(error) => {
                 self.failed_in_row += 1;
-                let mut line = json!({"status": "failed", "answered": addressed.events,
-                                      "context": covered, "reason": error.kind(),
-                                      "error": error.to_string(), "attempts": attempts});
+                line["status"] = json!("failed");
+                line["reason"] = json!(error.kind());
+                line["error"] = json!(error.to_string());
                 if let Some(usage) = error.usage() {
                     // The provider answered, and billed it: it counts against --max-replies.
                     self.replies += 1;
@@ -577,17 +585,11 @@ impl<'c> Member<'c> {
         } else {
             room_text(&reply.text)
         };
-        let (answered, omitted): (Vec<_>, Vec<_>) = addressed
-            .events
-            .iter()
-            .partition(|id| id.parse::<u64>().is_ok_and(|id| included.contains(&id)));
-        let mut line = json!({"status": "replied", "answered": answered,
-                              "to": addressed.senders, "context": covered,
-                              "usage": reply.usage, "truncated": reply.truncated,
-                              "attempts": attempts, "replies": self.replies});
-        if !omitted.is_empty() {
-            line["out_of_context"] = json!(omitted);
-        }
+        line["status"] = json!("replied");
+        line["to"] = json!(addressed.senders);
+        line["usage"] = json!(reply.usage);
+        line["truncated"] = json!(reply.truncated);
+        line["replies"] = json!(self.replies);
         if let Some(model) = reply
             .provider_model
             .as_deref()

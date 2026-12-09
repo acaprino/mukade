@@ -90,6 +90,10 @@ impl Harness for Hermes {
         &mut roots.hermes_home
     }
 
+    fn store_database(&self, roots: &StoreRoots) -> Option<PathBuf> {
+        roots.hermes_state_db()
+    }
+
     fn apply_store_env(&self, roots: &StoreRoots, command: &mut std::process::Command) {
         let variable = crate::catalog::store_env(self.id());
         super::set_store_env(command, variable, self.store_root(roots));

@@ -116,7 +116,14 @@ fn stage(
     if let Some(ack) = ack {
         response["ack_batch_id"] = json!(ack);
     }
+    let through = arg(args, "through_event_id").and_then(|id| id.parse::<i64>().ok());
     if let Some(batch) = batch {
+        if through.is_some_and(|through| batch.high > through) {
+            return Err(ChatError::new(
+                "batch_pending",
+                "The member already has a batch staged from a newer room snapshot",
+            ));
+        }
         response["batch_id"] = json!(batch.id);
         response["high_water"] = json!(batch.high.to_string());
         response["trigger_event_id"] = json!(batch.trigger.map(|n| n.to_string()));
@@ -126,9 +133,7 @@ fn stage(
     }
 
     let high = domain::high_water(&tx, &room)?;
-    let high = arg(args, "through_event_id")
-        .and_then(|id| id.parse::<i64>().ok())
-        .map_or(high, |through| high.min(through));
+    let high = through.map_or(high, |through| high.min(through));
     let count: i64 = tx.query_row(
         "SELECT count(*) FROM events WHERE room=?1 AND seq>?2 AND seq<=?3",
         params![room.name, member.cursor, high],
