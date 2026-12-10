@@ -66,17 +66,86 @@ The executable is in `target/release/`. See the [desktop build instructions](doc
 
 ## Supported harnesses
 
-| Harness | CLI ID | Session support |
-| --- | --- | --- |
-| <img src="docs/assets/branding/harnesses/claude-code.svg" height="20" alt=""> Claude Code | `claude_code` | Read and write |
-| <img src="docs/assets/branding/harnesses/codex.svg" height="20" alt=""> Codex CLI | `codex` | Read and write |
-| <img src="docs/assets/branding/harnesses/opencode.svg" height="20" alt=""> OpenCode | `opencode` | Read and write |
-| <img src="docs/assets/branding/harnesses/pi.svg" height="20" alt=""> Pi | `pi` | Read and write |
-| <img src="docs/assets/branding/harnesses/hermes.png" height="20" alt=""> Hermes Agent | `hermes` | Read and write |
-| <img src="docs/assets/branding/harnesses/deepseek.svg" height="20" alt=""> DeepSeek Harness | `deepseek_harness` | Read and write |
-| <img src="docs/assets/branding/harnesses/antigravity.svg" height="20" alt=""> Antigravity CLI | `antigravity` | Read and write |
-| <img src="docs/assets/branding/harnesses/antigravity.svg" height="20" alt=""> Antigravity IDE | `antigravity_ide` | Read only |
-| <img src="docs/assets/branding/harnesses/vscode-copilot.png" height="20" alt=""> VS Code Copilot | `vscode_copilot` | Read only |
+<table>
+  <tr>
+    <td align="center" valign="top" width="212">
+      <br>
+      <img src="docs/assets/branding/harnesses/claude-code.svg" height="52" alt=""><br>
+      <strong>Claude Code</strong><br>
+      <code>claude_code</code><br>
+      <sub>Read and write</sub>
+      <br><br>
+    </td>
+    <td align="center" valign="top" width="212">
+      <br>
+      <img src="docs/assets/branding/harnesses/codex.svg" height="52" alt=""><br>
+      <strong>Codex CLI</strong><br>
+      <code>codex</code><br>
+      <sub>Read and write</sub>
+      <br><br>
+    </td>
+    <td align="center" valign="top" width="212">
+      <br>
+      <img src="docs/assets/branding/harnesses/opencode.svg" height="52" alt=""><br>
+      <strong>OpenCode</strong><br>
+      <code>opencode</code><br>
+      <sub>Read and write</sub>
+      <br><br>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="212">
+      <br>
+      <img src="docs/assets/branding/harnesses/pi.svg" height="52" alt=""><br>
+      <strong>Pi</strong><br>
+      <code>pi</code><br>
+      <sub>Read and write</sub>
+      <br><br>
+    </td>
+    <td align="center" valign="top" width="212">
+      <br>
+      <img src="docs/assets/branding/harnesses/hermes.png" height="52" alt=""><br>
+      <strong>Hermes Agent</strong><br>
+      <code>hermes</code><br>
+      <sub>Read and write</sub>
+      <br><br>
+    </td>
+    <td align="center" valign="top" width="212">
+      <br>
+      <img src="docs/assets/branding/harnesses/deepseek.svg" height="52" alt=""><br>
+      <strong>DeepSeek Harness</strong><br>
+      <code>deepseek_harness</code><br>
+      <sub>Read and write</sub>
+      <br><br>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="212">
+      <br>
+      <img src="docs/assets/branding/harnesses/antigravity.svg" height="52" alt=""><br>
+      <strong>Antigravity CLI</strong><br>
+      <code>antigravity</code><br>
+      <sub>Read and write</sub>
+      <br><br>
+    </td>
+    <td align="center" valign="top" width="212">
+      <br>
+      <img src="docs/assets/branding/harnesses/antigravity.svg" height="52" alt=""><br>
+      <strong>Antigravity IDE</strong><br>
+      <code>antigravity_ide</code><br>
+      <sub>Read only</sub>
+      <br><br>
+    </td>
+    <td align="center" valign="top" width="212">
+      <br>
+      <img src="docs/assets/branding/harnesses/vscode-copilot.png" height="52" alt=""><br>
+      <strong>VS Code Copilot</strong><br>
+      <code>vscode_copilot</code><br>
+      <sub>Read only</sub>
+      <br><br>
+    </td>
+  </tr>
+</table>
 
 Tool history, reasoning, branching, and compaction capabilities depend on the source and destination. [Support matrix and CLI IDs](docs/usage/harnesses/README.md) · [What travels](docs/usage/what-travels.md) · [Live verification](docs/live-tests.md)
 

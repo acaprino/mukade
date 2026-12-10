@@ -3,6 +3,10 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.4
+
+- `mukade harnesses --json` writes its inventory as compact JSON on one line. Muro and other JSON clients continue to read the `mukade.harnesses/1` schema.
+
 ## 0.1.3
 
 - Listed each supported harness in the README with its logo, CLI ID, and session read/write support.

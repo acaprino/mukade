@@ -480,7 +480,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 .first()
                 .map(|name| name.parse::<HarnessId>())
                 .transpose()?;
-            outln!("{}", serde_json::to_string_pretty(&harnesses_json(only))?)?;
+            outln!("{}", harnesses_json(only))?;
         } else {
             no_more(&positional, 0)?;
             print_harnesses()?;
