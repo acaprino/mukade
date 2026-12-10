@@ -3,6 +3,10 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.3
+
+- Listed each supported harness in the README with its logo, CLI ID, and session read/write support.
+
 ## 0.1.2
 
 - Rewrote the README around the first session handoff and added light and dark screenshots of a fictional session.
