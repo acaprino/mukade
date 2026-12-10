@@ -79,7 +79,7 @@ claude_code       pass            pass            pass            pass          
 ...
 chat:
   claude_code        pass         joined the room at start, and the host's message reached the model with the prompt
-  hermes             pass         joined the room at start, and the host's message reached the model with the prompt
+  deepseek_harness   pass         joined the room at start, and the host's message reached the model with the prompt
 ```
 
 - **pass**: the hop, the read-back and the destination's own open all passed.

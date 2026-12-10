@@ -23,14 +23,27 @@ Antigravity and Claude processes were left running and untouched, and only the t
 
 | Check | Build | Result |
 |---|---|---|
-| Muro's native smoke (`.github/scripts/desktop-smoke.ps1`), portable zip and installer | Muro 0.0.9 | pass |
+| Muro's native smoke (`.github/scripts/desktop-smoke.ps1`), portable zip and installer; the three installers (Vago 0.1.4, Mukade 0.1.4, Muro 0.0.9) installed, started and removed | Muro 0.0.9 `dev-3277d7f` | pass |
 | Vago in its window: palette, typing and another view while a scan is held open; a broken command line said and Retry recovering; an update check held open, timing out after 13 s with its processes ended; closing during a held check; nothing left | Vago 0.1.4 `dev-9f6f08f` | 11 of 11; palette 65 ms, typing 392 ms, view 59 ms, key to frame 14 ms median |
-| Mukade in its window, the same kinds of step | Mukade 0.1.4 | 9 of 9 |
-| Muro in its window: an unreadable registry said; the assisted creation with OpenCode said before the run to have no dollar limit, held open, cancelled (297 ms, OpenCode ended), and a failing run said why | Muro 0.0.9 `dev-240e453` | pass ([record](https://github.com/acaprino/muro/blob/develop/docs/verification/2026-12-10-project-agents.md)) |
-| Lifecycle of Claude Code, Codex, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI: detect, configure, start, command, install Sigrid, reopen, Muro Sync update, remove, final check | the versions in the [compatibility record](harness-support.md) | 7 of 7 |
-| Antigravity CLI 1.5.28 for Windows x64, the artifact of the machine's architecture | | pass; session pairs with the six other harnesses: 13 new pairs passed |
-| DeepSeek Harness 0.2.2-rc.5 launched into a room, folders with spaces: receive, send, listen, wake, Ctrl+C | Mukade 0.1.4 | pass; woken in 1.1 s, Ctrl+C in 0.05 s |
+| Mukade in its window, the same kinds of step | Mukade 0.1.4 `dev-63864e1`, again on `dev-192a755` | 9 of 9 both times; on `dev-192a755` palette 74 ms, typing 383 ms, view 46 ms, key to frame 10 ms median while a check is held |
+| Muro in its window: an unreadable registry said; the assisted creation with OpenCode said before the run to have no dollar limit, held open, cancelled (297 ms, OpenCode ended), and a failing run said why | Muro 0.0.9 `dev-240e453` (`4920757` after it changed only a sentence of Settings) | pass ([record](https://github.com/acaprino/muro/blob/develop/docs/verification/2026-12-10-project-agents.md)) |
+| Lifecycle of Claude Code, Codex, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI: detect, configure, start, command, install Sigrid, reopen, Muro Sync update, remove, final check | the versions in the [compatibility record](harness-support.md); Mukade `dev-63864e1`, Vago `dev-51ca7b4`, Muro `dev-3277d7f` (OpenCode again with Muro `dev-240e453`) | 7 of 7 |
+| Antigravity CLI for Windows x64, the artifact of the machine's architecture: 1.5.28 in the lifecycle; 1.5.27 in Mukade's session suite | Mukade `dev-63864e1` | pass; 13 new pairs passed, each read back and named by `agy conversations list` (table below) |
+| DeepSeek Harness 0.2.2-rc.5 launched into a room, folders with spaces: receive, send, listen, wake, Ctrl+C | Mukade 0.1.4 `dev-63864e1` | pass; woken in 1.1 s, Ctrl+C in 0.05 s |
 | Hermes Agent 1.0.0 launched into a room, folders with spaces: `chat trust hermes` (a second trust changes nothing), receive, send, listen, wake, Ctrl+C | Mukade 0.1.4 `dev-192a755` | pass in two runs; the five room tools offered, woken in 1.1–1.2 s, Ctrl+C in 1.4–2.2 s, nothing left |
+
+New session pairs with Antigravity CLI 1.5.27 on Windows, against the local mock (every one passed the hop, the
+read-back and Antigravity's or the destination's own listing):
+
+| Source | → Antigravity | Antigravity → |
+|---|---|---|
+| Antigravity | pass | (the same pair) |
+| Claude Code | pass | pass |
+| Codex | pass | pass |
+| OpenCode | pass | pass |
+| Pi | pass | pass |
+| Hermes Agent | pass | pass |
+| DeepSeek Harness | pass | pass |
 
 Not run: a project generated, validated, saved and reopened by Muro's assisted creation, which needs a model that can
 do the factory's intake (a paid run; no spending cap was given, so none was made); Muro project runs with Codex

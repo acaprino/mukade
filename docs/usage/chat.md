@@ -274,6 +274,9 @@ mukade chat trust hermes
    changes nothing. A value of `hermes config get` that mukade cannot read as a list of names is not rewritten:
    the trust stops and says so.
 4. Hermes's home is `HERMES_HOME`, else its default. Remove `plugins/mukade_chat` and the five names to undo it.
+5. The plugin's files are written before Hermes's commands run, and a launch checks only the files: when a trust
+   stops at one of Hermes's commands, run it again before launching, or the session starts and never joins. A
+   launch refused for a missing plugin has already started the chat service; `mukade chat stop` ends it.
 
 ### Connect: the chat tools in every session
 
