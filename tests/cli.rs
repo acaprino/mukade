@@ -2572,6 +2572,7 @@ fn harnesses_json_names_what_was_found_and_where_each_harness_is_configured() {
     let (ok, stdout, stderr) = harnesses_args(&scratch, &["--json"], &overrides);
     assert!(ok, "{stderr}");
     let all: serde_json::Value = serde_json::from_str(&stdout).expect("one JSON object");
+    assert_eq!(stdout, format!("{all}\n"));
     assert_eq!(all["schema"], "mukade.harnesses/1");
     let rows = all["harnesses"].as_array().unwrap();
     let named: Vec<_> = rows

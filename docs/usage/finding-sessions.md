@@ -99,9 +99,13 @@ counts ([Antigravity IDE](harnesses/antigravity-ide.md)).
 
 ### `mukade harnesses --json`
 
-The form for a program, with one harness (`mukade harnesses claude_code --json`) or all of them. It
-opens no store, so it has no counts. A version is asked for once per executable file and kept in the
-cache ([Where its files go](configuration.md#where-its-files-go)).
+The form for a program, with one harness (`mukade harnesses claude_code --json`) or all of them.
+Mukade writes one compact `mukade.harnesses/1` JSON object to stdout, followed by a newline.
+Read stdout as JSON when consuming the output from a script or another application. The example
+below is indented for readability.
+
+The command opens no session store. Mukade queries the version once per executable file and
+caches the result ([Where its files go](configuration.md#where-its-files-go)).
 
 ```json
 {
