@@ -20,10 +20,12 @@ function mukadeHook(event, input, signal) {
     }
     let out = "";
     let settled = false;
+    let interrupted = null;
     const done = (value) => {
       if (settled) return;
       settled = true;
       signal?.removeEventListener("abort", stop);
+      if (interrupted) process.removeListener("SIGINT", interrupted);
       resolve(value);
     };
     const stop = () => {
@@ -34,6 +36,14 @@ function mukadeHook(event, input, signal) {
     };
     if (signal?.aborted) return stop();
     signal?.addEventListener("abort", stop, { once: true });
+    // Ctrl+C reaches the harness, but not always this call's process (on Windows windowsHide gives it a console of
+    // its own): a listening stop hook would hold the harness for minutes. The call ends; and when nothing else of
+    // the harness listens for Ctrl+C, the harness ends as Ctrl+C would have ended it.
+    interrupted = () => {
+      stop();
+      if (process.listenerCount("SIGINT") === 0) process.kill(process.pid, "SIGINT");
+    };
+    process.once("SIGINT", interrupted);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       out += chunk;

@@ -8,7 +8,7 @@
 // its own output, and the runner finds the session's texts in the logged body.
 //
 // Used two ways: imported by run.mjs (startMock), or run alone for a hand test:
-//   node tests/live/mock-model.mjs <log-file>        prints the port, serves until killed
+//   node tests/live/mock-model.mjs <log-file> [--answer-in-room]   prints the port, serves until killed
 import http from 'node:http';
 import fs from 'node:fs';
 
@@ -81,8 +81,60 @@ function chat(res, body, text) {
   ]);
 }
 
+/**
+ * With `answerInRoom`, a Messages or Chat Completions request that offers Mukade's `send` tool, names the member's room_id and
+ * member_handle and holds no tool result since its last prompt is answered by one call of that tool, with the text
+ * `MOCK-ANSWER <n messages>`: the
+ * room then shows what the model said. Any other request gets the usual text.
+ */
+function sendCall(body) {
+  if (!Array.isArray(body?.tools) || !Array.isArray(body?.messages)) return null;
+  // Once per turn: a tool result after the turn's last prompt means the call was made already.
+  for (const m of [...body.messages].reverse()) {
+    if (m.role === 'tool' || (Array.isArray(m.content) && m.content.some((c) => c?.type === 'tool_result'))) return null;
+    if (m.role === 'user') break;
+  }
+  const tool = body.tools.map((t) => t?.function?.name ?? t?.name).find((n) => typeof n === 'string' && /(^|[_.:-])send$/.test(n) && /mukade/i.test(n));
+  const text = JSON.stringify([body.system, body.messages]);
+  const room = /room_id:\s*([0-9a-f-]{32,36})/i.exec(text)?.[1];
+  const handle = /member_handle:\s*([0-9a-f-]{32,36})/i.exec(text)?.[1];
+  if (!tool || !room || !handle) return null;
+  return { name: tool, arguments: JSON.stringify({ request_id: crypto.randomUUID(), room_id: room, member_handle: handle, text: `MOCK-ANSWER ${body.messages.length}` }) };
+}
+
+function chatToolCall(res, body, call) {
+  const base = { id: 'chatcmpl_mock', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model ?? 'mock-model' };
+  const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+  const toolCall = { index: 0, id: 'call_mock_send', type: 'function', function: call };
+  if (body.stream !== true) {
+    return json(res, 200, { ...base, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [toolCall] }, finish_reason: 'tool_calls' }], usage });
+  }
+  sse(res, [
+    [null, { ...base, choices: [{ index: 0, delta: { role: 'assistant', content: null, tool_calls: [toolCall] }, finish_reason: null }] }],
+    [null, { ...base, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage }],
+    [null, '[DONE]'],
+  ]);
+}
+
+function anthropicToolCall(res, body, call) {
+  const block = { type: 'tool_use', id: 'toolu_mock_send', name: call.name, input: JSON.parse(call.arguments) };
+  const message = {
+    id: 'msg_mock', type: 'message', role: 'assistant', model: body.model ?? 'mock-model',
+    content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 },
+  };
+  if (body.stream !== true) return json(res, 200, { ...message, content: [block], stop_reason: 'tool_use' });
+  sse(res, [
+    ['message_start', { type: 'message_start', message }],
+    ['content_block_start', { type: 'content_block_start', index: 0, content_block: { ...block, input: {} } }],
+    ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: call.arguments } }],
+    ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+    ['message_delta', { type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 5 } }],
+    ['message_stop', { type: 'message_stop' }],
+  ]);
+}
+
 /** Start the mock on a free port; resolves to { port, url, close() }. */
-export function startMock(logFile) {
+export function startMock(logFile, { answerInRoom = false } = {}) {
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
@@ -98,9 +150,15 @@ export function startMock(logFile) {
         return json(res, 404, { error: { type: 'not_found', message: 'mock' } });
       }
       const text = `MOCK-REPLY ${messageCount(body)} messages`;
-      if (path.endsWith('/messages')) return anthropic(res, body, text);
+      if (path.endsWith('/messages')) {
+        const call = answerInRoom ? sendCall(body) : null;
+        return call ? anthropicToolCall(res, body, call) : anthropic(res, body, text);
+      }
       if (path.endsWith('/responses')) return responses(res, body, text);
-      if (path.endsWith('/chat/completions')) return chat(res, body, text);
+      if (path.endsWith('/chat/completions')) {
+        const call = answerInRoom ? sendCall(body) : null;
+        return call ? chatToolCall(res, body, call) : chat(res, body, text);
+      }
       if (path.endsWith('/count_tokens')) return json(res, 200, { input_tokens: 10 });
       return json(res, 404, { error: { type: 'not_found', message: `mock has no ${path}` } });
     });
@@ -116,7 +174,7 @@ export function startMock(logFile) {
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('mock-model.mjs')) {
   const log = process.argv[2];
-  if (!log) { console.error('usage: node tests/live/mock-model.mjs <log-file>'); process.exit(1); }
-  const mock = await startMock(log);
+  if (!log) { console.error('usage: node tests/live/mock-model.mjs <log-file> [--answer-in-room]'); process.exit(1); }
+  const mock = await startMock(log, { answerInRoom: process.argv.includes('--answer-in-room') });
   console.log(mock.port);
 }

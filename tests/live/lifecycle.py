@@ -1,6 +1,7 @@
 """Live acceptance test for the suite, on Linux and on Windows. Run with --help for checkout and binary inputs."""
 
 import argparse
+import contextlib
 from datetime import date
 import json
 import os
@@ -36,7 +37,12 @@ def run(argv, env, cwd, timeout=90, stdin=None):
             stderr=subprocess.STDOUT,
         )
         try:
-            p.communicate(stdin, timeout=timeout)
+            try:
+                p.communicate(stdin, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                output.seek(0)
+                said = output.read().decode(errors="replace")
+                raise RuntimeError(f"{Path(argv[0]).name} {' '.join(map(str, argv[1:3]))} timed out after {timeout} s: {said[-1200:]}")
             deadline = time.monotonic() + 5
             while (remaining := survivors(token)) and time.monotonic() < deadline:
                 time.sleep(0.05)
@@ -204,7 +210,32 @@ def install(h, root, env, latest, record, pinned=None):
         root,
         600,
     )
+    if WINDOWS:
+        # Muro runs no .cmd launcher: where the package ships the harness's own executable, that is the one tested.
+        native = sorted(
+            (p for p in (prefix / "node_modules").rglob(h["bin"] + ".exe") if ".bin" not in p.parts),
+            key=lambda p: len(p.parts),
+        )
+        if native:
+            return native[0]
     return prefix / "node_modules/.bin" / (h["bin"] + (".cmd" if WINDOWS else ""))
+
+
+@contextlib.contextmanager
+def scratch(record):
+    """A temporary folder, removed afterwards. Windows may hold a just-ended executable open for a moment (an
+    antivirus scan), so the removal is tried again for 30 seconds; what still stays is recorded, not hidden."""
+    folder = Path(tempfile.mkdtemp(prefix="suite-live-"))
+    try:
+        yield folder
+    finally:
+        for _ in range(30):
+            shutil.rmtree(folder, ignore_errors=True)
+            if not folder.exists():
+                break
+            time.sleep(1)
+        else:
+            record["leftover"] = str(folder)
 
 
 def require(condition, message):
@@ -216,8 +247,8 @@ def lifecycle(h, exe, market, root, env, steps):
     plugin = market / "plugins/sigrid"
     h_id = h["id"]
 
-    def cli(*args):
-        return run([exe, *args], env, root)
+    def cli(*args, timeout=90):
+        return run([exe, *args], env, root, timeout)
 
     if h_id in ("claude_code", "codex"):
         cli("plugin", "marketplace", "add", str(market))
@@ -248,7 +279,8 @@ def lifecycle(h, exe, market, root, env, steps):
 
         remove = lambda: config.write_text(json.dumps({"plugins": []}))
     elif h_id == "hermes":
-        cli("plugins", "install", market.as_uri() + "#plugins/sigrid", "--enable", "--yes-deps")
+        # Hermes 1.0 builds an isolated runtime for a plugin from an unreviewed source on its first install.
+        cli("plugins", "install", market.as_uri() + "#plugins/sigrid", "--enable", "--yes-deps", timeout=900)
 
         def present():
             return any(
@@ -568,7 +600,7 @@ def main():
         record = {"steps": [], "status": "failed", "date": str(date.today())}
         records[hid] = record
         try:
-            with tempfile.TemporaryDirectory(prefix="suite-live-") as tmp:
+            with scratch(record) as tmp:
                 root = Path(tmp)
                 env = environment(root)
                 market = root / "market"

@@ -117,12 +117,14 @@ def signer(path):
     """The Authenticode signer of `path`, refused unless Windows reports it valid and issued to Google LLC."""
     import subprocess
 
-    script = "$s = Get-AuthenticodeSignature -LiteralPath $args[0]; $s.Status.ToString(); $s.SignerCertificate.Subject"
+    # The path goes in the environment: words after -Command are joined into the script, not given as $args.
+    script = "$s = Get-AuthenticodeSignature -LiteralPath $env:SUITE_SIGNED_FILE; $s.Status.ToString(); $s.SignerCertificate.Subject"
     out = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script, str(path)],
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
         capture_output=True,
         text=True,
         check=True,
+        env={**os.environ, "SUITE_SIGNED_FILE": str(path)},
     ).stdout.splitlines()
     if len(out) < 2 or out[0] != "Valid" or not out[1].startswith(SIGNER):
         raise ValueError(f"Antigravity is not validly signed by Google LLC: {out}")

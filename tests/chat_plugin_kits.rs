@@ -420,3 +420,45 @@ fn the_pi_extension_keeps_a_session_in_the_room() {
 fn the_opencode_plugin_keeps_a_session_in_the_room() {
     run_kit(HarnessId::OpenCode, "opencode-plugin/server.js");
 }
+
+/// A Ctrl+C the harness receives ends a hook call that is still running (a listening stop hook), also where the
+/// call's own process never gets it (on Windows the call has a console of its own): the call answers nothing and
+/// its process is ended. Here the harness has a Ctrl+C handler of its own, so it is not ended with the call.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_in_the_harness_ends_a_running_hook_call() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(node) = node() else {
+        eprintln!("skipped: no node on PATH to run the shared hook");
+        return;
+    };
+    let dir = scratch("ctrl-c");
+    let sleeper = dir.join("sleeper");
+    std::fs::write(&sleeper, "#!/bin/sh\nexec sleep 60\n").unwrap();
+    std::fs::set_permissions(&sleeper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = format!(
+        "const MUKADE = {{ exe: {exe}, harness: \"pi\" }};\n{hook}\n\
+         process.on(\"SIGINT\", () => {{}});\n\
+         const started = Date.now();\n\
+         const call = mukadeHook(\"stop\", {{}}, undefined);\n\
+         setTimeout(() => process.emit(\"SIGINT\"), 300);\n\
+         call.then((answer) => {{ console.log(JSON.stringify({{ answer, ms: Date.now() - started }})); process.exit(0); }});\n",
+        exe = serde_json::to_string(&sleeper).unwrap(),
+        hook = include_str!("../src/chat/kits/hook.js"),
+    );
+    let file = dir.join("ctrl-c.mjs");
+    std::fs::write(&file, script).unwrap();
+    let out = Command::new(node).arg(&file).output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let line: Value = serde_json::from_str(stdout.trim().lines().last().unwrap()).unwrap();
+    assert_eq!(line["answer"], Value::Null);
+    assert!(
+        line["ms"].as_u64().unwrap() < 10_000,
+        "the call outlived Ctrl+C: {line}"
+    );
+}
