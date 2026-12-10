@@ -77,11 +77,87 @@ pub fn version_of_in(exe: &str, cache: Option<&Path>) -> Option<String> {
     {
         return Some(known);
     }
-    let version = vago_core::exe::probe_version(&program)?;
+    let version = probe_version(&program)?;
     if let (Some(dir), Some(key)) = (cache, &key) {
         crate::cache::put(dir, key, &version);
     }
     Some(version)
+}
+
+/// A short-lived version probe owns its descendants, including a launcher that exits
+/// before its helpers. The pinned Vago core still supplies package metadata and version parsing.
+fn probe_version(program: &Path) -> Option<String> {
+    let mut command = Command::new(program);
+    command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    let mut command = {
+        use process_wrap::std::{CommandWrap, CreationFlags, JobObject, KillOnDrop};
+        let mut job = CommandWrap::from(command);
+        job.wrap(CreationFlags(0x0800_0000))
+            .wrap(JobObject)
+            .wrap(KillOnDrop);
+        job
+    };
+    let deadline = Instant::now() + vago_core::exe::VERSION_TIMEOUT;
+    let mut attempts = 0;
+    let mut process = loop {
+        match command.spawn() {
+            Ok(child) => break child,
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 7 => {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => return None,
+        }
+    };
+    #[cfg(windows)]
+    // SAFETY: only the leader's pipes and status are accessed. It remains in the job.
+    let child = unsafe { process.try_inner_child_mut() }?;
+    #[cfg(not(windows))]
+    let child = &mut process;
+    let stdout = child.stdout.take().map(|p| drain_limited(p, 64 * 1024));
+    let stderr = child.stderr.take().map(|p| drain_limited(p, 64 * 1024));
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    #[cfg(unix)]
+    if let Ok(group) = i32::try_from(child.id()) {
+        // The probe owns this process group even after the launcher itself exits.
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
+    }
+    drop(process);
+    let by = Instant::now() + DRAIN_AFTER_EXIT;
+    let out = stdout?.take(by);
+    let err = stderr?.take(by);
+    let (out, err) = (String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
+    if !status?.success()
+        || [&out, &err].iter().any(|text| {
+            text.to_ascii_lowercase()
+                .contains("native binary not installed")
+        })
+    {
+        return None;
+    }
+    first_version(&out).or_else(|| first_version(&err))
 }
 
 /// The pure ordering of [`resolve`], kept separate so the precedence is testable without a
@@ -297,7 +373,11 @@ struct Drained {
     reader: std::thread::JoinHandle<()>,
 }
 
-fn drain(mut pipe: impl Read + Send + 'static) -> Drained {
+fn drain(pipe: impl Read + Send + 'static) -> Drained {
+    drain_limited(pipe, usize::MAX)
+}
+
+fn drain_limited(mut pipe: impl Read + Send + 'static, limit: usize) -> Drained {
     let bytes = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&bytes);
     let reader = std::thread::spawn(move || {
@@ -306,9 +386,9 @@ fn drain(mut pipe: impl Read + Send + 'static) -> Drained {
             if n == 0 {
                 break;
             }
-            sink.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .extend_from_slice(&chunk[..n]);
+            let mut captured = sink.lock().unwrap_or_else(|e| e.into_inner());
+            let retained = n.min(limit.saturating_sub(captured.len()));
+            captured.extend_from_slice(&chunk[..retained]);
         }
     });
     Drained { bytes, reader }
@@ -591,6 +671,26 @@ mod tests {
 
     fn runs(count: &Path) -> usize {
         std::fs::read_to_string(count).map_or(0, |text| text.lines().count())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn version_probe_retires_helpers_after_the_launcher_exits() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("probe-helpers");
+        let tool = dir.join("launcher");
+        std::fs::write(
+            &tool,
+            "#!/bin/sh\n(sleep 1; echo leaked > \"$0.leak\") &\necho tool 1.2.3\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            version_of_in(tool.to_str().unwrap(), None).as_deref(),
+            Some("1.2.3")
+        );
+        std::thread::sleep(Duration::from_millis(1300));
+        assert!(!dir.join("launcher.leak").exists());
     }
 
     /// A version already learned about this very file is not asked for again; a changed file is.

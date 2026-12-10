@@ -36,7 +36,7 @@ pub struct Entry {
     pub binary: Binary,
     pub store: Store,
     /// The folder the harness keeps its own settings, plugins and MCP servers in. `None` where the
-    /// catalog has not established it (DeepSeek Harness, VS Code Copilot).
+    /// catalog has not established it (VS Code Copilot).
     pub config: Option<Config>,
     pub lineage: Lineage,
     /// The argv mukade returns as the native resume command. `{exe}`, `{id}` and `{file}` are
@@ -140,7 +140,14 @@ fn merge_entry(raw: RawEntry) -> Entry {
                 beside_store: vago.binary.beside_store.clone(),
             },
             store: raw.store,
-            config: vago.config.clone(),
+            // Versions of vago-core before the DSH profile probe supplied only its home.
+            config: vago.config.clone().or_else(|| {
+                (raw.id == HarnessId::DeepSeekHarness).then(|| Config {
+                    env: vago.home.env.clone(),
+                    default: vago.home.default.clone(),
+                    default_on: vago.home.default_on.clone(),
+                })
+            }),
             lineage: raw.lineage,
             resume: raw.resume,
             interactive_resume: raw.interactive_resume,
@@ -496,7 +503,7 @@ mod tests {
     }
 
     /// The configuration folder is the store's folder, except OpenCode's, which follows
-    /// `XDG_CONFIG_HOME`; DeepSeek Harness's is not established.
+    /// `XDG_CONFIG_HOME`.
     #[test]
     fn every_harness_states_its_configuration_folder() {
         let linux = |harness| config_default_on(harness, "linux", &vars());
@@ -523,7 +530,10 @@ mod tests {
             Some(PathBuf::from("/xdg-config/opencode"))
         );
         assert_eq!(config_env(HarnessId::OpenCode), None);
-        assert_eq!(linux(HarnessId::DeepSeekHarness), None);
+        assert_eq!(
+            linux(HarnessId::DeepSeekHarness),
+            store_default_on(HarnessId::DeepSeekHarness, "linux", &vars())
+        );
         assert_eq!(
             linux(HarnessId::Antigravity),
             Some(PathBuf::from("/home/user/.gemini/config"))

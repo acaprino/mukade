@@ -1247,7 +1247,8 @@ async function main() {
     log(`\n${report.pairs.length} pairs: ${counts}\nreport: ${path.join(reports, `${stamp}.md`)}`);
     if (setupFailures.length) log(`${setupFailures.length} setup failures: the run did not test all it was asked to`);
     const chatFailed = report.chat.some((c) => c.status === FAIL);
-    return failed.length || chatFailed || setupFailures.length ? 1 : 0;
+    if (report.leftover?.length) log(`PROCESS LEAK: stopped ${report.leftover.length} processes after teardown`);
+    return failed.length || chatFailed || setupFailures.length || report.leftover?.length ? 1 : 0;
   } finally {
     release();
   }

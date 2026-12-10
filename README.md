@@ -111,3 +111,5 @@ Include the harness, version, command, and a sanitized transcript fixture when r
 ## License
 
 [Apache-2.0](LICENSE). The [harness marks](docs/assets/branding/harnesses/README.md) belong to their respective owners.
+
+The [cross-application harness tests](docs/verification/harness-support.md) record the most recent verified version of each CLI, including plugin installation, removal and process shutdown.

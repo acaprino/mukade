@@ -1,7 +1,6 @@
 # Live tests: mukade against real harnesses
 
-Antigravity CLI is left out: agy has no variable that moves its store, so it cannot be kept in a
-folder of its own.
+The six-host session migration runner excludes Antigravity because agy has no dedicated store variable. The [Linux lifecycle suite](#cross-application-lifecycle) tests it separately with a temporary home.
 
 One command installs pinned copies of the six harnesses, each with its own store, and checks that every
 harness opens what mukade writes into it. It prints a matrix of pass, fail and not checked per pair of
@@ -164,3 +163,27 @@ is one short prompt and costs that.
 - The runner is not run in CI: it installs about 4 GB of harnesses and may need keys.
 - Records of runs: [2026-11-28](verification/2026-11-28-live-runner.md). The first run on Windows is step 19 of the
   [Windows checklist](verification/windows-checklist.md#19-the-live-runner-on-windows-20-min-most-of-it-the-installs-).
+
+## Cross-application lifecycle
+
+On Linux, with Python 3.11+, Node 24, npm, Git and uv, put the suite repositories next to each other. Build the three CLIs from their checkouts (`cargo build -p mukade`, `cargo build -p vago`, and `cargo build -p muro-desktop-runtime --bin muroctl` in Muro). From Mukade run:
+
+```sh
+python3 tests/live/lifecycle.py --latest --sigrid ../sigrid \
+  --mukade target/debug/mukade --vago ../vago/target/debug/vago \
+  --muroctl ../muro/target/debug/muroctl --report /tmp/harness-run.json --update-docs
+```
+
+Each harness gets a temporary installation, Git marketplace, project, settings, cache and registry. The test discovers the exact executable through both apps, installs Sigrid, reopens the host, removes the plugin, then runs Muro Sync through installation, a version update and removal, checking for an empty plan after each operation. It also starts a terminal or protocol session and checks shutdown. A command timeout or a surviving child fails the case. The runner continues to the other hosts and writes the outcome of each. The model-free tests use no account. Run one host with `--harness pi`, or supply a specific binary using `--bin antigravity=/absolute/path/to/agy`. DeepSeek needs pnpm alongside a supplied binary. Without `--latest` the six pinned packages are used. Antigravity's vendor manifest publishes its current build only.
+
+`--latest` refreshes the record automatically. Use `--update-docs` on a pinned verification run to refresh the [compatibility record](verification/harness-support.md). The machine-readable report keeps the stage reached by a failed attempt. The [hops and chat runner](#live-tests-mukade-against-real-harnesses) tests native history and model requests separately.
+
+From the same checkout, after `npm ci` in Mukade, Muro and Vago, run the three desktop frontends in Chromium:
+
+```sh
+CHROMIUM=/usr/bin/chromium node tests/live/gui.mjs .. ../muro/target/debug/muroctl
+```
+
+The test holds a backend request open and checks that navigation and keyboard input still work in the common Imago/Sigrid shell. It also checks that a subsequent refresh completes. Muro recovers from an injected read error by retrying through the real CLI against a temporary registry. Mukade and Vago use their browser development transports.
+
+The compatibility JSON records both the last attempt and the highest version that passed with a fresh installation. Concurrent single-host runs can update the same record. A run with `--bin` reports its results while keeping the fresh-install version history. Linux browser coverage and native Windows window coverage are tracked separately.

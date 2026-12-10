@@ -2593,8 +2593,10 @@ fn harnesses_json_names_what_was_found_and_where_each_harness_is_configured() {
     // Nothing on PATH and no known location: no executable, no version asked for.
     assert!(row("codex")["executable"].is_null(), "{stdout}");
     assert!(row("codex")["version"].is_null(), "{stdout}");
-    // Its configuration folder is not established (catalog/harnesses.json).
-    assert!(row("deepseek_harness")["config"].is_null(), "{stdout}");
+    assert!(
+        row("deepseek_harness")["config"]["path"].is_string(),
+        "{stdout}"
+    );
 
     let (ok, stdout, stderr) = harnesses_args(&scratch, &["claude_code", "--json"], &overrides);
     assert!(ok, "{stderr}");
@@ -2753,7 +2755,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "name": "DeepSeek Harness",
                 "executable": null,
                 "version": null,
-                "config": null,
+                "config": {"path":text(home.join(".dsh")),"source":"default","default":text(home.join(".dsh"))},
                 "ask": true,
                 "models": null
             },

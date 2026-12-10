@@ -1,0 +1,197 @@
+{
+  "claude_code": {
+    "attempt": {
+      "date": "2026-12-10",
+      "version": "2.1.337",
+      "status": "passed",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "protocol startup, initialization, disconnect and descendant exit"
+      ]
+    },
+    "verified": {
+      "version": "2.1.337",
+      "date": "2026-12-10",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "protocol startup, initialization, disconnect and descendant exit"
+      ]
+    }
+  },
+  "codex": {
+    "attempt": {
+      "date": "2026-12-10",
+      "version": "0.175.0",
+      "status": "passed",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ]
+    },
+    "verified": {
+      "version": "0.175.0",
+      "date": "2026-12-10",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ]
+    }
+  },
+  "opencode": {
+    "attempt": {
+      "date": "2026-12-10",
+      "version": "2.5.1",
+      "status": "passed",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ]
+    },
+    "verified": {
+      "version": "2.5.1",
+      "date": "2026-12-10",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ]
+    }
+  },
+  "pi": {
+    "attempt": {
+      "date": "2026-12-10",
+      "version": "1.9.0",
+      "status": "passed",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ]
+    },
+    "verified": {
+      "version": "1.9.0",
+      "date": "2026-12-10",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ]
+    }
+  },
+  "hermes": {
+    "attempt": {
+      "date": "2026-12-10",
+      "version": "1.0.0",
+      "status": "passed",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ]
+    },
+    "verified": {
+      "version": "1.0.0",
+      "date": "2026-12-10",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ]
+    }
+  },
+  "deepseek_harness": {
+    "attempt": {
+      "date": "2026-12-10",
+      "version": "0.2.2-rc.5",
+      "status": "passed",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "protocol startup, initialization, disconnect and descendant exit"
+      ]
+    },
+    "verified": {
+      "version": "0.2.2-rc.5",
+      "date": "2026-12-10",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "protocol startup, initialization, disconnect and descendant exit"
+      ]
+    }
+  },
+  "antigravity": {
+    "attempt": {
+      "date": "2026-12-10",
+      "version": null,
+      "status": "failed",
+      "steps": [],
+      "failure": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+    }
+  }
+}

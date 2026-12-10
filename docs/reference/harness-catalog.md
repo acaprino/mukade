@@ -31,7 +31,7 @@ Top level: `schema`, `description`, `expansions` (the tokens below, for readers;
 | `store.default_on` | a default for a platform whose convention differs (`windows`, `macos`, `linux`): Hermes on Windows |
 | `store.root_is_a_file` | `true` for OpenCode: the store is the SQLite database |
 | `store.layout` | patterns of the files that make a store recognizable |
-| `config.env` / `config.default` / `config.default_on` | the folder the harness keeps its own settings, plugins and MCP servers in: the variable that moves it (absent when only a token's variable does), its default, a platform's own default. Absent for DeepSeek Harness, not established; `src/catalog.rs` `config_root()` reads it |
+| `config.env` / `config.default` / `config.default_on` | the folder the harness keeps its own settings, plugins and MCP servers in: the variable that moves it (absent when only a token's variable does), its default, a platform's own default. DeepSeek uses its DSH_HOME; `src/catalog.rs` `config_root()` reads it |
 | `lineage.recorded` / `fields` / `note` | what the format records about forks, and what not |
 | `resume` | native resume argv; `{exe}`, `{id}`, `{file}` filled in (`{file}` is the session file, or the id when none) |
 | `interactive_resume` | argv that opens the session in the harness's terminal UI (the desktop app's resume); when empty, `resume` is used |
@@ -81,7 +81,7 @@ These are fallbacks after `PATH`; order: [usage §7](../usage/configuration.md#s
 | OpenCode | `opencode` | `OPENCODE_DB` | `{xdg_data_home}/opencode/opencode.db` | `{xdg_config_home}/opencode` | `opencode.db (SQLite; session_v2, session_message)` | `parent_id`, `fork_session_id`, `fork_boundary` |
 | Pi | `pi` | `PI_CODING_AGENT_DIR` | `{home}/.pi/agent` | the store's | `sessions/--<project>--/<stamp>_<session-id>.jsonl`, `models.json` | `parentSession` in the session header |
 | Hermes Agent | `hermes` | `HERMES_HOME` | `{home}/.hermes`; Windows `{local_app_data}/hermes` | the store's | `state.db (SQLite; sessions, messages)` | `parent_session_id`, `model_config._delegate_from` (subagent), `model_config._branched_from` (`/branch`) |
-| DeepSeek Harness | `dsh` | `DSH_HOME` | `{home}/.dsh` | not established | `sessions/--<project>--/<session-id>/session.v4.jsonl.zstd`, `sessions/_no-cwd/<session-id>/session.v4.jsonl.zstd` | `parentSession`, `origin`, `isSeeded` in the log's header |
+| DeepSeek Harness | `dsh` | `DSH_HOME` | `{home}/.dsh` | same as store | `sessions/--<project>--/<session-id>/session.v4.jsonl.zstd`, `sessions/_no-cwd/<session-id>/session.v4.jsonl.zstd` | `parentSession`, `origin`, `isSeeded` in the log's header |
 | Antigravity CLI | `agy` | `MUKADE_AGY_HOME` (mukade's own) | `{home}/.gemini/antigravity-cli` | `{home}/.gemini/config` | `conversations/<conversation-id>.db`, `conversation_summaries.db` | `parent_references` (a fork), the trajectory metadata's parent conversation (a subagent) |
 
 Lineage, per reader: a Codex subagent's rollout names its spawning thread in `session_meta.parent_thread_id`
