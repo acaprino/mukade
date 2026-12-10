@@ -1606,9 +1606,12 @@ mod tests {
     /// mukade writes its MCP configuration, the operations by hand where it writes none.
     #[test]
     fn a_harness_without_an_adapter_is_pointed_at_what_works() {
-        let connect = no_adapter_message(HarnessId::Hermes, true);
-        assert!(connect.contains("mukade chat connect hermes"), "{connect}");
-        let by_hand = no_adapter_message(HarnessId::Hermes, false);
+        let connect = no_adapter_message(HarnessId::AntigravityIde, true);
+        assert!(
+            connect.contains("mukade chat connect antigravity_ide"),
+            "{connect}"
+        );
+        let by_hand = no_adapter_message(HarnessId::AntigravityIde, false);
         assert!(!by_hand.contains("chat connect"), "{by_hand}");
         assert!(
             by_hand.contains("mukade chat join, send and wait"),

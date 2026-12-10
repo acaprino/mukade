@@ -53,11 +53,12 @@ fn env_of(command: &Command, name: &str) -> Option<String> {
 }
 
 #[test]
-fn opencode_pi_and_deepseek_read_the_hook_answers_in_the_plugin_format() {
+fn the_plugin_kits_read_the_hook_answers_in_the_plugin_format() {
     for harness in [
         HarnessId::OpenCode,
         HarnessId::Pi,
         HarnessId::DeepSeekHarness,
+        HarnessId::Hermes,
     ] {
         let adapter = mukade::harnesses::get(harness);
         let answer = |event, delivery: &Delivery| -> Value {
@@ -78,7 +79,7 @@ fn opencode_pi_and_deepseek_read_the_hook_answers_in_the_plugin_format() {
         );
         assert!(adapter.chat_hook_output(Event::Stop, &context).is_none());
     }
-    for other in [HarnessId::Hermes] {
+    for other in [HarnessId::AntigravityIde, HarnessId::VsCodeCopilot] {
         assert!(
             mukade::harnesses::get(other)
                 .chat_hook_output(Event::Stop, &Delivery::Continue("x".into()))
