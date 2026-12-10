@@ -1,4 +1,4 @@
-"""Install the current Linux CLI from a checksum-verified archive."""
+"""Install the Antigravity CLI from a checksum-verified download: Linux archive, or signed Windows executable."""
 import hashlib
 import json
 import os
@@ -87,4 +87,104 @@ def install(root, provenance):
     else:
         archive.rename(exe)
     exe.chmod(0o700)
+    return exe
+
+
+WINGET = (
+    "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/g/Google/AntigravityCLI/"
+    "{version}/Google.AntigravityCLI.installer.yaml"
+)
+SIGNER = "CN=Google LLC,"
+
+
+def windows_arch():
+    # An x64 Python emulated on ARM64 reads the real machine in PROCESSOR_ARCHITEW6432.
+    machine = (os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE", "")).upper()
+    return {"AMD64": ("x64", "amd64"), "ARM64": ("arm64", "arm64")}[machine]
+
+
+def from_winget(version, arch):
+    """The installer URL and SHA-256 that the WinGet community manifest records for this version and architecture."""
+    with urlopen(WINGET.format(version=version), timeout=30) as src:
+        text = src.read().decode()
+    for block in re.split(r"\n\s*- ", text):
+        if re.search(rf"^Architecture:\s*{arch}\s*$", block.strip().splitlines()[0]):
+            return re.search(r"InstallerUrl:\s*(\S+)", block)[1], re.search(r"InstallerSha256:\s*([0-9A-Fa-f]{64})", block)[1]
+    raise ValueError(f"The WinGet manifest of Antigravity {version} has no {arch} installer")
+
+
+def signer(path):
+    """The Authenticode signer of `path`, refused unless Windows reports it valid and issued to Google LLC."""
+    import subprocess
+
+    script = "$s = Get-AuthenticodeSignature -LiteralPath $args[0]; $s.Status.ToString(); $s.SignerCertificate.Subject"
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script, str(path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    if len(out) < 2 or out[0] != "Valid" or not out[1].startswith(SIGNER):
+        raise ValueError(f"Antigravity is not validly signed by Google LLC: {out}")
+    return out[1]
+
+
+def install_windows(root, provenance, version=None):
+    """The Windows CLI for this machine's architecture: the current one from Google's manifest, or `version`.
+
+    Nothing runs before two checks pass: a digest that does not come from the server that sent the bytes (Google's
+    SHA-512 from its updater manifest, or the SHA-256 of the WinGet community manifest), and a valid Authenticode
+    signature of Google LLC."""
+    arch, updater_arch = windows_arch()
+    manifest_url = f"{UPDATER}/manifests/windows_{updater_arch}.json"
+    manifest = None
+    try:
+        with urlopen(manifest_url, timeout=30) as src:
+            manifest = json.load(src)
+    except (URLError, TimeoutError):
+        pass
+    google = manifest is not None and version in (None, manifest["version"])
+    if not google and version is None:
+        raise ValueError("Google's Windows manifest is unavailable: name the version to install")
+    version = manifest["version"] if google else version
+    winget = None
+    try:
+        winget = from_winget(version, arch)
+    except (URLError, TimeoutError, ValueError):
+        if not google:
+            raise
+    url = manifest["url"] if google else winget[0]
+    if not url.startswith("https://storage.googleapis.com/antigravity-public/"):
+        raise ValueError("Invalid Antigravity download URL")
+    build = re.search(r"/(\d+\.\d+\.\d+)-(\d+)/", url)
+    exe = root / "agy.exe"
+    try:
+        download(url, exe)
+    except (URLError, TimeoutError):
+        # Google refused (HTTP 403 has been seen): the same file from the mirror, held to the same two checks.
+        name = "agy_" + url.rsplit("/", 1)[-1]
+        with urlopen(f"https://api.github.com/repos/{MIRROR}/releases?per_page=30", timeout=30) as src:
+            releases = json.load(src)
+        found = [
+            f"https://github.com/{MIRROR}/releases/download/{r['tag_name']}/{name}"
+            for r in releases
+            if re.fullmatch(r"[a-zA-Z0-9._-]+", r.get("tag_name", ""))
+            and r["tag_name"].endswith("-" + version)
+            and any(a.get("name") == name for a in r.get("assets", []))
+        ]
+        if not found:
+            raise ValueError(f"No mirror of Antigravity {version} for Windows {arch}")
+        url = found[0]
+        download(url, exe)
+    if google:
+        provenance.update(sha512=verify(exe, "sha512", manifest["sha512"]), manifest=manifest_url)
+    if winget:
+        provenance.update(sha256=verify(exe, "sha256", winget[1]), checksum_source=WINGET.format(version=version))
+    provenance.update(
+        url=url,
+        version=version,
+        build=build[2] if build else None,
+        platform=f"windows-{arch}",
+        signer=signer(exe),
+    )
     return exe

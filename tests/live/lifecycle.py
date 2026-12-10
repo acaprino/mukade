@@ -1,4 +1,4 @@
-"""Linux live acceptance test for the suite. Run with --help for checkout and binary inputs."""
+"""Live acceptance test for the suite, on Linux and on Windows. Run with --help for checkout and binary inputs."""
 
 import argparse
 from datetime import date
@@ -15,7 +15,7 @@ import time
 import uuid
 
 import antigravity
-from processes import MARKER, cleanup, supervise_orphans, survivors
+from processes import MARKER, WINDOWS, cleanup, kill, popen, supervise_orphans, survivors
 from support import atomic, update
 
 HERE = Path(__file__).resolve().parent
@@ -26,14 +26,14 @@ HARNESS["antigravity"] = {"id": "antigravity", "display": "Antigravity CLI", "bi
 def run(argv, env, cwd, timeout=90, stdin=None):
     token = uuid.uuid4().hex
     with tempfile.TemporaryFile() as output:
-        p = subprocess.Popen(
+        p = popen(
             [str(a) for a in argv],
+            token,
+            env,
             cwd=cwd,
-            env={**env, MARKER: token},
             stdin=subprocess.PIPE,
             stdout=output,
             stderr=subprocess.STDOUT,
-            start_new_session=True,
         )
         try:
             p.communicate(stdin, timeout=timeout)
@@ -50,9 +50,34 @@ def run(argv, env, cwd, timeout=90, stdin=None):
         finally:
             # Never signal a process solely because its executable has a familiar name.
             if p.poll() is None:
-                os.killpg(p.pid, signal.SIGKILL)
-                p.wait(timeout=5)
+                kill(p, token)
             cleanup(token)
+
+
+# What a Windows program needs to start at all; nothing here names the person's own folders.
+WINDOWS_SYSTEM = {
+    "systemroot",
+    "systemdrive",
+    "windir",
+    "comspec",
+    "pathext",
+    "os",
+    "processor_architecture",
+    "processor_architew6432",
+    "processor_identifier",
+    "number_of_processors",
+    "programfiles",
+    "programfiles(x86)",
+    "programw6432",
+    "commonprogramfiles",
+    "commonprogramfiles(x86)",
+    "programdata",
+    "allusersprofile",
+    "public",
+    "computername",
+    "username",
+    "userdomain",
+}
 
 
 def environment(root):
@@ -60,7 +85,8 @@ def environment(root):
         k: v
         for k, v in os.environ.items()
         if k.lower()
-        in {
+        in (WINDOWS_SYSTEM if WINDOWS else set())
+        | {
             "path",
             "lang",
             "https_proxy",
@@ -93,6 +119,31 @@ def environment(root):
         folder = root / sub
         folder.mkdir(exist_ok=True)
         env[key] = str(folder)
+    if WINDOWS:
+        # The person's profile is replaced folder by folder, and no folder of it stays on PATH: the harnesses the
+        # person installed (npm's global folder, WinGet's links, ~/.local/bin) cannot answer for the temporary ones.
+        for key, sub in {
+            "APPDATA": "home/AppData/Roaming",
+            "LOCALAPPDATA": "home/AppData/Local",
+            "TEMP": "tmp",
+            "TMP": "tmp",
+            "HOMEDRIVE": None,
+            "HOMEPATH": None,
+        }.items():
+            if sub:
+                (root / sub).mkdir(parents=True, exist_ok=True)
+                env[key] = str(root / sub)
+            else:
+                env.pop(key, None)
+        profile = Path(os.environ["USERPROFILE"]).resolve()
+        tools = [shutil.which(t) for t in ("node", "npm", "git", "uv", "python", "powershell")]
+        kept = [
+            p
+            for p in os.environ.get("PATH", "").split(os.pathsep)
+            if p and not Path(p).resolve().is_relative_to(profile)
+        ]
+        env.pop(next(k for k in env if k.lower() == "path"), None)
+        env["PATH"] = os.pathsep.join(dict.fromkeys([*(str(Path(t).parent) for t in tools if t), *kept]))
     (Path(env["HERMES_HOME"]) / "config.yaml").write_text("updates:\n  check: false\n")
     env.update(
         CI="1",
@@ -107,9 +158,11 @@ def environment(root):
     return env
 
 
-def install(h, root, env, latest, record):
+def install(h, root, env, latest, record, pinned=None):
     prefix = root / "install"
     if h["id"] == "antigravity":
+        if WINDOWS:
+            return antigravity.install_windows(root, record.setdefault("archive", {}), None if latest else pinned)
         return antigravity.install(root, record.setdefault("archive", {}))
     spec = h["install"].copy()
     if latest and spec["kind"] == "uv-git":
@@ -131,13 +184,14 @@ def install(h, root, env, latest, record):
             root,
             600,
         )
-        return prefix / ".venv/bin/hermes"
+        return prefix / (".venv/Scripts/hermes.exe" if WINDOWS else ".venv/bin/hermes")
     packages = [spec["package"] + "@" + ("latest" if latest else spec["version"])]
     if h["id"] == "deepseek_harness":
         packages.append("pnpm@10.34.9")
     run(
         [
-            "npm",
+            # Windows starts npm.cmd only when it is named in full.
+            shutil.which("npm", path=env["PATH"]) or "npm",
             "install",
             "--prefix",
             prefix,
@@ -150,7 +204,7 @@ def install(h, root, env, latest, record):
         root,
         600,
     )
-    return prefix / "node_modules/.bin" / h["bin"]
+    return prefix / "node_modules/.bin" / (h["bin"] + (".cmd" if WINDOWS else ""))
 
 
 def require(condition, message):
@@ -227,7 +281,8 @@ def lifecycle(h, exe, market, root, env, steps):
 
 def protocol_session(h, exe, env, root):
     """Wait for the real ACP/MCP initialization response, then close the client."""
-    import selectors
+    import queue
+    import threading
 
     claude = h["id"] == "claude_code"
     args = ["mcp", "serve"] if claude else ["--profile", "acp"]
@@ -243,40 +298,42 @@ def protocol_session(h, exe, env, root):
     req = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "initialize", "params": params}).encode() + b"\n"
     token = uuid.uuid4().hex
     with tempfile.TemporaryFile() as errors:
-        p = subprocess.Popen(
-            [exe, *args],
+        p = popen(
+            [str(exe), *args],
+            token,
+            env,
             cwd=root,
-            env={**env, MARKER: token},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=errors,
-            start_new_session=True,
         )
+        # A thread reads the stream: Windows can wait on no pipe with select.
+        lines = queue.Queue()
+
+        def read():
+            for line in p.stdout:
+                lines.put(line)
+            lines.put(None)
+
+        threading.Thread(target=read, daemon=True).start()
         try:
             p.stdin.write(req)
             p.stdin.flush()
             acknowledged = False
-            received = bytearray()
-            with selectors.DefaultSelector() as selector:
-                selector.register(p.stdout, selectors.EVENT_READ)
-                deadline = time.monotonic() + 35
-                while time.monotonic() < deadline and selector.select(max(0, deadline - time.monotonic())):
-                    block = os.read(p.stdout.fileno(), 65536)
-                    if not block:
-                        break
-                    received.extend(block)
-                    lines = received.split(b"\n")
-                    received = bytearray(lines.pop())
-                    if any(
-                        line.startswith(b"{")
-                        and (msg := json.loads(line)).get("id") == 9
-                        and "protocolVersion" in msg.get("result", {})
-                        for line in lines
-                    ):
-                        acknowledged = True
-                        break
-                else:
-                    raise RuntimeError("Host did not acknowledge protocol initialization")
+            deadline = time.monotonic() + 35
+            while not acknowledged:
+                try:
+                    line = lines.get(timeout=max(0.01, deadline - time.monotonic()))
+                except queue.Empty:
+                    raise RuntimeError("Host did not acknowledge protocol initialization") from None
+                if line is None:
+                    break
+                line = line.strip()
+                acknowledged = (
+                    line.startswith(b"{")
+                    and (msg := json.loads(line)).get("id") == 9
+                    and "protocolVersion" in msg.get("result", {})
+                )
             require(acknowledged, "Host closed the protocol stream without initializing")
             require(p.poll() is None, "Protocol host exited before client disconnected")
             p.stdin.close()
@@ -288,8 +345,7 @@ def protocol_session(h, exe, env, root):
             require(not survivors(token), "Protocol host left processes after disconnect")
         finally:
             if p.poll() is None:
-                os.killpg(p.pid, signal.SIGKILL)
-                p.wait(timeout=5)
+                kill(p, token)
             cleanup(token)
             p.stdout.close()
             p.stdin.close()
@@ -297,6 +353,11 @@ def protocol_session(h, exe, env, root):
 
 def interrupted_session(h, exe, env, root):
     """Start an interactive host on a terminal. Interrupt its leader and check its descendants."""
+    args = {"opencode": ["--standalone"], "deepseek_harness": ["--profile", "tui"], "hermes": ["chat"]}.get(
+        h["id"], []
+    )
+    if WINDOWS:
+        return interrupted_console(exe, args, env, root)
     import fcntl
     import pty
     import select
@@ -304,9 +365,6 @@ def interrupted_session(h, exe, env, root):
     import termios
 
     token = uuid.uuid4().hex
-    args = {"opencode": ["--standalone"], "deepseek_harness": ["--profile", "tui"], "hermes": ["chat"]}.get(
-        h["id"], []
-    )
     pid, tty = pty.fork()
     if pid == 0:
         try:
@@ -358,6 +416,31 @@ def interrupted_session(h, exe, env, root):
             os.waitpid(pid, 0)
         cleanup(token)
         os.close(tty)
+
+
+def interrupted_console(exe, args, env, root):
+    """Windows: the host on a ConPTY until it draws text, then the console closed. Nothing of the job may survive."""
+    token = uuid.uuid4().hex
+    spec = json.dumps({"argv": [str(exe), *args], "cwd": str(root)})
+    p = popen(
+        [sys.executable, HERE / "conpty_session.py", spec],
+        token,
+        env,
+        cwd=root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        out = p.communicate(timeout=45)[0].decode(errors="replace")
+        require(p.returncode == 0, "Interactive host did not display readable text within 20 seconds: " + out[-300:])
+        end = time.monotonic() + 8
+        while survivors(token) and time.monotonic() < end:
+            time.sleep(0.05)
+        require(not survivors(token), f"Interactive session left processes after the console closed: {survivors(token)}")
+    finally:
+        if p.poll() is None:
+            kill(p, token)
+        cleanup(token)
 
 
 def sync_muro(h, exe, ctl, plugin, env, root):
@@ -472,6 +555,9 @@ def main():
     parser.add_argument(
         "--bin", action="append", default=[], metavar="ID=PATH", help="reuse a specific installation"
     )
+    parser.add_argument(
+        "--antigravity", metavar="VERSION", help="Windows: install this Antigravity version instead of Google's current one"
+    )
     args = parser.parse_args()
     supervise_orphans()
     binaries = dict(x.split("=", 1) for x in args.bin)
@@ -495,7 +581,9 @@ def main():
                 ):
                     run(["git", *git], env, market)
                 exe = (
-                    Path(binaries[hid]).absolute() if hid in binaries else install(h, root, env, args.latest, record)
+                    Path(binaries[hid]).absolute()
+                    if hid in binaries
+                    else install(h, root, env, args.latest, record, args.antigravity)
                 )
                 record["steps"].append("reuse installation" if hid in binaries else "temporary installation")
                 env["PATH"] = str(exe.parent) + os.pathsep + env["PATH"]
@@ -535,7 +623,12 @@ def main():
         print(hid, record.get("version", ""), record["status"], record.get("error", ""), flush=True)
         atomic(args.report, json.dumps(records, indent=2) + "\n")
         if args.update_docs or args.latest:
-            update({hid: record}, HARNESS, HERE.parents[1] / "docs/verification")
+            update(
+                {hid: record},
+                HARNESS,
+                HERE.parents[1] / "docs/verification",
+                "Windows" if WINDOWS else "Linux",
+            )
     return int(any(r["status"] != "passed" for r in records.values()))
 
 
