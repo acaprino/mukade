@@ -1,18 +1,22 @@
 // The packaged Windows apps in their real WebView2 window. Run it under processes.py, whose Job Object holds the
 // app, its CLI, the harnesses it starts and the WebView2 engine, and fails the run when any of them outlives it:
 //   python tests/live/processes.py node tests/live/desktop.mjs --app vago --release <folder of the portable zip>
+// For Muro, --opencode <opencode.exe> also makes a project with OpenCode against the local mock model (mock-model.mjs):
+// the dialog's words before the run, the task the model receives, the window while the run is held, Cancel, and a
+// run that fails.
 // A temporary profile stands in for the person's: home, AppData, temp, WebView2's data folder and the app's own data
 // folder. The files Tauri keeps in the real Roaming folder (it asks Windows for the known folder, not the
 // environment) are copied before and put back byte for byte after. A fake harness on PATH holds a scan open.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, openSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
+import { startMock } from './mock-model.mjs';
 
 const { values: opts } = parseArgs({
   options: {
@@ -21,6 +25,7 @@ const { values: opts } = parseArgs({
     port: { type: 'string', default: '9351' },
     report: { type: 'string' },
     keep: { type: 'boolean', default: false },
+    opencode: { type: 'string' },
   },
 });
 if (process.platform !== 'win32') throw new Error('desktop.mjs drives the Windows packages');
@@ -59,6 +64,8 @@ const paths = {
   webview: dir('webview'), data: dir('data'), bin: dir('bin'), fake: dir('fake'),
 };
 const hold = join(root, 'hold');
+const mockLog = join(root, 'mock.jsonl');
+const mockHold = join(root, 'mock-hold');
 const fakeLog = join(root, 'fake.log');
 const results = { app: opts.app, release, root, steps: [], timings: {}, versions: {} };
 const step = (name, detail) => { results.steps.push(detail ? { name, ...detail } : { name }); console.log(`PASS  ${name}${detail ? ' ' + JSON.stringify(detail) : ''}`); };
@@ -118,6 +125,18 @@ const env = {
 };
 if (app.dataVar) env[app.dataVar] = paths.data;
 if (opts.app === 'muro') env.MURO_AUTOSTART_NAME = `MuroSuite${process.pid}`;
+// OpenCode on the profile's PATH, configured for the mock model in the profile's own config folder.
+let mock;
+if (opts.opencode) {
+  writeFileSync(mockLog, '');
+  mock = await startMock(mockLog, { hold: mockHold });
+  const config = dir('xdg', 'config', 'opencode');
+  writeFileSync(join(config, 'opencode.json'), JSON.stringify({ model: 'mock/mock-model', autoupdate: false, share: 'disabled',
+    provider: { mock: { npm: '@ai-sdk/openai-compatible', name: 'mock', options: { baseURL: `${mock.url}/v1`, apiKey: 'mock-key' },
+      models: { 'mock-model': { name: 'mock-model' } } } } }));
+  Object.assign(env, { PATH: `${resolve(opts.opencode, '..')};${env.PATH}`, XDG_CONFIG_HOME: dir('xdg', 'config'),
+    XDG_DATA_HOME: dir('xdg', 'data'), XDG_STATE_HOME: dir('xdg', 'state'), XDG_CACHE_HOME: dir('xdg', 'cache'), OPENCODE_DISABLE_AUTOUPDATE: '1' });
+}
 const cli = app.cli && join(paths.bin, app.cli);
 if (cli) env[app.cliVar] = cli;
 const installCli = () => copyFileSync(join(release, app.cli), cli);
@@ -178,7 +197,8 @@ const waitFor = async (what, check, seconds = 15) => {
 };
 
 async function launch() {
-  child = spawn(exe, [], { env, stdio: 'ignore', cwd: root });
+  // What the app writes to stderr is kept in the temporary root, to say why a window went away.
+  child = spawn(exe, [], { env, stdio: ['ignore', 'ignore', openSync(join(root, 'app-stderr.log'), 'a')], cwd: root });
   child.exitCodeSeen = null;
   child.on('exit', (code) => { child.exitCodeSeen = code; });
   let last;
@@ -189,7 +209,10 @@ async function launch() {
   page = await waitFor('the page', () => browser.contexts()[0]?.pages().find((p) => /tauri\.localhost/.test(p.url())), 20);
   page.setDefaultTimeout(15000);
   await page.waitForSelector('[data-window-control="close"]', { state: 'attached' });
-  // How long a key takes to reach the screen: from the event to the second frame after it.
+  await measureKeys();
+}
+// How long a key takes to reach the screen: from the event to the second frame after it.
+async function measureKeys() {
   await page.evaluate(() => {
     window.__latency = [];
     document.addEventListener('keydown', (event) => {
@@ -390,7 +413,90 @@ async function muro() {
   const invoke = (command, payload) => page.evaluate(([c, p]) => window.__TAURI_INTERNALS__.invoke(c, p), [command, payload]);
   const { revision, settings } = await invoke('request', { action: 'status', payload: {} });
   await invoke('request', { action: 'settings', payload: { revision, settings: { ...settings, close_to_tray: false } } });
+  if (opts.opencode) await muroProject(invoke);
   step('a normal close ends Muro', { exitCode: await quit('close') });
+}
+
+// A project made with OpenCode, which holds no dollar budget (ADR-0046 of Muro), against the mock model.
+async function muroProject(invoke) {
+  // OpenCode is one of the person's harnesses (Sync → Add harness), so Settings offer it as the coding agent.
+  const status = await invoke('request', { action: 'status', payload: {} });
+  await invoke('request', { action: 'save_target', payload: { revision: status.revision, target: { id: 'oc', harness: 'opencode',
+    name: 'OpenCode', root: dir('xdg', 'config', 'opencode'), executable: opts.opencode, exclusive: true, enabled: true } } });
+  await page.reload();
+  await page.waitForSelector('[data-window-control="close"]', { state: 'attached' });
+  await measureKeys();
+  await button('Settings').click();
+  const agent = page.getByRole('combobox', { name: 'Coding agent' });
+  await agent.click();
+  await page.getByRole('option', { name: 'OpenCode', exact: true }).click();
+  await waitFor('OpenCode to be saved', async () => (await invoke('request', { action: 'status', payload: {} })).settings.ai.harness === 'opencode', 15);
+  const model = page.getByLabel('Agent model');
+  await model.fill('mock/mock-model');
+  await model.press('Enter');
+  await waitFor('the model to be saved', async () => (await invoke('request', { action: 'status', payload: {} })).settings.ai.harness_model === 'mock/mock-model', 15);
+  await agent.filter({ hasText: 'OpenCode' }).waitFor();
+  step('Settings name OpenCode as the coding agent');
+
+  const input = dir('input', 'demo-skill');
+  writeFileSync(join(input, 'SKILL.md'), '---\nname: demo-skill\ndescription: A demo skill for the test.\n---\nSay hello.\n');
+  const folder = dir('projects');
+  const make = async (slug) => {
+    await button('Projects').click();
+    await page.getByRole('button', { name: /New project/ }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    const note = dialog.getByText(/Muro cannot hold OpenCode to a dollar budget/).first();
+    await note.waitFor();
+    assert.equal(await dialog.getByLabel('Maximum budget (USD)').count(), 0, 'no budget field for an agent that holds none');
+    const submit = dialog.getByRole('button', { name: 'Create project · no dollar limit' });
+    await submit.waitFor();
+    await dialog.getByLabel('Name', { exact: true }).fill(`Demo ${slug}`);
+    await dialog.getByLabel('Plugin id').fill(slug);
+    await dialog.getByLabel('Author').fill('Suite');
+    await dialog.getByLabel('Save in folder').fill(folder);
+    await dialog.getByLabel('Inputs').fill(input);
+    const said = await note.textContent();
+    await submit.click();
+    await dialog.waitFor({ state: 'hidden', timeout: 20000 });
+    return said;
+  };
+  const task = () => readFileSync(mockLog, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
+    .find((r) => r.method === 'POST' && JSON.stringify(r.body).includes('This is a new project'));
+  const jobs = async () => (await invoke('request', { action: 'jobs', payload: {} })) ?? [];
+  const job = async (slug) => (await jobs()).find((j) => j.project_id === slug);
+
+  writeFileSync(mockHold, '');
+  const said = await make('demo-held');
+  step('the dialog says before the run that no dollar limit holds OpenCode', { said: said.trim() });
+  const asked = await waitFor('the task to reach the model', task, 180);
+  const text = JSON.stringify(asked.body);
+  assert.ok(text.includes('demo-held') && text.includes('demo-skill'), 'the task names the project and its input');
+  for (const canary of ['CANARY']) assert.ok(!text.includes(canary));
+  const started = await job('demo-held');
+  assert.equal(started.budget_usd ?? null, null, 'the run records no budget');
+  step('the model receives the task with the project and its input', { bytes: asked.bytes, phase: started.phase });
+  step('the window answers while the run is held', await responsive('held project run'));
+  await button('Projects').click();
+  const t0 = now();
+  await button('Cancel').click();
+  await waitFor('the run to be cancelled', async () => (await job('demo-held'))?.status === 'cancelled', 60);
+  const cancelMs = Math.round(now() - t0);
+  const agents = () => processes().filter((p) => /opencode/i.test(p.Name ?? '') && (p.ExecutablePath ?? '').toLowerCase() === opts.opencode.toLowerCase());
+  const left = await waitFor('OpenCode to end', () => (agents().length === 0 ? [] : null), 20).catch(() => agents());
+  assert.deepEqual(left, [], 'Cancel left OpenCode running');
+  await page.getByText('Cancelled').first().waitFor();
+  step('Cancel stops the held run and OpenCode with it', { cancelMs });
+
+  rmSync(mockHold);
+  await make('demo-fails');
+  const ended = await waitFor('the run to end', async () => {
+    const j = await job('demo-fails');
+    return j && j.status !== 'running' ? j : null;
+  }, 300);
+  assert.equal(ended.status, 'failed', JSON.stringify(ended));
+  await page.getByText('Failed').first().waitFor();
+  step('a run whose work cannot be built fails and says why', { message: String(ended.message).slice(0, 300) });
 }
 
 try {
@@ -410,6 +516,8 @@ try {
 } catch (error) {
   results.status = 'failed';
   results.error = String(error?.stack ?? error);
+  results.appExit = child?.exitCodeSeen ?? null;
+  await page?.screenshot({ path: join(root, 'failure.png') }).catch(() => undefined);
   console.log(`FAIL  ${error?.message ?? error}`);
   process.exitCode = 1;
 } finally {
@@ -428,6 +536,7 @@ try {
   console.log(JSON.stringify({ status: results.status, timings: results.timings, versions: results.versions, webviewInTemp: results.webviewInTemp, personalRestored: results.personalRestored }));
   proxyServer.close();
   for (const socket of proxy.held) socket.destroy();
+  await mock?.close();
   const left = await gone(20);
   if (left.length) { results.left = left; process.exitCode = 1; console.log(`FAIL  left at the end: ${JSON.stringify(left)}`); }
   if (!opts.keep) {

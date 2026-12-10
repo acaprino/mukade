@@ -8,7 +8,7 @@
 // its own output, and the runner finds the session's texts in the logged body.
 //
 // Used two ways: imported by run.mjs (startMock), or run alone for a hand test:
-//   node tests/live/mock-model.mjs <log-file> [--answer-in-room] [--run-shell <command>]   prints the port, serves until killed
+//   node tests/live/mock-model.mjs <log-file> [--answer-in-room] [--run-shell <command>] [--hold <file>]   prints the port, serves until killed
 import http from 'node:http';
 import fs from 'node:fs';
 
@@ -187,7 +187,7 @@ function anthropicToolCall(res, body, call) {
 }
 
 /** Start the mock on a free port; resolves to { port, url, close() }. */
-export function startMock(logFile, { answerInRoom = false, runShell = null } = {}) {
+export function startMock(logFile, { answerInRoom = false, runShell = null, hold = null } = {}) {
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
@@ -202,6 +202,20 @@ export function startMock(logFile, { answerInRoom = false, runShell = null } = {
         if (path.endsWith('/models')) return json(res, 200, { object: 'list', data: [{ id: 'mock-model', object: 'model', created: 0, owned_by: 'mock' }] });
         return json(res, 404, { error: { type: 'not_found', message: 'mock' } });
       }
+      // With `hold` (a file), a request for a reply waits while that file exists: a run held open, to be cancelled.
+      if (hold && fs.existsSync(hold)) {
+        const started = Date.now();
+        const poll = setInterval(() => {
+          if (fs.existsSync(hold) && Date.now() - started < 600000 && !res.destroyed) return;
+          clearInterval(poll);
+          if (!res.destroyed) answer(res, path, body);
+        }, 100);
+        return;
+      }
+      return answer(res, path, body);
+    });
+  });
+  function answer(res, path, body) {
       const text = `MOCK-REPLY ${messageCount(body)} messages`;
       if (path.endsWith('/messages')) {
         const call = (answerInRoom ? sendCall(body) : null) ?? shellCall(body, runShell);
@@ -217,8 +231,7 @@ export function startMock(logFile, { answerInRoom = false, runShell = null } = {
       }
       if (path.endsWith('/count_tokens')) return json(res, 200, { input_tokens: 10 });
       return json(res, 404, { error: { type: 'not_found', message: `mock has no ${path}` } });
-    });
-  });
+  }
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
@@ -230,8 +243,8 @@ export function startMock(logFile, { answerInRoom = false, runShell = null } = {
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('mock-model.mjs')) {
   const log = process.argv[2];
-  if (!log) { console.error('usage: node tests/live/mock-model.mjs <log-file> [--answer-in-room] [--run-shell <command>]'); process.exit(1); }
-  const shellAt = process.argv.indexOf('--run-shell');
-  const mock = await startMock(log, { answerInRoom: process.argv.includes('--answer-in-room'), runShell: shellAt > 0 ? process.argv[shellAt + 1] : null });
+  if (!log) { console.error('usage: node tests/live/mock-model.mjs <log-file> [--answer-in-room] [--run-shell <command>] [--hold <file>]'); process.exit(1); }
+  const after = (flag) => { const at = process.argv.indexOf(flag); return at > 0 ? process.argv[at + 1] : null; };
+  const mock = await startMock(log, { answerInRoom: process.argv.includes('--answer-in-room'), runShell: after('--run-shell'), hold: after('--hold') });
   console.log(mock.port);
 }
