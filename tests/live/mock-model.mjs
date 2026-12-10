@@ -8,7 +8,7 @@
 // its own output, and the runner finds the session's texts in the logged body.
 //
 // Used two ways: imported by run.mjs (startMock), or run alone for a hand test:
-//   node tests/live/mock-model.mjs <log-file> [--answer-in-room]   prints the port, serves until killed
+//   node tests/live/mock-model.mjs <log-file> [--answer-in-room] [--run-shell <command>]   prints the port, serves until killed
 import http from 'node:http';
 import fs from 'node:fs';
 
@@ -110,6 +110,51 @@ function sendCall(body) {
   return null;
 }
 
+/**
+ * With `runShell` (a command line), a request that offers a shell tool and holds no tool result since its last prompt
+ * is answered by one call of that tool with the command: whether a harness runs a command and writes files unattended,
+ * with no person to approve it. The tool is the harness's own (Bash, shell, exec_command, terminal, bash); a tool whose
+ * command is a list (Codex's `shell`) gets it as one argument after the platform's shell.
+ */
+const SHELL_TOOLS = /^(bash|shell|shell_command|exec_command|terminal|run_shell_command|run_command|execute_command)$/i;
+function toolResultSincePrompt(body) {
+  const items = Array.isArray(body?.messages) ? body.messages : Array.isArray(body?.input) ? body.input : [];
+  for (const m of [...items].reverse()) {
+    if (m?.role === 'tool' || m?.type === 'function_call_output' || m?.type === 'custom_tool_call_output'
+      || (Array.isArray(m?.content) && m.content.some((c) => c?.type === 'tool_result'))) return true;
+    if (m?.role === 'user') return false;
+  }
+  return false;
+}
+function shellCall(body, command) {
+  if (!command || !Array.isArray(body?.tools) || toolResultSincePrompt(body)) return null;
+  const tool = body.tools.find((t) => SHELL_TOOLS.test(t?.function?.name ?? t?.name ?? ''));
+  if (!tool) return null;
+  const name = tool.function?.name ?? tool.name;
+  const schema = tool.function?.parameters ?? tool.parameters ?? tool.input_schema ?? {};
+  const kind = schema?.properties?.command?.type;
+  const shell = process.platform === 'win32' ? ['cmd.exe', '/c'] : ['bash', '-lc'];
+  const args = kind === 'array' ? { command: [...shell, command] } : { command };
+  if (schema?.properties?.description) args.description = 'mock shell call';
+  if (schema?.properties?.cmd) { delete args.command; args.cmd = command; }
+  return { name, arguments: JSON.stringify(args) };
+}
+
+function responsesToolCall(res, body, call) {
+  const item = { type: 'function_call', id: 'fc_mock', call_id: 'call_mock_shell', name: call.name, arguments: call.arguments, status: 'completed' };
+  const usage = { input_tokens: 10, input_tokens_details: { cached_tokens: 0 }, output_tokens: 5, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 15 };
+  const response = { id: 'resp_mock', object: 'response', status: 'completed', model: body.model ?? 'mock-model', output: [item], usage };
+  if (body.stream !== true) return json(res, 200, response);
+  sse(res, [
+    ['response.created', { type: 'response.created', response: { ...response, status: 'in_progress', output: [] } }],
+    ['response.output_item.added', { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', arguments: '' } }],
+    ['response.function_call_arguments.delta', { type: 'response.function_call_arguments.delta', output_index: 0, item_id: 'fc_mock', delta: call.arguments }],
+    ['response.function_call_arguments.done', { type: 'response.function_call_arguments.done', output_index: 0, item_id: 'fc_mock', arguments: call.arguments }],
+    ['response.output_item.done', { type: 'response.output_item.done', output_index: 0, item }],
+    ['response.completed', { type: 'response.completed', response }],
+  ]);
+}
+
 function chatToolCall(res, body, call) {
   const base = { id: 'chatcmpl_mock', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model ?? 'mock-model' };
   const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
@@ -142,7 +187,7 @@ function anthropicToolCall(res, body, call) {
 }
 
 /** Start the mock on a free port; resolves to { port, url, close() }. */
-export function startMock(logFile, { answerInRoom = false } = {}) {
+export function startMock(logFile, { answerInRoom = false, runShell = null } = {}) {
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
@@ -159,12 +204,15 @@ export function startMock(logFile, { answerInRoom = false } = {}) {
       }
       const text = `MOCK-REPLY ${messageCount(body)} messages`;
       if (path.endsWith('/messages')) {
-        const call = answerInRoom ? sendCall(body) : null;
+        const call = (answerInRoom ? sendCall(body) : null) ?? shellCall(body, runShell);
         return call ? anthropicToolCall(res, body, call) : anthropic(res, body, text);
       }
-      if (path.endsWith('/responses')) return responses(res, body, text);
+      if (path.endsWith('/responses')) {
+        const call = shellCall(body, runShell);
+        return call ? responsesToolCall(res, body, call) : responses(res, body, text);
+      }
       if (path.endsWith('/chat/completions')) {
-        const call = answerInRoom ? sendCall(body) : null;
+        const call = (answerInRoom ? sendCall(body) : null) ?? shellCall(body, runShell);
         return call ? chatToolCall(res, body, call) : chat(res, body, text);
       }
       if (path.endsWith('/count_tokens')) return json(res, 200, { input_tokens: 10 });
@@ -182,7 +230,8 @@ export function startMock(logFile, { answerInRoom = false } = {}) {
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('mock-model.mjs')) {
   const log = process.argv[2];
-  if (!log) { console.error('usage: node tests/live/mock-model.mjs <log-file> [--answer-in-room]'); process.exit(1); }
-  const mock = await startMock(log, { answerInRoom: process.argv.includes('--answer-in-room') });
+  if (!log) { console.error('usage: node tests/live/mock-model.mjs <log-file> [--answer-in-room] [--run-shell <command>]'); process.exit(1); }
+  const shellAt = process.argv.indexOf('--run-shell');
+  const mock = await startMock(log, { answerInRoom: process.argv.includes('--answer-in-room'), runShell: shellAt > 0 ? process.argv[shellAt + 1] : null });
   console.log(mock.port);
 }
