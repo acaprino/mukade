@@ -128,6 +128,12 @@ pub trait Harness: Send + Sync {
         self.id()
     }
 
+    /// Whether this harness keeps its configuration in its home folder, so that a vago-core that
+    /// names only the home still tells where the configuration is.
+    fn config_in_home(&self) -> bool {
+        false
+    }
+
     /// This harness's store in `roots`.
     fn store_root<'a>(&self, roots: &'a StoreRoots) -> Option<&'a Path>;
 

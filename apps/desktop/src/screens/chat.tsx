@@ -8,9 +8,9 @@ import { Panel, SplitPane } from '@acaprino/sigrid/layout';
 import { PromptInput } from '@acaprino/sigrid/assemblies';
 import { Badge, Button, Cell, Checkbox, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
-import { useEffect, useRef, useState } from 'react';
-import { GROUPS, memberNameRefusal, mentionsIn, type Group } from '../chatmodel.ts';
-import { CHAT_VIEWS, POLL_MS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
+import { useEffect, useId, useRef, useState } from 'react';
+import { GROUPS, activeMentions, memberNameRefusal, type Group } from '../chatmodel.ts';
+import { CHAT_VIEWS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
 import type { Room } from '../types.ts';
 import { Feed, Graph } from './chatviews.tsx';
@@ -50,22 +50,24 @@ function Filters({ chat }: { chat: ChatController }) {
     return () => { c.focusChatFilter = () => {}; };
   }, [c]);
   return (
-    <Cluster gap="sm">
-      <Cell grow><SearchField ref={field} aria-label="Filter the messages by text" placeholder="Filter messages" value={chat.textInput} onValueChange={(value) => chat.setText(value)} /></Cell>
-      <Cluster role="group" aria-label="Kinds of events" gap="xs">
-        {GROUPS.map((kind) => <Button key={kind} variant="outline" size="sm" aria-pressed={chat.kinds.includes(kind)} onClick={() => chat.toggleKind(kind)}>{KIND_LABEL[kind]}</Button>)}
-      </Cluster>
-      {chat.members.length > 1 ? (
-        <Cluster role="group" aria-label="Only these members" gap="xs">
-          {chat.members.map((member) => (
-            <Button key={member.member_id} variant="outline" size="sm" aria-pressed={chat.only.includes(member.member_id)} onClick={() => chat.toggleOnly(member.member_id)}>
-              <HarnessMark harness={member.harness} />{member.name}
-            </Button>
-          ))}
+    <Column gap="sm">
+      <SearchField ref={field} aria-label="Filter the messages by text" placeholder="Filter messages" value={chat.textInput} onValueChange={(value) => chat.setText(value)} />
+      <Cluster gap="sm">
+        <Cluster role="group" aria-label="Kinds of events" gap="xs">
+          {GROUPS.map((kind) => <Button key={kind} variant="outline" size="sm" aria-pressed={chat.kinds.includes(kind)} onClick={() => chat.toggleKind(kind)}>{KIND_LABEL[kind]}</Button>)}
         </Cluster>
-      ) : null}
-      {chat.filtered ? <Button variant="ghost" size="sm" onClick={() => chat.clearFilter()}>Clear</Button> : null}
-    </Cluster>
+        {chat.members.length > 1 ? (
+          <Cluster role="group" aria-label="Only these members" gap="xs">
+            {chat.members.map((member) => (
+              <Button key={member.member_id} variant="outline" size="sm" aria-pressed={chat.only.includes(member.member_id)} onClick={() => chat.toggleOnly(member.member_id)}>
+                <HarnessMark harness={member.harness} />{member.name}
+              </Button>
+            ))}
+          </Cluster>
+        ) : null}
+        {chat.filtered ? <Button variant="ghost" size="sm" onClick={() => chat.clearFilter()}>Clear</Button> : null}
+      </Cluster>
+    </Column>
   );
 }
 
@@ -89,41 +91,58 @@ function Replay({ chat }: { chat: ChatController }) {
 
 /** What the window may write: to everyone or to the members picked, as the room's host. */
 function Composer({ chat, room }: { chat: ChatController; room: Room }) {
+  const submitted = useRef(false);
+  const feedback = useId();
   const mine = chat.mine[room.room_id]!;
   const draft = chat.draft();
   const others = chat.members.filter((member) => member.left_at === null && member.member_id !== mine.member_id);
   const to = draft.to.filter((name) => others.some((member) => member.name === name));
-  const named = [...new Set([...to, ...mentionsIn(draft.text, chat.members)])];
-  const workers = named.filter((name) => chat.members.find((member) => member.name === name && member.left_at === null)?.role === 'worker');
+  const marks = activeMentions(draft.text, chat.members);
+  const mentions = marks.map(({ name }) => name);
+  const everyone = mentions.includes('all');
+  const named = [...new Set([...to, ...mentions])];
+  const workers = others.filter((member) => member.role === 'worker' && (everyone || named.includes(member.name))).map((member) => member.name);
   const stale = chat.writeError?.startsWith('stale_member');
+  const sending = chat.busy === 'sending';
   return (
     <Column gap="sm">
       <Cluster gap="md" role="group" aria-label="Recipients">
         <Text variant="muted">To</Text>
-        <Checkbox label="everyone" checked={to.length === 0} onCheckedChange={() => chat.setRecipients([])} />
+        <Checkbox label="From message" checked={to.length === 0} disabled={sending} onCheckedChange={() => chat.setRecipients([])} />
         {others.map((member) => (
           <Checkbox
             key={member.member_id}
             label={member.name}
             checked={to.includes(member.name)}
+            disabled={sending}
             onCheckedChange={(on) => chat.setRecipients(on === true ? [...to, member.name] : to.filter((name) => name !== member.name))}
           />
         ))}
       </Cluster>
       <PromptInput
         label="Message"
+        describedBy={feedback}
         placeholder="Write to the room. @name addresses a member."
         value={draft.text}
-        onValueChange={(value) => chat.setDraft(value)}
-        onSubmit={(text) => void chat.send(text)}
-        busy={chat.busy === 'sending'}
+        marks={marks}
+        sendLabel={mine.role === 'lead' && workers.length ? 'Send instruction' : undefined}
+        onValueChange={(value) => {
+          // PromptInput asks for an empty value after submit. The controller clears it on acknowledgement.
+          if (!submitted.current) chat.setDraft(value);
+          submitted.current = false;
+        }}
+        onSubmit={(text) => {
+          submitted.current = true;
+          void chat.send(text);
+        }}
+        readOnly={sending}
       />
       <Cluster gap="sm">
-        {chat.writeError
-          ? <Text tone="danger" role="alert">{stale ? `The window’s handle in ${room.name} no longer writes.` : chat.writeError}</Text>
+        {sending ? <Text id={feedback} variant="muted" role="status">Sending message…</Text> : chat.writeError
+          ? <Text id={feedback} tone="danger" role="alert">{stale ? `The window’s handle in ${room.name} no longer writes.` : chat.writeError}</Text>
           : mine.role === 'lead' && workers.length
-            ? <Text tone="warning">An instruction to {workers.join(', ')}: {workers.length === 1 ? 'it answers' : 'each answers'} with done or blocked.</Text>
-            : <Text variant="muted">to {named.length ? named.join(', ') : 'everyone'}</Text>}
+            ? <Text id={feedback} tone="warning">An instruction to {workers.join(', ')}: {workers.length === 1 ? 'it answers' : 'each answers'} with done or blocked.</Text>
+            : <Text id={feedback} variant="muted">to {everyone || !named.length ? 'everyone' : named.join(', ')}</Text>}
         {stale ? <Button variant="outline" size="sm" onClick={() => void chat.rejoin(room)}>Rejoin</Button> : null}
         <Spacer />
         <Text variant="muted">as {mine.name} · {mine.role}</Text>
@@ -241,7 +260,7 @@ export function ChatScreen() {
           <Filters chat={chat} />
           {both || chat.view !== 'feed' ? <Replay chat={chat} /> : null}
           {chat.error ? <Note tone="error" title={chat.error} /> : null}
-          <Text variant="muted">{chat.busy ? `${chat.busy}…` : `Checked every ${POLL_MS / 1000} s`}</Text>
+          {chat.busy && chat.busy !== 'sending' ? <Text variant="muted" role="status">{chat.busy}…</Text> : null}
         </Column>
       )}
       footer={<Footer chat={chat} room={room} />}

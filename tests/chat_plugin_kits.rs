@@ -1,4 +1,4 @@
-//! The OpenCode and Pi chat adapters: a plugin kit per launch, whose JavaScript runs the hooks.
+//! The OpenCode, Pi and DeepSeek chat adapters: a plugin kit per launch, whose JavaScript runs the hooks.
 //! The kit's files and command are checked here; its JavaScript runs under Node against a real
 //! `mukade chat` service, with Node playing the harness (`support/plugin_kit_driver.mjs`).
 
@@ -53,8 +53,13 @@ fn env_of(command: &Command, name: &str) -> Option<String> {
 }
 
 #[test]
-fn opencode_and_pi_read_the_hook_answers_in_the_plugin_format() {
-    for harness in [HarnessId::OpenCode, HarnessId::Pi] {
+fn the_plugin_kits_read_the_hook_answers_in_the_plugin_format() {
+    for harness in [
+        HarnessId::OpenCode,
+        HarnessId::Pi,
+        HarnessId::DeepSeekHarness,
+        HarnessId::Hermes,
+    ] {
         let adapter = mukade::harnesses::get(harness);
         let answer = |event, delivery: &Delivery| -> Value {
             serde_json::from_str(&adapter.chat_hook_output(event, delivery).unwrap()).unwrap()
@@ -74,7 +79,7 @@ fn opencode_and_pi_read_the_hook_answers_in_the_plugin_format() {
         );
         assert!(adapter.chat_hook_output(Event::Stop, &context).is_none());
     }
-    for other in [HarnessId::Hermes, HarnessId::DeepSeekHarness] {
+    for other in [HarnessId::AntigravityIde, HarnessId::VsCodeCopilot] {
         assert!(
             mukade::harnesses::get(other)
                 .chat_hook_output(Event::Stop, &Delivery::Continue("x".into()))
@@ -242,6 +247,50 @@ fn the_pi_kit_is_one_extension_given_on_the_command_line() {
     assert!(source.contains("registerMcpServer"));
     assert!(!source.contains("s3cr3t"));
     mukade::chat::security::verify_file(&extension).unwrap();
+}
+
+/// dsh: one Cordis plugin and the room's MCP client, both given to this run with `--patch`; the
+/// plugin carries no credential, and the patch, which does, is a private file of the kit.
+#[test]
+fn the_deepseek_kit_is_a_patch_with_a_plugin_and_the_room() {
+    let folder = scratch("deepseek").join("launch with spaces");
+    let command = mukade::harnesses::get(HarnessId::DeepSeekHarness)
+        .chat_launch(&kit(
+            folder.clone(),
+            PathBuf::from(r"C:\Program Files\mukade\mukade.exe"),
+            server("s3cr3t"),
+            &["-p", "hello"],
+        ))
+        .unwrap()
+        .unwrap();
+    let patch = folder.join("room.patch.yml");
+    assert_eq!(
+        args_of(&command),
+        [
+            "--patch".to_string(),
+            patch.to_string_lossy().into_owned(),
+            "-p".into(),
+            "hello".into()
+        ]
+    );
+    let plugin = folder.join("member.mjs");
+    let source = std::fs::read_to_string(&plugin).unwrap();
+    assert!(
+        source.contains(r#""exe":"C:\\Program Files\\mukade\\mukade.exe""#),
+        "{source}"
+    );
+    assert!(source.contains("export function apply"));
+    assert!(!source.contains("s3cr3t"));
+    mukade::chat::security::verify_file(&plugin).unwrap();
+    let inserted: Value = serde_json::from_str(&std::fs::read_to_string(&patch).unwrap()).unwrap();
+    let inserted = &inserted[0]["insert"];
+    assert_eq!(inserted[0]["name"], "./member.mjs");
+    assert_eq!(inserted[1]["config"]["url"], "http://127.0.0.1:4000/mcp");
+    assert_eq!(
+        inserted[1]["config"]["headers"]["Authorization"],
+        "Bearer s3cr3t"
+    );
+    mukade::chat::security::verify_file(&patch).unwrap();
 }
 
 /// The service a kit talks to, stopped when dropped.

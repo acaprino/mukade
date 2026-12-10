@@ -38,7 +38,13 @@ const IS_WIN = process.platform === 'win32';
 const TABLE = JSON.parse(fs.readFileSync(path.join(HERE, 'harnesses.json'), 'utf8'));
 const CATALOG = JSON.parse(fs.readFileSync(path.join(REPO, 'catalog', 'harnesses.json'), 'utf8'));
 const HARNESSES = TABLE.harnesses;
-const BY_ID = Object.fromEntries(HARNESSES.map((h) => [h.id, h]));
+// Antigravity CLI joins a run with --agy <its executable>: agy has no variable that moves its store, so its home is
+// the user folder of its role (USERPROFILE and HOME), and it is never installed here (Google's own build).
+const AGY = {
+  id: 'antigravity', display: 'Antigravity CLI', bin: 'agy', exe_flag: '--agy-exe',
+  env: { USERPROFILE: '', HOME: '' }, store: { env: 'MUKADE_AGY_HOME', path: path.join('.gemini', 'antigravity-cli'), folders: ['conversations'] },
+};
+const BY_ID = Object.fromEntries([...HARNESSES, AGY].map((h) => [h.id, h]));
 const PROMPT = 'Reply with the single word OK.';
 const DEFAULT_REPO = 'acaprino/mukade';
 
@@ -51,6 +57,7 @@ const FIXTURES = {
   pi: { file: 'pi/source/2026-10-27T16-00-39-689Z_01a17e17-9f07-743d-8072-8b3b13d65ab5.jsonl', id: '01a17e17-9f07-743d-8072-8b3b13d65ab5' },
   hermes: { file: 'hermes/source/export.jsonl', id: '20261112_120000_a1b2c3' },
   deepseek_harness: { file: 'deepseek_harness/source/session.v4.jsonl.zstd', header: 'deepseek_harness/source/session.v4.jsonl', id: 'session-0e5d1a2b-0000-4000-8000-000000000001' },
+  antigravity: { file: 'antigravity/source/antigravity-cli', id: '3f72cf51-666b-4a7c-a08f-1ade2eaafa0f' },
 };
 
 const USAGE = `node tests/live/run.mjs [options]
@@ -69,6 +76,8 @@ const USAGE = `node tests/live/run.mjs [options]
   --models             also resume with real models, with the keys set in this shell
                        (tests/live/harnesses.json, real_models); a check whose key is not set is
                        reported as not checked
+  --agy <path>         add Antigravity CLI, this agy executable, as a source and a destination (its
+                       destination check, agy conversations list, needs no model and no sign-in)
   --from <ids>         only these sources (comma-separated harness ids)
   --to <ids>           only these destinations
   --no-chat            leave out the chat scenarios
@@ -76,7 +85,7 @@ const USAGE = `node tests/live/run.mjs [options]
   --clean              stop what the runner left running and delete .live/ entirely
   --help               this text
 
-  harness ids: ${HARNESSES.map((h) => h.id).join(', ')}`;
+  harness ids: ${HARNESSES.map((h) => h.id).join(', ')}, and antigravity with --agy`;
 
 // ------------------------------------------------------------------------------------- processes
 
@@ -598,7 +607,7 @@ function baseEnv(ctx) {
     env.APPDATA = path.join(home, 'AppData', 'Roaming');
     env.LOCALAPPDATA = path.join(home, 'AppData', 'Local');
   }
-  for (const h of HARNESSES) env[EXE_VARS[h.id]] = ctx.bins[h.id];
+  for (const h of [...HARNESSES, AGY]) if (ctx.bins[h.id]) env[EXE_VARS[h.id]] = ctx.bins[h.id];
   return env;
 }
 
@@ -607,6 +616,7 @@ function homeEnv(h, home) {
   const env = {};
   for (const [k, v] of Object.entries(h.env)) env[k] = path.join(home, v);
   env[h.store.env] = path.join(home, h.store.path);
+  if (h.id === 'antigravity' && IS_WIN) Object.assign(env, { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') });
   return env;
 }
 const storeRoot = (h, home) => path.join(home, h.store.path);
@@ -733,6 +743,11 @@ async function seed(ctx, h, home) {
       if (res.code !== 0) throw new Error(`opencode session import exit ${res.code}: ${short(res.stderr || res.stdout)}`);
       break;
     }
+    case 'antigravity': {
+      // The recorded store: one database per conversation and the summaries agy lists them from.
+      fs.cpSync(file, store, { recursive: true });
+      break;
+    }
     case 'hermes': {
       // Hermes creates its own store; the fixture's rows (a `sessions export` line) go into it.
       const script = [
@@ -849,6 +864,14 @@ async function nativeOpen(ctx, h, home, id, location, sentinel, out) {
       if (!doc) return step(FAIL, `hermes sessions export answered ${rows.map((r) => r.id).join(', ')}, not ${id}`);
       const messages = (doc.messages ?? []).length;
       return messages ? step(PASS, `hermes sessions export: ${messages} messages`) : step(FAIL, 'hermes exports no message');
+    }
+    case 'antigravity': {
+      const res = await run(ctx.bins.antigravity, ['conversations', 'list'], { env, cwd: ctx.work, timeout: 120_000 });
+      fs.writeFileSync(path.join(out, 'agy-conversations.txt'), `exit ${res.code}\n${res.stdout}\n${res.stderr}`);
+      if (res.code !== 0) return step(FAIL, `agy conversations list exit ${res.code}: ${short(res.stderr || res.stdout)}`);
+      const line = res.stdout.split(/\r?\n/).find((l) => l.startsWith(id));
+      if (!line) return step(FAIL, 'agy conversations list does not name the conversation');
+      return step(PASS, `agy conversations list names it: ${short(line.replace(/\s+/g, ' '), 120)}`);
     }
     default:
       // Claude Code, Codex and dsh have no command that opens a session without a model.
@@ -972,31 +995,31 @@ async function chatScenarios(ctx) {
         results.push({ harness: h.id, ...step(FAIL, `the host member could not write to the room (exit ${sending.code}): ${short(sending.stderr || sending.stdout, 300)}`) });
         continue;
       }
-      if (h.id === 'codex') {
-        const trust = await mukade(ctx, ['chat', 'trust', 'codex'], { env, timeout: 120_000 });
-        if (trust.code !== 0) { results.push({ harness: h.id, ...step(FAIL, `chat trust codex exit ${trust.code}: ${short(trust.stderr || trust.stdout)}`) }); continue; }
+      if (h.id === 'codex' || h.id === 'hermes') {
+        // Hermes's first `plugins enable` prepares its plugin runtime: give it time.
+        const trust = await mukade(ctx, ['chat', 'trust', h.id], { env, timeout: 900_000 });
+        if (trust.code !== 0) { results.push({ harness: h.id, ...step(FAIL, `chat trust ${h.id} exit ${trust.code}: ${short(trust.stderr || trust.stdout)}`) }); continue; }
       }
       const turn = {
         claude_code: ['-p', PROMPT],
         codex: ['exec', '--skip-git-repo-check', PROMPT],
         opencode: ['run', PROMPT],
         pi: ['-p', PROMPT],
-        hermes: ['chat', '-Q', '-q', PROMPT],
+        hermes: ['chat', '-Q', '--yolo', '-q', PROMPT],
         deepseek_harness: ['--profile', 'headless', '--patch', path.join(home, 'live.patch.yml'), PROMPT],
       }[h.id];
       const launchEnv = { ...env, MOCK_API_KEY: 'mock-key', ANTHROPIC_BASE_URL: ctx.mock.url, ANTHROPIC_API_KEY: 'mock-key' };
       const offset = mockOffset(ctx);
       const launch = await mukade(ctx, ['chat', 'launch', h.id, '--room', room, '--', ...turn], { env: launchEnv, timeout: 300_000 });
       fs.writeFileSync(path.join(ctx.runDir, 'out', `chat-${h.id}.log`), `exit ${launch.code}\n--- stdout\n${launch.stdout}\n--- stderr\n${launch.stderr}`);
-      if (launch.code === 2 && /adapter|not supported|no chat/i.test(launch.stderr + launch.stdout)) {
-        results.push({ harness: h.id, ...step(NC, `chat launch refused: ${short(launch.stderr || launch.stdout, 200)}`) });
-        continue;
-      }
       const members = lastJson((await mukade(ctx, ['chat', 'members', '--room-id', roomId], { env, timeout: 60_000 })).stdout);
       const list = Array.isArray(members) ? members : members?.items ?? [];
       const joined = list.some((m) => (m.harness ?? '').includes(h.id.split('_')[0]) && !m.host);
       const requests = mockSince(ctx, offset);
-      const told = requests.some((r) => JSON.stringify(r.body ?? {}).includes(ping));
+      const told = requests.some((r) => {
+        const body = JSON.stringify(r.body ?? {});
+        return body.includes(ping) && body.includes(PROMPT);
+      });
       if (launch.code !== 0) results.push({ harness: h.id, ...step(FAIL, `chat launch exit ${launch.code}${launch.timedOut ? ' (timed out)' : ''}: ${short(launch.stderr || launch.stdout, 300)}`), joined, told });
       else if (!joined) results.push({ harness: h.id, ...step(FAIL, `the instance ran (exit 0) but is not a member of the room (${list.length} members)`), joined, told });
       else if (!told) results.push({ harness: h.id, ...step(FAIL, `joined, but the room's message never reached the model (${requests.length} requests)`), joined, told });
@@ -1077,10 +1100,11 @@ function acquireLock() {
   return () => { try { if (Number(fs.readFileSync(lock, 'utf8')) === process.pid) fs.rmSync(lock); } catch {} };
 }
 
-function pick(list, label) {
-  if (!list) return HARNESSES.map((h) => h.id);
+function pick(list, label, agy) {
+  if (!list) return [...HARNESSES.map((h) => h.id), ...(agy ? ['antigravity'] : [])];
   const ids = list.split(',').map((s) => s.trim()).filter(Boolean);
   for (const id of ids) if (!BY_ID[id]) throw new Error(`${label}: unknown harness ${id}`);
+  if (!agy && ids.includes('antigravity')) throw new Error(`${label}: antigravity needs --agy <path>`);
   return ids;
 }
 
@@ -1090,6 +1114,7 @@ async function main() {
       mukade: { type: 'string' }, release: { type: 'string' }, 'run-id': { type: 'string' }, repo: { type: 'string' },
       latest: { type: 'boolean' }, models: { type: 'boolean' }, from: { type: 'string' }, to: { type: 'string' },
       'no-chat': { type: 'boolean' }, 'install-only': { type: 'boolean' }, clean: { type: 'boolean' }, help: { type: 'boolean' },
+      agy: { type: 'string' },
     },
     strict: true,
   });
@@ -1106,8 +1131,8 @@ async function main() {
   if (major < 22 || (major === 22 && minor < 13)) {
     throw new Error(`Node ${process.versions.node}: the runner needs Node 22.13 or later (node:sqlite without a flag), 24 recommended`);
   }
-  const sources = pick(opts.from, '--from');
-  const dests = pick(opts.to, '--to');
+  const sources = pick(opts.from, '--from', opts.agy);
+  const dests = pick(opts.to, '--to', opts.agy);
   const release = acquireLock();
   // Ctrl-C, or a stop: the children run in process groups of their own and would outlive the runner.
   let stopping = false;
@@ -1130,7 +1155,9 @@ async function main() {
     const versions = [];
     const installs = {};
     const bins = {};
-    for (const h of HARNESSES) {
+    // Only the harnesses the run uses: the hops' sources and destinations, and all six for the chat scenarios.
+    const used = new Set([...sources, ...dests, ...(opts['no-chat'] ? [] : HARNESSES.map((h) => h.id))]);
+    for (const h of HARNESSES.filter((h) => used.has(h.id))) {
       const newest = opts.latest ? await newestVersion(h) : null;
       if (opts.latest && !newest) setupFailures.push(`${h.id}: the newest version could not be looked up; the pinned ${h.install.version} was tested instead`);
       const version = opts.latest && newest ? newest : h.install.version;
@@ -1140,6 +1167,11 @@ async function main() {
       bins[h.id] = inst.bin;
       versions.push({ id: h.id, pinned: h.install.version, newest: opts.latest && !newest ? 'lookup failed' : newest, version });
       note(`${inst.fresh ? 'installed' : 'ready'}\n`);
+    }
+    if (opts.agy) {
+      bins.antigravity = path.resolve(opts.agy);
+      if (!exists(bins.antigravity)) throw new Error(`--agy: no file ${bins.antigravity}`);
+      versions.push({ id: 'antigravity', pinned: null, newest: null, version: 'given' });
     }
     const mk = await resolveMukade(opts);
     log(`mukade: ${mk.source}\n  ${mk.path}`);
@@ -1169,7 +1201,7 @@ async function main() {
     ctx.mock = await startMock(ctx.mockLog);
     log(`run: ${runDir}\nmock model: ${ctx.mock.url}`);
 
-    for (const h of HARNESSES) {
+    for (const h of [...HARNESSES, AGY].filter((h) => bins[h.id])) {
       const res = await run(bins[h.id], ['--version'], { env: { ...baseEnv(ctx), ...homeEnv(h, path.join(runDir, 'probe', h.id)) }, timeout: 120_000 });
       versions.find((v) => v.id === h.id).installed = short((res.stdout || res.stderr).split(/\r?\n/).find((l) => /\d+\.\d+/.test(l)) ?? '', 80) || null;
     }
@@ -1247,7 +1279,8 @@ async function main() {
     log(`\n${report.pairs.length} pairs: ${counts}\nreport: ${path.join(reports, `${stamp}.md`)}`);
     if (setupFailures.length) log(`${setupFailures.length} setup failures: the run did not test all it was asked to`);
     const chatFailed = report.chat.some((c) => c.status === FAIL);
-    return failed.length || chatFailed || setupFailures.length ? 1 : 0;
+    if (report.leftover?.length) log(`PROCESS LEAK: stopped ${report.leftover.length} processes after teardown`);
+    return failed.length || chatFailed || setupFailures.length || report.leftover?.length ? 1 : 0;
   } finally {
     release();
   }

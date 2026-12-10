@@ -4,7 +4,7 @@
 // a live session read again keeps the place.
 import { useEffect, useMemo, useRef } from 'react';
 import { VirtualConversation, type VirtualConversationHandle } from '@acaprino/sigrid/virtual';
-import { Empty, Message, Note, Reasoning, ToolCall } from '@acaprino/sigrid/components';
+import { Empty, MarkdownBlocks, Message, Note, Reasoning, ToolCall } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
 import { Button, Cluster, Column, Icon, Progress, ScrollArea, Select, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import type { Block, EntryView } from '../types.ts';
@@ -37,8 +37,10 @@ const CUT = <Text variant="muted">Cut here: the Raw tab has the whole record.</T
 
 function BlockView({ block }: { block: Block }) {
   switch (block.role) {
-    case 'user': case 'assistant':
+    case 'user':
       return <Column gap="xs"><Text as="p" variant="soft" pre>{block.text}</Text>{block.cut ? CUT : null}</Column>;
+    case 'assistant':
+      return <Column gap="xs"><MarkdownBlocks text={block.text} />{block.cut ? CUT : null}</Column>;
     case 'reasoning':
       return <Reasoning>{block.text}</Reasoning>;
     case 'attachment':

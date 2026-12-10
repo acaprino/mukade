@@ -348,7 +348,7 @@ fn a_refused_data_folder_is_one_refusal_on_every_chat_command() {
 }
 
 /// Only a harness with an adapter is launched; another is refused before the service starts, and
-/// the refusal points at what works for it. None of these four has an MCP configuration mukade
+/// the refusal points at what works for it. Neither of these two has an MCP configuration mukade
 /// writes (`chat connect` refuses them too), so the refusal sends them to the operations by hand.
 #[test]
 fn launching_a_harness_without_an_adapter_starts_nothing() {
@@ -358,12 +358,7 @@ fn launching_a_harness_without_an_adapter_starts_nothing() {
         token: String::new(),
         service_id: String::new(),
     };
-    for harness in [
-        "hermes",
-        "deepseek_harness",
-        "antigravity_ide",
-        "vscode_copilot",
-    ] {
+    for harness in ["antigravity_ide", "vscode_copilot"] {
         let id: mukade::HarnessId = harness.parse().unwrap();
         assert!(
             mukade::chat::connect::target_of(id, &mukade::catalog::Vars::from_env(), &server)
@@ -425,7 +420,7 @@ fn trust_is_answered_without_a_service_for_a_harness_that_needs_none() {
         assert_eq!(report["status"], "not_needed", "{report}");
     }
 
-    let out = run(&["chat", "trust", "hermes"]);
+    let out = run(&["chat", "trust", "antigravity_ide"]);
     assert_eq!(
         out.status.code(),
         Some(2),
@@ -690,4 +685,113 @@ fn the_host_command_line_uses_its_own_credential() {
     assert_eq!(listed["items"][0]["host"], true);
     run(&["chat", "stop"]);
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A `hermes` that answers the four commands `chat trust hermes` runs as Hermes 1.0.0 does, and
+/// writes down every call: `config get` prints a list as `- name` lines, or that the key is not set.
+#[cfg(unix)]
+const FAKE_HERMES: &str = r#"#!/bin/sh
+printf '%s\n' "$*" >> "$HERMES_HOME/calls.log"
+case "$1 $2 $3" in
+  "config get plugins.enabled")
+    if [ -f "$HERMES_HOME/enabled" ]; then printf '  - other\n  - mukade_chat\n'
+    else echo "Config key not set: plugins.enabled"; exit 1; fi ;;
+  "config get terminal.client_env_passthrough")
+    if [ -f "$HERMES_HOME/passed" ]; then cat "$HERMES_HOME/passed"; else printf '  - MY_TOOL\n'; fi ;;
+  "plugins enable mukade_chat") : > "$HERMES_HOME/enabled" ;;
+  "config set terminal.client_env_passthrough")
+    printf '%s\n' "$4" | sed -e 's/^\[//' -e 's/\]$//' | tr ',' '\n' | sed 's/^/  - /' > "$HERMES_HOME/passed" ;;
+  "config set plugins.entries.mukade_chat.allow_gateway_injection") ;;
+  *) echo "unexpected: $*" >&2; exit 3 ;;
+esac
+"#;
+
+/// `chat trust hermes` installs mukade's plugin in Hermes's home and enables it with Hermes's own
+/// commands, keeping the names Hermes already passed through; a dry run writes nothing, and
+/// trusting again changes nothing.
+#[cfg(unix)]
+#[test]
+fn trust_installs_the_hermes_plugin_with_hermes_own_commands() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch();
+    let home = root.join("hermes home");
+    std::fs::create_dir_all(&home).unwrap();
+    let fake = root.join("hermes");
+    std::fs::write(&fake, FAKE_HERMES).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let trust = |extra: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
+            .args(["chat", "trust", "hermes"])
+            .args(extra)
+            .env("MUKADE_DATA_DIR", root.join("data"))
+            .env("HERMES_HOME", &home)
+            .env("MUKADE_HERMES_EXE", &fake)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let plugin = home.join("plugins").join("mukade_chat");
+    let names = [
+        "MUKADE_DATA_DIR",
+        "MUKADE_CHAT_ROOM_ID",
+        "MUKADE_CHAT_ROLE",
+        "MUKADE_CHAT_LISTEN",
+        "MUKADE_CHAT_MAX_WAKES",
+    ];
+
+    let planned = trust(&["--dry-run"]);
+    assert_eq!(planned["status"], "dry_run", "{planned}");
+    assert_eq!(planned["passthrough_added"], json!(names));
+    assert!(!plugin.exists(), "a dry run writes nothing");
+
+    let report = trust(&[]);
+    assert_eq!(report["status"], "trusted", "{report}");
+    assert_eq!(report["enabled"], false);
+    assert_eq!(
+        report["written"],
+        json!(["__init__.py", "plugin.yaml", "mukade.json"])
+    );
+    assert_eq!(
+        std::fs::read_to_string(plugin.join("__init__.py")).unwrap(),
+        include_str!("../src/chat/kits/hermes.py")
+    );
+    let config: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(plugin.join("mukade.json")).unwrap()).unwrap();
+    assert_eq!(config["harness"], "hermes");
+    assert!(
+        config["exe"].as_str().unwrap().ends_with("mukade"),
+        "{config}"
+    );
+    let passed = std::fs::read_to_string(home.join("passed")).unwrap();
+    let expected: String = std::iter::once("MY_TOOL")
+        .chain(names)
+        .map(|name| format!("  - {name}\n"))
+        .collect();
+    assert_eq!(passed, expected, "the names already there are kept");
+    let calls = std::fs::read_to_string(home.join("calls.log")).unwrap();
+    assert!(calls.contains("plugins enable mukade_chat\n"), "{calls}");
+    assert!(
+        calls.contains("config set plugins.entries.mukade_chat.allow_gateway_injection true\n"),
+        "{calls}"
+    );
+
+    let again = trust(&[]);
+    assert_eq!(again["written"], json!([]), "{again}");
+    assert_eq!(again["enabled"], true);
+    assert_eq!(again["passthrough_added"], json!([]));
+    let calls = std::fs::read_to_string(home.join("calls.log")).unwrap();
+    assert_eq!(calls.matches("plugins enable").count(), 1, "{calls}");
+    assert_eq!(
+        calls
+            .matches("config set terminal.client_env_passthrough")
+            .count(),
+        1,
+        "{calls}"
+    );
 }

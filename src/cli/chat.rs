@@ -29,7 +29,8 @@ mukade chat: one shared local chat service for harness instances
   mukade chat launch <harness> --room <name> [--role peer|lead|worker|observer]
                      [--listen <seconds>] [--max-wakes <n>] [-- <harness arguments>]
                                       start the harness already in the room (claude_code,
-                                      codex, opencode, pi, antigravity): its hooks or plugin
+                                      codex, opencode, pi, deepseek_harness, antigravity): its
+                                      hooks or plugin
                                       hand it what the room writes; --listen keeps it waiting
                                       for messages addressed to it after each turn
   mukade chat remote <endpoint> --room <name> [--name <name>] [--role peer|lead]
@@ -1605,9 +1606,12 @@ mod tests {
     /// mukade writes its MCP configuration, the operations by hand where it writes none.
     #[test]
     fn a_harness_without_an_adapter_is_pointed_at_what_works() {
-        let connect = no_adapter_message(HarnessId::Hermes, true);
-        assert!(connect.contains("mukade chat connect hermes"), "{connect}");
-        let by_hand = no_adapter_message(HarnessId::Hermes, false);
+        let connect = no_adapter_message(HarnessId::AntigravityIde, true);
+        assert!(
+            connect.contains("mukade chat connect antigravity_ide"),
+            "{connect}"
+        );
+        let by_hand = no_adapter_message(HarnessId::AntigravityIde, false);
         assert!(!by_hand.contains("chat connect"), "{by_hand}");
         assert!(
             by_hand.contains("mukade chat join, send and wait"),

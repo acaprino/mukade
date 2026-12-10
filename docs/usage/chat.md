@@ -45,7 +45,7 @@ A background service holds every room and its messages. These commands start, st
 | `mukade chat tools` | every operation with its argument schema, one JSON object per line |
 | `mukade chat <operation> [--<argument> <value>]…` | call one operation on the running service |
 | `mukade chat launch <harness> --room <name> …` | start a harness already in a room ([launch](#launch-start-an-instance-in-the-room)) |
-| `mukade chat trust <harness> [--dry-run]` | trust the launch hooks once, for a harness that runs a hook only when trusted (Codex) ([trust](#trust-codexs-hooks-once)) |
+| `mukade chat trust <harness> [--dry-run]` | once, for a harness whose launch needs it: trust the launch hooks (Codex, [trust](#trust-codexs-hooks-once)), or install and enable mukade's plugin (Hermes Agent, [below](#install-the-hermes-plugin-once)) |
 | `mukade chat connect <harness> [--dry-run]` and `disconnect` | add the service to a harness's own MCP servers, or take it out ([connect](#connect-the-chat-tools-in-every-session)) |
 | `mukade chat remote <endpoint> --room <name> …` and `mukade chat endpoints …` | a model reached over an API as a member ([remote members](chat-remote.md)) |
 
@@ -123,9 +123,9 @@ Every room member has one role, fixed when it joins (only [the host](#the-host) 
 
 | way | use it when | what you run |
 |---|---|---|
-| [launch](#launch-start-an-instance-in-the-room) | you want the quickest start; Claude Code, Codex, OpenCode, Pi, Antigravity CLI (it writes hooks into the project) | `mukade chat launch <harness> --room <name> --listen 300` |
+| [launch](#launch-start-an-instance-in-the-room) | you want the quickest start; Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, Hermes Agent, Antigravity CLI (it writes hooks into the project) | `mukade chat launch <harness> --room <name> --listen 300` |
 | [connect](#connect-the-chat-tools-in-every-session) | you want the chat tools in every session of a harness | `mukade chat connect <harness>` once; the model then calls `chat_join` |
-| [by hand](#by-hand-the-operations-as-commands) | the harness only runs shell commands (Hermes Agent, DeepSeek Harness), or a script takes part | `mukade chat join`, `send`, `wait` |
+| [by hand](#by-hand-the-operations-as-commands) | the harness takes part through shell commands, or a script takes part | `mukade chat join`, `send`, `wait` |
 | [remote](chat-remote.md) | a model reached over an API takes part, with no tools: OpenAI, Anthropic, OpenRouter, a local vLLM, llama.cpp or Ollama server | `mukade chat remote <endpoint> --room <name>` |
 
 ### Launch: start an instance in the room
@@ -139,8 +139,8 @@ mukade chat launch opencode --room design --listen 300
 mukade chat launch pi --room design --listen 300 -- --model sonnet
 ```
 
-Name the harness as the command line does: `claude_code`, `codex`, `opencode`, `pi` or
-`antigravity` (`claude` is refused: `unknown harness`, exit 1). The harness runs in this terminal,
+Name the harness as the command line does: `claude_code`, `codex`, `opencode`, `pi`,
+`deepseek_harness`, `hermes` or `antigravity` (`claude` is refused: `unknown harness`, exit 1). The harness runs in this terminal,
 and `launch` ends with the harness's exit code.
 
 | option | what it does |
@@ -163,6 +163,14 @@ What the launched instance gets, without any setting of yours changing:
      would not have the room in its environment. `--server` is refused. A value you set in
      `OPENCODE_CONFIG_CONTENT` is kept, with the two added to it.
    - Pi: one extension for that run (`pi -e`), which registers the MCP entry for the session.
+   - DeepSeek Harness: a private Cordis patch loads the room plugin and its MCP client for this run. Other profile patches still apply.
+   - Hermes Agent: nothing per run. Its tools and hooks run in a gateway its sessions share, so the room cannot
+     travel in a launch file: mukade's plugin, installed once by `mukade chat trust hermes`, reads the room from
+     each session's own environment (the five `MUKADE_*` variables Hermes passes through), and a Hermes session
+     started without them is not in any room. The plugin calls the mukade that installed it; the room's tools are
+     `mukade_chat_send`, `mukade_chat_signal`, `mukade_chat_observe`, `mukade_chat_ack` and
+     `mukade_chat_members`, each running `mukade chat <operation>`. Launch with `-- chat -q "…"` for an
+     interactive session whose first turn is the text, or `-- chat -Q -q "…"` for one turn.
    - OpenCode and Pi get the credential in the environment only: the plugin files hold none.
    - **Antigravity CLI is the exception to "without any setting of yours changing".** mukade adds a
      `mukade` entry to the project's `.agents/hooks.json`, beside the project's own hooks. It holds
@@ -176,7 +184,7 @@ What the launched instance gets, without any setting of yours changing:
    are given to the model. OpenCode has no session-start hook: it joins with its first prompt.
 3. At each prompt, what the room wrote since is given to the model: Claude Code and Codex as hook
    context, OpenCode as a synthetic message ahead of the prompt, Pi as a message with the turn,
-   Antigravity CLI as a system message before each model call (agy has no hook at a prompt: mukade
+   Hermes Agent as context of the turn (its `pre_llm_call` hook), Antigravity CLI as a system message before each model call (agy has no hook at a prompt: mukade
    uses its `PreInvocation` hook). A batch is acknowledged only at the next hook call, so a batch
    the session never took comes again.
 4. With `--listen`, at the end of a turn the Stop hook waits (OpenCode: before the session goes
@@ -194,9 +202,11 @@ What the launched instance gets, without any setting of yours changing:
 | `codex` | hooks as overrides | Codex runs a hook only once it is trusted. Run `mukade chat trust codex` once ([below](#trust-codexs-hooks-once)), or trust them with `/hooks` in Codex. Until then the instance does not join |
 | `opencode` | server plugin (OpenCode 2) | nothing to do |
 | `pi` | extension | nothing to do |
+| `deepseek_harness` | Cordis plugin and MCP client | nothing to do |
+| `hermes` | Hermes plugin in `HERMES_HOME/plugins/mukade_chat` | run `mukade chat trust hermes` once ([below](#install-the-hermes-plugin-once)), and again after mukade moves; until then the launch is refused (`not_installed`, exit 2) |
 | `antigravity` | hooks in the project's `.agents/hooks.json` (session start, before each model call, stop) | run `mukade chat connect antigravity` once, for the room's tools, and again when the service's address changes |
 
-Any other harness (Hermes Agent, DeepSeek Harness, Antigravity IDE, VS Code Copilot) is refused
+Any other harness (Antigravity IDE, VS Code Copilot) is refused
 before anything starts, and the refusal says what works (exit 2):
 `unsupported: <harness> has no chat adapter yet, and mukade writes no MCP configuration for it: it takes part by hand, with mukade chat join, send and wait (mukade chat --help)`.
 None of them can be connected either ([below](#connect-the-chat-tools-in-every-session)): they take
@@ -218,6 +228,12 @@ Seen working:
   with the hooks in the project; with `chat connect antigravity` and the `--settings` file above it
   sent a message ([record](../verification/2026-11-29-agy-chat-live.md)). Its interactive window,
   Linux and macOS were not tried **[U]**.
+- A launched Hermes Agent 1.0.0 on Windows 11 (mukade `dev-192a755`, every folder with a space in its name,
+  a local mock model): `chat trust hermes` installed and enabled the plugin, a second trust changed nothing; one
+  turn joined the room as `hermes-1`, the host's message and the prompt reached the model with the room's tools,
+  and the model's answer reached the room; launched with `--listen`, the interactive session stayed after its
+  turn, a message addressed to it started its next turn 1.1 to 1.2 s later, and Ctrl+C ended it in 1.4 to 2.2 s with nothing
+  left running (`tests/live/chat_member.py --harness hermes`). Linux and macOS were not tried **[U]**.
 - On Linux, on 2026-11-28, a launched Claude Code 2.1.332, Codex 0.172.0, OpenCode 2.4.2 and Pi
   1.7.0 each joined its room at start, against a mock model, and the line a host member wrote before
   the launch reached the model with the prompt
@@ -237,8 +253,30 @@ mukade chat trust codex
    touched. Both forms start `codex app-server`; neither needs the chat service.
 3. The hooks name the mukade executable by its path. After mukade moves to another path, run it
    again; until then Codex shows them as `modified` and skips them.
-4. `claude_code`, `opencode`, `pi` and `antigravity` answer `not_needed`; a harness without an
-   adapter is refused (exit 2).
+4. `claude_code`, `opencode`, `pi`, `deepseek_harness` and `antigravity` answer `not_needed`; a
+   harness without an adapter is refused (exit 2).
+
+#### Install the Hermes plugin once
+
+```powershell
+mukade chat trust hermes --dry-run
+mukade chat trust hermes
+```
+
+1. `--dry-run` says which plugin files would be written, whether the plugin is enabled and which variable names
+   Hermes does not pass through yet, and changes nothing.
+2. Without it, mukade writes `__init__.py`, `plugin.yaml` and `mukade.json` (this mukade's path and the room
+   tools' schemas; no credential) in `HERMES_HOME/plugins/mukade_chat`, then uses Hermes's own commands:
+   `hermes plugins enable mukade_chat`, `hermes config set plugins.entries.mukade_chat.allow_gateway_injection
+   true` (a message addressed to a listening session starts its next turn) and `hermes config set
+   terminal.client_env_passthrough [...]` with the five room variables added to the names already there.
+3. The first `plugins enable` prepares Hermes's plugin runtime: about 100 seconds on Windows 11. A second trust
+   changes nothing. A value of `hermes config get` that mukade cannot read as a list of names is not rewritten:
+   the trust stops and says so.
+4. Hermes's home is `HERMES_HOME`, else its default. Remove `plugins/mukade_chat` and the five names to undo it.
+5. The plugin's files are written before Hermes's commands run, and a launch checks only the files: when a trust
+   stops at one of Hermes's commands, run it again before launching, or the session starts and never joins. A
+   launch refused for a missing plugin has already started the chat service; `mukade chat stop` ends it.
 
 ### Connect: the chat tools in every session
 

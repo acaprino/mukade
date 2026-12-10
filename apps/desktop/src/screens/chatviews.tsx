@@ -10,7 +10,7 @@ import { VirtualConversation, type VirtualConversationHandle } from '@acaprino/s
 import { Badge, Button, Cluster, Column, Icon, Text } from '@acaprino/sigrid/primitives';
 import type { ChatController } from '../chatcontroller.ts';
 import {
-  actorOf, eventLine, instructions, linesUpTo, presentAt, recipientsOf, segments, type Segment,
+  actorOf, eventLine, instructions, linesUpTo, mentionRanges, presentAt, recipientsOf, segments, type Segment,
 } from '../chatmodel.ts';
 import type { ChatEvent, Member } from '../types.ts';
 import { HarnessMark, logoOf } from './mark.tsx';
@@ -26,11 +26,11 @@ const namesOf = (members: Member[]): Map<string, string> => new Map(members.map(
 function Words({ text, members }: { text: string; members: Member[] }) {
   const parts: React.ReactNode[] = [];
   let at = 0;
-  for (const found of text.matchAll(/(^|[^A-Za-z0-9_@.-])@([a-z0-9][a-z0-9_-]{0,31})/g)) {
-    const start = (found.index ?? 0) + found[1].length;
-    const known = found[2] === 'all' || members.some((member) => member.name === found[2]);
-    parts.push(text.slice(at, start), known ? <Text key={start} variant="strong">@{found[2]}</Text> : `@${found[2]}`);
-    at = start + found[2].length + 1;
+  for (const { start, end, name } of mentionRanges(text)) {
+    const known = name === 'all' || members.some((member) => member.name === name);
+    if (!known) continue;
+    parts.push(text.slice(at, start), <Text key={start} variant="strong">{text.slice(start, end)}</Text>);
+    at = end;
   }
   parts.push(text.slice(at));
   return <Text as="p" variant="soft" pre>{parts}</Text>;
