@@ -17,25 +17,12 @@ import time
 import urllib.request
 import uuid
 
+from processes import MARKER, cleanup, supervise_orphans, survivors
 from support import atomic, update
 
 HERE = Path(__file__).resolve().parent
 HARNESS = {h["id"]: h for h in json.loads((HERE / "harnesses.json").read_text())["harnesses"]}
 HARNESS["antigravity"] = {"id": "antigravity", "display": "Antigravity CLI", "bin": "agy"}
-MARKER = "SUITE_LIVE_COMMAND"
-
-
-def survivors(token):
-    """The inherited marker follows descendants even after setsid or reparenting."""
-    value = f"{MARKER}={token}".encode()
-    found = []
-    for proc in Path("/proc").glob("[0-9]*"):
-        try:
-            if value in (proc / "environ").read_bytes().split(b"\0"):
-                found.append(int(proc.name))
-        except (FileNotFoundError, PermissionError, ProcessLookupError):
-            pass
-    return found
 
 
 def run(argv, env, cwd, timeout=90, stdin=None):
@@ -58,9 +45,7 @@ def run(argv, env, cwd, timeout=90, stdin=None):
             output.seek(0)
             result = output.read().decode(errors="replace")
             if remaining:
-                raise RuntimeError(
-                    f"{Path(argv[0]).name} left live processes {[(pid, Path(f'/proc/{pid}/comm').read_text().strip()) for pid in remaining]}"
-                )
+                raise RuntimeError(f"{Path(argv[0]).name} left live processes {remaining}")
             if p.returncode:
                 raise RuntimeError(f"{Path(argv[0]).name} exited {p.returncode}: {result[-1200:]}")
             return result
@@ -69,11 +54,7 @@ def run(argv, env, cwd, timeout=90, stdin=None):
             if p.poll() is None:
                 os.killpg(p.pid, signal.SIGKILL)
                 p.wait(timeout=5)
-            for pid in survivors(token):
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            cleanup(token)
 
 
 def environment(root):
@@ -327,11 +308,7 @@ def protocol_session(h, exe, env, root):
             if p.poll() is None:
                 os.killpg(p.pid, signal.SIGKILL)
                 p.wait(timeout=5)
-            for child in survivors(token):
-                try:
-                    os.kill(child, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            cleanup(token)
             p.stdout.close()
             p.stdin.close()
 
@@ -397,11 +374,7 @@ def interrupted_session(h, exe, env, root):
         if not reaped:
             os.killpg(pid, signal.SIGKILL)
             os.waitpid(pid, 0)
-        for child in survivors(token):
-            try:
-                os.kill(child, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        cleanup(token)
         os.close(tty)
 
 
@@ -518,6 +491,7 @@ def main():
         "--bin", action="append", default=[], metavar="ID=PATH", help="reuse a specific installation"
     )
     args = parser.parse_args()
+    supervise_orphans()
     binaries = dict(x.split("=", 1) for x in args.bin)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     records = {}
