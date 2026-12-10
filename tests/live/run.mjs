@@ -995,26 +995,23 @@ async function chatScenarios(ctx) {
         results.push({ harness: h.id, ...step(FAIL, `the host member could not write to the room (exit ${sending.code}): ${short(sending.stderr || sending.stdout, 300)}`) });
         continue;
       }
-      if (h.id === 'codex') {
-        const trust = await mukade(ctx, ['chat', 'trust', 'codex'], { env, timeout: 120_000 });
-        if (trust.code !== 0) { results.push({ harness: h.id, ...step(FAIL, `chat trust codex exit ${trust.code}: ${short(trust.stderr || trust.stdout)}`) }); continue; }
+      if (h.id === 'codex' || h.id === 'hermes') {
+        // Hermes's first `plugins enable` prepares its plugin runtime: give it time.
+        const trust = await mukade(ctx, ['chat', 'trust', h.id], { env, timeout: 900_000 });
+        if (trust.code !== 0) { results.push({ harness: h.id, ...step(FAIL, `chat trust ${h.id} exit ${trust.code}: ${short(trust.stderr || trust.stdout)}`) }); continue; }
       }
       const turn = {
         claude_code: ['-p', PROMPT],
         codex: ['exec', '--skip-git-repo-check', PROMPT],
         opencode: ['run', PROMPT],
         pi: ['-p', PROMPT],
-        hermes: ['chat', '-Q', '-q', PROMPT],
+        hermes: ['chat', '-Q', '--yolo', '-q', PROMPT],
         deepseek_harness: ['--profile', 'headless', '--patch', path.join(home, 'live.patch.yml'), PROMPT],
       }[h.id];
       const launchEnv = { ...env, MOCK_API_KEY: 'mock-key', ANTHROPIC_BASE_URL: ctx.mock.url, ANTHROPIC_API_KEY: 'mock-key' };
       const offset = mockOffset(ctx);
       const launch = await mukade(ctx, ['chat', 'launch', h.id, '--room', room, '--', ...turn], { env: launchEnv, timeout: 300_000 });
       fs.writeFileSync(path.join(ctx.runDir, 'out', `chat-${h.id}.log`), `exit ${launch.code}\n--- stdout\n${launch.stdout}\n--- stderr\n${launch.stderr}`);
-      if (h.id === 'hermes' && launch.code === 2 && /adapter|not supported|no chat/i.test(launch.stderr + launch.stdout)) {
-        results.push({ harness: h.id, ...step(NC, `chat launch refused: ${short(launch.stderr || launch.stdout, 200)}`) });
-        continue;
-      }
       const members = lastJson((await mukade(ctx, ['chat', 'members', '--room-id', roomId], { env, timeout: 60_000 })).stdout);
       const list = Array.isArray(members) ? members : members?.items ?? [];
       const joined = list.some((m) => (m.harness ?? '').includes(h.id.split('_')[0]) && !m.host);

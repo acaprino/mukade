@@ -79,7 +79,7 @@ claude_code       pass            pass            pass            pass          
 ...
 chat:
   claude_code        pass         joined the room at start, and the host's message reached the model with the prompt
-  hermes             not checked  chat launch refused: unsupported: hermes has no chat adapter yet, and ...
+  hermes             pass         joined the room at start, and the host's message reached the model with the prompt
 ```
 
 - **pass**: the hop, the read-back and the destination's own open all passed.
@@ -187,3 +187,25 @@ CHROMIUM=/usr/bin/chromium python3 tests/live/processes.py node tests/live/gui.m
 The Linux runner adopts and reaps orphaned descendants, including browser helpers. A living descendant after the shutdown grace period fails the test. The test holds a backend request open and checks that navigation and keyboard input still work in the common Imago/Sigrid shell. It also checks that a subsequent refresh completes. Muro recovers from an injected read error by retrying through the real CLI against a temporary registry. Mukade and Vago use their browser development transports.
 
 The compatibility JSON records both the last attempt and the highest version that passed with a fresh installation. Concurrent single-host runs can update the same record. A run with `--bin` reports its results while keeping the fresh-install version history. Linux browser coverage and native Windows window coverage are tracked separately.
+
+### On Windows
+
+Nothing is compiled on the owner's machine: take the programs from a pre-release that `release.yml` built on
+`develop` (`gh release download dev-<commit>`), and check each file's SHA-256 against the asset's digest
+(`gh release view dev-<commit> --json assets`). Python 3.11+ and uv; the pseudoconsole steps need pywinpty, so run
+the Python scripts with `uv run --no-project --with pywinpty python …`. Set `TMP` and `TEMP` to a drive with more than
+1 GiB free: Mukade's chat service refuses a data folder on a fuller disk.
+
+```powershell
+# The seven harnesses' lifecycle, with the packaged CLIs
+uv run --no-project --with pywinpty python tests/live/lifecycle.py --latest --sigrid ..\sigrid `
+  --mukade <Mukade>\mukade.exe --vago <Vago>\vago.exe --muroctl <Muro>\tools\muroctl.exe --report <file.json>
+# Each packaged app in its WebView2 window: responsiveness while a request is held, error and retry, timeout,
+# cancel, close, and every process the test started gone (Muro also with --opencode <opencode.exe>)
+python tests/live/processes.py node tests/live/desktop.mjs --app vago --release <Vago folder> --report <file.json>
+# A harness launched into a room: receive, send, listen, wake, Ctrl+C (Hermes: chat trust first)
+uv run --no-project --with pywinpty python tests/live/chat_member.py --harness hermes `
+  --mukade <Mukade>\mukade.exe --bin <folder of hermes.exe> --report <file.json>
+```
+
+The results of 10 December 2026 are in the [cross-application record](verification/2026-12-10-cross-application.md#windows-same-day).

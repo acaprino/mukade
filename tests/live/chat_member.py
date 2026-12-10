@@ -2,8 +2,11 @@
 said, answers in the room, listens for a message addressed to it and wakes for it, and ends with nothing left when a
 person presses Ctrl+C while it listens. Every folder the test makes has spaces in its name, Mukade's own too.
 
-    uv run --no-project --with pywinpty python tests/live/chat_member.py --harness deepseek_harness \
+    uv run --no-project --with pywinpty python tests/live/chat_member.py --harness deepseek_harness|hermes \
         --mukade <mukade.exe> --bin <folder of the harness's executable> --report <file.json>
+
+Hermes Agent first takes mukade's plugin with `mukade chat trust hermes` (checked again: a second trust writes nothing),
+and its turn runs on the gateway Hermes starts for its tools, which ends by itself once idle.
 
 Windows and Linux; the Ctrl+C step needs a pseudoconsole (Windows: pywinpty) and is skipped without it. No key, no
 real model: the mock answers on 127.0.0.1 and calls Mukade's send tool once per turn (`--answer-in-room`).
@@ -12,6 +15,7 @@ real model: the mock answers on 127.0.0.1 and calls Mukade's send tool once per 
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -27,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 PROMPT = "LIVE-CHAT-PROMPT say hello to the room"
 
 
-def call(argv, env, cwd, timeout=120, left_ok=False):
+def call(argv, env, cwd, timeout=120, left_ok=False, settle=8):
     """Run argv in a job of its own; its output, and an error if it fails or leaves processes it should not."""
     token = uuid.uuid4().hex
     with tempfile.TemporaryFile() as output:
@@ -43,7 +47,7 @@ def call(argv, env, cwd, timeout=120, left_ok=False):
         text = output.read().decode(errors="replace")
         if left_ok:
             return text, token
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + settle
         while survivors(token) and time.monotonic() < deadline:
             time.sleep(0.1)
         left = survivors(token)
@@ -81,7 +85,7 @@ def require(ok, message):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--harness", required=True, choices=["deepseek_harness"])
+    parser.add_argument("--harness", required=True, choices=["deepseek_harness", "hermes"])
     parser.add_argument("--mukade", required=True, type=Path)
     parser.add_argument("--bin", required=True, type=Path, help="folder that holds the harness's executable")
     parser.add_argument("--report", required=True, type=Path)
@@ -101,7 +105,8 @@ def main():
     env = environment(homes["home dir"])
     env.update({
         "PATH": os.pathsep.join([str(args.bin), env["PATH"]]),
-        "DSH_HOME": str(homes["harness home"]), "MUKADE_DATA_DIR": str(homes["chat data"]),
+        "DSH_HOME": str(homes["harness home"]), "HERMES_HOME": str(homes["harness home"]),
+        "MUKADE_DATA_DIR": str(homes["chat data"]),
         "MOCK_API_KEY": "mock-key", "NO_COLOR": "1",
     })
     mock_token, service_token, console_token = uuid.uuid4().hex, None, uuid.uuid4().hex
@@ -128,12 +133,26 @@ def main():
         port = mock.stdout.readline().decode().strip()
         require(port.isdigit(), "the mock did not start: " + port)
         url = f"http://127.0.0.1:{port}"
-        patch = homes["harness home"] / "live patch.yml"
-        patch.write_text("\n".join([
-            "- id: llm-pi-ai", "  config:", "    providers:", "      mock:", "        apiKeyEnv: MOCK_API_KEY",
-            "        api: anthropic-messages", f"        baseURL: {url}", "        models:", "          - id: mock-model",
-            "- id: agent-default-model", "  config:", "    provider: mock", "    model: mock-model", ""]), encoding="utf-8")
-        turn = ["--profile", "headless", "--patch", str(patch), PROMPT]
+        hermes = args.harness == "hermes"
+        # Hermes keeps its tools' gateway running after a turn until it has been idle this long.
+        settle = 40 if hermes else 8
+        if hermes:
+            (homes["harness home"] / "config.yaml").write_text("\n".join([
+                "updates:", "  check: false", "telemetry:", "  shared_metrics:", "    enabled: false", "    send: false",
+                "gateway:", "  unmanaged_idle_exit_seconds: 15",
+                "model:", "  default: mock-model", "  provider: custom", f"  base_url: {url}/v1", "  api_key: mock", ""]),
+                encoding="utf-8")
+            turn = ["chat", "-Q", "--yolo", "-q", PROMPT]
+            # On a terminal `-q` seeds the first turn of the interactive session, which then stays.
+            listening_turn = ["chat", "--cli", "--yolo", "-q", PROMPT]
+        else:
+            patch = homes["harness home"] / "live patch.yml"
+            patch.write_text("\n".join([
+                "- id: llm-pi-ai", "  config:", "    providers:", "      mock:", "        apiKeyEnv: MOCK_API_KEY",
+                "        api: anthropic-messages", f"        baseURL: {url}", "        models:", "          - id: mock-model",
+                "- id: agent-default-model", "  config:", "    provider: mock", "    model: mock-model", ""]), encoding="utf-8")
+            turn = ["--profile", "headless", "--patch", str(patch), PROMPT]
+            listening_turn = turn
 
         _, service_token = call([mukade, "chat", "start"], env, homes["work dir"], 60, left_ok=True)
         room = last_json(mk("open", "--name", "live-dsh"))["room_id"]
@@ -142,18 +161,42 @@ def main():
         mk("send", "--room-id", room, "--member-handle", host, "--text", ping)
         step("paths with spaces", root=str(root), mukade=str(mukade), harness_bin=str(args.bin))
 
+        if hermes:
+            planned = last_json(mk("trust", "hermes", "--dry-run", timeout=120))
+            plugin = homes["harness home"] / "plugins" / "mukade_chat"
+            require(planned.get("status") == "dry_run" and not plugin.exists(), f"the dry run wrote something: {planned}")
+            trusted = last_json(mk("trust", "hermes", timeout=900, settle=settle))
+            require(trusted.get("status") == "trusted", f"chat trust hermes: {trusted}")
+            installed = sorted(f.name for f in plugin.iterdir())
+            require(installed == ["__init__.py", "mukade.json", "plugin.yaml"], f"plugin files: {installed}")
+            config = json.loads((plugin / "mukade.json").read_text(encoding="utf-8"))
+            require(Path(config["exe"]) == mukade, f"the plugin names {config['exe']}, not {mukade}")
+            again = last_json(mk("trust", "hermes", timeout=300, settle=settle))
+            require(again.get("written") == [] and again.get("passthrough_added") == [] and again.get("enabled"),
+                    f"a second trust changed something: {again}")
+            step("trust: mukade's plugin installed and enabled with Hermes's own commands", report=trusted,
+                 second=again)
+
         # 1. One turn: what the room said reaches the model, and the model's answer reaches the room.
         offset = len(log.read_text(encoding="utf-8").splitlines())
-        call([mukade, "chat", "launch", args.harness, "--room", "live-dsh", "--", *turn], env, homes["work dir"], 300)
+        call([mukade, "chat", "launch", args.harness, "--room", "live-dsh", "--", *turn], env, homes["work dir"], 300,
+             settle=settle)
         sent = requests_since(offset)
         told = [r for r in sent if ping in json.dumps(r.get("body")) and PROMPT in json.dumps(r.get("body"))]
         require(told, f"the room's message never reached the model ({len(sent)} requests)")
-        tools = sorted({t.get("name") or t.get("function", {}).get("name") for t in told[0]["body"].get("tools", [])})
-        mukade_tools = [t for t in tools if t and "mukade" in t.lower()]
+        # A harness may also ask the model for a title, without tools: the turn's tools are those of all its requests.
+        # Hermes lists further tools in a deferred catalog (`- <name>: ...` in a tool's description), run by `tool_call`.
+        offered = [t for r in sent for t in (r.get("body") or {}).get("tools", [])]
+        tools = sorted({t.get("name") or t.get("function", {}).get("name") for t in offered} - {None})
+        catalog = "\n".join(t.get("description") or t.get("function", {}).get("description") or "" for t in offered)
+        mukade_tools = sorted({t for t in tools if "mukade" in t.lower()}
+                              | set(re.findall(r"^- (\S*mukade\S*?):", catalog, re.I | re.M)))
+        require(mukade_tools, f"no request of the turn offered the room's tools: {tools}")
         step("receive: the host's message and the prompt reached the model", requests=len(sent), mukade_tools=len(mukade_tools))
         members = last_json(mk("members", "--room-id", room))
         members = members if isinstance(members, list) else members.get("items", [])
-        first = next((m for m in members if not m.get("host") and "deepseek" in (m.get("harness") or "")), None)
+        kind = "hermes" if hermes else "deepseek"
+        first = next((m for m in members if not m.get("host") and kind in (m.get("harness") or "")), None)
         require(first, f"the instance is not a member of the room: {members}")
         said = answers(room)
         require(said, "the model's answer never reached the room")
@@ -165,7 +208,8 @@ def main():
         else:
             control = root / "press ctrl-c"
             console_log = root / "console.log"
-            spec = {"argv": [str(mukade), "chat", "launch", args.harness, "--room", "live-dsh", "--listen", str(args.listen), "--", *turn],
+            spec = {"argv": [str(mukade), "chat", "launch", args.harness, "--room", "live-dsh", "--listen", str(args.listen), "--",
+                             *listening_turn],
                     "cwd": str(homes["work dir"]), "log": str(console_log), "control": str(control), "grace": 30}
             before = {m.get("member_id") for m in members}
             offset = len(log.read_text(encoding="utf-8").splitlines())
@@ -206,7 +250,7 @@ def main():
             report["console_tail"] = console_log.read_text(encoding="utf-8", errors="replace")[-1500:]
             report["alive_after_ctrl_c"] = result.get("alive", [])
             require(result.get("ended"), f"Ctrl+C did not end the listening instance within 30 s: {json.dumps(result, indent=1)}")
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + settle + 2
             while survivors(console_token) and time.monotonic() < deadline:
                 time.sleep(0.1)
             left = survivors(console_token)

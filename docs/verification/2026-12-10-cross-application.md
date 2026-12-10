@@ -10,8 +10,31 @@ The [compatibility record](harness-support.md) gives the tested CLI versions. Th
 | The UI accepts input while a refresh never completes | In all three Chromium frontends, the test opens the command palette and types with a request held open. In Muro it then releases the request with an error and retries against the real registry. In Vago and Mukade it confirms a second read completes through their browser development transports. |
 | Independent runs overwrite the recorded versions | Eight concurrent updates retain all eight records. A failed upgrade or a run using an existing binary preserves the highest version tested with a fresh installation. |
 
-All 36 source–destination pairs in Mukade's separate pinned session suite passed. Automatic chat with a local model fixture passed in Claude Code, Codex, OpenCode, Pi and DeepSeek Harness 0.2.2-rc.5. The DeepSeek request included the host’s room message, the user prompt and 21 Mukade MCP tools. Hermes still uses manual participation in a Mukade room. Muro's AI authoring commands still select Claude Code or Codex. The factory's Hermes installer respects the host's scanner, which refused the test package embedding the entire factory runtime. A small generated native Hermes adapter passed installation and repeat installation.
+All 36 source–destination pairs in Mukade's separate pinned session suite passed. Automatic chat with a local model fixture passed in Claude Code, Codex, OpenCode, Pi and DeepSeek Harness 0.2.2-rc.5. The DeepSeek request included the host’s room message, the user prompt and 21 Mukade MCP tools. Hermes Agent was then given a chat adapter, and Muro's project runs Hermes Agent and OpenCode (the Windows section below). The factory's Hermes installer respects the host's scanner, which refused the test package embedding the entire factory runtime. A small generated native Hermes adapter passed installation and repeat installation.
 
-The Linux GUI run exercised Imago and Sigrid in Chromium. The Vago CLI and core, its desktop command bridge, and the Muro registry and runtime passed Rust type checking for Windows. Running the packaged Windows applications under WebView2 remains pending.
+The Linux GUI run exercised Imago and Sigrid in Chromium. The Vago CLI and core, its desktop command bridge, and the Muro registry and runtime passed Rust type checking for Windows. The packaged Windows applications were then run under WebView2 (below).
+
+## Windows, same day
+
+Windows 11 Home 26H2, build 26300.9974, AMD64; WebView2 158.0.4370.61; Node 24.14.1. Every program came from a
+pre-release that GitHub Actions built on `develop` (`release.yml`), its SHA-256 checked against the release asset's
+digest; nothing was compiled on the machine. Each run had a temporary profile; the person's own Muro, Codex,
+Antigravity and Claude processes were left running and untouched, and only the test's own processes were counted.
+
+| Check | Build | Result |
+|---|---|---|
+| Muro's native smoke (`.github/scripts/desktop-smoke.ps1`), portable zip and installer | Muro 0.0.9 | pass |
+| Vago in its window: palette, typing and another view while a scan is held open; a broken command line said and Retry recovering; an update check held open, timing out after 13 s with its processes ended; closing during a held check; nothing left | Vago 0.1.4 `dev-9f6f08f` | 11 of 11; palette 65 ms, typing 392 ms, view 59 ms, key to frame 14 ms median |
+| Mukade in its window, the same kinds of step | Mukade 0.1.4 | 9 of 9 |
+| Muro in its window: an unreadable registry said; the assisted creation with OpenCode said before the run to have no dollar limit, held open, cancelled (297 ms, OpenCode ended), and a failing run said why | Muro 0.0.9 `dev-240e453` | pass ([record](https://github.com/acaprino/muro/blob/develop/docs/verification/2026-12-10-project-agents.md)) |
+| Lifecycle of Claude Code, Codex, OpenCode, Pi, Hermes Agent, DeepSeek Harness and Antigravity CLI: detect, configure, start, command, install Sigrid, reopen, Muro Sync update, remove, final check | the versions in the [compatibility record](harness-support.md) | 7 of 7 |
+| Antigravity CLI 1.5.28 for Windows x64, the artifact of the machine's architecture | | pass; session pairs with the six other harnesses: 13 new pairs passed |
+| DeepSeek Harness 0.2.2-rc.5 launched into a room, folders with spaces: receive, send, listen, wake, Ctrl+C | Mukade 0.1.4 | pass; woken in 1.1 s, Ctrl+C in 0.05 s |
+| Hermes Agent 1.0.0 launched into a room, folders with spaces: `chat trust hermes` (a second trust changes nothing), receive, send, listen, wake, Ctrl+C | Mukade 0.1.4 `dev-192a755` | pass in two runs; the five room tools offered, woken in 1.1–1.2 s, Ctrl+C in 1.4–2.2 s, nothing left |
+
+Not run: a project generated, validated, saved and reopened by Muro's assisted creation, which needs a model that can
+do the factory's intake (a paid run; no spending cap was given, so none was made); Muro project runs with Codex
+(its untrusted-folder sandbox blocks the write), Pi, DeepSeek Harness and Antigravity CLI (no Google sign-in was
+made).
 
 [Reproduce the lifecycle and GUI checks](../live-tests.md#cross-application-lifecycle)
