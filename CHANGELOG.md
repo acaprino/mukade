@@ -3,6 +3,11 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.2
+
+- Rewrote the README around the first session handoff and added light and dark screenshots of a fictional session.
+- Updated the desktop toolkit dependency to Sigrid 0.0.30.
+
 ## 0.1.1
 
 - Strict structured output for `mukade ask remote`: `--schema <file|{json}>` (with optional `--schema-name <name>`,
