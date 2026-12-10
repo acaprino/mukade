@@ -6,6 +6,7 @@ Usage: python chat_console.py '{"argv": [...], "cwd": "...", "log": "...", "cont
 (needs pywinpty). Prints one JSON line: whether the command ended after Ctrl+C, and how long it took.
 """
 
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,9 @@ def tree(root):
 
 def main(spec):
     argv = spec["argv"]
+    # A process started in a new process group (as a test runner starts its children) ignores Ctrl+C, and its
+    # children inherit that: the command would never get the Ctrl+C a person presses. Turn it back on first.
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
     env = {**os.environ, "TERM": "xterm-256color"}
     pty = PTY(120, 40, backend=Backend.ConPTY)
     pty.spawn(argv[0], " " + subprocess.list2cmdline(argv[1:]), spec["cwd"], "\0".join(f"{k}={v}" for k, v in env.items()) + "\0")
