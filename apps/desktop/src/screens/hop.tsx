@@ -3,7 +3,8 @@
 // write that Rust owns until the person dismisses its result (write-recovery.ts), so the dialog is a form, then the wait, then the
 // receipt, or the failure. A window that was closed while a write ran opens it again on the wait (`recover`).
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Dialog, DescriptionList, Disclosure, FormField, Note, CopyButton } from '@acaprino/sigrid/components';
+import { Dialog, DescriptionList, Disclosure, FormField, Note, CopyButton, ResponseStream } from '@acaprino/sigrid/components';
+import { AgentHandoff, type HandoffItem } from '@acaprino/sigrid/assemblies';
 import { Button, Cell, Checkbox, Cluster, Column, Grid, Icon, Input, Progress, RadioGroup, RadioGroupItem, Section, Select, Spacer, Text, TextList, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { api, errorText } from '../api.ts';
 import { commandLine } from '../chatmodel.ts';
@@ -24,7 +25,7 @@ let moreOpen = false;
 type Phase =
   | { kind: 'form' }
   | { kind: 'running'; label: string }
-  | { kind: 'done'; receipt: Receipt; what: WriteOperation['kind']; subtitle: string }
+  | { kind: 'done'; receipt: Receipt; what: WriteOperation['kind']; source: string }
   | { kind: 'unknown'; operation: Extract<Terminal, { status: 'unknown' }> }
   | { kind: 'failed'; reason: string; what: WriteOperation['kind'] };
 
@@ -63,35 +64,70 @@ function Command({ label, argv }: { label: string; argv: string[] }) {
 }
 
 /** The receipt of a hop or import (spec F6 result). */
-function ReceiptView({ receipt }: { receipt: Receipt }) {
+function ReceiptView({ receipt, source }: { receipt: Receipt; source?: string }) {
+  const resume = receipt.interactive.length ? receipt.interactive : receipt.headless;
+  const items: HandoffItem[] = [
+    { id: receipt.dest_id, label: `Session ${receipt.dest_id}`, kind: 'file' },
+    ...receipt.children.map((child): HandoffItem => ({
+      id: child.dest_id,
+      label: `${child.source_id} → ${child.dest_id}${child.linked ? '' : ' (standalone)'}`,
+      kind: 'subagent',
+    })),
+    ...receipt.losses.map((loss, index): HandoffItem => ({
+      id: `loss-${index}`, label: loss, kind: 'note', lost: true,
+    })),
+  ];
   return (
-    <Grid min="md" gap="lg">
-      <Column gap="md">
-        {receipt.warning ? <Note tone="warning" title={receipt.warning} /> : null}
-        <DescriptionList
-          aria-label="What was written"
-          items={[
-            { name: 'New id', value: receipt.dest_id, code: true },
-            { name: 'Into', value: receipt.dest_label },
-            { name: 'Location', value: receipt.location, code: true },
-            { name: 'Manifest', value: receipt.manifest_path ?? 'not saved (no mukade-data folder)', code: Boolean(receipt.manifest_path) },
-          ]}
+    <Column gap="lg">
+      {source ? (
+        <AgentHandoff
+          agents={[{ id: 'source', name: source }, { id: 'destination', name: receipt.dest_label }]}
+          handoffs={[{
+            id: receipt.dest_id, from: 'source', to: 'destination', task: 'Session transfer', items,
+            command: resume.length ? commandLine(resume) : undefined,
+            note: resume.length ? (receipt.interactive.length ? 'Interactive resume command' : 'Headless resume command') : undefined,
+          }]}
+          tasks={[{ id: receipt.dest_id, title: 'Session transfer', agent: 'destination', status: 'done' }]}
         />
-        {receipt.refusal ? <Group label="Resume · interactive"><Note tone="info" title={receipt.refusal} /></Group> : <Command label="Resume · interactive" argv={receipt.interactive} />}
-        {receipt.headless.length ? <Command label="Resume · headless" argv={receipt.headless} /> : null}
-        {receipt.children.length ? (
-          <Group label={`Subagents written · ${receipt.children.length}`}>
-            <TextList items={receipt.children.map((child) => <Text key={child.dest_id}>↳ {child.source_id} → {child.dest_id}{child.linked ? <Text variant="muted"> · linked to its parent</Text> : <Text tone="warning"> · not linked: the destination has no link</Text>}</Text>)} />
-          </Group>
+      ) : null}
+      <Grid min="md" gap="lg">
+        <Column gap="md">
+          {receipt.warning ? <Note tone="warning" title={receipt.warning} /> : null}
+          <DescriptionList
+            aria-label="What was written"
+            items={[
+              { name: 'New id', value: receipt.dest_id, code: true },
+              { name: 'Into', value: receipt.dest_label },
+              { name: 'Location', value: receipt.location, code: true },
+              { name: 'Manifest', value: receipt.manifest_path ?? 'not saved (no mukade-data folder)', code: Boolean(receipt.manifest_path) },
+            ]}
+          />
+          {receipt.refusal ? <Group label="Resume · interactive"><Note tone="info" title={receipt.refusal} /></Group> : !source ? <Command label="Resume · interactive" argv={receipt.interactive} /> : null}
+          {receipt.headless.length && (!source || receipt.interactive.length) ? <Command label="Resume · headless" argv={receipt.headless} /> : null}
+          {!source && receipt.children.length ? (
+            <Group label={`Subagents written · ${receipt.children.length}`}>
+              <TextList items={receipt.children.map((child) => <Text key={child.dest_id}>↳ {child.source_id} → {child.dest_id}{child.linked ? <Text variant="muted"> · linked to its parent</Text> : <Text tone="warning"> · not linked: the destination has no link</Text>}</Text>)} />
+            </Group>
+          ) : null}
+        </Column>
+        {!source || receipt.reply ? (
+          <Column gap="md">
+            {!source ? (
+              <Group label={receipt.losses.length ? `Losses · ${receipt.losses.length}` : 'Losses'}>
+                {receipt.losses.length ? <TextList items={receipt.losses} /> : <Note tone="success" title="None: everything travelled." />}
+              </Group>
+            ) : null}
+            {receipt.reply ? (
+              <ResponseStream
+                text={receipt.reply}
+                status="done"
+                agent={{ id: receipt.dest_key, name: receipt.dest_label }}
+              />
+            ) : null}
+          </Column>
         ) : null}
-      </Column>
-      <Column gap="md">
-        <Group label={receipt.losses.length ? `Losses · ${receipt.losses.length}` : 'Losses'}>
-          {receipt.losses.length ? <TextList items={receipt.losses} /> : <Note tone="success" title="None: everything travelled." />}
-        </Group>
-        {receipt.reply ? <Group label={`Reply from ${receipt.dest_label}`}><Text as="div" mono pre>{receipt.reply}</Text></Group> : null}
-      </Column>
-    </Grid>
+      </Grid>
+    </Column>
   );
 }
 
@@ -289,7 +325,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
       }
       const receipt = result.receipt;
       c.report(receipt.warning ? `${result.kind} written, with a warning: ${receipt.warning}` : `${result.kind} done → ${receipt.dest_label} · ${receipt.dest_id}`, Boolean(receipt.warning));
-      setPhase({ kind: 'done', receipt, what: result.kind, subtitle: `${source ?? (result.kind === 'import' ? 'document' : 'session')} → ${receipt.dest_label}` });
+      setPhase({ kind: 'done', receipt, what: result.kind, source: source ?? (result.kind === 'import' ? 'Document' : 'Source session') });
     } catch (error) {
       const reason = errorText(error);
       c.report(`${what === 'import' ? 'Import' : 'Hop'} failed: ${reason}`, true);
@@ -337,7 +373,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
   const title = phase.kind === 'done' ? (phase.receipt.warning ? 'Written, with a warning' : 'Done')
     : phase.kind === 'unknown' ? 'Write outcome unknown'
       : what === 'import' ? 'Import' : 'Hop';
-  const description = phase.kind === 'done' ? phase.subtitle
+  const description = phase.kind === 'done' ? `${phase.source} → ${phase.receipt.dest_label}`
     : what === 'import' ? 'a dump document into an installation'
       : options ? `${options.source_label} · ${options.title} · ${hop?.id.slice(0, 8)}` : undefined;
   const dest = options && choice ? options.destinations.find((d) => d.key === choice.dest) : undefined;
@@ -350,7 +386,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
     footer = <Text variant="muted">A hop cannot be stopped once it starts.</Text>;
   } else if (phase.kind === 'done') {
     const receipt = phase.receipt;
-    body = <ReceiptView receipt={receipt} />;
+    body = <ReceiptView receipt={receipt} source={phase.what === 'hop' ? phase.source : undefined} />;
     footer = (
       <>
         {receipt.manifest_path ? <CopyButton value={receipt.manifest_path} label="Copy the manifest path" showLabel variant="outline" size="sm" /> : null}

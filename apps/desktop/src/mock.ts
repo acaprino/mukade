@@ -120,7 +120,7 @@ const rows: RowView[] = [
   r(6, 'r1', 'result', 13, '//! Codex writer\nuse crate::model::Session;\n… 214 lines'),
   r(6, 'r1', 'result', 13, 'running 14 tests\ntest children::spawn_keeps_agent_type ... ok\ntest children::fork_stays_a_fork ... ok\ntest result: ok. 14 passed; 0 failed'),
   r(7, 'c1', 'compaction', 8, 'The conversation so far: subagent sessions are read with their parent; the Codex writer gives each a thread of its own; the fork cannot travel as a child.'),
-  r(8, 's2', 'assistant', 3, 'Subagents now travel as threads that name their parent. The fork has no place in a Codex thread tree, so it is written as a separate session and listed under losses.'),
+  r(8, 's2', 'assistant', 3, 'Subagents now travel as threads that name their parent.\n\n- **Subagents** stay linked to the parent thread.\n- **The fork** is written separately and listed under losses.\n\n```sh\ncodex resume 0199a7c2-51aa-7e01-9c2d-11aa22bb33cc\n```'),
   r(9, 'u2', 'user', 2, 'Good. Show the child lines in the hop result too.'),
 ];
 const transcript: TranscriptView = {

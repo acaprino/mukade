@@ -122,13 +122,20 @@ export function presentAt(members: Member[], timestamp: string): { member: Membe
     .map((member) => ({ member, left: member.left_at !== null && Date.parse(member.left_at) <= at }));
 }
 
-/** The names a text addresses with `@name`, as the service reads them: active members only. */
-export function mentionsIn(text: string, members: Member[]): string[] {
-  const names = new Set<string>();
-  for (const found of text.matchAll(/(^|[^A-Za-z0-9_@.-])@([a-z0-9][a-z0-9_-]{0,31})/g)) {
-    if (members.some((member) => member.name === found[2] && member.left_at === null)) names.add(found[2]);
-  }
-  return [...names];
+/** The service's mention boundaries, with offsets in UTF-16 for the composer. */
+export function mentionRanges(text: string): { start: number; end: number; name: string }[] {
+  const mentions = /(?<![\p{Alphabetic}\p{N}_.+\-/@])@([a-zA-Z0-9_-]+)(?![\p{Alphabetic}\p{N}_/@-]|\.[\p{Alphabetic}\p{N}])/gu;
+  return Array.from(text.matchAll(mentions), (match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+    name: match[1]!,
+  }));
+}
+
+/** The mentions that address active members, including `@all` for the whole room. */
+export function activeMentions(text: string, members: Member[]): ReturnType<typeof mentionRanges> {
+  const active = new Set(members.filter((member) => member.left_at === null).map((member) => member.name));
+  return mentionRanges(text).filter(({ name }) => name === 'all' || active.has(name));
 }
 
 /** The longest message the service takes, in UTF-8 bytes. */

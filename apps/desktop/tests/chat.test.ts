@@ -29,7 +29,7 @@ test('a receipt command reads as one line, quoting what needs it', () => {
 });
 
 import {
-  harnessKey, instructions, linesUpTo, memberNameRefusal, mentionsIn, passes, presentAt, requestId, roomNameRefusal, roomNamed, sendRefusal,
+  activeMentions, harnessKey, instructions, linesUpTo, memberNameRefusal, passes, presentAt, requestId, roomNameRefusal, roomNamed, sendRefusal,
 } from '../src/chatmodel.ts';
 import type { Member, Room } from '../src/types.ts';
 
@@ -87,7 +87,10 @@ test('the checks before a write: text, names, mentions, ids', () => {
   assert.ok(memberNameRefusal('codex-b', room));
   assert.equal(memberNameRefusal('codex-b', [member('m2', 'codex-b', 'worker', undefined, '2026-11-12T12:00:00Z')]), null);
   assert.equal(memberNameRefusal('desk', room), null);
-  assert.deepEqual(mentionsIn('ask @codex-b and @nobody, not a@b.c', room), ['codex-b']);
+  const message = '🎯 @codex-b and @nobody, not a@b.c, é@codex-b, +@codex-b, @codex-b/file or @codex-b.dev. Then (@codex-b) and @all.';
+  const mentions = activeMentions(message, room);
+  assert.deepEqual(mentions.map(({ name }) => name), ['codex-b', 'codex-b', 'all']);
+  assert.deepEqual(mentions.map(({ start, end }) => message.slice(start, end)), ['@codex-b', '@codex-b', '@all']);
   assert.match(requestId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.equal(harnessKey('claude'), 'claude_code');
   assert.equal(harnessKey('claude-code'), 'claude_code');
