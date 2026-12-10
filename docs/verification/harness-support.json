@@ -28,6 +28,37 @@
         "Muro Sync install, update, converge and remove",
         "protocol startup, initialization, disconnect and descendant exit"
       ]
+    },
+    "windows": {
+      "attempt": {
+        "date": "2026-12-10",
+        "version": "2.1.337",
+        "status": "passed",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "protocol startup, initialization, disconnect and descendant exit"
+        ]
+      },
+      "verified": {
+        "version": "2.1.337",
+        "date": "2026-12-10",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "protocol startup, initialization, disconnect and descendant exit"
+        ]
+      }
     }
   },
   "codex": {
@@ -59,6 +90,37 @@
         "Muro Sync install, update, converge and remove",
         "interactive startup, cancellation and descendant exit"
       ]
+    },
+    "windows": {
+      "attempt": {
+        "date": "2026-12-10",
+        "version": "0.175.0",
+        "status": "passed",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ]
+      },
+      "verified": {
+        "version": "0.175.0",
+        "date": "2026-12-10",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ]
+      }
     }
   },
   "opencode": {
@@ -90,6 +152,37 @@
         "Muro Sync install, update, converge and remove",
         "interactive startup, cancellation and descendant exit"
       ]
+    },
+    "windows": {
+      "attempt": {
+        "date": "2026-12-10",
+        "version": "2.5.1",
+        "status": "passed",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ]
+      },
+      "verified": {
+        "version": "2.5.1",
+        "date": "2026-12-10",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ]
+      }
     }
   },
   "pi": {
@@ -121,6 +214,37 @@
         "Muro Sync install, update, converge and remove",
         "interactive startup, cancellation and descendant exit"
       ]
+    },
+    "windows": {
+      "attempt": {
+        "date": "2026-12-10",
+        "version": "1.9.0",
+        "status": "passed",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ]
+      },
+      "verified": {
+        "version": "1.9.0",
+        "date": "2026-12-10",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ]
+      }
     }
   },
   "hermes": {
@@ -152,6 +276,37 @@
         "Muro Sync install, update, converge and remove",
         "interactive startup, cancellation and descendant exit"
       ]
+    },
+    "windows": {
+      "attempt": {
+        "date": "2026-12-10",
+        "version": "1.0.0",
+        "status": "passed",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ]
+      },
+      "verified": {
+        "version": "1.0.0",
+        "date": "2026-12-10",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ]
+      }
     }
   },
   "deepseek_harness": {
@@ -183,6 +338,37 @@
         "Muro Sync install, update, converge and remove",
         "protocol startup, initialization, disconnect and descendant exit"
       ]
+    },
+    "windows": {
+      "attempt": {
+        "date": "2026-12-10",
+        "version": "0.2.2-rc.5",
+        "status": "passed",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "protocol startup, initialization, disconnect and descendant exit"
+        ]
+      },
+      "verified": {
+        "version": "0.2.2-rc.5",
+        "date": "2026-12-10",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "protocol startup, initialization, disconnect and descendant exit"
+        ]
+      }
     }
   },
   "antigravity": {
@@ -227,6 +413,55 @@
         "sha256": "7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2",
         "version": "1.5.27",
         "build": "6126849739325440"
+      }
+    },
+    "windows": {
+      "attempt": {
+        "date": "2026-12-10",
+        "version": "1.5.28",
+        "status": "passed",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ],
+        "archive": {
+          "sha512": "ee581d1175b4555aa23b43bca2c34cf32f62762dd22579692d6447724ff8880e90a3efb10b16aec30e55db0d01b43401518fcaa3b464dea2af54d0daf799b4a1",
+          "manifest": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_amd64.json",
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.28-5974023193100288/windows-x64/cli_windows_x64.exe",
+          "version": "1.5.28",
+          "build": "5974023193100288",
+          "platform": "windows-x64",
+          "signer": "CN=Google LLC, O=Google LLC, L=Mountain View, S=California, C=US, SERIALNUMBER=3582691, OID.2.5.4.15=Private Organization, OID.1.3.6.1.4.1.311.60.2.1.2=Delaware, OID.1.3.6.1.4.1.311.60.2.1.3=US"
+        }
+      },
+      "verified": {
+        "version": "1.5.28",
+        "date": "2026-12-10",
+        "steps": [
+          "temporary installation",
+          "Vago discovery",
+          "Mukade discovery",
+          "install plugin",
+          "reopen and read back",
+          "remove and reopen",
+          "Muro Sync install, update, converge and remove",
+          "interactive startup, cancellation and descendant exit"
+        ],
+        "archive": {
+          "sha512": "ee581d1175b4555aa23b43bca2c34cf32f62762dd22579692d6447724ff8880e90a3efb10b16aec30e55db0d01b43401518fcaa3b464dea2af54d0daf799b4a1",
+          "manifest": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_amd64.json",
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.28-5974023193100288/windows-x64/cli_windows_x64.exe",
+          "version": "1.5.28",
+          "build": "5974023193100288",
+          "platform": "windows-x64",
+          "signer": "CN=Google LLC, O=Google LLC, L=Mountain View, S=California, C=US, SERIALNUMBER=3582691, OID.2.5.4.15=Private Organization, OID.1.3.6.1.4.1.311.60.2.1.2=Delaware, OID.1.3.6.1.4.1.311.60.2.1.3=US"
+        }
       }
     }
   }
