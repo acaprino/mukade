@@ -3,6 +3,14 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.5
+
+- Hermes Agent joins chat rooms: run `mukade chat trust hermes` once to install and enable mukade's plugin with Hermes's own commands, then `mukade chat launch hermes --room <name>`. It receives the room's messages with each turn, answers with the room's tools, and with `--listen` wakes when a message is addressed to it.
+- DeepSeek Harness joins chat rooms with `mukade chat launch deepseek_harness`.
+- Ctrl+C ends a launched instance that is waiting for the room, with nothing left running.
+- The desktop app's agent chat and session handoff are clearer.
+- Tested on Windows 11: the seven harnesses' whole lifecycle, the desktop app in its window, and Antigravity CLI in session hops with every other harness.
+
 ## 0.1.4
 
 - `mukade harnesses --json` writes its inventory as compact JSON on one line. Muro and other JSON clients continue to read the `mukade.harnesses/1` schema.
