@@ -142,9 +142,11 @@ function processes() {
 // This run's processes: the programs of the release folder or of the temporary root, and every process whose
 // command line names the temporary root (WebView2 on its data folder, the fake harness).
 function ours() {
-  const marks = [release.toLowerCase(), root.toLowerCase()];
-  const self = new Set([process.pid, process.ppid]);
-  return processes().filter((p) => !self.has(p.ProcessId) && marks.some((m) => `${p.ExecutablePath ?? ''} ${p.CommandLine ?? ''}`.toLowerCase().includes(m)))
+  // A program of the release runs from its folder; the runner's own command line may name that folder too (as may
+  // the shells that started it), so only the program's path counts for it. The temporary root is this run's alone.
+  const exe = release.toLowerCase(), temp = root.toLowerCase();
+  return processes().filter((p) => p.ProcessId !== process.pid
+    && ((p.ExecutablePath ?? '').toLowerCase().startsWith(exe) || `${p.ExecutablePath ?? ''} ${p.CommandLine ?? ''}`.toLowerCase().includes(temp)))
     .map((p) => ({ pid: p.ProcessId, name: p.Name }));
 }
 async function gone(seconds) {

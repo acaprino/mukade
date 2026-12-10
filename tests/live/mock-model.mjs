@@ -98,8 +98,16 @@ function sendCall(body) {
   const text = JSON.stringify([body.system, body.messages]);
   const room = /room_id:\s*([0-9a-f-]{32,36})/i.exec(text)?.[1];
   const handle = /member_handle:\s*([0-9a-f-]{32,36})/i.exec(text)?.[1];
-  if (!tool || !room || !handle) return null;
-  return { name: tool, arguments: JSON.stringify({ request_id: crypto.randomUUID(), room_id: room, member_handle: handle, text: `MOCK-ANSWER ${body.messages.length}` }) };
+  const args = { request_id: crypto.randomUUID(), room_id: room, member_handle: handle, text: `MOCK-ANSWER ${body.messages.length}` };
+  if (!room || !handle) return null;
+  if (tool) return { name: tool, arguments: JSON.stringify(args) };
+  // Hermes lists MCP tools in a deferred catalog (`- mcp__mukade__chat_send: ...` in tool_search's description) and
+  // runs them through its `tool_call` tool.
+  const names = body.tools.map((t) => t?.function?.name ?? t?.name);
+  const catalog = body.tools.map((t) => t?.function?.description ?? t?.description ?? '').join('\n');
+  const deferred = /^- (\S*mukade\S*[_.:-]send):/im.exec(catalog)?.[1];
+  if (deferred && names.includes('tool_call')) return { name: 'tool_call', arguments: JSON.stringify({ calls: [{ name: deferred, arguments: args }] }) };
+  return null;
 }
 
 function chatToolCall(res, body, call) {
