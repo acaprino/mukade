@@ -188,10 +188,46 @@
   "antigravity": {
     "attempt": {
       "date": "2026-12-10",
-      "version": null,
-      "status": "failed",
-      "steps": [],
-      "failure": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+      "version": "1.5.27",
+      "status": "passed",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ],
+      "archive": {
+        "url": "https://github.com/youbai1995/ai-agent-mirrors/releases/download/sync-20261210-2.39.0-1.5.27/agy_cli_linux_x64.tar.gz",
+        "checksum_source": "https://raw.githubusercontent.com/Homebrew/homebrew-cask/HEAD/Casks/a/antigravity-cli.rb",
+        "sha256": "7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2",
+        "version": "1.5.27",
+        "build": "6126849739325440"
+      }
+    },
+    "verified": {
+      "version": "1.5.27",
+      "date": "2026-12-10",
+      "steps": [
+        "temporary installation",
+        "Vago discovery",
+        "Mukade discovery",
+        "install plugin",
+        "reopen and read back",
+        "remove and reopen",
+        "Muro Sync install, update, converge and remove",
+        "interactive startup, cancellation and descendant exit"
+      ],
+      "archive": {
+        "url": "https://github.com/youbai1995/ai-agent-mirrors/releases/download/sync-20261210-2.39.0-1.5.27/agy_cli_linux_x64.tar.gz",
+        "checksum_source": "https://raw.githubusercontent.com/Homebrew/homebrew-cask/HEAD/Casks/a/antigravity-cli.rb",
+        "sha256": "7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2",
+        "version": "1.5.27",
+        "build": "6126849739325440"
+      }
     }
   }
 }

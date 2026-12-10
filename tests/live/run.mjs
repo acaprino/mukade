@@ -988,7 +988,7 @@ async function chatScenarios(ctx) {
       const offset = mockOffset(ctx);
       const launch = await mukade(ctx, ['chat', 'launch', h.id, '--room', room, '--', ...turn], { env: launchEnv, timeout: 300_000 });
       fs.writeFileSync(path.join(ctx.runDir, 'out', `chat-${h.id}.log`), `exit ${launch.code}\n--- stdout\n${launch.stdout}\n--- stderr\n${launch.stderr}`);
-      if (launch.code === 2 && /adapter|not supported|no chat/i.test(launch.stderr + launch.stdout)) {
+      if (h.id === 'hermes' && launch.code === 2 && /adapter|not supported|no chat/i.test(launch.stderr + launch.stdout)) {
         results.push({ harness: h.id, ...step(NC, `chat launch refused: ${short(launch.stderr || launch.stdout, 200)}`) });
         continue;
       }
@@ -996,7 +996,10 @@ async function chatScenarios(ctx) {
       const list = Array.isArray(members) ? members : members?.items ?? [];
       const joined = list.some((m) => (m.harness ?? '').includes(h.id.split('_')[0]) && !m.host);
       const requests = mockSince(ctx, offset);
-      const told = requests.some((r) => JSON.stringify(r.body ?? {}).includes(ping));
+      const told = requests.some((r) => {
+        const body = JSON.stringify(r.body ?? {});
+        return body.includes(ping) && body.includes(PROMPT);
+      });
       if (launch.code !== 0) results.push({ harness: h.id, ...step(FAIL, `chat launch exit ${launch.code}${launch.timedOut ? ' (timed out)' : ''}: ${short(launch.stderr || launch.stdout, 300)}`), joined, told });
       else if (!joined) results.push({ harness: h.id, ...step(FAIL, `the instance ran (exit 0) but is not a member of the room (${list.length} members)`), joined, told });
       else if (!told) results.push({ harness: h.id, ...step(FAIL, `joined, but the room's message never reached the model (${requests.length} requests)`), joined, told });

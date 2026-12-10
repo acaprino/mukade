@@ -45,6 +45,8 @@ def _update_locked(records, harnesses, directory):
             "status": record["status"],
             "steps": record["steps"],
         }
+        if record.get("archive"):
+            row["attempt"]["archive"] = record["archive"]
         # Keep machine-local output and paths in the run report.
         if record.get("error"):
             row["attempt"]["failure"] = re.sub(
@@ -57,6 +59,8 @@ def _update_locked(records, harnesses, directory):
             and (old is None or version_key(old["version"]) <= version_key(record["version"]))
         ):
             row["verified"] = {"version": record["version"], "date": record["date"], "steps": record["steps"]}
+            if "archive" in record:
+                row["verified"]["archive"] = record["archive"]
     lines = [
         "# Harness compatibility",
         "",

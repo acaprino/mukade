@@ -10,7 +10,7 @@ Linux live tests of Vago and Mukade discovery, Sigrid plugin installation and re
 | Pi | 1.9.0 | 2026-12-10 | 2026-12-10 1.9.0 | passed |
 | Hermes Agent | 1.0.0 | 2026-12-10 | 2026-12-10 1.0.0 | passed |
 | DeepSeek Harness | 0.2.2-rc.5 | 2026-12-10 | 2026-12-10 0.2.2-rc.5 | passed |
-| Antigravity CLI | — | — | 2026-12-10 | failed — <urlopen error Tunnel connection failed: 403 Forbidden> |
+| Antigravity CLI | 1.5.27 | 2026-12-10 | 2026-12-10 1.5.27 | passed |
 
 The terminal or protocol test starts each host in an isolated home. Claude Code uses MCP and DeepSeek uses ACP. The other hosts run in a pseudoterminal. The suite checks for surviving processes after shutdown.
 

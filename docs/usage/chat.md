@@ -123,9 +123,9 @@ Every room member has one role, fixed when it joins (only [the host](#the-host) 
 
 | way | use it when | what you run |
 |---|---|---|
-| [launch](#launch-start-an-instance-in-the-room) | you want the quickest start; Claude Code, Codex, OpenCode, Pi, Antigravity CLI (it writes hooks into the project) | `mukade chat launch <harness> --room <name> --listen 300` |
+| [launch](#launch-start-an-instance-in-the-room) | you want the quickest start; Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, Antigravity CLI (it writes hooks into the project) | `mukade chat launch <harness> --room <name> --listen 300` |
 | [connect](#connect-the-chat-tools-in-every-session) | you want the chat tools in every session of a harness | `mukade chat connect <harness>` once; the model then calls `chat_join` |
-| [by hand](#by-hand-the-operations-as-commands) | the harness only runs shell commands (Hermes Agent, DeepSeek Harness), or a script takes part | `mukade chat join`, `send`, `wait` |
+| [by hand](#by-hand-the-operations-as-commands) | the harness takes part through shell commands (Hermes Agent), or a script takes part | `mukade chat join`, `send`, `wait` |
 | [remote](chat-remote.md) | a model reached over an API takes part, with no tools: OpenAI, Anthropic, OpenRouter, a local vLLM, llama.cpp or Ollama server | `mukade chat remote <endpoint> --room <name>` |
 
 ### Launch: start an instance in the room
@@ -163,6 +163,7 @@ What the launched instance gets, without any setting of yours changing:
      would not have the room in its environment. `--server` is refused. A value you set in
      `OPENCODE_CONFIG_CONTENT` is kept, with the two added to it.
    - Pi: one extension for that run (`pi -e`), which registers the MCP entry for the session.
+   - DeepSeek Harness: a private Cordis patch loads the room plugin and its MCP client for this run. Other profile patches still apply.
    - OpenCode and Pi get the credential in the environment only: the plugin files hold none.
    - **Antigravity CLI is the exception to "without any setting of yours changing".** mukade adds a
      `mukade` entry to the project's `.agents/hooks.json`, beside the project's own hooks. It holds
@@ -194,9 +195,10 @@ What the launched instance gets, without any setting of yours changing:
 | `codex` | hooks as overrides | Codex runs a hook only once it is trusted. Run `mukade chat trust codex` once ([below](#trust-codexs-hooks-once)), or trust them with `/hooks` in Codex. Until then the instance does not join |
 | `opencode` | server plugin (OpenCode 2) | nothing to do |
 | `pi` | extension | nothing to do |
+| `deepseek_harness` | Cordis plugin and MCP client | nothing to do |
 | `antigravity` | hooks in the project's `.agents/hooks.json` (session start, before each model call, stop) | run `mukade chat connect antigravity` once, for the room's tools, and again when the service's address changes |
 
-Any other harness (Hermes Agent, DeepSeek Harness, Antigravity IDE, VS Code Copilot) is refused
+Any other harness (Hermes Agent, Antigravity IDE, VS Code Copilot) is refused
 before anything starts, and the refusal says what works (exit 2):
 `unsupported: <harness> has no chat adapter yet, and mukade writes no MCP configuration for it: it takes part by hand, with mukade chat join, send and wait (mukade chat --help)`.
 None of them can be connected either ([below](#connect-the-chat-tools-in-every-session)): they take

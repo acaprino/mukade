@@ -35,6 +35,40 @@ impl Harness for DeepSeekHarness {
         crate::reader::deepseek_harness::read_file(path)
     }
 
+    #[cfg(feature = "chat")]
+    fn chat_hook_output(
+        &self,
+        event: crate::chat::adapter::Event,
+        delivery: &crate::chat::adapter::Delivery,
+    ) -> Option<String> {
+        crate::chat::adapter::plugin_json(event, delivery)
+    }
+
+    #[cfg(feature = "chat")]
+    fn chat_launch(
+        &self,
+        kit: &crate::chat::adapter::Kit,
+    ) -> Result<Option<std::process::Command>, crate::bus::ChatError> {
+        let source = kit.plugin_source(
+            "deepseek_harness",
+            serde_json::json!({}),
+            include_str!("../chat/kits/deepseek.js"),
+        );
+        kit.write("member.mjs", source.as_bytes())?;
+        let patch = serde_json::json!([{"insert":[
+            {"id":"mukade-member","name":"./member.mjs"},
+            {"id":"mukade-room","name":"@deepseek-ai/dsh-mcp-client","config":{
+                "serverName":"mukade", "transport":"streamable-http", "url":kit.server.endpoint,
+                "headers":kit.server.headers(), "failOnStartupError":true
+            }}
+        ]}]);
+        let path = kit.write("room.patch.yml", patch.to_string().as_bytes())?;
+        let exe = crate::exe::resolve(self.id(), None);
+        let mut command = std::process::Command::new(crate::exe::spawnable(&exe));
+        command.arg("--patch").arg(path).args(&kit.args);
+        Ok(Some(command))
+    }
+
     /// A `user/message` whose `source.kind` is `user` is what the person typed.
     fn user_origin(&self, raw: Option<&Value>) -> crate::reader::origin::Origin {
         raw.map_or(crate::reader::origin::Origin::Unknown, |event| {

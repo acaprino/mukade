@@ -2,7 +2,6 @@
 
 import argparse
 from datetime import date
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,12 +10,11 @@ import shutil
 import signal
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
-import urllib.request
 import uuid
 
+import antigravity
 from processes import MARKER, cleanup, supervise_orphans, survivors
 from support import atomic, update
 
@@ -109,31 +107,10 @@ def environment(root):
     return env
 
 
-def install(h, root, env, latest):
+def install(h, root, env, latest, record):
     prefix = root / "install"
     if h["id"] == "antigravity":
-        arch = {"x86_64": "amd64", "aarch64": "arm64"}[os.uname().machine]
-        origin = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
-        with urllib.request.urlopen(f"{origin}/manifests/linux_{arch}.json", timeout=30) as f:
-            manifest = json.load(f)
-        archive = root / "download"
-        if not manifest["url"].startswith("https://"):
-            raise ValueError("Invalid download URL")
-        with urllib.request.urlopen(manifest["url"], timeout=90) as f, archive.open("wb") as dest:
-            shutil.copyfileobj(f, dest)
-        with archive.open("rb") as f:
-            if hashlib.file_digest(f, "sha512").hexdigest().lower() != manifest["sha512"].lower():
-                raise ValueError("Antigravity checksum mismatch")
-        exe = root / "agy"
-        if tarfile.is_tarfile(archive):
-            with tarfile.open(archive) as tar:
-                (member,) = [m for m in tar if m.isfile() and Path(m.name).name in ("agy", "antigravity")]
-                with tar.extractfile(member) as src, exe.open("wb") as out:
-                    shutil.copyfileobj(src, out)
-        else:
-            archive.rename(exe)
-        exe.chmod(0o700)
-        return exe
+        return antigravity.install(root, record.setdefault("archive", {}))
     spec = h["install"].copy()
     if latest and spec["kind"] == "uv-git":
         tags = run(["git", "ls-remote", "--tags", "--refs", spec["repository"]], env, root)
@@ -229,7 +206,12 @@ def lifecycle(h, exe, market, root, env, steps):
     elif h_id == "antigravity":
         cli("plugin", "validate", plugin)
         cli("plugin", "install", plugin)
-        present = lambda: "sigrid" in cli("plugin", "list", "--json").lower()
+        def installed():
+            return [row for row in json.loads(cli("plugin", "list", "--json") or "[]") if row["name"] == "sigrid"]
+
+        (row,) = installed()
+        require(row["enabled"] and "sigrid" in row["skills"], "Antigravity did not enable the Sigrid skill")
+        present = lambda: bool(installed())
         remove = lambda: cli("plugin", "uninstall", "sigrid")
     else:
         cli("plugin", "--profile", "tui", "add", "file:" + str(plugin))
@@ -513,7 +495,7 @@ def main():
                 ):
                     run(["git", *git], env, market)
                 exe = (
-                    Path(binaries[hid]).absolute() if hid in binaries else install(h, root, env, args.latest)
+                    Path(binaries[hid]).absolute() if hid in binaries else install(h, root, env, args.latest, record)
                 )
                 record["steps"].append("reuse installation" if hid in binaries else "temporary installation")
                 env["PATH"] = str(exe.parent) + os.pathsep + env["PATH"]
@@ -521,6 +503,8 @@ def main():
                 found = re.search(r"(?<![\w.])v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)", version)
                 require(found, "Unrecognized --version output: " + version[:200])
                 record["version"] = found.group(1)
+                expected = record.get("archive", {}).get("version")
+                require(not expected or expected == record["version"], "Executable version differs from cask")
                 for name, argv, key in [
                     ("Vago", [args.vago, "list", hid, "--json"], "installations"),
                     ("Mukade", [args.mukade, "harnesses", hid, "--json"], "harnesses"),
