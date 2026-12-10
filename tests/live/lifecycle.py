@@ -17,6 +17,8 @@ import time
 import urllib.request
 import uuid
 
+from support import atomic, update
+
 HERE = Path(__file__).resolve().parent
 HARNESS = {h["id"]: h for h in json.loads((HERE / "harnesses.json").read_text())["harnesses"]}
 HARNESS["antigravity"] = {"id": "antigravity", "display": "Antigravity CLI", "bin": "agy"}
@@ -517,6 +519,7 @@ def main():
     )
     args = parser.parse_args()
     binaries = dict(x.split("=", 1) for x in args.bin)
+    args.report.parent.mkdir(parents=True, exist_ok=True)
     records = {}
     for hid in dict.fromkeys(args.harness or HARNESS):
         h = HARNESS[hid]
@@ -572,14 +575,9 @@ def main():
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
             record["error"] = str(error)
         print(hid, record.get("version", ""), record["status"], record.get("error", ""), flush=True)
-        from support import atomic
-
-        args.report.parent.mkdir(parents=True, exist_ok=True)
         atomic(args.report, json.dumps(records, indent=2) + "\n")
-    if args.update_docs or args.latest:
-        from support import update
-
-        update(records, HARNESS, HERE.parents[1] / "docs/verification")
+        if args.update_docs or args.latest:
+            update({hid: record}, HARNESS, HERE.parents[1] / "docs/verification")
     return int(any(r["status"] != "passed" for r in records.values()))
 
 
