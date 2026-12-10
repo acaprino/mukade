@@ -66,10 +66,17 @@ The executable is in `target/release/`. See the [desktop build instructions](doc
 
 ## Supported harnesses
 
-| Session support | Harnesses |
-| --- | --- |
-| Read and write | Claude Code, Codex CLI, OpenCode, Pi, Hermes Agent, DeepSeek Harness, Antigravity CLI |
-| Read only | Antigravity IDE, VS Code Copilot |
+| Harness | CLI ID | Session support |
+| --- | --- | --- |
+| <img src="docs/assets/branding/harnesses/claude-code.svg" height="20" alt=""> Claude Code | `claude_code` | Read and write |
+| <img src="docs/assets/branding/harnesses/codex.svg" height="20" alt=""> Codex CLI | `codex` | Read and write |
+| <img src="docs/assets/branding/harnesses/opencode.svg" height="20" alt=""> OpenCode | `opencode` | Read and write |
+| <img src="docs/assets/branding/harnesses/pi.svg" height="20" alt=""> Pi | `pi` | Read and write |
+| <img src="docs/assets/branding/harnesses/hermes.png" height="20" alt=""> Hermes Agent | `hermes` | Read and write |
+| <img src="docs/assets/branding/harnesses/deepseek.svg" height="20" alt=""> DeepSeek Harness | `deepseek_harness` | Read and write |
+| <img src="docs/assets/branding/harnesses/antigravity.svg" height="20" alt=""> Antigravity CLI | `antigravity` | Read and write |
+| <img src="docs/assets/branding/harnesses/antigravity.svg" height="20" alt=""> Antigravity IDE | `antigravity_ide` | Read only |
+| <img src="docs/assets/branding/harnesses/vscode-copilot.png" height="20" alt=""> VS Code Copilot | `vscode_copilot` | Read only |
 
 Tool history, reasoning, branching, and compaction capabilities depend on the source and destination. [Support matrix and CLI IDs](docs/usage/harnesses/README.md) · [What travels](docs/usage/what-travels.md) · [Live verification](docs/live-tests.md)
 
