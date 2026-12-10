@@ -142,11 +142,13 @@ fn merge_entry(raw: RawEntry) -> Entry {
             store: raw.store,
             // Versions of vago-core before the DSH profile probe supplied only its home.
             config: vago.config.clone().or_else(|| {
-                (raw.id == HarnessId::DeepSeekHarness).then(|| Config {
-                    env: vago.home.env.clone(),
-                    default: vago.home.default.clone(),
-                    default_on: vago.home.default_on.clone(),
-                })
+                crate::harnesses::get(raw.id)
+                    .config_in_home()
+                    .then(|| Config {
+                        env: vago.home.env.clone(),
+                        default: vago.home.default.clone(),
+                        default_on: vago.home.default_on.clone(),
+                    })
             }),
             lineage: raw.lineage,
             resume: raw.resume,

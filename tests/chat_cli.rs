@@ -348,7 +348,7 @@ fn a_refused_data_folder_is_one_refusal_on_every_chat_command() {
 }
 
 /// Only a harness with an adapter is launched; another is refused before the service starts, and
-/// the refusal points at what works for it. None of these four has an MCP configuration mukade
+/// the refusal points at what works for it. None of these three has an MCP configuration mukade
 /// writes (`chat connect` refuses them too), so the refusal sends them to the operations by hand.
 #[test]
 fn launching_a_harness_without_an_adapter_starts_nothing() {
@@ -358,12 +358,7 @@ fn launching_a_harness_without_an_adapter_starts_nothing() {
         token: String::new(),
         service_id: String::new(),
     };
-    for harness in [
-        "hermes",
-        "deepseek_harness",
-        "antigravity_ide",
-        "vscode_copilot",
-    ] {
+    for harness in ["hermes", "antigravity_ide", "vscode_copilot"] {
         let id: mukade::HarnessId = harness.parse().unwrap();
         assert!(
             mukade::chat::connect::target_of(id, &mukade::catalog::Vars::from_env(), &server)

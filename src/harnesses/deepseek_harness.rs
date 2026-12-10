@@ -69,6 +69,11 @@ impl Harness for DeepSeekHarness {
         Ok(Some(command))
     }
 
+    /// DSH keeps `config.yaml` in its home (`DSH_HOME`).
+    fn config_in_home(&self) -> bool {
+        true
+    }
+
     /// A `user/message` whose `source.kind` is `user` is what the person typed.
     fn user_origin(&self, raw: Option<&Value>) -> crate::reader::origin::Origin {
         raw.map_or(crate::reader::origin::Origin::Unknown, |event| {
