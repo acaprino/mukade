@@ -17,6 +17,7 @@ version the files hold is the release's notes on GitHub; the pull request into m
 - DeepSeek Harness with `--no-tools` reads the profile again with its patch and refuses the run (exit 2) if dsh would still mount a plugin it does not keep, or run a `!!js` expression the profile as dsh ships it does not hold. A row marked as a group, a row whose id is not a plain string (a number, `null`, an escaped string), and a patch path, `DSH_HOME`, home or run folder with a line break are refused too. `dsh-hmr`, which reloads the profile when a patch changes, is disabled with the tools.
 - A setup file `--no-tools` reads (Claude Code's managed settings, Pi's `models.json`) that is not a regular file (a FIFO held mukade past `--timeout` and Ctrl+C), is over 16 MiB or is not UTF-8 refuses the run at once, as does a Pi session to continue that is not a regular file.
 - `mukade harnesses --json`: each option of `no_tools.args` that takes a value has an `equals` key, `false` where the harness reads the value only as the next argument (Pi).
+- Known limits of `--no-tools`, written in the docs (ask and models, "What `--no-tools` trusts"): code the user installed in the harness's home (a DeepSeek Harness profile's bundles and `node_modules`, Hermes's `.env`, hooks and bundled-plugins folder, OpenCode's provider packages) can still add a tool, and mukade does not check for it.
 
 ## 0.1.6
 

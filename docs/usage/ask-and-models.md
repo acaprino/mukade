@@ -341,6 +341,23 @@ give the value as the next argument.
   break would add lines to it. The run's folder is checked by its real path too, links resolved,
   where dsh reads a relative patch from. A dump mukade cannot read whole, or whose rows name no plugin, stops
   the run (exit 4), rather than read as a profile without tools.
+- What `--no-tools` trusts: the harness as installed, and the code the user installed in its home.
+  The untrusted prompt cannot turn these on, but code of the user's can still add a tool, and
+  mukade does not check for it. Known cases:
+  - DeepSeek Harness: a bundle listed in the user's profile is read as the profile as dsh ships it,
+    so its `!!js` expressions are trusted. A package in `$DSH_HOME/profiles/<profile>/node_modules`
+    with the name of a plugin mukade keeps replaces the installed one.
+  - Hermes Agent: `HERMES_TUI_GATEWAY_URL` or `PYTHONPATH` set in `HERMES_HOME/.env` (mukade checks
+    only the environment). The gateway's event hooks in `HERMES_HOME/hooks/`. A folder named by
+    `HERMES_BUNDLED_PLUGINS`, whose plugins count as Hermes's own. For a profile home, the plugins of
+    the root home, whose gateway serves the turn.
+  - OpenCode: a provider's or a model's `npm` package that is not OpenCode's own runs in the path
+    of each request. When OpenCode falls back to another provider than the configured `model` (or
+    continues a session with its own model), the body and settings of that provider are not read.
+
+  mukade does not vouch for a run on a home with any of these. One more limit is of the library,
+  not of the command: `mukade::ask::ask_command`, called directly, gives each of its reads a whole
+  `--timeout`.
 - What `--no-tools` reads before the run (Codex's features and MCP servers, DeepSeek Harness's
   profile, Hermes's plugins and providers, OpenCode's configuration) is read in the run's folder,
   with its stores; it stops when mukade is asked to stop, and its time counts toward `--timeout`:
