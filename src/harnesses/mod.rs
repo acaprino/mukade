@@ -254,6 +254,14 @@ pub trait Harness: Send + Sync {
         false
     }
 
+    /// Whether [`AskOpts::no_tools`] can be honoured: the switches of the harness's own that leave
+    /// the model no tool at all, or why it cannot be asked without tools. Checked by
+    /// [`crate::ask::ask_command`] before the adapter builds a command, and reported by
+    /// `mukade harnesses --json`.
+    fn no_tools(&self) -> NoTools {
+        NoTools::Refused("it has no headless run mukade can start")
+    }
+
     /// The command that sends `prompt` to this harness's own binary, headless, with `opts`. The
     /// common checks of [`crate::ask::ask_command`] are made; an option this harness cannot honour
     /// is refused here, never dropped. `roots` are the stores the caller named (Pi looks up the
@@ -505,6 +513,60 @@ fn destination_of(harness: &dyn Harness) -> Result<&dyn Destination, HopError> {
 }
 
 /// The adapter of a harness.
+/// Whether a harness can be asked with no tool ([`Harness::no_tools`]). A harness that would
+/// still offer the model a tool is refused, never run with it, unless it is marked
+/// [`NoTools::Partial`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoTools {
+    /// The harness's own switches take every tool away.
+    Supported {
+        /// The switches, in the harness's words: what `mukade harnesses --json` reports.
+        how: &'static str,
+        /// The caller's harness arguments (after `--`) that would give a tool back, refused with
+        /// `--no-tools`. Each is matched as the whole argument, or with `=<value>` after it; one
+        /// that ends in `*` matches any argument that starts with what comes before the `*` (an
+        /// option written with its value attached, `-tweb`).
+        refused_args: &'static [&'static str],
+    },
+    /// The harness's own switches take away every tool they can, and some still reach the
+    /// model: the owner's choice for Codex, whose model catalog gives tools no switch removes.
+    /// `mukade harnesses --json` reports it as `partial`, with what remains.
+    Partial {
+        /// As in [`NoTools::Supported`].
+        how: &'static str,
+        /// As in [`NoTools::Supported`].
+        refused_args: &'static [&'static str],
+        /// The tools that still reach the model, in words.
+        remaining: &'static str,
+    },
+    /// Why the harness cannot be asked without tools.
+    Refused(&'static str),
+}
+
+impl NoTools {
+    /// The first of `args` that would give a tool back.
+    pub fn refused_arg<'a>(&self, args: &'a [String]) -> Option<&'a str> {
+        let (NoTools::Supported { refused_args, .. } | NoTools::Partial { refused_args, .. }) =
+            self
+        else {
+            return None;
+        };
+        args.iter().map(String::as_str).find(|arg| {
+            refused_args
+                .iter()
+                .any(|flag| match flag.strip_suffix('*') {
+                    Some(prefix) => arg.starts_with(prefix),
+                    None => {
+                        arg == flag
+                            || arg
+                                .strip_prefix(flag)
+                                .is_some_and(|rest| rest.starts_with('='))
+                    }
+                })
+        })
+    }
+}
+
 pub fn get(id: HarnessId) -> &'static dyn Harness {
     match id {
         HarnessId::ClaudeCode => &claude_code::ClaudeCode,

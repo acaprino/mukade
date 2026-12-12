@@ -293,6 +293,16 @@ impl Harness for Hermes {
         true
     }
 
+    // `--toolsets` with no toolset enables none: the model is offered no tool, the MCP servers'
+    // and the plugins' included. Another `-t` would enable some again; Hermes reads an option by
+    // any prefix of its name (`--tool`), and `-t` with its value attached (`-tweb`).
+    fn no_tools(&self) -> super::NoTools {
+        super::NoTools::Supported {
+            how: "--toolsets= (no toolset)",
+            refused_args: &["--to*", "-t*"],
+        }
+    }
+
     // One turn that exits (`--oneshot`), the query read from stdin (`--query-file -`), the
     // events as JSON lines. Every run is kept as a session: no flag turns that off.
     fn ask_command(
@@ -305,12 +315,6 @@ impl Harness for Hermes {
         if opts.ephemeral {
             return Err(AskError::unsupported(
                 "Hermes keeps every run as a session, and no flag turns that off",
-            ));
-        }
-        if opts.no_tools {
-            return Err(AskError::unsupported(
-                "Hermes has no switch that removes every tool: choose its toolsets with \
-                 `-- -t <toolsets>`",
             ));
         }
         let mut args: Vec<String> = [
@@ -335,6 +339,10 @@ impl Harness for Hermes {
         }
         if let Some(session) = &opts.session {
             args.extend(["--resume".into(), session.clone()]);
+        }
+        // No toolset: one word, so no launcher drops an empty argument.
+        if opts.no_tools {
+            args.push("--toolsets=".into());
         }
         args.extend(opts.extra_args.iter().cloned());
         // A resumed session's `result.tokens` counts the whole session: what it counted before

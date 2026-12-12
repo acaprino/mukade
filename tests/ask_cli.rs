@@ -541,6 +541,7 @@ mod run {
                 "--mode",
                 "json",
                 "--no-tools",
+                "--no-mcp",
                 "--verbose",
                 "--json",
                 "a b",

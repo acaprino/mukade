@@ -92,7 +92,8 @@ The rules shared by every harness stay on their topic pages. What they say about
   with `context_edit` records whole first
   ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
 - **Ask and models.** `--provider` goes with `--model`, `--effort` is `--thinking`, `--ephemeral` is
-  `--no-session` (a continued session is forked into the run's folder), `--no-tools` is `--no-tools`;
+  `--no-session` (a continued session is forked into the run's folder), `--no-tools` is `--no-tools --no-mcp`
+  (`--tools`, `-t`, `--no-builtin-tools` after `--` refused);
   `--session` is given to Pi as the session's file, so it continues from any folder
   ([`mukade ask`](../ask-and-models.md#mukade-ask), [`mukade models`](../ask-and-models.md#mukade-models)).
 - **Chat.** The extension gives the room's messages with the turn, waits before the run settles, and a

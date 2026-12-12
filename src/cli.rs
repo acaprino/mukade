@@ -1333,7 +1333,24 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
         // What `mukade ask` and `mukade models` can do with it.
         "ask": crate::harnesses::get(harness).can_ask(),
         "models": crate::models::source(harness).map(crate::models::ModelSource::as_str),
+        "no_tools": no_tools_json(harness),
     })
+}
+
+/// Whether `mukade ask <harness> --no-tools` runs: with the harness's switches that take every
+/// tool away (`how`), or refused (`reason`, the error the ask gives).
+fn no_tools_json(harness: HarnessId) -> serde_json::Value {
+    match crate::harnesses::get(harness).no_tools() {
+        crate::harnesses::NoTools::Supported { how, .. } => {
+            json!({ "supported": true, "partial": false, "how": how })
+        }
+        crate::harnesses::NoTools::Partial { how, remaining, .. } => {
+            json!({ "supported": true, "partial": true, "how": how, "remaining": remaining })
+        }
+        crate::harnesses::NoTools::Refused(reason) => {
+            json!({ "supported": false, "reason": reason })
+        }
+    }
 }
 
 /// Hand back a written session: the manifest file first, when one was asked for, then the receipt
