@@ -128,8 +128,19 @@ The rules shared by every harness stay on their topic pages. What they say about
   (`agent-default-model`), applied after the profile; one without the other is refused (exit 2).
   `--session` is `--session-id`, and dsh refuses a session recorded in another folder: run it with
   the session's `--cwd`. `--effort` and `--ephemeral` (every run is kept) are refused (exit 2). `--no-tools`
-  reads the headless profile (`dsh --dump-config`) and adds a last patch that disables every tool
-  and MCP plugin in it; a plugin from outside `@deepseek-ai/` is refused (exit 2). The model patch lives
+  reads the headless profile (`dsh --dump-config`) and adds a last patch that disables every plugin in
+  it but those known to offer no tool; it takes only `--patch` after `--`. Then it reads the profile
+  again with that patch, and refuses the run (exit 2) if dsh would still mount another plugin, or if
+  a row it mounts carries a `!!js` expression (in its config, its `disabled`, anywhere) that the
+  profile as dsh ships it (`dsh --profile headless --dump-default-config`) does not hold at the same
+  place: dsh runs these expressions when it starts, and one can mount a tool that no dump shows. A row
+  it cannot disable is refused (exit 2): one with no id, one whose id is not a plain string (a number,
+  `null`, a `!!js` expression, a string in double quotes or in a block), and one with a `group` key,
+  which dsh mounts even when it is disabled. A patch path, `DSH_HOME`, the home folder or the run's
+  folder that holds a control character is refused too: dsh prints them in the dump as they are. The
+  run's folder is checked as given and by its real path, links resolved: dsh reads a relative patch
+  from there. The
+  model patch lives
   in the run's folder under `mukade-data/tmp/ask-*/`, removed when the run ends
   ([`mukade ask`](../ask-and-models.md#mukade-ask),
   [Where its files go](../configuration.md#where-its-files-go)).

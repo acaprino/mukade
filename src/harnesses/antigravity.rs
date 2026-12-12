@@ -253,6 +253,7 @@ impl Harness for Antigravity {
         roots: &StoreRoots,
         _scratch: &Path,
     ) -> Result<AskCommand, AskError> {
+        ask::no_tools_guard(self.id(), opts)?;
         if opts.model.is_some() || opts.provider.is_some() || opts.effort.is_some() {
             return Err(AskError::unsupported(
                 "mukade knows no Antigravity CLI switch for a model, provider or effort: pass \

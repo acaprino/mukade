@@ -208,10 +208,10 @@ How it continues a session, keeps nothing, and takes the tools away:
 
 | harness | `--session` | `--ephemeral` | `--no-tools` |
 |---|---|---|---|
-| Claude Code | `--resume <id>` | `--no-session-persistence`: a continued transcript stays as it was | `--tools "" --strict-mcp-config`: no built-in tool, no MCP server |
+| Claude Code | `--resume <id>` | `--no-session-persistence`: a continued transcript stays as it was | `--tools "" --strict-mcp-config`: no built-in tool, no MCP server; mukade's `--settings` empty `CLAUDE_CODE_EXTRA_BODY` and turn the advisor off |
 | Codex CLI | `exec resume <id>` | `--ephemeral`; a continued session is forked (`exec fork --ephemeral`) | partial: every tool feature and MCP server disabled, the sandbox read-only; the tools its model catalog gives remain |
 | OpenCode | `--session <id>` | the session the run made, or its fork (`--fork`), is deleted after; `-c`, `-s`, `--session` or `--continue` after `--` is refused | every tool denied, MCP tools included, in an agent of mukade's (`OPENCODE_CONFIG_CONTENT`, merged into the caller's own); `--agent` after `--` is refused |
-| Pi | `--session <file>`: the session's own file | `--no-session`; a continued session is forked into the run's folder | `--no-tools --no-mcp` |
+| Pi | `--session <file>`: the session's own file | `--no-session`; a continued session is forked into the run's folder | `--no-tools --no-mcp --no-extensions --agent-dir <the folder checked>` |
 | Hermes Agent | `--resume <id>` | refused: every run is kept | `--toolsets=` (no toolset, MCP servers' included) |
 | DeepSeek Harness | `--session-id <id>` | refused: every run is kept | a patch of the run's own, applied last, that disables every tool and MCP plugin of the headless profile |
 | Antigravity CLI | `--conversation <id>` | refused: every run records a conversation | refused: no switch removes its tools |
@@ -226,31 +226,148 @@ How it continues a session, keeps nothing, and takes the tools away:
 harness must not read a file or run a command. mukade translates the flag into the harness's own
 switches, or refuses the call before the harness starts (exit 2, `kind: unsupported`) with the
 harness and the reason. The one exception is Codex, run with every tool its switches remove gone
-and marked partial: a few tools its model catalog gives cannot be removed:
+and marked partial: a few tools its model catalog gives cannot be removed.
 
-| harness | `--no-tools` is | refused after `--` (exit 2, `kind: invalid`) |
+With `--no-tools`, a harness argument after `--` goes through only when it is one of the options
+the table names, with the value it takes: any other is refused before the harness starts (exit 2,
+`kind: invalid`), a positional argument too (it could name a subcommand or a session). A harness
+reads its options its own way (a prefix of a name, a cluster of short options, a setting in every
+form `-c` takes it), so mukade lets through what it knows gives no tool, never the other way round.
+A value given as the next argument may not start with `-`: write it after `=` (`--opt=-x`). Pi does
+not read a value after `=` (it hands `--model=x` to its extensions), so for Pi `--opt=x` is refused:
+give the value as the next argument.
+
+| harness | `--no-tools` is | taken after `--` |
 |---|---|---|
-| Claude Code | `--strict-mcp-config --tools ""` | `--tools`, `--mcp-config` |
-| OpenCode | `--agent mukade-no-tools`, an agent whose permission denies every tool | `--agent` |
-| Pi | `--no-tools --no-mcp` | `--tools`, `-t`, `--no-builtin-tools`, `-nbt` |
-| Hermes Agent | `--toolsets=` | anything starting `--to` or `-t` (Hermes takes a prefix of an option) |
-| DeepSeek Harness | a patch, applied last, that disables every `@deepseek-ai/dsh-tool-*` and MCP plugin the headless profile mounts (mukade reads the profile with `dsh --dump-config` first) | `--profile`, `--from-default-profile` |
-| Codex CLI | **partial**: `-c sandbox_mode="read-only"`, `--disable` for every tool feature (`shell_tool`, `unified_exec`, `multi_agent`, `goals`, `view_image`, `sleep_tool`, `apps`, `plugins`, `image_generation`), `web_search` and `request_user_input` off, and each MCP server `codex mcp list` names disabled by name. What its model catalog gives remains: `apply_patch` (which the read-only sandbox does not apply) for a model such as `gpt-5.5`, and for a GPT-6 model in code mode a JavaScript `exec` with nested tools, `wait` and the sub-agent tools; `gpt-5.1-codex` is offered none | `--enable`, `--sandbox`, `-s`, `--full-auto`, `--dangerously-bypass-approvals-and-sandbox`, `--profile`, `-p`, `--config=…`, and a `-c` setting of `mcp_servers`, `features`, `tools`, `web_search`, `sandbox_mode` or `include_apply_patch_tool` |
+| Claude Code | `--strict-mcp-config --tools ""`, and mukade's own `--settings` whose `env` sets `CLAUDE_CODE_EXTRA_BODY` to `{}` and `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` to `1` (the run's environment too): settings outrank the environment, and mukade's outrank the user's and a project's; refused when managed settings mukade can read (the files, the registry's policy, the cached server-managed settings) give a tool back, start a policy helper or cannot be read, and on macOS when a configuration profile sets Claude Code's policy | `--append-system-prompt`, `--system-prompt`, `--fallback-model`, `--max-budget-usd`, `--effort`, `-n`/`--name`, `--exclude-dynamic-system-prompt-sections`, `--disable-slash-commands`, `--no-session-persistence` |
+| OpenCode | `--agent mukade-no-tools`, an agent whose permission denies every tool; refused when a plugin would load, when the configuration gives a provider, a model or a variant a request body or a setting mukade does not know, when a configuration file defines `mukade-no-tools`, or when a models catalog of the caller's is named (see below) | `--title`, `-f`/`--file`, `--log-level`, `--thinking`, `--print-logs`, `--archived` |
+| Pi | `--no-tools --no-mcp --no-extensions` (an extension of the user's can add tools to each request); refused when a model's `samplingParams` in models.json hold anything but sampling parameters (they are merged into each request), or when mukade cannot read that file (or it is not a plain file, or is over 16 MiB); refused when the session continued was made with tools (a `toolsAdded` in its file), which Pi declares to the model again; `--agent-dir` names the folder of the models.json checked, which a Pi renamed by its package.json would not read (Pi 1.7.0 or later) | `--model`, `--provider`, `--api-key`, `--system-prompt`, `--append-system-prompt`, `--thinking`, `-n`/`--name`, `-xt`/`--exclude-tools`, and what leaves things out: `-ne`, `-ns`, `-np`, `-nc`, `-na` (their long names too), `--no-themes`, `--offline`, `--verbose` |
+| Hermes Agent | `--toolsets=`, after the caller's arguments; refused when a plugin that is not Hermes's own is installed, when a custom provider or an auxiliary task has an `extra_body`, when the turn would run in Codex's app-server, or when the gateway may hold other plugins than those mukade read (see below) | `-m`/`--model`, `--provider`, `--base-url`, `--api-key`, `--reasoning`, `--max-turns`, `--source`, `--ignore-rules`, `--pass-session-id` |
+| DeepSeek Harness | a patch, applied last, that disables every plugin the headless profile mounts (the caller's patches included; mukade reads the profile with `dsh --dump-config` first, and again with the patch) but those known to offer the model no tool: the model and its providers, the session and its store, the sandbox, the agent loop, the tool registry and its native executor | `--patch` |
+| Codex CLI | **partial**: `-c sandbox_mode="read-only"`, `-c approval_policy="never"` and `-c approvals_reviewer="user"` (no one, no model either, approves what the sandbox refuses), `--disable` for every tool feature (`shell_tool`, `unified_exec`, `multi_agent`, `goals`, `view_image`, `sleep_tool`, `apps`, `plugins`, `image_generation`) and for every other feature `codex features list` shows on that is not known to be tool-free (a user's `code_mode`, `browser_use`, a feature added later), `web_search` and `request_user_input` off, and each MCP server `codex mcp list` names disabled by name. What its model catalog gives remains: `apply_patch` (which the read-only sandbox does not apply) for a model such as `gpt-5.5`, and for a model in code mode (GPT-6, GPT-5.6) a JavaScript `exec` with nested tools, `wait` and the sub-agent tools; `gpt-5.1-codex` is offered none | `-c`/`--config` with one of the model's own settings (`model`, `model_provider`, `model_reasoning_effort`, `model_reasoning_summary`, `model_verbosity`, `model_context_window`, `model_auto_compact_token_limit`, `service_tier`, `hide_agent_reasoning`, `show_raw_agent_reasoning`), `-m`/`--model`, `--disable`, `-i`/`--image`, `--output-schema`, `--local-provider`, `--color`, `--oss`, `--strict-config` |
 | Antigravity CLI | refused: in headless mode it still offers its tools, and only denies an action it cannot approve | |
 
-- A harness argument after `--` that would give a tool back is refused, never passed on.
+- A harness argument after `--` that is not in the table is refused, never passed on; the
+  message names it and what the harness takes. `mukade harnesses --json` gives the same list
+  (`args`).
 - **Codex CLI** keeps the sub-agent tools a thread was started with for the whole thread:
-  `--no-tools --session` continues only a thread started with `--no-tools`, and refuses another
+  `--no-tools --session` continues only a thread whose turn context says it was started without
+  them (`multi_agent_version: "disabled"`, a thread started with `--no-tools`), and refuses another
   (exit 2).
 - **Hermes Agent** refuses to continue a session that was started with its tools (`--toolsets`
   differs from the session's), without calling the model: exit 4. A session started with
   `--no-tools` continues with `--no-tools`.
-- **DeepSeek Harness**: a profile that mounts a plugin from outside `@deepseek-ai/` is refused
-  (exit 2, the plugin named), because mukade cannot tell whether it gives the model a tool.
+- **Hermes Agent**: `--toolsets=` takes away every tool Hermes builds, but not what reaches the
+  request another way. mukade reads Hermes first (`hermes plugins list --json`, `hermes config get`
+  of `custom_providers`, `providers`, `auxiliary`, `model`, `fallback_providers` and
+  `fallback_model`, `hermes config path`) and refuses the run
+  (exit 2) when:
+  - a plugin that is not Hermes's own is installed, enabled or not: one can add tools to each
+    request (an `llm_request` middleware), or serve the model itself over ACP, an agent that reads
+    and writes files in the run's folder. mukade's own chat plugin counts too. Remove them with
+    `hermes plugins remove <name>`;
+  - the `plugins` folder of the Hermes home holds a folder, or its `model-providers` folder does
+    (a name that starts with a dot does not count). Hermes loads a model provider that has only an
+    `__init__.py`, and `hermes plugins list` does not show it. Remove the folder;
+  - a custom provider or an auxiliary task has an `extra_body`: Hermes adds it to each request as
+    it is, and it can carry tools or a provider's web search;
+  - the configuration hands the turn to Codex's app-server: `model.openai_runtime:
+    codex_app_server` (what `hermes codex-runtime codex_app_server` sets), or an `api_mode` or
+    `transport` of `codex_app_server` for the model, a provider or a fallback. Codex then offers
+    the model its own tools, a shell among them, whatever `--toolsets=` says. It is refused
+    whatever the provider, as the caller's `--provider` or a fallback can switch to one that Codex
+    serves. Set it back with `hermes codex-runtime auto`, or remove it;
+  - `HERMES_TUI_GATEWAY_URL` is set: the run would go to a gateway elsewhere;
+  - the home's `gateway.lock` is a link to another home's: Hermes takes the home for an overlay of
+    that one, and runs the turn in that home's gateway, with its plugins and configuration, which
+    mukade did not read. Ask in that home instead;
+  - a gateway already serves the Hermes home (it holds `gateway.lock`). Hermes runs every turn in
+    a gateway its runs share, and the gateway keeps the plugins and the configuration it loaded,
+    even once they are removed. A gateway started by hand can also load a project's plugins. Stop
+    it with `hermes gateway stop`. A run with tools leaves its gateway running for ten minutes; a
+    `--no-tools` run starts its own, and mukade stops it once the run has finished.
+
+  What mukade cannot read stops the run (exit 4). `--image`, `--run-budget` and `-v` are not
+  taken: the gateway that runs a `--oneshot` turn refuses them.
+- **OpenCode**: the permission of mukade's agent filters OpenCode's own tools, but not what reaches
+  the request another way. mukade reads every source of OpenCode's configuration first
+  (`opencode debug config --standalone`, in the run's folder, with its store), and refuses the run
+  (exit 2) when:
+  - a plugin would load: a file whose name ends in `.js` or `.ts` (a file named `.js` too), a
+    folder or a link in the `plugin/` or `plugins/` folder of a configuration directory (the global
+    one, `OPENCODE_CONFIG_DIR`, a project's `.opencode/`), or an entry of a configuration's
+    `plugins` that does not start with `-`. A configuration directory given by a relative path is
+    read from the run's folder, as OpenCode reads it. A plugin can rewrite each request and add
+    tools to it;
+  - a provider, a model or a variant gives the request a body: a provider's `options.body` or
+    `options.extraBody`, a model's or a variant's `options.body` or `options.extraBody`, and a
+    model's or a variant's other options but OpenCode's own settings (`reasoningEffort`,
+    `textVerbosity`, `timeout` and the like). OpenCode sends them as they are, and they can carry
+    tools or a provider's web search;
+  - a provider, a model or a variant has a setting mukade does not know to be harmless. OpenCode
+    gives a provider's package its settings whole, and a package can send one in each request:
+    OpenRouter's `plugins` (its web plugin), `web_search_options` and any setting it does not know,
+    Alibaba's `enableSearch`, Anthropic's `container`. mukade keeps OpenCode's own settings, the
+    effort and thinking settings (`reasoningSummary`, `thinking`, `effort` and the like) and where
+    and as whom to connect (`region`, `project`, `profile` and the like). It keeps a few more when
+    their value has its one shape: OpenAI's `include` (a list of words), `store` and `serviceTier`,
+    and OpenCode's `transport`, `encoding`, `tls`, `compaction` and `cache`.
+
+    The bodies and the settings read are those of the providers the run may use: the provider of
+    `--model`, of a configuration's `model`, of an agent's model (OpenCode asks `small_model`, which
+    it keeps as the model of the agent `title`, for the title), and `opencode`. Each counts whole,
+    with its models and variants. When neither `--model` nor a configuration names a model, OpenCode
+    picks one, and every provider counts;
+  - a configuration file defines mukade's own agent, `mukade-no-tools` (under `agent` or
+    `agents`): OpenCode would merge its fields into the run's agent. One in the caller's
+    `OPENCODE_CONFIG_CONTENT` is taken away. mukade reads the configuration with the run's own
+    inline configuration, and checks that the run's agent denies every tool;
+  - `OPENCODE_MODELS_PATH` or `OPENCODE_MODELS_URL` is set: a model of that catalog (a mode model
+    such as `<model>-fast`) can give each request a body of its own, which can carry tools, and
+    `debug config` does not show the catalog. OpenCode's own catalog is trusted.
+
+  A listing mukade cannot read stops the run (exit 4).
+- **DeepSeek Harness**: a plugin mukade does not know (one from outside `@deepseek-ai/`, a group,
+  an include, one dsh adds later) is disabled with the rest; a group goes with the plugins it holds.
+  A row no patch of mukade's can disable refuses the run (exit 2, the plugin named): one with no id,
+  one whose id is not a plain string (dsh matches an id with its type, so a patch for `"123"` misses
+  the row `123`), and one with a `group` key, which dsh mounts even when it is disabled. mukade then
+  reads the profile again with its patch, and refuses the run (exit 2) if dsh would still mount a
+  plugin it does not keep, or if a row it mounts carries a `!!js` expression the profile as dsh
+  ships it (`dsh --dump-default-config`, without the user's or the caller's patches) does not hold at
+  the same place: dsh runs these expressions when it starts, and one can mount a tool's plugin that
+  neither dump shows. A user's own `!!js` on a kept row refuses the run too. A patch path, `DSH_HOME`, the home folder or the run's folder with a
+  control character in it is refused (exit 2): dsh prints them in its dump as they are, and a line
+  break would add lines to it. The run's folder is checked by its real path too, links resolved,
+  where dsh reads a relative patch from. A dump mukade cannot read whole, or whose rows name no plugin, stops
+  the run (exit 4), rather than read as a profile without tools.
+- What `--no-tools` trusts: the harness as installed, and the code the user installed in its home.
+  The untrusted prompt cannot turn these on, but code of the user's can still add a tool, and
+  mukade does not check for it. Known cases:
+  - DeepSeek Harness: a bundle listed in the user's profile is read as the profile as dsh ships it,
+    so its `!!js` expressions are trusted. A package in `$DSH_HOME/profiles/<profile>/node_modules`
+    with the name of a plugin mukade keeps replaces the installed one.
+  - Hermes Agent: `HERMES_TUI_GATEWAY_URL` or `PYTHONPATH` set in `HERMES_HOME/.env` (mukade checks
+    only the environment). The gateway's event hooks in `HERMES_HOME/hooks/`. A folder named by
+    `HERMES_BUNDLED_PLUGINS`, whose plugins count as Hermes's own. For a profile home, the plugins of
+    the root home, whose gateway serves the turn.
+  - OpenCode: a provider's or a model's `npm` package that is not OpenCode's own runs in the path
+    of each request. When OpenCode falls back to another provider than the configured `model` (or
+    continues a session with its own model), the body and settings of that provider are not read.
+
+  mukade does not vouch for a run on a home with any of these. One more limit is of the library,
+  not of the command: `mukade::ask::ask_command`, called directly, gives each of its reads a whole
+  `--timeout`.
+- What `--no-tools` reads before the run (Codex's features and MCP servers, DeepSeek Harness's
+  profile, Hermes's plugins and providers, OpenCode's configuration) is read in the run's folder,
+  with its stores; it stops when mukade is asked to stop, and its time counts toward `--timeout`:
+  every read shares the one deadline with the run, which gets only the time left. A read that would start after the deadline is not started (exit 4, `kind:
+  timeout`, the deadline named).
 - `mukade harnesses --json` says for each harness whether `--no-tools` runs it (`no_tools`,
   [the JSON](finding-sessions.md#mukade-harnesses---json)): `supported`, and `partial` with the
-  tools that `remaining` names. A caller that needs no tool at all takes only `partial: false`,
-  and keeps no list of its own.
+  tools that `remaining` names, and `args`, the harness arguments it takes after `--` (with
+  `equals: false` on an option whose value goes only as the next argument). A caller
+  that needs no tool at all takes only `partial: false`, and keeps no list of its own.
 - Each translation was checked live: with an MCP server configured, every request the harness
   sent to a mock model offered no tool (Codex: only those `remaining` names), on a new and on a
   continued session

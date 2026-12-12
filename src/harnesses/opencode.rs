@@ -13,6 +13,7 @@ use crate::summary::{self, Reply, SummarizeOpts, SummaryCommand};
 use crate::tools::{self, EditCall, GrepCall, Shell, ToolSet, Translation};
 use crate::writer::{WriteOpts, Writer, media::Image, plan::Plan};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -362,12 +363,26 @@ impl Harness for OpenCode {
 
     // An agent of mukade's whose permission denies every tool, and the same denial for every
     // other agent, in the configuration of the run (`OPENCODE_CONFIG_CONTENT`). The caller's
-    // `--agent` would run another agent.
+    // `--agent` would run another agent, `--server` another server, which reads its own
+    // configuration and never this run's, and `--auto` would approve what is not denied: the
+    // caller's arguments are those of the title, the files attached and the logs. What the
+    // permission does not reach, a plugin, a request body or a package's setting of the
+    // configuration, an agent of mukade's name in a file, a models catalog of the caller's, is
+    // refused before the run ([`check_no_tools_config`]).
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--agent mukade-no-tools, an agent whose permission denies every tool \
                   (OPENCODE_CONFIG_CONTENT)",
-            refused_args: &["--agent"],
+            allowed_args: const {
+                &[
+                    super::AllowedArg::value(&["--title"]),
+                    super::AllowedArg::value(&["-f", "--file"]),
+                    super::AllowedArg::value(&["--log-level"]),
+                    super::AllowedArg::flag(&["--thinking"]),
+                    super::AllowedArg::flag(&["--print-logs"]),
+                    super::AllowedArg::flag(&["--archived"]),
+                ]
+            },
         }
     }
 
@@ -382,6 +397,7 @@ impl Harness for OpenCode {
         roots: &StoreRoots,
         _scratch: &Path,
     ) -> Result<AskCommand, AskError> {
+        ask::no_tools_guard(HarnessId::OpenCode, opts)?;
         if opts.model.is_none() && opts.provider.is_some() {
             return Err(AskError::invalid(
                 "OpenCode names a provider with its model (provider/model): pass --model too",
@@ -460,11 +476,11 @@ impl Harness for OpenCode {
         }
         let env = if opts.no_tools {
             args.extend(["--agent".into(), NO_TOOLS_AGENT.into()]);
-            vec![(
-                "OPENCODE_CONFIG_CONTENT".into(),
-                deny_all(std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref())
-                    .map_err(AskError::invalid)?,
-            )]
+            let content = deny_all(std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref())
+                .map_err(AskError::invalid)?;
+            let env = vec![("OPENCODE_CONFIG_CONTENT".into(), content)];
+            check_no_tools_config(opts, roots, &env)?;
+            env
         } else {
             Vec::new()
         };
@@ -849,7 +865,8 @@ const NO_TOOLS_AGENT: &str = "mukade-no-tools";
 /// use. OpenCode reads an agent's rules after the global ones, and the last rule that matches
 /// wins: a rule of the caller's own agent (`"build": {"permission": {"bash": "allow"}}`) would
 /// allow a tool back if the run used that agent. An inline configuration the caller set already
-/// is kept, with the two added.
+/// is kept, with the two added, and without an agent of mukade's name under `agents`: OpenCode
+/// reads that key as `agent` too, and where a document has both, its entry wins (seen live).
 fn deny_all(caller: Option<&str>) -> Result<String, String> {
     let deny = || serde_json::json!({"*": "deny"});
     let mut config = match caller.map(str::trim).filter(|text| !text.is_empty()) {
@@ -866,6 +883,9 @@ fn deny_all(caller: Option<&str>) -> Result<String, String> {
         },
     };
     config.insert("permission".into(), deny());
+    if let Some(Value::Object(agents)) = config.get_mut("agents") {
+        agents.remove(NO_TOOLS_AGENT);
+    }
     let agents = config
         .entry("agent")
         .or_insert_with(|| Value::Object(serde_json::Map::new()));
@@ -877,6 +897,415 @@ fn deny_all(caller: Option<&str>) -> Result<String, String> {
         serde_json::json!({"mode": "primary", "permission": deny()}),
     );
     Ok(Value::Object(config).to_string())
+}
+
+/// How long OpenCode may take to list its configuration.
+const CONFIG_LIST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// What the permission that denies every tool does not filter, read before the run as the run
+/// would see it (`opencode debug config --standalone`: every source of its configuration, in its
+/// folder, with its store and the run's inline configuration), and refused. A models catalog of
+/// the caller's (`OPENCODE_MODELS_PATH`, `OPENCODE_MODELS_URL`), which `debug config` does not
+/// show, and whose mode models (`<model>-fast`) can give each request a body with tools (seen
+/// live). A plugin: a file (a `.js` too), a folder or a link in a `plugin/` or `plugins/` folder
+/// of a configuration directory, or an entry a configuration's `plugins` adds; it can rewrite
+/// each request to the model and add tools to it (seen live, with a `session.hook('http.request')`).
+/// Of a provider the run may use ([`providers_in_use`]), its models and variants: an option
+/// OpenCode sends in the request body as it is, where a tool can be (seen live): the `body` and
+/// the `extraBody` of a provider, a model or a variant, where a model's or a variant's options
+/// other than OpenCode's own settings are its body; and a setting that is not one of
+/// [`KEPT_SETTINGS`] nor [`kept_for_its_value`]: a provider's package can send it in the request
+/// (OpenRouter's web plugin and any setting it does not know, Alibaba's search; seen live). And
+/// an agent of mukade's name that is not the one the run gives. What mukade cannot read is
+/// refused too.
+fn check_no_tools_config(
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    env: &[(String, String)],
+) -> Result<(), AskError> {
+    let refused = |why: String| {
+        AskError::unsupported(format!(
+            "--no-tools is refused for OpenCode (opencode): {why}"
+        ))
+    };
+    for name in ["OPENCODE_MODELS_PATH", "OPENCODE_MODELS_URL"] {
+        if std::env::var_os(name).is_some() {
+            return Err(refused(format!(
+                "{name} is set: a model of that catalog can give each request to the model a \
+                 body of its own, which can carry tools, and mukade cannot read it; unset it"
+            )));
+        }
+    }
+    let args = ["debug", "config", "--standalone"].map(String::from);
+    let what = "list OpenCode's configuration";
+    let listed = ask::preflight_env(
+        HarnessId::OpenCode,
+        opts,
+        roots,
+        &args,
+        env,
+        CONFIG_LIST_TIMEOUT,
+        what,
+    )?;
+    let unread = |why: String| {
+        AskError::new(
+            ask::ErrorKind::Answer,
+            format!("--no-tools could not {what} (opencode debug config --standalone): {why}"),
+        )
+    };
+    let sources: Value =
+        serde_json::from_slice(&listed).map_err(|error| unread(format!("not JSON: {error}")))?;
+    // OpenCode reads a folder it lists by a relative path from its own folder, the run's.
+    let cwd = opts.cwd.clone().unwrap_or_default();
+    let model = opts.model.as_ref().map(|model| match &opts.provider {
+        Some(provider) => format!("{provider}/{model}"),
+        None => model.clone(),
+    });
+    let found = config_without_tools(&sources, &cwd, model.as_deref()).map_err(unread)?;
+    if !found.plugins.is_empty() {
+        return Err(refused(format!(
+            "its configuration loads plugins ({}): a plugin can add tools to each request to the \
+             model, whatever the permission of the run says; remove them",
+            found.plugins.join(", ")
+        )));
+    }
+    if !found.bodies.is_empty() {
+        return Err(refused(format!(
+            "its configuration gives a request body to {}, which OpenCode adds to each request to \
+             the model as it is, whatever the permission of the run says, and which can carry \
+             tools; remove it",
+            found.bodies.join(", ")
+        )));
+    }
+    if !found.settings.is_empty() {
+        return Err(refused(format!(
+            "its configuration gives settings mukade does not know to be harmless ({}): a \
+             provider's package can send them in each request to the model (OpenRouter's web \
+             plugin, Alibaba's search), whatever the permission of the run says; remove them",
+            found.settings.join(", ")
+        )));
+    }
+    if !found.agents.is_empty() {
+        return Err(refused(format!(
+            "its configuration defines mukade's own agent {NO_TOOLS_AGENT} ({}), and the run's \
+             agent would not be the one that denies every tool; remove it",
+            found.agents.join(", ")
+        )));
+    }
+    if !found.agent_given {
+        return Err(unread(format!(
+            "it does not show the agent {NO_TOOLS_AGENT} of the run's inline configuration"
+        )));
+    }
+    Ok(())
+}
+
+/// What [`config_without_tools`] found that the permission of the run does not filter.
+#[derive(Debug, Default)]
+struct Unfiltered {
+    /// The plugins OpenCode loads.
+    plugins: Vec<String>,
+    /// Where a provider, a model or a variant is given a request body.
+    bodies: Vec<String>,
+    /// The settings that are not one of [`KEPT_SETTINGS`], with what has them.
+    settings: Vec<String>,
+    /// The documents that define mukade's agent otherwise than the run gives it.
+    agents: Vec<String>,
+    /// Whether the run's inline configuration gives mukade's agent as [`deny_all`] writes it.
+    agent_given: bool,
+}
+
+/// The plugins, the request bodies, the settings and the agents of mukade's name of the sources
+/// `opencode debug config` lists: a `directory`'s plugin files (a relative path is read from
+/// `cwd`, the run's folder), a `document`'s `plugins` entries that add one, where a `document`
+/// gives a provider the run may use ([`providers_in_use`], with `model` the run's
+/// `provider/model`) or one of its models or variants a request body or a setting OpenCode's own
+/// or a reviewed one is not, and where it defines mukade's agent: only the inline configuration
+/// (no `path`) may, as [`deny_all`] writes it. A source of another type, or a shape mukade cannot
+/// read, is an error.
+fn config_without_tools(
+    sources: &Value,
+    cwd: &Path,
+    model: Option<&str>,
+) -> Result<Unfiltered, String> {
+    let Some(sources) = sources.as_array() else {
+        return Err("not a list".into());
+    };
+    let used = providers_in_use(sources, model)?;
+    let deny = serde_json::json!([{"action": "*", "resource": "*", "effect": "deny"}]);
+    let given = serde_json::json!({"mode": "primary", "permissions": deny});
+    let mut found = Unfiltered::default();
+    for source in sources {
+        let kind = source.get("type").and_then(Value::as_str);
+        let path = source.get("path").and_then(Value::as_str);
+        match (kind, path) {
+            (Some("directory"), Some(path)) => {
+                found.plugins.extend(plugin_files(&cwd.join(path))?);
+            }
+            (Some("document"), _) => {
+                let at = path.unwrap_or("OPENCODE_CONFIG_CONTENT");
+                let info = source.get("info").unwrap_or(&Value::Null);
+                for entry in list(info, "plugins")? {
+                    // A string that starts with '-' takes a plugin away; any other entry adds one.
+                    match entry.as_str() {
+                        Some(name) if name.starts_with('-') => {}
+                        Some(name) => found.plugins.push(format!("{name} in {at}")),
+                        None => found.plugins.push(format!("{entry} in {at}")),
+                    }
+                }
+                for (provider, entry) in map(info, "providers")? {
+                    if used.as_ref().is_some_and(|used| !used.contains(provider)) {
+                        continue;
+                    }
+                    let named = format!("the provider {provider} in {at}");
+                    found
+                        .bodies
+                        .extend(request_body(entry, &named, "options.body"));
+                    found.settings.extend(unkept_settings(entry, &named)?);
+                    for (model, entry) in map(entry, "models")? {
+                        let named = format!("the model {provider}/{model} in {at}");
+                        found
+                            .bodies
+                            .extend(request_body(entry, &named, OWN_OPTIONS));
+                        found.settings.extend(unkept_settings(entry, &named)?);
+                        for variant in list(entry, "variants")? {
+                            let id = variant.get("id").and_then(Value::as_str).unwrap_or("?");
+                            let named = format!("the variant {provider}/{model}#{id} in {at}");
+                            found
+                                .bodies
+                                .extend(request_body(variant, &named, OWN_OPTIONS));
+                            found.settings.extend(unkept_settings(variant, &named)?);
+                        }
+                    }
+                }
+                // OpenCode shows `agent` as `agents`; both are read, should one be shown.
+                for key in ["agents", "agent"] {
+                    let Some((_, agent)) = map(info, key)?
+                        .into_iter()
+                        .find(|(name, _)| *name == NO_TOOLS_AGENT)
+                    else {
+                        continue;
+                    };
+                    if path.is_none() && key == "agents" && *agent == given {
+                        found.agent_given = true;
+                    } else {
+                        found.agents.push(at.to_string());
+                    }
+                }
+            }
+            _ => return Err(format!("a source mukade does not know: {source}")),
+        }
+    }
+    Ok(found)
+}
+
+/// The providers a run may send a request to, whose settings are read: the provider of the run's
+/// model (`model`, `provider/model`), of every document's `model` and of every agent's `model` (a
+/// title is asked of `small_model`, which OpenCode shows as the agent `title`'s model; seen live),
+/// and `opencode`, whose model OpenCode may ask for a title. None, every provider, when the run
+/// names no model and no document does (OpenCode picks one), or when mukade cannot tell the
+/// provider of one.
+fn providers_in_use(
+    sources: &[Value],
+    model: Option<&str>,
+) -> Result<Option<BTreeSet<String>>, String> {
+    let mut used = BTreeSet::from(["opencode".to_string()]);
+    let mut named = false;
+    if let Some(model) = model {
+        let Some((provider, _)) = model.split_once('/') else {
+            return Ok(None);
+        };
+        used.insert(provider.to_string());
+        named = true;
+    }
+    for source in sources {
+        let info = source.get("info").unwrap_or(&Value::Null);
+        let mut models = vec![(true, info.get("model"))];
+        for key in ["agents", "agent"] {
+            models.extend(
+                map(info, key)?
+                    .into_iter()
+                    .map(|(_, agent)| (false, agent.get("model"))),
+            );
+        }
+        for (run, model) in models {
+            let Some(model) = model.filter(|model| !model.is_null()) else {
+                continue;
+            };
+            let Some(provider) = model.get("providerID").and_then(Value::as_str) else {
+                return Ok(None);
+            };
+            used.insert(provider.to_string());
+            named |= run;
+        }
+    }
+    Ok(named.then_some(used))
+}
+
+/// The entries of the list `key` of `value`, none when it is not there.
+fn list<'a>(value: &'a Value, key: &str) -> Result<&'a [Value], String> {
+    match value.get(key) {
+        None | Some(Value::Null) => Ok(&[]),
+        Some(Value::Array(entries)) => Ok(entries),
+        Some(other) => Err(format!("{key} is not a list: {other}")),
+    }
+}
+
+/// The entries of the object `key` of `value`, none when it is not there.
+fn map<'a>(value: &'a Value, key: &str) -> Result<Vec<(&'a String, &'a Value)>, String> {
+    match value.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Object(entries)) => Ok(entries.iter().collect()),
+        Some(other) => Err(format!("{key} is not an object: {other}")),
+    }
+}
+
+/// What a model's or a variant's `body` is, in the words of the configuration a person writes.
+const OWN_OPTIONS: &str = "options other than OpenCode's own settings";
+
+/// Where `entry` (a provider, a model or a variant, as `debug config` shows it) gives the request
+/// a body: its `body` (`body_is` says what it was in the configuration), and the `body` and the
+/// `extraBody` of its settings. An empty object adds nothing.
+fn request_body(entry: &Value, named: &str, body_is: &str) -> Vec<String> {
+    let adds = |body: Option<&Value>| {
+        body.is_some_and(|body| {
+            !body.is_null() && body.as_object().is_none_or(|body| !body.is_empty())
+        })
+    };
+    let settings = entry.get("settings");
+    [
+        (body_is, entry.get("body")),
+        ("options.body", settings.and_then(|s| s.get("body"))),
+        (
+            "options.extraBody",
+            settings.and_then(|s| s.get("extraBody")),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, body)| adds(*body))
+    .map(|(key, _)| format!("{named} ({key})"))
+    .collect()
+}
+
+/// The settings of a provider, a model or a variant mukade knows to send nothing a model could
+/// use as a tool: OpenCode's own (what an `@ai-sdk/openai-compatible` model keeps out of its
+/// body), the effort and the thinking of the packages, and where and as whom to connect. Any
+/// other is refused under `--no-tools`: OpenCode gives a package the settings whole, and a
+/// package can send one in the request (OpenRouter's `plugins`, `web_search_options` and every
+/// setting it does not know; Alibaba's `enableSearch`; Anthropic's `container`).
+const KEPT_SETTINGS: &[&str] = &[
+    // OpenCode's own (`body` and `extraBody` are request bodies, read apart).
+    "apiKey",
+    "baseURL",
+    "headers",
+    "timeout",
+    "chunkTimeout",
+    "headerTimeout",
+    "disabled",
+    "reasoningEffort",
+    "textVerbosity",
+    "user",
+    "strictJsonSchema",
+    // Effort and thinking.
+    "reasoningSummary",
+    "reasoning",
+    "thinking",
+    "effort",
+    "thinkingConfig",
+    "thinkingLevel",
+    "thinkingBudget",
+    "enableThinking",
+    // Where and as whom to connect.
+    "setCacheKey",
+    "organization",
+    "project",
+    "location",
+    "region",
+    "profile",
+    "accessKeyId",
+    "secretAccessKey",
+    "sessionToken",
+    "resourceName",
+    "apiVersion",
+    "enterpriseUrl",
+];
+
+/// Whether a setting that is not one of [`KEPT_SETTINGS`] is kept for its value: a value of the
+/// one shape it has, which holds no tool whatever a package does with it. OpenAI's `include`,
+/// `store` and `serviceTier` (what a response holds, whether it is stored, its tier), and
+/// OpenCode's own settings of a provider: how it connects (`transport`, `encoding`, `tls`), how
+/// it compacts (`compaction`) and keeps its cache (`cache`).
+fn kept_for_its_value(key: &str, value: &Value) -> bool {
+    let strings = |value: &Value, keys: &[&str]| {
+        value.as_object().is_some_and(|fields| {
+            fields
+                .iter()
+                .all(|(key, value)| keys.contains(&key.as_str()) && value.is_string())
+        })
+    };
+    match key {
+        "include" => value
+            .as_array()
+            .is_some_and(|entries| entries.iter().all(Value::is_string)),
+        "store" => value.is_boolean(),
+        "serviceTier" | "transport" | "encoding" => value.is_string(),
+        "compaction" => strings(value, &["type"]),
+        "tls" => strings(value, &["cert", "key", "passphrase"]),
+        "cache" => value.as_object().is_some_and(|fields| {
+            fields.iter().all(|(key, value)| match key.as_str() {
+                "ttl" => value.is_string() || value.is_number(),
+                "warming" => value.is_boolean() || strings(value, &["interval", "duration"]),
+                _ => false,
+            })
+        }),
+        _ => false,
+    }
+}
+
+/// The settings of `entry` (a provider, a model or a variant, as `debug config` shows it) that are
+/// not one of [`KEPT_SETTINGS`] nor [`kept_for_its_value`], each with what has it (`named`).
+/// `body` and `extraBody` are [`request_body`]'s.
+fn unkept_settings(entry: &Value, named: &str) -> Result<Vec<String>, String> {
+    Ok(map(entry, "settings")?
+        .into_iter()
+        .filter(|(key, value)| {
+            !matches!(key.as_str(), "body" | "extraBody")
+                && !KEPT_SETTINGS.contains(&key.as_str())
+                && !kept_for_its_value(key, value)
+        })
+        .map(|(key, _)| format!("{named} (options.{key})"))
+        .collect())
+}
+
+/// The plugins OpenCode loads from the configuration directory `dir`: every file whose name ends
+/// in `.js` or `.ts` (a file named `.js` too), and every folder and link, of its `plugin/` and
+/// `plugins/` folders. A folder mukade cannot read is an error.
+fn plugin_files(dir: &Path) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    for folder in ["plugin", "plugins"].map(|name| dir.join(name)) {
+        if !folder.is_dir() {
+            continue;
+        }
+        let entries = std::fs::read_dir(&folder)
+            .map_err(|error| format!("{} could not be read ({error})", folder.display()))?;
+        for entry in entries {
+            let entry = entry
+                .map_err(|error| format!("{} could not be read ({error})", folder.display()))?;
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|error| format!("{} could not be read ({error})", path.display()))?;
+            // OpenCode reads the name's end, as a dotfile `.js` has it, not its extension.
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let script = name.ends_with(".js") || name.ends_with(".ts");
+            if kind.is_dir() || kind.is_symlink() || script {
+                found.push(path.display().to_string());
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// Whether an argument of `opencode run` picks a session of the store for the run to continue.
@@ -1063,7 +1492,7 @@ fn shell_in_jsonc(text: &str) -> Option<String> {
 }
 
 /// JSONC as JSON: comments and trailing commas left out; strings kept as they are.
-fn strip_jsonc(text: &str) -> String {
+pub(super) fn strip_jsonc(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -1616,6 +2045,12 @@ mod tests {
             json!({"permission": {"*": "allow"}})
         );
         assert_eq!(merged["agent"]["mukade-no-tools"], agent);
+        // OpenCode reads `agents` as `agent`, and its entry wins: the caller's is taken away.
+        let caller = r#"{"agents":{"build":{"mode":"primary"},"mukade-no-tools":{"mode":"primary",
+            "permissions":[{"action":"*","resource":"*","effect":"allow"}]}}}"#;
+        let merged = denied(Some(caller));
+        assert_eq!(merged["agents"], json!({"build": {"mode": "primary"}}));
+        assert_eq!(merged["agent"]["mukade-no-tools"], agent);
         // An `agent` that is not an object is replaced; a configuration that is not an object is
         // refused rather than dropped.
         assert_eq!(
@@ -1625,6 +2060,230 @@ mod tests {
         for wrong in ["[1]", "not json", "\"text\""] {
             let error = super::deny_all(Some(wrong)).unwrap_err();
             assert!(error.contains("OPENCODE_CONFIG_CONTENT"), "{error}");
+        }
+    }
+
+    /// OpenCode loads every `.js` and `.ts` file, folder and link of a configuration directory's
+    /// `plugin/` and `plugins/` folders, and a `plugins` entry that does not start with '-'.
+    #[test]
+    fn plugins_are_the_scripts_folders_and_links_of_a_plugin_folder_and_added_entries() {
+        use serde_json::json;
+        let dir = Scratch::new("opencode-plugins");
+        for file in [
+            "plugin/a.ts",
+            "plugins/b.js",
+            "plugins/pkg/index.js",
+            "plugins/notes.md",
+            // A dotfile: OpenCode reads the end of its name.
+            "plugins/.js",
+            "plugin/.ts",
+        ] {
+            write(&dir.join(file), "x");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("plugins/notes.md"), dir.join("plugins/link")).unwrap();
+        let mut found: Vec<String> = super::plugin_files(&dir).unwrap();
+        found.iter_mut().for_each(|path| {
+            *path = Path::new(path)
+                .strip_prefix(&*dir)
+                .unwrap()
+                .display()
+                .to_string()
+        });
+        let mut expected = vec![
+            "plugin/.ts",
+            "plugin/a.ts",
+            "plugins/.js",
+            "plugins/b.js",
+            "plugins/pkg",
+        ];
+        if cfg!(unix) {
+            expected.push("plugins/link");
+        }
+        expected.sort();
+        assert_eq!(found, expected);
+        assert!(super::plugin_files(&dir.join("absent")).unwrap().is_empty());
+        let sources = json!([{"type": "document", "info": {"plugins": [
+            "-opencode.copilot", "./local", {"package": "x"}
+        ]}}]);
+        let found = super::config_without_tools(&sources, Path::new(""), None).unwrap();
+        assert_eq!(
+            found.plugins,
+            [
+                "./local in OPENCODE_CONFIG_CONTENT",
+                r#"{"package":"x"} in OPENCODE_CONFIG_CONTENT"#
+            ]
+        );
+        assert!(found.bodies.is_empty());
+    }
+
+    /// A provider's package is given its settings whole, and can send one in each request
+    /// (OpenRouter's web plugin, Alibaba's search; seen live): a setting is kept only when it is
+    /// OpenCode's own or a reviewed one, of a provider, a model or a variant.
+    #[test]
+    fn settings_other_than_the_kept_ones_are_found() {
+        use serde_json::json;
+        let sources = json!([{"type": "document", "path": "/c/opencode.json", "info": {"providers": {
+            "or": {
+                "package": "aisdk:@openrouter/ai-sdk-provider",
+                "settings": {"apiKey": "***", "baseURL": "http://x/v1", "timeout": 5, "plugins": [{"id": "web"}]},
+                "models": {"m": {
+                    "settings": {"reasoningEffort": "low", "thinking": {"type": "enabled"},
+                                 "web_search_options": {}, "anything": 1},
+                    "variants": [{"id": "w", "settings": {"reasoningEffort": "high", "plugins": []}}]
+                }}
+            },
+            "al": {"settings": {"enableSearch": true}, "models": {"m": {"settings": {"searchOptions": {}}}}},
+            "an": {"models": {"m": {"settings": {"container": {"skills": []}, "effort": "high"}}}},
+            "ok": {"settings": {"region": "x", "profile": "p"}, "models": {"m": {"settings": {}}}}
+        }}}]);
+        let found = super::config_without_tools(&sources, Path::new(""), None).unwrap();
+        let at = " in /c/opencode.json";
+        assert_eq!(
+            found.settings,
+            [
+                format!("the provider or{at} (options.plugins)"),
+                format!("the model or/m{at} (options.web_search_options)"),
+                format!("the model or/m{at} (options.anything)"),
+                format!("the variant or/m#w{at} (options.plugins)"),
+                format!("the provider al{at} (options.enableSearch)"),
+                format!("the model al/m{at} (options.searchOptions)"),
+                format!("the model an/m{at} (options.container)"),
+            ]
+        );
+        assert!(found.bodies.is_empty() && found.plugins.is_empty());
+        let error = super::config_without_tools(
+            &json!([{"type": "document", "info": {"providers": {"p": {"settings": [1]}}}}]),
+            Path::new(""),
+            None,
+        )
+        .unwrap_err();
+        assert!(error.contains("settings is not an object"), "{error}");
+        // Kept for a value of their one shape: OpenAI's documented options, OpenCode's own
+        // settings of a provider. Another shape could hold anything.
+        let settings = |settings: serde_json::Value| {
+            let sources = json!([{"type": "document", "path": "/c/opencode.json", "info": {
+                "providers": {"p": {"settings": settings}}}}]);
+            super::config_without_tools(&sources, Path::new(""), None)
+                .unwrap()
+                .settings
+        };
+        assert!(
+            settings(json!({
+                "include": ["reasoning.encrypted_content"], "store": false, "serviceTier": "flex",
+                "transport": "websocket", "encoding": "zstd", "compaction": {"type": "native"},
+                "tls": {"cert": "c", "key": "k"}, "cache": {"ttl": "5m", "warming": {"interval": "auto"}}
+            }))
+            .is_empty()
+        );
+        assert_eq!(
+            settings(json!({
+                "include": [{"tools": []}], "store": {"tools": []}, "compaction": {"type": "x", "tools": []},
+                "tls": {"cert": "c", "tools": []}, "cache": {"warming": {"tools": []}}
+            })),
+            ["include", "store", "compaction", "tls", "cache"]
+                .map(|key| format!("the provider p in /c/opencode.json (options.{key})"))
+        );
+    }
+
+    /// The settings read are those of the providers the run may use: of the run's model, of a
+    /// document's `model`, of an agent's (a title is asked of the agent `title`'s model), and
+    /// `opencode`. Every provider when no model is named, or one mukade cannot place.
+    #[test]
+    fn settings_are_read_of_the_providers_the_run_may_use() {
+        use serde_json::json;
+        let unknown = json!({"settings": {"plugins": [{"id": "web"}]}});
+        let providers = json!({"a": unknown, "b": unknown, "c": unknown, "opencode": unknown});
+        let read = |info: serde_json::Value, model: Option<&str>| {
+            let mut info = info;
+            info["providers"] = providers.clone();
+            let sources = json!([{"type": "document", "path": "/c/o.json", "info": info}]);
+            let found = super::config_without_tools(&sources, Path::new(""), model).unwrap();
+            let mut providers: Vec<String> = found
+                .settings
+                .iter()
+                .map(|said| said.split(' ').nth(2).unwrap().to_string())
+                .collect();
+            providers.sort();
+            providers
+        };
+        let a = json!({"providerID": "a", "model": "m"});
+        assert_eq!(read(json!({}), Some("a/m#high")), ["a", "opencode"]);
+        assert_eq!(read(json!({"model": a}), None), ["a", "opencode"]);
+        assert_eq!(
+            read(
+                json!({"model": a, "agents": {"title": {"model": {"providerID": "b", "model": "s"}}}}),
+                Some("c/x")
+            ),
+            ["a", "b", "c", "opencode"]
+        );
+        // OpenCode picks the model, or mukade cannot tell its provider: every one is read.
+        let every = ["a", "b", "c", "opencode"];
+        assert_eq!(read(json!({}), None), every);
+        assert_eq!(read(json!({}), Some("m")), every);
+        assert_eq!(read(json!({"model": "a/m"}), Some("a/m")), every);
+        assert_eq!(
+            read(
+                json!({"agents": {"title": {"model": {"providerID": "b", "model": "s"}}}}),
+                None
+            ),
+            every
+        );
+    }
+
+    /// A configuration directory listed by a relative path is read from the run's folder, as
+    /// OpenCode reads it, never from mukade's.
+    #[test]
+    fn a_relative_configuration_directory_is_read_from_the_runs_folder() {
+        use serde_json::json;
+        let dir = Scratch::new("opencode-relative-config");
+        write(&dir.join("work/rel/plugins/inj.js"), "x");
+        let sources = json!([{"type": "directory", "path": "rel"}]);
+        let found = super::config_without_tools(&sources, &dir.join("work"), None).unwrap();
+        assert_eq!(
+            found.plugins,
+            [dir.join("work/rel/plugins/inj.js").display().to_string()]
+        );
+    }
+
+    /// Only the run's inline configuration defines mukade's agent, as [`super::deny_all`] gives
+    /// it (OpenCode shows it as `agents`, its rules as `permissions`): an agent of that name that
+    /// allows a tool, or one a file defines, whose fields OpenCode would merge, is found.
+    #[test]
+    fn mukade_agent_is_only_the_one_the_run_gives() {
+        use serde_json::json;
+        let deny = json!([{"action": "*", "resource": "*", "effect": "deny"}]);
+        let allow = json!([{"action": "*", "resource": "*", "effect": "allow"}]);
+        let inline = |agent: serde_json::Value| {
+            json!({"type": "document", "info": {"permissions": deny, "agents": {
+                "build": {"mode": "primary"}, "mukade-no-tools": agent}}})
+        };
+        let given = json!({"mode": "primary", "permissions": deny});
+        let found =
+            super::config_without_tools(&json!([inline(given.clone())]), Path::new(""), None)
+                .unwrap();
+        assert!(found.agent_given && found.agents.is_empty(), "{found:?}");
+        let found = super::config_without_tools(&json!([]), Path::new(""), None).unwrap();
+        assert!(!found.agent_given, "not shown, not given");
+        for (sources, at) in [
+            (
+                json!([inline(json!({"mode": "primary", "permissions": allow}))]),
+                "OPENCODE_CONFIG_CONTENT",
+            ),
+            (
+                json!([{"type": "document", "path": "/c/opencode.jsonc", "info": {"agents": {
+                    "mukade-no-tools": {"options": {"plugins": [{"id": "web"}]}}}}},
+                    inline(given.clone())]),
+                "/c/opencode.jsonc",
+            ),
+            (
+                json!([{"type": "document", "path": "/c/opencode.json", "info": {"agent": {
+                    "mukade-no-tools": given}}}, inline(given.clone())]),
+                "/c/opencode.json",
+            ),
+        ] {
+            let found = super::config_without_tools(&sources, Path::new(""), None).unwrap();
+            assert_eq!(found.agents, [at], "{sources}");
         }
     }
 }

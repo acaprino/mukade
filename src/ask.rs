@@ -414,33 +414,186 @@ fn checked(
     opts: &AskOpts,
 ) -> Result<&'static dyn crate::harnesses::Harness, AskError> {
     check(prompt, opts)?;
-    let adapter = crate::harnesses::get(harness);
-    if opts.no_tools {
-        check_no_tools(harness, adapter.no_tools(), &opts.extra_args)?;
-    }
-    Ok(adapter)
+    no_tools_guard(harness, opts)?;
+    Ok(crate::harnesses::get(harness))
 }
 
 /// `--no-tools` for `harness`: refused where its switches would leave the model a tool, and where
-/// the caller's own arguments would give one back. Only a harness marked
-/// [`crate::harnesses::NoTools::Partial`] runs with tools its switches cannot remove.
-fn check_no_tools(
-    harness: HarnessId,
-    no_tools: crate::harnesses::NoTools,
-    extra_args: &[String],
-) -> Result<(), AskError> {
+/// the caller's own arguments are not ones it knows to give the model none. Only a harness marked
+/// [`crate::harnesses::NoTools::Partial`] runs with tools its switches cannot remove. Every
+/// adapter's [`crate::harnesses::Harness::ask_command`] makes this check too, so that no command
+/// built for `--no-tools` leaves the model a tool, whoever builds it.
+pub(crate) fn no_tools_guard(harness: HarnessId, opts: &AskOpts) -> Result<(), AskError> {
+    if !opts.no_tools {
+        return Ok(());
+    }
+    let no_tools = crate::harnesses::get(harness).no_tools();
     let name = &crate::catalog::entry(harness).display;
     if let crate::harnesses::NoTools::Refused(why) = no_tools {
         return Err(AskError::unsupported(format!(
             "--no-tools is refused for {name} ({harness}): {why}"
         )));
     }
-    match no_tools.refused_arg(extra_args) {
-        Some(arg) => Err(AskError::invalid(format!(
-            "--no-tools is refused for {name} ({harness}): the harness argument {arg} would give \
-             the model tools back; leave it out"
-        ))),
+    match no_tools.refused_arg(&opts.extra_args) {
+        Some(refused) => {
+            let taken: Vec<String> = no_tools
+                .allowed_args()
+                .iter()
+                .map(|option| option.names.join("/"))
+                .collect();
+            Err(AskError::invalid(format!(
+                "--no-tools is refused for {name} ({harness}): the harness argument {:?} {}; \
+                 with --no-tools it takes {}",
+                refused.arg,
+                refused.why,
+                if taken.is_empty() {
+                    "no argument".to_string()
+                } else {
+                    format!("only {}", taken.join(", "))
+                }
+            )))
+        }
         None => Ok(()),
+    }
+}
+
+thread_local! {
+    /// When the run [`ask_in`] is building on this thread must end: every [`preflight`] of its
+    /// command takes its time from that one deadline, not from a deadline of its own. `None` while
+    /// no run is built, or when the run's deadline is beyond what the clock can hold.
+    static RUN_ENDS: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// What a harness's own command prints, run before the ask to read how the harness is set up
+/// (`--no-tools` reads its MCP servers, its features, its plugins): in the folder and with the
+/// stores of the run, stopped as the run would be, within `limit` and what is left of the run's
+/// deadline. A preflight that would start after a stop or past the deadline is not started.
+/// `what` says what it reads, for the error.
+pub(crate) fn preflight(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    limit: Duration,
+    what: &str,
+) -> Result<Vec<u8>, AskError> {
+    preflight_exit(harness, opts, roots, args, limit, what)?.map_err(|failed| *failed)
+}
+
+/// [`preflight`], with `env` set as the run will set it (OpenCode's inline configuration, which
+/// mukade adds to): what the command reads is then the run's own setup, not the caller's.
+pub(crate) fn preflight_env(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    env: &[(String, String)],
+    limit: Duration,
+    what: &str,
+) -> Result<Vec<u8>, AskError> {
+    preflight_command(harness, opts, roots, args, env, limit, what)?.map_err(|failed| *failed)
+}
+
+/// [`preflight`], for a command whose failure can be an answer (Hermes's `config get` of a key
+/// that is not set): `Ok(Err(..))` is the error of a command that ran and exited with a failure,
+/// with what it printed on its standard error, as [`preflight`] would give it.
+pub(crate) fn preflight_exit(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    limit: Duration,
+    what: &str,
+) -> Result<Result<Vec<u8>, Box<AskError>>, AskError> {
+    preflight_command(harness, opts, roots, args, &[], limit, what)
+}
+
+/// [`preflight_exit`], with `env` set on the command after the stores.
+fn preflight_command(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    env: &[(String, String)],
+    limit: Duration,
+    what: &str,
+) -> Result<Result<Vec<u8>, Box<AskError>>, AskError> {
+    let program = program(harness, opts);
+    let mut command = Command::new(absolute_program(&program));
+    command.args(args);
+    roots.apply_to(harness, &mut command);
+    command.envs(env.iter().map(|(key, value)| (key, value)));
+    if let Some(cwd) = &opts.cwd {
+        command.current_dir(cwd);
+    }
+    let shown = format!("{program} {}", args.join(" "));
+    let failed = |kind, why: String| {
+        AskError::new(
+            kind,
+            format!("--no-tools could not {what} ({shown}): {why}"),
+        )
+    };
+    // The run's deadline, shared by its preflights; an adapter's command built outside a run
+    // counts it from here.
+    let left = RUN_ENDS
+        .get()
+        .or_else(|| Instant::now().checked_add(opts.timeout))
+        .map(|ends| ends.saturating_duration_since(Instant::now()));
+    if crate::exe::stop_requested() {
+        return Err(failed(
+            ErrorKind::Interrupted,
+            "it was not started: mukade was asked to stop".into(),
+        ));
+    }
+    if left.is_some_and(|left| left.is_zero()) {
+        return Err(failed(
+            ErrorKind::Timeout,
+            format!(
+                "it was not started: the run's deadline of {} had passed",
+                deadline(opts.timeout)
+            ),
+        ));
+    }
+    let bound = left.filter(|left| *left < limit);
+    let finished = crate::exe::run_stoppable(&mut command, None, bound.unwrap_or(limit))
+        .map_err(|error| failed(ErrorKind::Spawn, error.to_string()))?;
+    match finished.status {
+        Some(status) if status.success() => Ok(Ok(finished.stdout)),
+        Some(status) => {
+            let stderr = String::from_utf8_lossy(&finished.stderr);
+            Ok(Err(Box::new(failed(
+                ErrorKind::Failed,
+                format!("exited with {status}: {}", tail(&stderr)),
+            ))))
+        }
+        None if finished.stopped => Err(failed(
+            ErrorKind::Interrupted,
+            "mukade was asked to stop".into(),
+        )),
+        None if bound.is_some() => Err(failed(
+            ErrorKind::Timeout,
+            format!(
+                "it did not finish within the run's deadline of {}",
+                deadline(opts.timeout)
+            ),
+        )),
+        None => Err(failed(
+            ErrorKind::Timeout,
+            format!("it did not finish within {}", deadline(limit)),
+        )),
+    }
+}
+
+/// The program to start, as [`crate::exe::spawnable`] gives it, made absolute when it is a
+/// relative path: it is this process's, not the folder the harness runs in.
+fn absolute_program(program: &str) -> String {
+    let program = crate::exe::spawnable(program);
+    if Path::new(&program).components().count() > 1 {
+        std::path::absolute(&program)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or(program)
+    } else {
+        program
     }
 }
 
@@ -551,8 +704,33 @@ fn ask_in(
     scratch: &Path,
 ) -> Result<AskReply, AskError> {
     let adapter = crate::harnesses::get(harness);
-    let command = adapter.ask_command(prompt, opts, roots, scratch)?;
+    // Building the command may run the harness already (`--no-tools` reads how it is set up):
+    // that time is the run's too.
+    let begun = Instant::now();
+    let outer = RUN_ENDS.replace(begun.checked_add(opts.timeout));
+    let command = adapter.ask_command(prompt, opts, roots, scratch);
+    RUN_ENDS.set(outer);
+    let command = command?;
     let shown = shown(&command, prompt);
+    if crate::exe::stop_requested() {
+        return Err(AskError::new(
+            ErrorKind::Interrupted,
+            format!("{shown} was not started: mukade was asked to stop"),
+        ));
+    }
+    let Some(left) = opts
+        .timeout
+        .checked_sub(begun.elapsed())
+        .filter(|left| !left.is_zero())
+    else {
+        return Err(AskError::new(
+            ErrorKind::Timeout,
+            format!(
+                "{shown} was not started: preparing it took the whole {}",
+                deadline(opts.timeout)
+            ),
+        ));
+    };
     for (file, content) in &command.files {
         std::fs::write(file, content).map_err(|error| {
             AskError::new(
@@ -561,16 +739,7 @@ fn ask_in(
             )
         })?;
     }
-    // A relative path to the program is this process's too, not the folder the harness runs in.
-    let program = crate::exe::spawnable(&command.program);
-    let program = if Path::new(&program).components().count() > 1 {
-        std::path::absolute(&program)
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or(program)
-    } else {
-        program
-    };
-    let mut process = Command::new(program);
+    let mut process = Command::new(absolute_program(&command.program));
     process.args(&command.args);
     if let Some(cwd) = &opts.cwd {
         process.current_dir(cwd);
@@ -582,7 +751,7 @@ fn ask_in(
     let finished = crate::exe::run_stoppable(
         &mut process,
         command.stdin.as_deref().map(str::as_bytes),
-        opts.timeout,
+        left,
     )
     .map_err(|error| AskError::new(ErrorKind::Spawn, format!("{shown}: {error}")))?;
     let stdout = String::from_utf8_lossy(&finished.stdout);
@@ -2052,6 +2221,39 @@ mod tests {
             ..AskOpts::default()
         };
         assert_eq!(check("x", &nul_arg).unwrap_err().kind, ErrorKind::Invalid);
+    }
+
+    /// A preflight of a run whose deadline has passed is not started: the run fails as a timeout
+    /// that names the deadline, not as a program that could not be started.
+    #[test]
+    fn a_preflight_past_the_runs_deadline_is_not_started() {
+        let opts = AskOpts {
+            exe: Some("/no/such/codex".into()),
+            timeout: Duration::from_secs(7),
+            ..AskOpts::default()
+        };
+        let args = ["features", "list"].map(String::from);
+        let read = || {
+            preflight(
+                HarnessId::Codex,
+                &opts,
+                &StoreRoots::default(),
+                &args,
+                Duration::from_secs(60),
+                "list Codex's features",
+            )
+        };
+        let outer = RUN_ENDS.replace(Some(Instant::now()));
+        let late = read().expect_err("past the deadline");
+        RUN_ENDS.set(outer);
+        assert_eq!(late.kind, ErrorKind::Timeout, "{late}");
+        assert!(
+            late.message.contains("was not started")
+                && late.message.contains("the run's deadline of 7 s"),
+            "{late}"
+        );
+        // Within it, the program is started (and here it is not there).
+        assert_eq!(read().expect_err("no program").kind, ErrorKind::Spawn);
     }
 
     #[test]

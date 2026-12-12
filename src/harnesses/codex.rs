@@ -256,47 +256,29 @@ impl Harness for Codex {
     }
 
     // Measured on Codex CLI 0.172.0 against a mock provider (docs/verification/no-tools-live.md):
-    // with the switches of `NO_TOOLS` and every MCP server disabled, `gpt-5.1-codex` is offered no
-    // tool, but the model catalog still gives `apply_patch` to `gpt-5.5`, and to a GPT-6 model a
-    // JavaScript `exec` (nested `apply_patch` and MCP resource readers), `wait` and the
-    // collaboration tools. The owner chose to run it so, marked partial, rather than refuse it.
-    // The arguments refused are those that would turn a feature, an MCP server, the sandbox or a
-    // tool setting back on, in each form Codex reads them (`-c key=value`, `-ckey=value`,
-    // `--config=key=value`).
+    // with the switches of `NO_TOOLS`, every feature Codex lists as on and not known to be
+    // tool-free disabled, and every MCP server disabled, `gpt-5.1-codex` is offered no tool, but
+    // the model catalog still gives `apply_patch` to `gpt-5.5`, and to a model whose catalog entry
+    // turns on code mode (GPT-6, GPT-5.6) a JavaScript `exec` (nested `apply_patch` and MCP
+    // resource readers), `wait` and the collaboration tools. The owner chose to run it so, marked
+    // partial, rather than refuse it. Approvals go to no one (`approval_policy="never"`, the
+    // reviewer the user, never the automatic one), so the read-only sandbox has the last word on
+    // `apply_patch`. The caller's arguments are those of `NO_TOOLS_ARGS`: a model, a provider, an
+    // effort, a feature turned off, an image, an output schema.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Partial {
-            how: "-c sandbox_mode=\"read-only\", --disable for every tool feature (shell_tool, \
-                  unified_exec, multi_agent, goals, view_image, sleep_tool, apps, plugins, \
-                  image_generation), web_search and request_user_input off, every MCP server \
-                  disabled",
-            refused_args: &[
-                "--enable",
-                "--sandbox",
-                "-s",
-                "--full-auto",
-                "--dangerously-bypass-approvals-and-sandbox",
-                "--profile",
-                "-p",
-                "--config=*",
-                "mcp_servers*",
-                "features*",
-                "tools*",
-                "web_search*",
-                "sandbox_mode*",
-                "include_apply_patch_tool*",
-                "-cmcp_servers*",
-                "-cfeatures*",
-                "-ctools*",
-                "-cweb_search*",
-                "-csandbox_mode*",
-                "-cinclude_apply_patch_tool*",
-            ],
-            remaining: "apply_patch, which the read-only sandbox refuses to apply, for models \
-                        whose catalog entry gives it; and with a GPT-6 model (code mode) a \
-                        JavaScript exec tool with nested apply_patch, MCP resource readers and a \
-                        clock, wait, send_message_to_user_async and the collaboration tools \
-                        (spawn_agent, send_message, wait_agent, list_agents, followup_task, \
-                        interrupt_agent)",
+            how: "-c sandbox_mode=\"read-only\", -c approval_policy=\"never\", -c \
+                  approvals_reviewer=\"user\", --disable for every feature `codex features list` \
+                  shows on that is not known to be tool-free (shell_tool, unified_exec, \
+                  multi_agent, apps, plugins, browser_use, computer_use, ...), web_search and \
+                  request_user_input off, every MCP server `codex mcp list` shows disabled",
+            allowed_args: NO_TOOLS_ARGS,
+            remaining: "apply_patch, which the read-only sandbox refuses to apply and no one may \
+                        approve, for models whose catalog entry gives it; and with a model whose \
+                        catalog entry turns on code mode (GPT-6, GPT-5.6) a JavaScript exec tool \
+                        with nested apply_patch, MCP resource readers and a clock, wait, \
+                        send_message_to_user_async and the collaboration tools (spawn_agent, \
+                        send_message, wait_agent, list_agents, followup_task, interrupt_agent)",
         }
     }
 
@@ -310,6 +292,7 @@ impl Harness for Codex {
         roots: &StoreRoots,
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
+        ask::no_tools_guard(HarnessId::Codex, opts)?;
         let file = scratch.join("last-message.txt");
         let mut args = vec!["exec".to_string()];
         match (&opts.session, opts.ephemeral) {
@@ -348,6 +331,9 @@ impl Harness for Codex {
                 check_thread_without_agents(session, roots)?;
             }
             args.extend(NO_TOOLS.iter().map(|arg| arg.to_string()));
+            for feature in features_on(opts, roots)? {
+                args.extend(["--disable".into(), feature]);
+            }
             for server in mcp_servers(opts, roots)? {
                 args.extend(["-c".into(), format!("mcp_servers.{server}.enabled=false")]);
             }
@@ -770,6 +756,10 @@ fn thread_usage(session: &str, roots: &StoreRoots) -> Option<ask::Usage> {
 const NO_TOOLS: &[&str] = &[
     "-c",
     "sandbox_mode=\"read-only\"",
+    "-c",
+    "approval_policy=\"never\"",
+    "-c",
+    "approvals_reviewer=\"user\"",
     "--disable",
     "shell_tool",
     "--disable",
@@ -794,6 +784,110 @@ const NO_TOOLS: &[&str] = &[
     "tools.experimental_request_user_input.enabled=false",
 ];
 
+/// The caller's arguments `--no-tools` takes for Codex: none of them turns a tool, a sandbox, an
+/// approval or another folder on. `-c` sets only the model's own settings.
+const NO_TOOLS_ARGS: &[super::AllowedArg] = &[
+    super::AllowedArg::keys(
+        &["-c", "--config"],
+        &[
+            "model",
+            "model_provider",
+            "model_reasoning_effort",
+            "model_reasoning_summary",
+            "model_verbosity",
+            "model_context_window",
+            "model_auto_compact_token_limit",
+            "service_tier",
+            "hide_agent_reasoning",
+            "show_raw_agent_reasoning",
+        ],
+    ),
+    super::AllowedArg::value(&["-m", "--model"]),
+    super::AllowedArg::value(&["--disable"]),
+    super::AllowedArg::value(&["-i", "--image"]),
+    super::AllowedArg::value(&["--output-schema"]),
+    super::AllowedArg::value(&["--local-provider"]),
+    super::AllowedArg::value(&["--color"]),
+    super::AllowedArg::flag(&["--oss"]),
+    super::AllowedArg::flag(&["--strict-config"]),
+];
+
+/// The features `codex features list` may show on that give the model no tool: what a request is
+/// made of (its content, its compression, its images), how Codex reaches the model, and what it
+/// does with what a tool returns. Every other feature on is disabled for `--no-tools`, a new one
+/// too, until it is known.
+const TOOL_FREE_FEATURES: &[&str] = &[
+    "api_key_cyber_access_programs",
+    "api_key_model_discovery",
+    "auth_elicitation",
+    "compaction_image_budget",
+    "content_item_kinds",
+    "enable_request_compression",
+    "fast_mode",
+    "reasoning_effort_override",
+    "system_proxy_fallback",
+    "ultrafast_mode",
+    "unbounded_connection_retries",
+    "unified_image_budget",
+    "untrusted_as_tool_output",
+];
+
+/// How long Codex may take to list its features.
+const FEATURES_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The features `codex features list` shows on, for a run in `opts.cwd` with the stores of
+/// `roots`, but those of [`TOOL_FREE_FEATURES`]: each is disabled with `--disable`. A row it
+/// cannot read refuses the run, as does a name `--disable` could not take.
+fn features_on(opts: &AskOpts, roots: &StoreRoots) -> Result<Vec<String>, AskError> {
+    let args = ["features", "list"].map(String::from);
+    let what = "list Codex's features";
+    let listed = ask::preflight(
+        HarnessId::Codex,
+        opts,
+        roots,
+        &args,
+        FEATURES_LIST_TIMEOUT,
+        what,
+    )?;
+    let listed = String::from_utf8_lossy(&listed);
+    let unread = |why: String| {
+        AskError::new(
+            ask::ErrorKind::Answer,
+            format!("--no-tools could not {what} (codex features list): {why}"),
+        )
+    };
+    let mut on = Vec::new();
+    let mut rows = 0;
+    for line in listed.lines().filter(|line| !line.trim().is_empty()) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let (Some(name), Some(state)) = (words.first(), words.last()) else {
+            continue;
+        };
+        if words.len() < 3 || !matches!(*state, "true" | "false") {
+            return Err(unread(format!("a row it cannot read: {line:?}")));
+        }
+        rows += 1;
+        let stage = words[1..words.len() - 1].join(" ");
+        if *state == "false" || stage == "removed" || TOOL_FREE_FEATURES.contains(name) {
+            continue;
+        }
+        let plain = name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        if !plain {
+            return Err(AskError::unsupported(format!(
+                "--no-tools is refused for Codex CLI (codex): its feature {name:?} is on, and has \
+                 a name mukade cannot disable with --disable"
+            )));
+        }
+        on.push((*name).to_string());
+    }
+    if rows == 0 {
+        return Err(unread("it listed no feature".into()));
+    }
+    Ok(on)
+}
+
 /// How long Codex may take to list its MCP servers.
 const MCP_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -803,34 +897,22 @@ const MCP_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60)
 /// could not be written as one key of that setting is refused.
 fn mcp_servers(opts: &AskOpts, roots: &StoreRoots) -> Result<Vec<String>, AskError> {
     use crate::ask::ErrorKind;
-    let program = ask::program(HarnessId::Codex, opts);
-    let mut command = std::process::Command::new(crate::exe::spawnable(&program));
-    command.args(["mcp", "list", "--json"]);
-    roots.apply_to(HarnessId::Codex, &mut command);
-    if let Some(cwd) = &opts.cwd {
-        command.current_dir(cwd);
-    }
-    let shown = format!("{program} mcp list --json");
+    let args = ["mcp", "list", "--json"].map(String::from);
+    let stdout = ask::preflight(
+        HarnessId::Codex,
+        opts,
+        roots,
+        &args,
+        MCP_LIST_TIMEOUT,
+        "list Codex's MCP servers",
+    )?;
     let failed = |kind, why: String| {
         AskError::new(
             kind,
-            format!("--no-tools could not list Codex's MCP servers ({shown}): {why}"),
+            format!("--no-tools could not list Codex's MCP servers (codex mcp list --json): {why}"),
         )
     };
-    let finished = crate::exe::run_within(&mut command, opts.timeout.min(MCP_LIST_TIMEOUT))
-        .map_err(|error| failed(ErrorKind::Spawn, error.to_string()))?;
-    match finished.status {
-        Some(status) if status.success() => {}
-        Some(status) => {
-            let stderr = String::from_utf8_lossy(&finished.stderr);
-            return Err(failed(
-                ErrorKind::Failed,
-                format!("exited with {status}: {}", ask::tail(&stderr)),
-            ));
-        }
-        None => return Err(failed(ErrorKind::Timeout, "it did not finish".into())),
-    }
-    let listed: Value = serde_json::from_slice(&finished.stdout)
+    let listed: Value = serde_json::from_slice(&stdout)
         .map_err(|error| failed(ErrorKind::Answer, format!("not JSON: {error}")))?;
     let Some(servers) = listed.as_array() else {
         return Err(failed(ErrorKind::Answer, "not a list".into()));
@@ -857,8 +939,9 @@ fn mcp_servers(opts: &AskOpts, roots: &StoreRoots) -> Result<Vec<String>, AskErr
 
 /// The thread `session` keeps the sub-agent tools it was started with (`multi_agent_version` in
 /// its turn context, seen live: `--disable multi_agent` leaves them on in a continued thread), so
-/// `--no-tools` continues only a thread started without them. A thread mukade cannot read is
-/// refused too: it could not say.
+/// `--no-tools` continues only a thread whose turn contexts say `disabled`. A thread mukade cannot
+/// read, or one whose turn contexts say nothing of it (another Codex), is refused too: it could
+/// not say.
 fn check_thread_without_agents(session: &str, roots: &StoreRoots) -> Result<(), AskError> {
     let mut lookup = roots.clone();
     if lookup.codex_home.is_none() {
@@ -873,6 +956,7 @@ fn check_thread_without_agents(session: &str, roots: &StoreRoots) -> Result<(), 
         .map_err(|error| refused(format!("its thread could not be read ({error})")))?;
     let file = std::fs::File::open(&rollout)
         .map_err(|error| refused(format!("{} could not be read ({error})", rollout.display())))?;
+    let mut said = false;
     for line in std::io::BufRead::lines(std::io::BufReader::new(file)) {
         let line =
             line.map_err(|error| refused(format!("its thread could not be read ({error})")))?;
@@ -882,16 +966,27 @@ fn check_thread_without_agents(session: &str, roots: &StoreRoots) -> Result<(), 
         let Ok(row) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if let Some(version) = row
+        match row
             .pointer("/payload/multi_agent_version")
             .and_then(Value::as_str)
-            .filter(|version| *version != "disabled")
         {
-            return Err(refused(format!(
-                "the thread was started with Codex's sub-agent tools ({version}), which it keeps \
-                 for the whole thread; continue it without --no-tools, or ask in a new thread"
-            )));
+            Some("disabled") => said = true,
+            Some(version) => {
+                return Err(refused(format!(
+                    "the thread was started with Codex's sub-agent tools ({version}), which it \
+                     keeps for the whole thread; continue it without --no-tools, or ask in a new \
+                     thread"
+                )));
+            }
+            None => {}
         }
+    }
+    if !said {
+        return Err(refused(
+            "its thread does not say whether it was started without Codex's sub-agent tools, \
+             which a thread keeps; continue it without --no-tools, or ask in a new thread"
+                .into(),
+        ));
     }
     Ok(())
 }
