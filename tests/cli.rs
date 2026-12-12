@@ -2697,6 +2697,25 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
     else {
         panic!("Codex runs with the tools it cannot remove, marked partial");
     };
+    // The arguments each takes with --no-tools, in the shape the JSON gives them; their list is
+    // the adapters' own (checked in tests/ask.rs).
+    let args = |harness| {
+        use mukade::harnesses::ArgValue;
+        let listed: Vec<serde_json::Value> = mukade::harnesses::get(harness)
+            .no_tools()
+            .allowed_args()
+            .iter()
+            .map(|option| match option.value {
+                ArgValue::None => serde_json::json!({"names": option.names, "value": "none"}),
+                ArgValue::Any => serde_json::json!({"names": option.names, "value": "any"}),
+                ArgValue::Keys(keys) => {
+                    serde_json::json!({"names": option.names, "value": "keys", "keys": keys})
+                }
+            })
+            .collect();
+        assert!(!listed.is_empty(), "{harness}");
+        serde_json::Value::Array(listed)
+    };
     let expected = serde_json::json!({
         "schema": "mukade.harnesses/1",
         "harnesses": [
@@ -2712,7 +2731,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "catalog",
-                "no_tools": {"supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\""}
+                "no_tools": {"supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\"", "args": args(HarnessId::ClaudeCode)}
             },
             {
                 "harness": "codex",
@@ -2726,7 +2745,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": true, "how": codex_how, "remaining": codex_remaining}
+                "no_tools": {"supported": true, "partial": true, "how": codex_how, "remaining": codex_remaining, "args": args(HarnessId::Codex)}
             },
             {
                 "harness": "opencode",
@@ -2740,7 +2759,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)"}
+                "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)", "args": args(HarnessId::OpenCode)}
             },
             {
                 "harness": "pi",
@@ -2754,7 +2773,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": false, "how": "--no-tools --no-mcp"}
+                "no_tools": {"supported": true, "partial": false, "how": "--no-tools --no-mcp", "args": args(HarnessId::Pi)}
             },
             {
                 "harness": "hermes",
@@ -2768,7 +2787,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)"}
+                "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)", "args": args(HarnessId::Hermes)}
             },
             {
                 "harness": "deepseek_harness",
@@ -2778,7 +2797,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "config": {"path":text(home.join(".dsh")),"source":"default","default":text(home.join(".dsh"))},
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every tool and MCP plugin the headless profile mounts"}
+                "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every plugin of the headless profile (the caller's patches included) but those known to offer the model no tool", "args": [{"names": ["--patch"], "value": "any"}]}
             },
             {
                 "harness": "antigravity",

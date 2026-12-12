@@ -1339,18 +1339,35 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
 
 /// Whether `mukade ask <harness> --no-tools` runs: with the harness's switches (`how`) that take
 /// every tool away (`partial: false`) or leave some (`partial: true`, what is left in
-/// `remaining`), or refused (`reason`, the error the ask gives).
+/// `remaining`), and the harness arguments it takes after `--` (`args`: each option's `names`,
+/// and its `value`: `none`, `any`, or `keys`, the settings it may set); or refused (`reason`, the
+/// error the ask gives).
 fn no_tools_json(harness: HarnessId) -> serde_json::Value {
-    match crate::harnesses::get(harness).no_tools() {
-        crate::harnesses::NoTools::Supported { how, .. } => {
-            json!({ "supported": true, "partial": false, "how": how })
+    use crate::harnesses::{ArgValue, NoTools};
+    let no_tools = crate::harnesses::get(harness).no_tools();
+    let args: Vec<serde_json::Value> = no_tools
+        .allowed_args()
+        .iter()
+        .map(|option| match option.value {
+            ArgValue::None => json!({ "names": option.names, "value": "none" }),
+            ArgValue::Any => json!({ "names": option.names, "value": "any" }),
+            ArgValue::Keys(keys) => {
+                json!({ "names": option.names, "value": "keys", "keys": keys })
+            }
+        })
+        .collect();
+    match no_tools {
+        NoTools::Supported { how, .. } => {
+            json!({ "supported": true, "partial": false, "how": how, "args": args })
         }
-        crate::harnesses::NoTools::Partial { how, remaining, .. } => {
-            json!({ "supported": true, "partial": true, "how": how, "remaining": remaining })
-        }
-        crate::harnesses::NoTools::Refused(reason) => {
-            json!({ "supported": false, "reason": reason })
-        }
+        NoTools::Partial { how, remaining, .. } => json!({
+            "supported": true,
+            "partial": true,
+            "how": how,
+            "remaining": remaining,
+            "args": args,
+        }),
+        NoTools::Refused(reason) => json!({ "supported": false, "reason": reason }),
     }
 }
 

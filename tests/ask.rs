@@ -477,7 +477,7 @@ fn claude_code_command_reads_the_prompt_on_stdin() {
         session: Some("0e1c6c2f-4d9d-4b05-8272-fcdb639412c5".into()),
         ephemeral: true,
         no_tools: true,
-        extra_args: strings(&["--max-turns", "3"]),
+        extra_args: strings(&["--max-budget-usd", "3"]),
         ..opts()
     };
     assert_eq!(
@@ -498,7 +498,7 @@ fn claude_code_command_reads_the_prompt_on_stdin() {
             "--resume",
             "0e1c6c2f-4d9d-4b05-8272-fcdb639412c5",
             "--no-session-persistence",
-            "--max-turns",
+            "--max-budget-usd",
             "3",
         ])
     );
@@ -2464,61 +2464,172 @@ fn no_tools_refuses_the_arguments_that_give_tools_back() {
         (HarnessId::ClaudeCode, &["--tools", "Bash"][..]),
         (HarnessId::ClaudeCode, &["--tools=Bash"]),
         (HarnessId::ClaudeCode, &["--mcp-config", "servers.json"]),
+        // A stream of input may start an MCP server, an agent of the caller's carry one, a
+        // settings file name either.
+        (HarnessId::ClaudeCode, &["--input-format", "stream-json"]),
+        (HarnessId::ClaudeCode, &["--input-format=stream-json"]),
+        (HarnessId::ClaudeCode, &["--agents", "{}", "--agent", "x"]),
+        (HarnessId::ClaudeCode, &["--settings", "{}"]),
         (HarnessId::OpenCode, &["--agent", "build"]),
         (HarnessId::OpenCode, &["--agent=build"]),
+        (HarnessId::OpenCode, &["--auto"]),
+        (HarnessId::OpenCode, &["--server", "http://127.0.0.1:4096"]),
         (HarnessId::Pi, &["--tools", "read"]),
         (HarnessId::Pi, &["-t", "read"]),
         (HarnessId::Pi, &["--no-builtin-tools"]),
+        (HarnessId::Pi, &["-nbt"]),
+        (HarnessId::Pi, &["-e", "./tools.ts"]),
+        (HarnessId::Pi, &["--extension", "./tools.ts"]),
+        (HarnessId::Pi, &["--approve"]),
         (HarnessId::Hermes, &["-t", "terminal"]),
         (HarnessId::Hermes, &["-tterminal"]),
         (HarnessId::Hermes, &["--toolsets", "file"]),
         (HarnessId::Hermes, &["--toolsets=file"]),
-        // argparse reads an option by a prefix of its name.
+        // argparse reads an option by a prefix of its name, and inside a cluster of short ones.
         (HarnessId::Hermes, &["--tool", "file"]),
+        (HarnessId::Hermes, &["-Qtterminal"]),
+        (HarnessId::Hermes, &["-vt", "web"]),
         (HarnessId::DeepSeekHarness, &["--profile", "web"]),
+        (
+            HarnessId::DeepSeekHarness,
+            &["--from-default-profile", "web"],
+        ),
+        (
+            HarnessId::DeepSeekHarness,
+            &["--permission-mode", "workspace-write"],
+        ),
         (HarnessId::Codex, &["-c", "mcp_servers.web.command=\"web\""]),
         (HarnessId::Codex, &["-cfeatures.shell_tool=true"]),
         (HarnessId::Codex, &["--config=tools.view_image=true"]),
+        (HarnessId::Codex, &["-c=features.shell_tool=true"]),
+        // Settings that hand approvals to a model or give the sandbox more room.
+        (
+            HarnessId::Codex,
+            &["-c", "approvals_reviewer=\"auto_review\""],
+        ),
+        (HarnessId::Codex, &["-c", "approval_policy=\"on-request\""]),
+        (
+            HarnessId::Codex,
+            &["-c", "default_permissions=\":danger-full-access\""],
+        ),
+        (
+            HarnessId::Codex,
+            &["--config=permission_profile=\":workspace\""],
+        ),
         (HarnessId::Codex, &["--enable", "shell_tool"]),
         (HarnessId::Codex, &["--sandbox", "workspace-write"]),
-        // A short option with its value attached, and a setting after `-c=`.
         (HarnessId::Codex, &["-sdanger-full-access"]),
-        (HarnessId::Codex, &["-c=features.shell_tool=true"]),
+        (HarnessId::Codex, &["--full-auto"]),
         (HarnessId::Codex, &["--yolo"]),
         (HarnessId::Codex, &["--approve-for-me"]),
         (HarnessId::Codex, &["--trust"]),
-        // Another folder, or another server, than the one whose MCP servers were listed.
-        (HarnessId::Codex, &["-C", "/elsewhere"]),
-        (HarnessId::Codex, &["--remote", "ws://127.0.0.1:1"]),
-        (HarnessId::OpenCode, &["--server", "http://127.0.0.1:4096"]),
-        (HarnessId::Pi, &["-e", "./tools.ts"]),
+        (HarnessId::Codex, &["--dangerously-bypass-hook-trust"]),
         (
             HarnessId::Codex,
             &["--dangerously-bypass-approvals-and-sandbox"],
         ),
+        (HarnessId::Codex, &["--profile", "evil"]),
+        (HarnessId::Codex, &["--profile=evil"]),
+        (HarnessId::Codex, &["-p", "evil"]),
+        (HarnessId::Codex, &["-pevil"]),
+        // Another folder, or another server, than the one whose MCP servers were listed.
+        (HarnessId::Codex, &["-C", "/elsewhere"]),
+        (HarnessId::Codex, &["--cd", "/elsewhere"]),
+        (HarnessId::Codex, &["--remote", "ws://127.0.0.1:1"]),
+        // A positional argument names a subcommand or a session: another thread than the one
+        // whose sub-agent tools were checked.
+        (HarnessId::Codex, &["resume", "--last"]),
+        (HarnessId::Codex, &["--last"]),
+        (HarnessId::Codex, &["--", "-c", "model=\"x\""]),
+        // An option that takes no value, given one; one whose value is another option.
+        (HarnessId::OpenCode, &["--thinking=yes"]),
+        (HarnessId::OpenCode, &["--title", "--agent"]),
+        (HarnessId::Codex, &["-m"]),
     ] {
         let error = refusal(harness, &with(refused));
         assert_eq!(error.kind, ErrorKind::Invalid, "{harness} {refused:?}");
         assert!(
-            refused.iter().any(|arg| error.message.contains(arg))
-                && error.message.contains(&format!("({harness})")),
+            refused
+                .iter()
+                .any(|arg| error.message.contains(&format!("{arg:?}")))
+                && error.message.contains(&format!("({harness})"))
+                && error.message.contains("with --no-tools it takes"),
             "{harness}: {}",
             error.message
         );
     }
     // Arguments that give no tool back reach the harness.
     for (harness, kept) in [
-        (HarnessId::ClaudeCode, &["--max-turns", "3"][..]),
-        (HarnessId::Pi, &["--verbose"]),
+        (HarnessId::ClaudeCode, &["--max-budget-usd", "1"][..]),
+        (
+            HarnessId::ClaudeCode,
+            &["--append-system-prompt=- be brief"],
+        ),
+        (HarnessId::Pi, &["--verbose", "-nc"]),
         (HarnessId::Hermes, &["--max-turns", "2"]),
-        (HarnessId::OpenCode, &["--title", "probe"]),
+        (HarnessId::OpenCode, &["--title", "probe", "--thinking"]),
     ] {
         let built = command(harness, &with(kept), &dir);
+        let kept = strings(kept);
         assert!(
-            built.args.ends_with(&strings(kept)),
+            built.args.windows(kept.len()).any(|run| run == kept),
             "{harness}: {:?}",
             built.args
         );
+    }
+    // Hermes's `--toolsets=` comes after the caller's own: the last word on the toolsets.
+    let built = command(HarnessId::Hermes, &with(&["--max-turns", "2"]), &dir);
+    assert_eq!(built.args.last().map(String::as_str), Some("--toolsets="));
+    // `mukade harnesses --json` names what each harness takes; a refused one takes nothing.
+    let codex = mukade::harnesses::get(HarnessId::Codex).no_tools();
+    assert!(
+        codex
+            .allowed_args()
+            .iter()
+            .any(|option| option.names.contains(&"-c"))
+    );
+    let agy = mukade::harnesses::get(HarnessId::Antigravity).no_tools();
+    assert!(agy.allowed_args().is_empty());
+    assert!(agy.refused_arg(&strings(&["--anything"])).is_some());
+}
+
+/// The check holds on every path that builds a run: the adapter's own `ask_command`, which a
+/// library caller may call without `ask::ask_command`, refuses what `--no-tools` refuses.
+#[test]
+fn no_tools_is_checked_by_every_adapter_too() {
+    let dir = scratch("ask-no-tools-adapters");
+    let roots = no_stores(&dir);
+    for (harness, extra, kind) in [
+        (HarnessId::Antigravity, &[][..], ErrorKind::Unsupported),
+        (
+            HarnessId::ClaudeCode,
+            &["--tools", "Bash"],
+            ErrorKind::Invalid,
+        ),
+        (HarnessId::Codex, &["resume", "--last"], ErrorKind::Invalid),
+        (HarnessId::Hermes, &["-Qtweb"], ErrorKind::Invalid),
+        (
+            HarnessId::OpenCode,
+            &["--agent", "build"],
+            ErrorKind::Invalid,
+        ),
+        (HarnessId::Pi, &["-e", "x.ts"], ErrorKind::Invalid),
+        (
+            HarnessId::DeepSeekHarness,
+            &["--profile", "web"],
+            ErrorKind::Invalid,
+        ),
+    ] {
+        let opts = AskOpts {
+            no_tools: true,
+            extra_args: strings(extra),
+            ..opts()
+        };
+        let error = mukade::harnesses::get(harness)
+            .ask_command("the prompt", &opts, &roots, &dir)
+            .expect_err("refused");
+        assert_eq!(error.kind, kind, "{harness}: {}", error.message);
+        assert!(error.message.contains("--no-tools"), "{}", error.message);
     }
 }
 
@@ -2537,23 +2648,57 @@ fn codex_thread(dir: &Path, id: &str, multi_agent: &str) {
     std::fs::write(file, text).unwrap();
 }
 
-/// A fake `codex` that answers `mcp list --json` with `servers`.
-fn fake_codex(dir: &Path, servers: &str) -> String {
-    let file = dir.join("mcp-list.json");
-    std::fs::write(&file, servers).unwrap();
+/// The features a fake `codex` lists: some on, some off, one removed, one known to be tool-free.
+const CODEX_FEATURES: &str = "\
+apps                                     stable             true
+browser_use                              stable             true
+code_mode                                under development  true
+collaboration_modes                      removed            true
+fast_mode                                stable             true
+shell_tool                               stable             true
+view_image                               stable             false
+";
+
+/// A fake `codex` that answers `mcp list --json` with `servers` and `features list` with
+/// `features`, and writes each call (its arguments, its folder, its `CODEX_HOME`) to
+/// `codex-calls.txt` in `dir`.
+fn fake_codex_listing(dir: &Path, servers: &str, features: &str) -> String {
+    std::fs::create_dir_all(dir).unwrap();
+    let mcp = dir.join("mcp-list.json");
+    std::fs::write(&mcp, servers).unwrap();
+    let listed = dir.join("features-list.txt");
+    std::fs::write(&listed, features).unwrap();
+    let calls = dir.join("codex-calls.txt");
     support::launcher(
         dir,
         "codex",
-        &format!("type \"{}\"", file.display()),
-        &format!("cat '{}'", file.display()),
+        &format!(
+            "echo %*^|%CD%^|%CODEX_HOME%>> \"{calls}\"\r\nif \"%1\"==\"mcp\" (type \"{mcp}\") else (type \"{listed}\")",
+            calls = calls.display(),
+            mcp = mcp.display(),
+            listed = listed.display()
+        ),
+        &format!(
+            "echo \"$*|$(pwd)|$CODEX_HOME\" >> '{calls}'\nif [ \"$1\" = mcp ]; then cat '{mcp}'; else cat '{listed}'; fi",
+            calls = calls.display(),
+            mcp = mcp.display(),
+            listed = listed.display()
+        ),
     )
     .display()
     .to_string()
 }
 
-/// Codex without tools: the caller's arguments, then every tool feature disabled, the sandbox
-/// read-only, web search and user questions off, and each MCP server it lists disabled by name,
-/// for a new thread and a continued one alike.
+/// A fake `codex` that answers `mcp list --json` with `servers`, and lists [`CODEX_FEATURES`].
+fn fake_codex(dir: &Path, servers: &str) -> String {
+    fake_codex_listing(dir, servers, CODEX_FEATURES)
+}
+
+/// Codex without tools: the caller's arguments, then the sandbox read-only, approvals to no one,
+/// every tool feature disabled (those it always disables, and every one `codex features list`
+/// shows on that is not known to be tool-free), web search and user questions off, and each MCP
+/// server it lists disabled by name, for a new thread and a continued one alike. Both lists are
+/// read in the run's folder, with the run's store.
 #[test]
 fn codex_without_tools_disables_every_feature_and_mcp_server() {
     let dir = scratch("ask-codex-no-tools");
@@ -2564,6 +2709,10 @@ fn codex_without_tools_disables_every_feature_and_mcp_server() {
     let switches = strings(&[
         "-c",
         "sandbox_mode=\"read-only\"",
+        "-c",
+        "approval_policy=\"never\"",
+        "-c",
+        "approvals_reviewer=\"user\"",
         "--disable",
         "shell_tool",
         "--disable",
@@ -2586,6 +2735,16 @@ fn codex_without_tools_disables_every_feature_and_mcp_server() {
         "web_search=\"disabled\"",
         "-c",
         "tools.experimental_request_user_input.enabled=false",
+        // What `features list` shows on: not fast_mode (tool-free), collaboration_modes (removed)
+        // or view_image (off).
+        "--disable",
+        "apps",
+        "--disable",
+        "browser_use",
+        "--disable",
+        "code_mode",
+        "--disable",
+        "shell_tool",
         "-c",
         "mcp_servers.probe.enabled=false",
         "-c",
@@ -2594,23 +2753,47 @@ fn codex_without_tools_disables_every_feature_and_mcp_server() {
     // A thread started with --no-tools: its sub-agent tools are off.
     let calm = "01a269e8-28ab-70a1-9d3d-14e97dc0ecb1";
     codex_thread(&dir, calm, "disabled");
+    let folder = dir.join("project");
+    std::fs::create_dir_all(&folder).unwrap();
     for session in [None, Some(calm)] {
         let no_tools = AskOpts {
             no_tools: true,
             exe: Some(exe.clone()),
             session: session.map(str::to_string),
-            extra_args: strings(&["-c", "model_verbosity=\"low\""]),
+            cwd: Some(folder.clone()),
+            // A path that holds words of tool settings is a path: only `-c`'s key is read.
+            extra_args: strings(&[
+                "-c",
+                "model_verbosity=\"low\"",
+                "-i",
+                "./sandbox/features/tools.png",
+            ]),
             ..opts()
         };
         let args = command(HarnessId::Codex, &no_tools, &dir).args;
         let tail: Vec<String> = [
-            strings(&["-c", "model_verbosity=\"low\""]),
+            strings(&[
+                "-c",
+                "model_verbosity=\"low\"",
+                "-i",
+                "./sandbox/features/tools.png",
+            ]),
             switches.clone(),
             session.map(str::to_string).into_iter().collect(),
             strings(&["-"]),
         ]
         .concat();
         assert!(args.ends_with(&tail), "{args:?}");
+    }
+    let calls = std::fs::read_to_string(dir.join("codex-calls.txt")).unwrap();
+    let home = no_stores(&dir).codex_home.unwrap();
+    for listing in ["features list", "mcp list --json"] {
+        assert!(
+            calls.lines().any(|line| line.starts_with(listing)
+                && line.contains(&folder.display().to_string())
+                && line.ends_with(&home.display().to_string())),
+            "{listing} in the run's folder and store: {calls}"
+        );
     }
     // A thread started with sub-agent tools keeps them: it is not continued without tools.
     let busy = "01a269e8-2774-7982-a183-48ff3ca1906e";
@@ -2652,18 +2835,86 @@ fn codex_without_tools_disables_every_feature_and_mcp_server() {
     .expect_err("refused");
     assert_eq!(error.kind, ErrorKind::Unsupported);
     assert!(error.message.contains("does not say"), "{}", error.message);
+    let no_tools = |exe: String| AskOpts {
+        no_tools: true,
+        exe: Some(exe),
+        ..opts()
+    };
     // A server name that is no plain key of the setting is refused, never left on.
-    let exe = fake_codex(&dir, r#"[{"name":"my.server","enabled":true}]"#);
+    let error = refusal(
+        HarnessId::Codex,
+        &no_tools(fake_codex(&dir, r#"[{"name":"my.server","enabled":true}]"#)),
+    );
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(error.message.contains("my.server"), "{}", error.message);
+    // So is a feature on whose name `--disable` could not take, and a list it cannot read is no
+    // list of features off.
+    let odd = dir.join("odd");
+    let error = refusal(
+        HarnessId::Codex,
+        &no_tools(fake_codex_listing(
+            &odd,
+            "[]",
+            "my.feature                               stable             true\n",
+        )),
+    );
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(error.message.contains("my.feature"), "{}", error.message);
+    for unread in ["", "shell_tool stable on\n"] {
+        let error = refusal(
+            HarnessId::Codex,
+            &no_tools(fake_codex_listing(&odd, "[]", unread)),
+        );
+        assert_eq!(
+            error.kind,
+            ErrorKind::Answer,
+            "{unread:?}: {}",
+            error.message
+        );
+        assert!(error.message.contains("features"), "{}", error.message);
+    }
+}
+
+/// The lists `--no-tools` reads before the run are run as the run is: a relative executable is
+/// this process's, not the run's folder's, and their time is the run's.
+#[test]
+fn no_tools_reads_the_harness_as_the_run_would() {
+    let dir = scratch("ask-no-tools-preflight");
+    let exe = fake_codex(&dir, "[]");
+    let here = std::env::current_dir().unwrap();
+    let relative = Path::new(&exe)
+        .strip_prefix(&here)
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|_| PathBuf::from(&exe));
+    let folder = dir.join("elsewhere");
+    std::fs::create_dir_all(&folder).unwrap();
+    command(
+        HarnessId::Codex,
+        &AskOpts {
+            no_tools: true,
+            exe: Some(relative.display().to_string()),
+            cwd: Some(folder),
+            ..opts()
+        },
+        &dir,
+    );
+    // A list that does not come within the deadline stops the run, as a timeout.
+    let slow = support::launcher(
+        &dir.join("slow"),
+        "codex",
+        "ping -n 6 127.0.0.1 > nul",
+        "sleep 5",
+    );
     let error = refusal(
         HarnessId::Codex,
         &AskOpts {
             no_tools: true,
-            exe: Some(exe),
+            exe: Some(slow.display().to_string()),
+            timeout: std::time::Duration::from_millis(500),
             ..opts()
         },
     );
-    assert_eq!(error.kind, ErrorKind::Unsupported);
-    assert!(error.message.contains("my.server"), "{}", error.message);
+    assert_eq!(error.kind, ErrorKind::Timeout, "{}", error.message);
 }
 
 /// A fake `dsh` that prints `dump` as its composed profile and writes the arguments it got.
@@ -2716,9 +2967,10 @@ const DSH_PROFILE: &str = "\
     serverName: github
 ";
 
-/// dsh's tools are plugins of its profile: the patch of the run, applied last, disables every tool
-/// and MCP plugin the composed profile mounts (the user's patches included, read through dsh's
-/// own `--dump-config`), and keeps the registry that lets the profile load.
+/// dsh's tools are plugins of its profile: the patch of the run, applied last, disables every
+/// plugin the composed profile mounts (the user's patches included, read through dsh's own
+/// `--dump-config`) but those known to offer the model no tool: the registry and the native
+/// executor stay, so that the profile loads.
 #[test]
 fn deepseek_without_tools_disables_every_tool_plugin_of_the_profile() {
     let dir = scratch("ask-dsh-no-tools");
@@ -2726,7 +2978,7 @@ fn deepseek_without_tools_disables_every_tool_plugin_of_the_profile() {
     let no_tools = AskOpts {
         no_tools: true,
         exe: Some(exe),
-        extra_args: strings(&["--patch", "mine.yml", "--approval-policy", "never"]),
+        extra_args: strings(&["--patch", "mine.yml"]),
         ..opts()
     };
     let built = command(HarnessId::DeepSeekHarness, &no_tools, &dir);
@@ -2742,8 +2994,6 @@ fn deepseek_without_tools_disables_every_tool_plugin_of_the_profile() {
             "--patch",
             &patch.display().to_string(),
             "--json",
-            "--approval-policy",
-            "never",
             "-",
         ])
     );
@@ -2768,34 +3018,69 @@ fn deepseek_without_tools_disables_every_tool_plugin_of_the_profile() {
     );
 }
 
-/// A plugin that is not dsh's own may register tools under any name: with one mounted, and with a
-/// profile that cannot be read, the run is refused.
+/// Every shape in which a profile mounts a plugin is read: a row named before its id, a group (it
+/// goes with the plugins it holds), a plugin that is not dsh's own, the PTC executor. A row that
+/// could not be disabled by its id, and a profile that cannot be read, refuse the run.
 #[test]
-fn deepseek_without_tools_refuses_a_profile_it_cannot_vouch_for() {
+fn deepseek_without_tools_disables_every_plugin_it_cannot_vouch_for() {
     let dir = scratch("ask-dsh-no-tools-foreign");
-    let foreign = format!("{DSH_PROFILE}- id: helper\n  name: 'dsh-plugin-helper'\n");
     let no_tools = |exe: String| AskOpts {
         no_tools: true,
         exe: Some(exe),
         ..opts()
     };
+    let patch_of = |dump: &str| {
+        let built = command(
+            HarnessId::DeepSeekHarness,
+            &no_tools(fake_dsh(&dir, dump)),
+            &dir,
+        );
+        built.files.last().unwrap().1.clone()
+    };
+    let shapes = "\
+- id: llm
+  name: '@deepseek-ai/dsh-llm'
+- name: '@deepseek-ai/dsh-tool-bash'
+  id: bashx
+- id: extras
+  name: '@deepseek-ai/cordis-plugin-group'
+  group: true
+  config:
+    - id: fs2
+      name: '@deepseek-ai/dsh-tool-fs'
+- id: helper
+  name: 'dsh-plugin-helper'
+- id: tool-executor-ptc
+  name: '@deepseek-ai/dsh-tool-executor-ptc'
+  disabled: false
+- id: tool-executor-native
+  name: '@deepseek-ai/dsh-tool-executor-native'
+- id: off
+  name: '@deepseek-ai/dsh-tool-web'
+  disabled: true
+";
+    assert_eq!(
+        patch_of(shapes),
+        concat!(
+            "- id: \"bashx\"\n  disabled: true\n",
+            "- id: \"extras\"\n  disabled: true\n",
+            "- id: \"helper\"\n  disabled: true\n",
+            "- id: \"tool-executor-ptc\"\n  disabled: true\n",
+        )
+    );
+    // A row with no id cannot be disabled by one: refused, never left on.
     let error = refusal(
         HarnessId::DeepSeekHarness,
-        &no_tools(fake_dsh(&dir, &foreign)),
+        &no_tools(fake_dsh(
+            &dir,
+            "- id: llm\n  name: '@deepseek-ai/dsh-llm'\n- name: '@deepseek-ai/dsh-tool-bash'\n",
+        )),
     );
     assert_eq!(error.kind, ErrorKind::Unsupported);
     assert!(
-        error.message.contains("dsh-plugin-helper"),
+        error.message.contains("dsh-tool-bash") && error.message.contains("no id"),
         "{}",
         error.message
-    );
-    // Disabled, it is no tool.
-    let disabled =
-        format!("{DSH_PROFILE}- id: helper\n  name: 'dsh-plugin-helper'\n  disabled: true\n");
-    command(
-        HarnessId::DeepSeekHarness,
-        &no_tools(fake_dsh(&dir, &disabled)),
-        &dir,
     );
     // A profile that lists nothing is not read as one without tools.
     let error = refusal(HarnessId::DeepSeekHarness, &no_tools(fake_dsh(&dir, "")));
@@ -2804,19 +3089,23 @@ fn deepseek_without_tools_refuses_a_profile_it_cannot_vouch_for() {
         "{}",
         error.message
     );
-    // Nor is one whose rows name no plugin: the dump is not what mukade reads.
-    let error = refusal(
-        HarnessId::DeepSeekHarness,
-        &no_tools(fake_dsh(
-            &dir,
+    // Nor is one whose rows name no plugin, or one in a shape mukade does not read: the dump is
+    // not what it reads.
+    for (dump, said) in [
+        (
             "- id: tool-bash\n    name: '@deepseek-ai/dsh-tool-bash'\n",
-        )),
-    );
-    assert!(
-        error.message.contains("names no plugin"),
-        "{}",
-        error.message
-    );
+            "names no plugin",
+        ),
+        (
+            "- {id: tool-bash, name: '@deepseek-ai/dsh-tool-bash'}\n",
+            "cannot read",
+        ),
+        ("rows:\n  - id: tool-bash\n", "cannot read"),
+    ] {
+        let error = refusal(HarnessId::DeepSeekHarness, &no_tools(fake_dsh(&dir, dump)));
+        assert_eq!(error.kind, ErrorKind::Answer, "{dump:?}");
+        assert!(error.message.contains(said), "{}", error.message);
+    }
     // Nor is one dsh failed to compose.
     let failing = support::launcher(&dir.join("failing"), "dsh", "exit /b 3", "exit 3");
     let error = refusal(

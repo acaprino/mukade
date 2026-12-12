@@ -104,16 +104,25 @@ Mukade holds no API key and calls no provider.
 - OpenCode's ephemeral run refuses an argument after `--` that picks a session (`-c`, `-s`, `--session`,
   `--continue`): the run would continue it and mukade would delete it. `--no-tools` runs an agent of mukade's
   (`mukade-no-tools`) whose permissions deny every tool, MCP tools included, merged into the caller's own
-  `OPENCODE_CONFIG_CONTENT` (refused when that is not a JSON object), so it refuses `--agent` after `--`.
+  `OPENCODE_CONFIG_CONTENT` (refused when that is not a JSON object), so it takes no `--agent` after `--`.
 - Claude Code's `--tools ""` alone still offered an MCP server's tools (seen live), so `--no-tools` adds
   `--strict-mcp-config`, which loads no MCP server.
-- `--no-tools` is checked in one place (`src/ask.rs` `checked`) from each adapter's `no_tools()`: the
-  switches it uses, and the harness arguments after `--` that would give a tool back (refused, exit 2), or
-  why the harness is refused; Codex is `Partial`, with the tools that remain, by the owner's choice.
-  Codex disables each MCP server `codex mcp list --json` names (`-c mcp_servers.<name>.enabled=false`;
-  `-c mcp_servers={}` leaves them on) and continues only a thread started without sub-agent tools. `mukade harnesses --json` prints the same answer (`no_tools`). DeepSeek
-  Harness reads its headless profile first (`dsh --dump-config`, with the caller's patches) and disables
-  every tool and MCP plugin in a patch given last; a plugin from outside `@deepseek-ai/` is refused
+- `--no-tools` is checked from each adapter's `no_tools()` (`src/ask.rs` `no_tools_guard`, called by
+  `checked` and by every adapter's `ask_command`): the switches it uses, and the harness arguments it takes
+  after `--` (an allow-list: every other argument is refused, exit 2, a positional one too), or why the
+  harness is refused; Codex is `Partial`, with the tools that remain, by the owner's choice. A deny-list of
+  arguments was tried first and a review found it open on every harness (an argparse cluster `-Qtweb`, a
+  Codex `-c default_permissions=…`, a positional `resume --last`, Claude Code's `--input-format
+  stream-json`). Codex sends approvals to no one (`approval_policy="never"`, `approvals_reviewer="user"`:
+  with the user's automatic reviewer, `apply_patch` wrote outside the read-only sandbox), disables every
+  feature `codex features list` shows on that is not known to be tool-free, and each MCP server
+  `codex mcp list --json` names (`-c mcp_servers.<name>.enabled=false`; `-c mcp_servers={}` leaves them
+  on), and continues only a thread started without sub-agent tools. `mukade harnesses --json` prints the
+  same answer (`no_tools`, with `args`). DeepSeek Harness reads its headless profile first
+  (`dsh --dump-config`, with the caller's patches) and disables, in a patch given last, every plugin but
+  those known to offer no tool (a name-based deny-list left `dsh-plan-mode`, `dsh-subagent` and the PTC
+  executor's `run_code` on); a row with no id is refused. What these read before the run goes through
+  `ask::preflight`: the run's folder and stores, stopped with the run, within its deadline
   ([record](../../verification/no-tools-live.md)).
 - Pi looks a session up by id in the current folder's sessions first, and from another folder asks on stdin
   whether to fork it, reading the prompt as the answer: the id is resolved to its file in the store and given as

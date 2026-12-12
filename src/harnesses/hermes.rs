@@ -294,12 +294,29 @@ impl Harness for Hermes {
     }
 
     // `--toolsets` with no toolset enables none: the model is offered no tool, the MCP servers'
-    // and the plugins' included. Another `-t` would enable some again; Hermes reads an option by
-    // any prefix of its name (`--tool`), and `-t` with its value attached (`-tweb`).
+    // and the plugins' included. Another `-t` would enable some again, and argparse reads an
+    // option by any prefix of its name (`--tool`), with its value attached (`-tweb`), or inside a
+    // cluster of short ones (`-Qtweb`): the caller's arguments are only those named whole below,
+    // and mukade's `--toolsets=` comes after them.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--toolsets= (no toolset)",
-            refused_args: &["--to*", "-t*"],
+            allowed_args: const {
+                &[
+                    super::AllowedArg::value(&["-m", "--model"]),
+                    super::AllowedArg::value(&["--provider"]),
+                    super::AllowedArg::value(&["--base-url"]),
+                    super::AllowedArg::value(&["--api-key"]),
+                    super::AllowedArg::value(&["--reasoning"]),
+                    super::AllowedArg::value(&["--image"]),
+                    super::AllowedArg::value(&["--max-turns"]),
+                    super::AllowedArg::value(&["--run-budget"]),
+                    super::AllowedArg::value(&["--source"]),
+                    super::AllowedArg::flag(&["-v", "--verbose"]),
+                    super::AllowedArg::flag(&["--ignore-rules"]),
+                    super::AllowedArg::flag(&["--pass-session-id"]),
+                ]
+            },
         }
     }
 
@@ -312,6 +329,7 @@ impl Harness for Hermes {
         roots: &StoreRoots,
         _scratch: &Path,
     ) -> Result<AskCommand, AskError> {
+        ask::no_tools_guard(HarnessId::Hermes, opts)?;
         if opts.ephemeral {
             return Err(AskError::unsupported(
                 "Hermes keeps every run as a session, and no flag turns that off",
@@ -340,11 +358,12 @@ impl Harness for Hermes {
         if let Some(session) = &opts.session {
             args.extend(["--resume".into(), session.clone()]);
         }
-        // No toolset: one word, so no launcher drops an empty argument.
+        args.extend(opts.extra_args.iter().cloned());
+        // No toolset: one word, so no launcher drops an empty argument. After the caller's own,
+        // so that the last word on the toolsets is mukade's.
         if opts.no_tools {
             args.push("--toolsets=".into());
         }
-        args.extend(opts.extra_args.iter().cloned());
         // A resumed session's `result.tokens` counts the whole session: what it counted before
         // the run is taken off.
         let counted = match &opts.session {

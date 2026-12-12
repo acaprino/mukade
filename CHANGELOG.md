@@ -3,6 +3,14 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.7
+
+- `mukade ask --no-tools` takes after `--` only the harness options known to give the model no tool, and refuses any other (exit 2, `kind: invalid`), a positional argument too; the message names the argument and what the harness takes. Until now it refused a list of known dangerous ones, and a review found ways around it on every harness. `mukade harnesses --json` lists what each harness takes in a new `args` key of `no_tools`.
+- Codex CLI with `--no-tools` sends approvals to no one: with automatic review turned on in the user's config, `apply_patch` could write files outside the read-only sandbox. Every feature `codex features list` shows on that is not known to be tool-free is disabled too, so a tool feature turned on in the user's or the project's config stays off.
+- DeepSeek Harness with `--no-tools` disables every plugin of its profile except those known to offer no tool: plan mode, sub-agents and the code executor's `run_code` were left on before. A group goes with the plugins it holds; a row with no id is refused.
+- Codex CLI with `--no-tools --session` refuses a thread that does not say whether it was started without sub-agent tools.
+- What `--no-tools` reads before the run stops when mukade is asked to stop, counts toward `--timeout`, and works with a relative `--<harness>-exe` and `--cwd`.
+
 ## 0.1.6
 
 - `mukade ask --no-tools` now covers every harness. Hermes Agent runs with no toolset (`--toolsets=`), DeepSeek Harness with every tool and MCP plugin of its profile disabled, Pi with `--no-mcp` too. Codex CLI runs with every tool feature and MCP server disabled and a read-only sandbox, marked partial: the tools its model catalog gives (`apply_patch`, code mode's `exec`) remain. Antigravity CLI is refused (exit 2) with the reason.

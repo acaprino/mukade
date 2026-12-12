@@ -7,7 +7,7 @@
 | **Harnesses** | Claude Code 2.1.332, Codex CLI 0.172.0, OpenCode 2.4.2, Pi 1.7.0, Hermes Agent 0.23.5, DeepSeek Harness 0.2.2-rc.5 |
 | **Not run** | Antigravity CLI (not installed by the live runner; refused by mukade before it starts, so no run is needed), Windows **[U]**, real models: Codex's tools per model are those its bundled catalog gives for the model name, sent to the mock |
 | **Test** | [`tests/live/no_tools.mjs`](../../tests/live/no_tools.mjs) |
-| **Result** | 30 of 30 checks pass: no request Claude Code, OpenCode, Pi, Hermes or DeepSeek Harness sent under `--no-tools` offered a tool, on a new session and on a continued one; Codex, marked partial, offered only what its model catalog gives (none for the mock model and `gpt-5.1-codex`); Antigravity CLI, Antigravity IDE and VS Code Copilot are refused (exit 2) before any request |
+| **Result** | Second round, after a review (mukade 0.1.7): 56 of 56 checks pass, the 30 below and 26 new ones: every harness argument that gave a tool back is refused before any request, a Codex config with tool features and automatic approval on gives no tool, DeepSeek patches that mount tools in every shape give none or are refused, and each Codex model's own control sees the MCP probe. First round (0.1.6): 30 of 30 checks pass: no request Claude Code, OpenCode, Pi, Hermes or DeepSeek Harness sent under `--no-tools` offered a tool, on a new session and on a continued one; Codex, marked partial, offered only what its model catalog gives (none for the mock model and `gpt-5.1-codex`); Antigravity CLI, Antigravity IDE and VS Code Copilot are refused (exit 2) before any request |
 
 ## Method
 
@@ -34,7 +34,9 @@ node tests/live/no_tools.mjs --mukade target/debug/mukade
 | continued | the control's session (made with tools) continued with `--no-tools`: no tool offered; or it is refused without a model request |
 | again | the no-tools session continued with `--no-tools`: no tool offered |
 | partial `<model>` | Codex only (`partial: true`), with `--model` `gpt-5.1-codex`, `gpt-5.5`, `gpt-6.2-sol`: exit 0, and nothing offered beyond the tools `remaining` names |
-| refused | a harness `harnesses --json` marks unsupported: exit 2, `kind: unsupported`, no request, the harness named |
+| refused | a harness `harnesses --json` marks unsupported: exit 2, `kind: unsupported`, no request, the harness named; and, second round, a harness argument that would give a tool back (`REFUSED_ARGS`): exit 2, `kind: invalid`, no request |
+| variant | second round: a setup that would give a tool back (`VARIANTS`): a Codex config with `approvals_reviewer = "auto_review"` and `code_mode`, `browser_use`, `computer_use`, `multi_agent_v2`, `multi_env_copy_file`, `request_permissions_tool`, `memories`, `tool_suggest` on; DeepSeek patches that add a group of tools, a row named before its id, a row with no id (refused, exit 2), an include, the PTC executor in place of the native one (dsh stops before any request: no executor is left), the computer-use plugins. No tool offered, or stopped before any request |
+| control `<model>` | second round: each Codex model of `partial` with tools on, the MCP probe seen (by name, or among the deferred namespaces a code-mode request names) |
 
 | harness | control (tools offered) | no-tools | continued | again |
 |---|---|---|---|---|
@@ -77,3 +79,25 @@ node tests/live/no_tools.mjs --mukade target/debug/mukade
   change nothing. A thread started with `--no-tools` records `"disabled"` and continues with none. mukade reads
   the rollout and refuses the first kind.
 - **Antigravity CLI**: its documentation lists no switch that removes the tools in headless mode **[U]**: refused.
+
+## Second round: what a review found, and what was seen after the fix
+
+A review of 0.1.6 found 21 gaps, each reproduced against the real harnesses before it was fixed:
+
+- **Codex, automatic review.** With `approvals_reviewer = "auto_review"` in the user's `config.toml` and no
+  argument at all, `apply_patch` under `--no-tools --model gpt-5.5` sent the write to the reviewer model, which
+  the mock answered `allow`, and wrote a file outside the run's folder. With `-c approval_policy="never"
+  -c approvals_reviewer="user"` the same patch is answered `patch rejected: writing is blocked by read-only
+  sandbox; rejected by user approval settings`, no review request is sent, and no file is written.
+- **Codex, arguments.** `-- -c default_permissions=":danger-full-access"` beat the read-only sandbox, and
+  `-- resume --last` continued the newest thread (made with tools) without the thread check: both are refused
+  now (exit 2), as is every argument outside the list the adapter takes.
+- **Codex, features.** A feature turned on in the config (`code_mode`, `browser_use`, `computer_use`,
+  `multi_agent_v2`, `multi_env_copy_file`, `request_permissions_tool`) is disabled now: mukade reads
+  `codex features list` and disables every feature on that is not known to be tool-free. With all of them on,
+  `gpt-5.5` is offered only `apply_patch`. `gpt-5.6-luna` turns code mode on as GPT-6 does.
+- **Hermes**, `-Qtterminal` and `-vt web`; **Claude Code**, `--input-format stream-json` (which can start an
+  MCP server) and `--agents` with `mcpServers`; **Pi**, `--approve`; **OpenCode**, `--auto`: refused.
+- **DeepSeek Harness.** A deny-list by name left `dsh-plan-mode`, `dsh-subagent`, `dsh-ptc-runtime-node` and the
+  PTC executor's `run_code` on, and read a row named before its id, or nested in a group, as no row. mukade now
+  disables every plugin but the 52 it knows to offer no tool; the profile still loads and answers.

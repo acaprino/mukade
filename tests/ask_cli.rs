@@ -130,6 +130,70 @@ fn a_refusal_exits_2_and_says_why_in_json_too() {
     assert_eq!(stdout, "", "no JSON was asked for");
 }
 
+/// `--no-tools` is checked on the run's own path too: a harness that cannot drop its tools, and an
+/// argument for the harness that would give one back, are refused (exit 2) before anything runs.
+#[test]
+fn no_tools_refusals_start_nothing() {
+    let dir = scratch("cli-no-tools");
+    let started = dir.join("started.txt");
+    let fake = support::launcher(
+        &dir.join("bin"),
+        "codex",
+        &format!("echo %* >> \"{}\"", started.display()),
+        &format!("echo \"$@\" >> '{}'", started.display()),
+    );
+    let fake = fake.display().to_string();
+    for (args, kind) in [
+        (
+            vec!["ask", "antigravity", "--no-tools", "--json", "hi"],
+            "unsupported",
+        ),
+        (
+            vec![
+                "ask",
+                "codex",
+                "--no-tools",
+                "--codex-exe",
+                &fake,
+                "--json",
+                "hi",
+                "--",
+                "--profile",
+                "evil",
+            ],
+            "invalid",
+        ),
+        (
+            vec![
+                "ask",
+                "codex",
+                "--no-tools",
+                "--codex-exe",
+                &fake,
+                "--json",
+                "hi",
+                "--",
+                "resume",
+                "--last",
+            ],
+            "invalid",
+        ),
+    ] {
+        let (code, stdout, stderr) = cli(&dir, &args);
+        assert_eq!(code, Some(2), "{args:?}: {stderr}");
+        let reply = json(&stdout);
+        assert_eq!(reply["error"]["kind"], kind, "{args:?}");
+        assert!(
+            reply["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("--no-tools is refused"),
+            "{stdout}"
+        );
+    }
+    assert!(!started.exists(), "the harness was started");
+}
+
 /// A reader that closes the output early has what it wanted: `models` and the help end quietly,
 /// exit 0. A refusal is still a refusal: its message and its exit code are not hidden by the
 /// closed output its JSON could not reach.
@@ -525,7 +589,6 @@ mod run {
                 "hi",
                 "--pi-exe",
                 &exe,
-                "--no-tools",
                 "--",
                 "--verbose",
                 "--json",
@@ -540,8 +603,6 @@ mod run {
                 "-p",
                 "--mode",
                 "json",
-                "--no-tools",
-                "--no-mcp",
                 "--verbose",
                 "--json",
                 "a b",

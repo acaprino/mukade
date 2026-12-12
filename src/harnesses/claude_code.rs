@@ -219,11 +219,26 @@ impl Harness for ClaudeCode {
     }
 
     // `--tools ""` takes every built-in tool away, and `--strict-mcp-config` with no
-    // `--mcp-config` every MCP server's (the user's, a project's, a plugin's).
+    // `--mcp-config` every MCP server's (the user's, a project's, a plugin's). The caller's
+    // arguments are those of the prompt, the model and the budget: an agent of its own
+    // (`--agents`), a settings file or a stream of input could each start an MCP server.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--strict-mcp-config --tools \"\"",
-            refused_args: &["--tools", "--mcp-config"],
+            allowed_args: const {
+                &[
+                    super::AllowedArg::value(&["--append-system-prompt"]),
+                    super::AllowedArg::value(&["--system-prompt"]),
+                    super::AllowedArg::value(&["--fallback-model"]),
+                    super::AllowedArg::value(&["--max-budget-usd"]),
+                    super::AllowedArg::value(&["--json-schema"]),
+                    super::AllowedArg::value(&["--effort"]),
+                    super::AllowedArg::value(&["-n", "--name"]),
+                    super::AllowedArg::flag(&["--exclude-dynamic-system-prompt-sections"]),
+                    super::AllowedArg::flag(&["--disable-slash-commands"]),
+                    super::AllowedArg::flag(&["--no-session-persistence"]),
+                ]
+            },
         }
     }
 
@@ -236,6 +251,7 @@ impl Harness for ClaudeCode {
         _roots: &StoreRoots,
         _scratch: &Path,
     ) -> Result<AskCommand, AskError> {
+        ask::no_tools_guard(HarnessId::ClaudeCode, opts)?;
         if opts.provider.is_some() {
             return Err(AskError::unsupported(
                 "Claude Code takes no provider on its command line: it chooses one from its \

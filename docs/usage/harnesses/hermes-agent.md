@@ -140,7 +140,9 @@ The rules shared by every harness stay on their topic pages. What they say about
   ([Host and automation options](../automation.md#host-and-automation-options)).
 - **Ask.** `--model` is `-m`, `--provider` is `--provider`, `--effort` is `--reasoning`, `--session`
   is `--resume`; `--ephemeral` is refused (every run is kept, exit 2); `--no-tools` is `--toolsets=`
-  (no toolset, MCP servers' included; `-t` or `--toolsets` after `--` refused), and Hermes refuses
+  (no toolset, MCP servers' included, after the caller's arguments; after `--` only the model's,
+  the provider's and the budget's options, so `-t`, `--toolsets` or a cluster such as `-Qtweb` is
+  refused), and Hermes refuses
   to continue with it a session started with tools (exit 4). `reported_model` is the model Hermes says
   answered; `usage` is the run alone: the session's total less what `state.db` had counted before
   the run ([`mukade ask`](../ask-and-models.md#mukade-ask)).

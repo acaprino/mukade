@@ -521,12 +521,9 @@ pub enum NoTools {
     Supported {
         /// The switches, in the harness's words: what `mukade harnesses --json` reports.
         how: &'static str,
-        /// The caller's harness arguments (after `--`) that would give a tool back, refused with
-        /// `--no-tools`. Each is matched as the whole argument, or with `=<value>` after it; one
-        /// that ends in `*` matches any argument that starts with what comes before the `*` (an
-        /// option written with its value attached, `-tweb`); one that also starts with `*`, any
-        /// argument that holds it (a setting's key, in every form an option takes its value).
-        refused_args: &'static [&'static str],
+        /// The caller's harness arguments (after `--`) that `--no-tools` takes: options known to
+        /// give the model no tool. Any other argument is refused, a positional one too.
+        allowed_args: &'static [AllowedArg],
     },
     /// The harness's own switches take away every tool they can, and some still reach the
     /// model: the owner's choice for Codex, whose model catalog gives tools no switch removes.
@@ -535,7 +532,7 @@ pub enum NoTools {
         /// As in [`NoTools::Supported`].
         how: &'static str,
         /// As in [`NoTools::Supported`].
-        refused_args: &'static [&'static str],
+        allowed_args: &'static [AllowedArg],
         /// The tools that still reach the model, in words.
         remaining: &'static str,
     },
@@ -543,28 +540,133 @@ pub enum NoTools {
     Refused(&'static str),
 }
 
+/// A harness option that `--no-tools` lets the caller pass: one that gives the model no tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AllowedArg {
+    /// Its names, each written whole: `--model`, `-m`. A long one also takes its value after `=`
+    /// (`--model=x`); a short one takes it only as the next argument.
+    pub names: &'static [&'static str],
+    /// What it takes after it.
+    pub value: ArgValue,
+}
+
+/// What an [`AllowedArg`] takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgValue {
+    /// No value.
+    None,
+    /// One value, any. As the next argument it may not start with `-`: write it after `=`.
+    Any,
+    /// One `key=value` setting whose key is one of these (Codex's `-c`).
+    Keys(&'static [&'static str]),
+}
+
+impl AllowedArg {
+    /// An option with no value.
+    pub const fn flag(names: &'static [&'static str]) -> Self {
+        Self {
+            names,
+            value: ArgValue::None,
+        }
+    }
+
+    /// An option with one value.
+    pub const fn value(names: &'static [&'static str]) -> Self {
+        Self {
+            names,
+            value: ArgValue::Any,
+        }
+    }
+
+    /// An option that sets one of `keys`.
+    pub const fn keys(names: &'static [&'static str], keys: &'static [&'static str]) -> Self {
+        Self {
+            names,
+            value: ArgValue::Keys(keys),
+        }
+    }
+}
+
+/// An argument `--no-tools` refuses ([`NoTools::refused_arg`]), and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedArg {
+    /// The argument, as the caller wrote it.
+    pub arg: String,
+    /// Why, in words that follow the argument.
+    pub why: &'static str,
+}
+
 impl NoTools {
-    /// The first of `args` that would give a tool back.
-    pub fn refused_arg<'a>(&self, args: &'a [String]) -> Option<&'a str> {
-        let (NoTools::Supported { refused_args, .. } | NoTools::Partial { refused_args, .. }) =
-            self
-        else {
-            return None;
+    /// The harness arguments `--no-tools` takes: none for a refused harness.
+    pub fn allowed_args(&self) -> &'static [AllowedArg] {
+        match self {
+            NoTools::Supported { allowed_args, .. } | NoTools::Partial { allowed_args, .. } => {
+                allowed_args
+            }
+            NoTools::Refused(_) => &[],
+        }
+    }
+
+    /// The first of `args` that `--no-tools` refuses: one that is not an option of
+    /// [`NoTools::allowed_args`] with the value it takes. A harness reads options its own way (a
+    /// cluster of short ones, an abbreviation, a positional subcommand), so only what is known to
+    /// give no tool goes through.
+    pub fn refused_arg(&self, args: &[String]) -> Option<RefusedArg> {
+        let allowed = self.allowed_args();
+        let refused = |arg: &str, why| {
+            Some(RefusedArg {
+                arg: arg.to_string(),
+                why,
+            })
         };
-        args.iter().map(String::as_str).find(|arg| {
-            refused_args
-                .iter()
-                .any(|flag| match flag.strip_suffix('*') {
-                    Some(held) if held.starts_with('*') => arg.contains(&held[1..]),
-                    Some(prefix) => arg.starts_with(prefix),
-                    None => {
-                        arg == flag
-                            || arg
-                                .strip_prefix(flag)
-                                .is_some_and(|rest| rest.starts_with('='))
+        let mut i = 0;
+        while i < args.len() {
+            let arg = args[i].as_str();
+            let (name, attached) = match arg.strip_prefix("--").and_then(|_| arg.split_once('=')) {
+                Some((name, value)) => (name, Some(value)),
+                None => (arg, None),
+            };
+            let Some(option) = allowed.iter().find(|option| option.names.contains(&name)) else {
+                return refused(
+                    arg,
+                    if arg.starts_with('-') && arg.len() > 1 && arg != "--" {
+                        "is not an option mukade knows to leave the model without tools"
+                    } else {
+                        "is not an option: a positional argument can name a subcommand or a session"
+                    },
+                );
+            };
+            // The value, and the argument that holds it, as the caller wrote it.
+            let value = match (option.value, attached) {
+                (ArgValue::None, None) => None,
+                (ArgValue::None, Some(_)) => return refused(arg, "takes no value"),
+                (_, Some(value)) => Some((value, arg)),
+                (_, None) => match args.get(i + 1) {
+                    Some(value) if !value.starts_with('-') => {
+                        i += 1;
+                        Some((value.as_str(), value.as_str()))
                     }
-                })
-        })
+                    _ => {
+                        return refused(
+                            arg,
+                            "needs its value after it, one that does not start with '-' (else \
+                             write it after '=')",
+                        );
+                    }
+                },
+            };
+            if let (ArgValue::Keys(keys), Some((value, written))) = (option.value, value) {
+                let key = value.split_once('=').map(|(key, _)| key.trim());
+                if !key.is_some_and(|key| keys.contains(&key)) {
+                    return refused(
+                        written,
+                        "sets a key mukade does not know to leave the model without tools",
+                    );
+                }
+            }
+            i += 1;
+        }
+        None
     }
 }
 

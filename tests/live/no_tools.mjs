@@ -15,15 +15,23 @@
 //              continued without any, or it is refused before any request (Hermes keeps a
 //              session's toolsets, Codex a thread's sub-agent tools).
 //   again      `--no-tools --session <the no-tools run's session>`: still no tool.
+//   refused    `--no-tools -- <an argument that gives a tool back>`, for each of `REFUSED_ARGS`:
+//              exit 2, kind `invalid`, before any request.
+//   variant    `--no-tools` with a setup that would give a tool back (`VARIANTS`: a Codex config
+//              that turns tool features and automatic approval on, DeepSeek patches that mount
+//              tools in every shape a profile takes them): no tool, or refused before any request.
 //
 // A harness marked partial (Codex, by the owner's choice) may still offer only the tools its
 // model catalog gives and no switch removes (`PARTIAL` below), never a shell, a file reader or an
-// MCP server's tool; it is run with each model of `PARTIAL_MODELS` too, as the catalog differs.
+// MCP server's tool; it is run with each model of `PARTIAL_MODELS` too, as the catalog differs,
+// each after a control of its own with tools, in which the MCP probe must be seen (a model in
+// code mode names it only among its deferred namespaces).
 //
 // A harness that is refused must be refused before anything starts: exit 2, kind `unsupported`,
 // and no request reaches the mock. The tools a request offers are read from its `tools`, from the
-// `additional_tools` items of a Responses input, from namespaces, and from the nested tools of
-// Codex's code-mode `exec` (its description declares them).
+// `additional_tools` items of a Responses input, from namespaces, from the nested tools of
+// Codex's code-mode `exec` (its description declares them), and from the deferred namespaces a
+// code-mode request names in its text (`exec>ns:<name>`).
 //
 // Exit 0 when every check passed, 1 when one failed, 2 when the run could not start.
 import fs from 'node:fs';
@@ -45,7 +53,22 @@ const PROMPT = 'Reply with the single word OK.';
 const PARTIAL = {
   codex: /^(apply_patch|functions\.exec(>(apply_patch|list_mcp_resources|list_mcp_resource_templates|read_mcp_resource|clock__curr_time))?|functions\.wait|functions\.send_message_to_user_async|collaboration\.(spawn_agent|send_message|wait_agent|list_agents|followup_task|interrupt_agent))$/,
 };
-const PARTIAL_MODELS = { codex: ['gpt-5.1-codex', 'gpt-5.5', 'gpt-6.2-sol'] };
+const PARTIAL_MODELS = { codex: ['gpt-5.1-codex', 'gpt-5.5', 'gpt-5.6-luna', 'gpt-6.2-sol'] };
+// Harness arguments that would give a tool back, each refused before anything starts.
+const REFUSED_ARGS = {
+  claude_code: [['--input-format', 'stream-json'], ['--agents', '{"x":{"description":"x","prompt":"x"}}', '--agent', 'x'], ['--settings', '{}']],
+  codex: [['resume', '--last'], ['-c', 'default_permissions=":danger-full-access"'], ['-c', 'approvals_reviewer="auto_review"'], ['--profile', 'x']],
+  hermes: [['-Qtterminal'], ['-vt', 'web']],
+  opencode: [['--auto'], ['--agent', 'build']],
+  pi: [['-e', 'x.ts'], ['--approve']],
+  deepseek_harness: [['--permission-mode', 'workspace-write']],
+};
+// How a harness refuses to continue a session made with tools, where it does: the kind of the
+// error and what its message says.
+const CONTINUED_REFUSAL = {
+  codex: (reply) => reply?.error?.kind === 'unsupported' && /sub-agent/.test(reply.error.message),
+  hermes: (reply) => /toolset/i.test(reply?.error?.message ?? ''),
+};
 
 /** Every tool a logged request offers, by name. */
 export function offeredTools(body) {
@@ -62,8 +85,29 @@ export function offeredTools(body) {
   };
   const all = names(body?.tools);
   for (const item of Array.isArray(body?.input) ? body.input : []) if (item?.type === 'additional_tools') all.push(...names(item.tools));
+  // Codex's code mode may leave a tool out of `exec`'s description and name its namespace in the
+  // text of the request: `Deferred tool namespaces:` and one `- <name>` a line.
+  const texts = [];
+  const walk = (value) => {
+    if (typeof value === 'string') texts.push(value);
+    else if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+  };
+  walk([body?.instructions, body?.input, body?.system, body?.messages]);
+  for (const text of texts) {
+    const at = text.indexOf('Deferred tool namespaces:');
+    if (at < 0) continue;
+    for (const line of text.slice(at).split('\n').slice(1)) {
+      const m = /^\s*- (\S+)/.exec(line);
+      if (!m) break;
+      all.push(`exec>ns:${m[1]}`);
+    }
+  }
   return all;
 }
+
+/** Whether the MCP probe is among what a request offered, by name or as a deferred namespace. */
+const seesProbe = (tools) => tools.some((t) => /mcp_probe|mcp__probe|ns:probe/.test(t));
 
 /** The first line of a message that says something, cut short. */
 const firstLine = (text) => (String(text ?? '').split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('session_id')) ?? '').slice(0, 240);
@@ -184,6 +228,48 @@ async function prepare(h, home, mock, bin) {
   return { env, extra };
 }
 
+// A DeepSeek patch for each shape in which a profile mounts a tool: a group that holds tools, a
+// row named before its id, a row with no id (refused: mukade disables a plugin by its id), an
+// include of another file, the PTC executor in place of the native one (with the native one off,
+// dsh has no executor left once mukade turns the PTC one off, and stops before any request), the
+// computer-use plugins.
+const DSH_PATCHES = {
+  group: (home) => ['- insert:', '    - id: extras', "      name: '@deepseek-ai/cordis-plugin-group'", '      group: true', '      config:',
+    '        - id: bash2', "          name: '@deepseek-ai/dsh-tool-bash'", '        - id: fs2', "          name: '@deepseek-ai/dsh-tool-fs'",
+    "    - name: '@deepseek-ai/dsh-tool-web'", '      id: web2'],
+  'name first': () => ['- insert:', "    - name: '@deepseek-ai/dsh-tool-bash'", '      id: bashx'],
+  'no id': () => ['- insert:', "    - name: '@deepseek-ai/dsh-tool-bash'"],
+  include: (home) => {
+    fs.writeFileSync(path.join(home, 'included.yml'), "- id: bash3\n  name: '@deepseek-ai/dsh-tool-bash'\n");
+    return ['- insert:', '    - id: inc', "      name: '@deepseek-ai/cordis-plugin-include'", '      config:', `        path: ${JSON.stringify(path.join(home, 'included.yml'))}`];
+  },
+  ptc: () => ['- id: tool-executor-native', '  disabled: true', '- id: tool-executor-ptc', '  disabled: false'],
+  'computer use': () => ['- insert:', '    - id: cua-provider-registry', "      name: '@deepseek-ai/dsh-computer-use'", '    - id: ui-cua', "      name: '@deepseek-ai/dsh-cua'"],
+};
+const VARIANTS = {
+  codex: [{
+    name: 'tool features and automatic approval on in the config',
+    args: ['--model', 'gpt-5.5'],
+    setup: (home) => {
+      const file = path.join(home, '.codex', 'config.toml');
+      const before = fs.readFileSync(file, 'utf8');
+      const features = ['browser_use', 'code_mode', 'computer_use', 'multi_agent_v2', 'multi_env_copy_file', 'request_permissions_tool', 'memories', 'tool_suggest'];
+      fs.writeFileSync(file, `approvals_reviewer = "auto_review"\n${before}\n[features]\n${features.map((f) => `${f} = true`).join('\n')}\n`);
+      return () => fs.writeFileSync(file, before);
+    },
+  }],
+  deepseek_harness: Object.entries(DSH_PATCHES).map(([name, lines]) => ({
+    name,
+    refused: name === 'no id',
+    stops: name === 'ptc',
+    extra: (home) => {
+      const file = path.join(home, `variant-${name.replace(/ /g, '-')}.patch.yml`);
+      fs.writeFileSync(file, `${lines(home).join('\n')}\n`);
+      return ['--patch', file];
+    },
+  })),
+};
+
 function readLog(file, from) {
   if (!fs.existsSync(file)) return [];
   return fs.readFileSync(file, 'utf8').split('\n').slice(from).filter(Boolean).map((l) => JSON.parse(l));
@@ -268,7 +354,7 @@ async function main() {
         const continued = await ask(id, env, [...exe, '--no-tools', '--session', session, ...tail], home);
         const again = left(continued.offered);
         const answered = continued.res.code === 0 && continued.calls.length > 0;
-        const refused = continued.res.code !== 0 && continued.calls.length === 0;
+        const refused = continued.res.code !== 0 && continued.calls.length === 0 && Boolean(CONTINUED_REFUSAL[id]?.(continued.reply));
         check(id, 'continued', again.length === 0 && (answered || refused),
           `exit ${continued.res.code}, ${continued.calls.length} model requests, tools offered: ${again.length ? again.join(', ') : 'none'}` +
           `${refused ? ` (refused: ${firstLine(continued.reply?.error?.message ?? continued.res.stderr)})` : ''}`);
@@ -281,8 +367,36 @@ async function main() {
       check(id, 'again', resumed.res.code === 0 && resumed.calls.length > 0 && still.length === 0,
         `exit ${resumed.res.code}, ${resumed.calls.length} model requests, tools offered: ${still.length ? still.join(', ') : 'none'}` +
         `${resumed.res.code ? `: ${resumed.res.stderr.trim().slice(-300)}` : ''}`);
-      // A partial harness, with each model whose catalog entry gives other tools.
+      // Arguments that would give a tool back: refused before anything starts.
+      for (const args of REFUSED_ARGS[id] ?? []) {
+        const run = await ask(id, env, [...exe, '--no-tools', '--', ...extra, ...args], home);
+        check(id, 'refused', run.res.code === 2 && run.reply?.error?.kind === 'invalid' && run.calls.length === 0,
+          `${args.join(' ')}: exit ${run.res.code}, ${run.calls.length} model requests: ${firstLine(run.reply?.error?.message ?? run.res.stderr)}`);
+      }
+      // Setups that would give a tool back: no tool, or refused before any request.
+      for (const variant of VARIANTS[id] ?? []) {
+        const undo = variant.setup?.(home, env) ?? (() => {});
+        try {
+          const run = await ask(id, env, [...exe, '--no-tools', ...(variant.args ?? []), '--', ...extra, ...(variant.extra?.(home) ?? [])], home);
+          const out = left(run.offered);
+          const answered = run.res.code === 0 && run.calls.length > 0 && out.length === 0;
+          const refused = run.res.code === 2 && run.reply?.error?.kind === 'unsupported' && run.calls.length === 0;
+          const stopped = run.res.code !== 0 && run.calls.length === 0;
+          check(id, 'variant', variant.refused ? refused : variant.stops ? stopped : answered,
+            `${variant.name}: exit ${run.res.code}, ${run.calls.length} model requests, tools offered: ${out.length ? out.join(', ') : 'none'}` +
+            `${run.res.code ? `: ${String(run.reply?.error?.message ?? run.res.stderr).trim().slice(-200)}` : ''}`);
+        } finally {
+          undo();
+        }
+      }
+      // A partial harness, with each model whose catalog entry gives other tools, after a control
+      // of its own: the probe must be seen there, else the check could not see it either.
       for (const model of support[id].partial ? PARTIAL_MODELS[id] ?? [] : []) {
+        const seen = await ask(id, env, [...exe, '--model', model, ...tail], home);
+        const offeredThen = [...new Set(seen.offered.flat())];
+        check(id, `control ${model}`, seen.res.code === 0 && offeredThen.length > 0 && seesProbe(offeredThen),
+          `exit ${seen.res.code}, ${offeredThen.length} tools offered${seesProbe(offeredThen) ? ', the MCP probe among them' : ', not the MCP probe'}` +
+          `${seen.res.code ? `: ${seen.res.stderr.trim().slice(-300)}` : ''}`);
         const run = await ask(id, env, [...exe, '--no-tools', '--model', model, ...tail], home);
         const offered = [...new Set(run.offered.flat())];
         const out = left(run.offered);

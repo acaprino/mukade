@@ -134,8 +134,9 @@ The rules shared by every harness stay on their topic pages. What they say about
   ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
 - **Ask and models.** `--provider` is `-c model_provider=…`, `--effort` is
   `-c model_reasoning_effort=…`, `--ephemeral` forks a continued session (`exec fork --ephemeral`),
-  `--no-tools` disables every tool feature and MCP server and makes the sandbox read-only, but
-  the tools the model catalog gives remain (`apply_patch`; code mode's `exec` for a GPT-6 model):
+  `--no-tools` disables every tool feature and MCP server, makes the sandbox read-only and sends
+  approvals to no one, and takes after `--` only the model's own options, but the tools the model
+  catalog gives remain (`apply_patch`; code mode's `exec` for a GPT-6 or GPT-5.6 model):
   partial, and a thread started with sub-agent tools is not continued with it; mukade counts the run's tokens alone; a model the picker hides is marked
   `hidden` ([`mukade ask`](../ask-and-models.md#mukade-ask),
   [`mukade models`](../ask-and-models.md#mukade-models)).

@@ -238,19 +238,32 @@ impl Harness for Pi {
 
     // `--no-tools` takes the built-in and the extensions' tools away; `--no-mcp` connects no MCP
     // server, so none of their tools is offered either. `--tools` and `--no-builtin-tools` would
-    // name tools again, and an extension the caller loads (`-e`) is code that may register and
-    // turn on its own.
+    // name tools again, and an extension, a skill or a project's files the caller loads are code
+    // that may register and turn on its own: the caller's arguments are those of the model, the
+    // prompt and what Pi leaves out.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--no-tools --no-mcp",
-            refused_args: &[
-                "--tools",
-                "-t",
-                "--no-builtin-tools",
-                "-nbt",
-                "--extension",
-                "-e",
-            ],
+            allowed_args: const {
+                &[
+                    super::AllowedArg::value(&["--model"]),
+                    super::AllowedArg::value(&["--provider"]),
+                    super::AllowedArg::value(&["--api-key"]),
+                    super::AllowedArg::value(&["--system-prompt"]),
+                    super::AllowedArg::value(&["--append-system-prompt"]),
+                    super::AllowedArg::value(&["--thinking"]),
+                    super::AllowedArg::value(&["-n", "--name"]),
+                    super::AllowedArg::value(&["-xt", "--exclude-tools"]),
+                    super::AllowedArg::flag(&["-ne", "--no-extensions"]),
+                    super::AllowedArg::flag(&["-ns", "--no-skills"]),
+                    super::AllowedArg::flag(&["-np", "--no-prompt-templates"]),
+                    super::AllowedArg::flag(&["-nc", "--no-context-files"]),
+                    super::AllowedArg::flag(&["-na", "--no-approve"]),
+                    super::AllowedArg::flag(&["--no-themes"]),
+                    super::AllowedArg::flag(&["--offline"]),
+                    super::AllowedArg::flag(&["--verbose"]),
+                ]
+            },
         }
     }
 
@@ -266,6 +279,7 @@ impl Harness for Pi {
         roots: &StoreRoots,
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
+        ask::no_tools_guard(HarnessId::Pi, opts)?;
         if opts.model.is_none() && opts.provider.is_some() {
             return Err(AskError::invalid(
                 "Pi searches a provider for the model named: pass --model too",

@@ -45,7 +45,7 @@ options:
                           always true for remote)
   --no-tools              offer the model no tool at all, with the harness's own switches; refused
                           (exit 2) for a harness that would still offer one, and with a harness
-                          argument that gives one back. Codex is run with every tool its switches
+                          argument it does not know to give none back. Codex is run with every tool its switches
                           remove gone, and the ones its model catalog gives left: partial.
                           `mukade harnesses --json` says which (`no_tools`). Default for remote
                           unless --mcp is given, refused alongside --mcp
