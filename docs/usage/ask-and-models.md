@@ -231,22 +231,24 @@ and marked partial: a few tools its model catalog gives cannot be removed:
 | harness | `--no-tools` is | refused after `--` (exit 2, `kind: invalid`) |
 |---|---|---|
 | Claude Code | `--strict-mcp-config --tools ""` | `--tools`, `--mcp-config` |
-| OpenCode | `--agent mukade-no-tools`, an agent whose permission denies every tool | `--agent` |
-| Pi | `--no-tools --no-mcp` | `--tools`, `-t`, `--no-builtin-tools`, `-nbt` |
+| OpenCode | `--agent mukade-no-tools`, an agent whose permission denies every tool | `--agent`, `--server` (another server reads its own configuration) |
+| Pi | `--no-tools --no-mcp` | `--tools`, `-t`, `--no-builtin-tools`, `-nbt`, `--extension`, `-e` (an extension is code that may turn its tools on) |
 | Hermes Agent | `--toolsets=` | anything starting `--to` or `-t` (Hermes takes a prefix of an option) |
 | DeepSeek Harness | a patch, applied last, that disables every `@deepseek-ai/dsh-tool-*` and MCP plugin the headless profile mounts (mukade reads the profile with `dsh --dump-config` first) | `--profile`, `--from-default-profile` |
-| Codex CLI | **partial**: `-c sandbox_mode="read-only"`, `--disable` for every tool feature (`shell_tool`, `unified_exec`, `multi_agent`, `goals`, `view_image`, `sleep_tool`, `apps`, `plugins`, `image_generation`), `web_search` and `request_user_input` off, and each MCP server `codex mcp list` names disabled by name. What its model catalog gives remains: `apply_patch` (which the read-only sandbox does not apply) for a model such as `gpt-5.5`, and for a GPT-6 model in code mode a JavaScript `exec` with nested tools, `wait` and the sub-agent tools; `gpt-5.1-codex` is offered none | `--enable`, `--sandbox`, `-s`, `--full-auto`, `--dangerously-bypass-approvals-and-sandbox`, `--profile`, `-p`, `--config=…`, and a `-c` setting of `mcp_servers`, `features`, `tools`, `web_search`, `sandbox_mode` or `include_apply_patch_tool` |
+| Codex CLI | **partial**: `-c sandbox_mode="read-only"`, `--disable` for every tool feature (`shell_tool`, `unified_exec`, `multi_agent`, `goals`, `view_image`, `sleep_tool`, `apps`, `plugins`, `image_generation`), `web_search` and `request_user_input` off, and each MCP server `codex mcp list` names disabled by name. What its model catalog gives remains: `apply_patch` (which the read-only sandbox does not apply) for a model such as `gpt-5.5`, and for a GPT-6 model in code mode a JavaScript `exec` with nested tools, `wait` and the sub-agent tools; `gpt-5.1-codex` is offered none | `--enable`, `--sandbox` or `-s` (with its value attached too), `--full-auto`, `--yolo`, `--approve-for-me`, `--trust`, the bypasses, `--profile`, `-p`, `-C`, `--cd`, `--remote` (another folder or server than the one whose MCP servers mukade listed), and any argument holding `sandbox`, `mcp_servers`, `features`, `tools.`, `web_search` or `include_apply_patch_tool` (a setting, in every form `-c` takes it) |
 | Antigravity CLI | refused: in headless mode it still offers its tools, and only denies an action it cannot approve | |
 
 - A harness argument after `--` that would give a tool back is refused, never passed on.
 - **Codex CLI** keeps the sub-agent tools a thread was started with for the whole thread:
-  `--no-tools --session` continues only a thread started with `--no-tools`, and refuses another
+  `--no-tools --session` continues only a thread whose turn context says it was started without
+  them (`multi_agent_version: "disabled"`, a thread started with `--no-tools`), and refuses another
   (exit 2).
 - **Hermes Agent** refuses to continue a session that was started with its tools (`--toolsets`
   differs from the session's), without calling the model: exit 4. A session started with
   `--no-tools` continues with `--no-tools`.
 - **DeepSeek Harness**: a profile that mounts a plugin from outside `@deepseek-ai/` is refused
-  (exit 2, the plugin named), because mukade cannot tell whether it gives the model a tool.
+  (exit 2, the plugin named), because mukade cannot tell whether it gives the model a tool; so is
+  a dump whose rows name no plugin (exit 4), rather than read as a profile without tools.
 - `mukade harnesses --json` says for each harness whether `--no-tools` runs it (`no_tools`,
   [the JSON](finding-sessions.md#mukade-harnesses---json)): `supported`, and `partial` with the
   tools that `remaining` names. A caller that needs no tool at all takes only `partial: false`,

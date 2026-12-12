@@ -238,11 +238,19 @@ impl Harness for Pi {
 
     // `--no-tools` takes the built-in and the extensions' tools away; `--no-mcp` connects no MCP
     // server, so none of their tools is offered either. `--tools` and `--no-builtin-tools` would
-    // name tools again.
+    // name tools again, and an extension the caller loads (`-e`) is code that may register and
+    // turn on its own.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--no-tools --no-mcp",
-            refused_args: &["--tools", "-t", "--no-builtin-tools", "-nbt"],
+            refused_args: &[
+                "--tools",
+                "-t",
+                "--no-builtin-tools",
+                "-nbt",
+                "--extension",
+                "-e",
+            ],
         }
     }
 

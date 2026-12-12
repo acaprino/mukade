@@ -512,7 +512,6 @@ fn destination_of(harness: &dyn Harness) -> Result<&dyn Destination, HopError> {
     })
 }
 
-/// The adapter of a harness.
 /// Whether a harness can be asked with no tool ([`Harness::no_tools`]). A harness that would
 /// still offer the model a tool is refused, never run with it, unless it is marked
 /// [`NoTools::Partial`].
@@ -525,7 +524,8 @@ pub enum NoTools {
         /// The caller's harness arguments (after `--`) that would give a tool back, refused with
         /// `--no-tools`. Each is matched as the whole argument, or with `=<value>` after it; one
         /// that ends in `*` matches any argument that starts with what comes before the `*` (an
-        /// option written with its value attached, `-tweb`).
+        /// option written with its value attached, `-tweb`); one that also starts with `*`, any
+        /// argument that holds it (a setting's key, in every form an option takes its value).
         refused_args: &'static [&'static str],
     },
     /// The harness's own switches take away every tool they can, and some still reach the
@@ -555,6 +555,7 @@ impl NoTools {
             refused_args
                 .iter()
                 .any(|flag| match flag.strip_suffix('*') {
+                    Some(held) if held.starts_with('*') => arg.contains(&held[1..]),
                     Some(prefix) => arg.starts_with(prefix),
                     None => {
                         arg == flag
@@ -567,6 +568,7 @@ impl NoTools {
     }
 }
 
+/// The adapter of a harness.
 pub fn get(id: HarnessId) -> &'static dyn Harness {
     match id {
         HarnessId::ClaudeCode => &claude_code::ClaudeCode,

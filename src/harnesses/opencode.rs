@@ -362,12 +362,13 @@ impl Harness for OpenCode {
 
     // An agent of mukade's whose permission denies every tool, and the same denial for every
     // other agent, in the configuration of the run (`OPENCODE_CONFIG_CONTENT`). The caller's
-    // `--agent` would run another agent.
+    // `--agent` would run another agent, and `--server` another server, which reads its own
+    // configuration and never this run's.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--agent mukade-no-tools, an agent whose permission denies every tool \
                   (OPENCODE_CONFIG_CONTENT)",
-            refused_args: &["--agent"],
+            refused_args: &["--agent", "--server"],
         }
     }
 

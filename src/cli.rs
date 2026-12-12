@@ -1337,8 +1337,9 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
     })
 }
 
-/// Whether `mukade ask <harness> --no-tools` runs: with the harness's switches that take every
-/// tool away (`how`), or refused (`reason`, the error the ask gives).
+/// Whether `mukade ask <harness> --no-tools` runs: with the harness's switches (`how`) that take
+/// every tool away (`partial: false`) or leave some (`partial: true`, what is left in
+/// `remaining`), or refused (`reason`, the error the ask gives).
 fn no_tools_json(harness: HarnessId) -> serde_json::Value {
     match crate::harnesses::get(harness).no_tools() {
         crate::harnesses::NoTools::Supported { how, .. } => {

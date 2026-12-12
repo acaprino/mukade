@@ -261,8 +261,11 @@ impl Harness for Codex {
     // JavaScript `exec` (nested `apply_patch` and MCP resource readers), `wait` and the
     // collaboration tools. The owner chose to run it so, marked partial, rather than refuse it.
     // The arguments refused are those that would turn a feature, an MCP server, the sandbox or a
-    // tool setting back on, in each form Codex reads them (`-c key=value`, `-ckey=value`,
-    // `--config=key=value`).
+    // tool setting back on, a setting's key wherever it is written (`-c key=value`, `-ckey=value`,
+    // `-c=key=value`, `--config=key=value`), a short option with its value attached (`-sX`), and
+    // those that run Codex elsewhere than the folder whose MCP servers mukade listed (`-C`,
+    // `--cd`, `--remote`) or with more than that folder's trust (`--trust`, `--approve-for-me`,
+    // `--yolo`, the bypasses).
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Partial {
             how: "-c sandbox_mode=\"read-only\", --disable for every tool feature (shell_tool, \
@@ -271,25 +274,23 @@ impl Harness for Codex {
                   disabled",
             refused_args: &[
                 "--enable",
-                "--sandbox",
-                "-s",
+                "*sandbox*",
+                "-s*",
                 "--full-auto",
-                "--dangerously-bypass-approvals-and-sandbox",
+                "--yolo",
+                "--approve-for-me",
+                "--dangerously-bypass-hook-trust",
+                "--trust",
                 "--profile",
-                "-p",
-                "--config=*",
-                "mcp_servers*",
-                "features*",
-                "tools*",
-                "web_search*",
-                "sandbox_mode*",
-                "include_apply_patch_tool*",
-                "-cmcp_servers*",
-                "-cfeatures*",
-                "-ctools*",
-                "-cweb_search*",
-                "-csandbox_mode*",
-                "-cinclude_apply_patch_tool*",
+                "-p*",
+                "--cd",
+                "-C*",
+                "--remote",
+                "*mcp_servers*",
+                "*features*",
+                "*tools.*",
+                "*web_search*",
+                "*include_apply_patch_tool*",
             ],
             remaining: "apply_patch, which the read-only sandbox refuses to apply, for models \
                         whose catalog entry gives it; and with a GPT-6 model (code mode) a \
@@ -857,8 +858,9 @@ fn mcp_servers(opts: &AskOpts, roots: &StoreRoots) -> Result<Vec<String>, AskErr
 
 /// The thread `session` keeps the sub-agent tools it was started with (`multi_agent_version` in
 /// its turn context, seen live: `--disable multi_agent` leaves them on in a continued thread), so
-/// `--no-tools` continues only a thread started without them. A thread mukade cannot read is
-/// refused too: it could not say.
+/// `--no-tools` continues only a thread whose turn contexts say `disabled`. A thread mukade cannot
+/// read, or one whose turn contexts say nothing of it (another Codex), is refused too: it could
+/// not say.
 fn check_thread_without_agents(session: &str, roots: &StoreRoots) -> Result<(), AskError> {
     let mut lookup = roots.clone();
     if lookup.codex_home.is_none() {
@@ -873,6 +875,7 @@ fn check_thread_without_agents(session: &str, roots: &StoreRoots) -> Result<(), 
         .map_err(|error| refused(format!("its thread could not be read ({error})")))?;
     let file = std::fs::File::open(&rollout)
         .map_err(|error| refused(format!("{} could not be read ({error})", rollout.display())))?;
+    let mut said = false;
     for line in std::io::BufRead::lines(std::io::BufReader::new(file)) {
         let line =
             line.map_err(|error| refused(format!("its thread could not be read ({error})")))?;
@@ -882,16 +885,27 @@ fn check_thread_without_agents(session: &str, roots: &StoreRoots) -> Result<(), 
         let Ok(row) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if let Some(version) = row
+        match row
             .pointer("/payload/multi_agent_version")
             .and_then(Value::as_str)
-            .filter(|version| *version != "disabled")
         {
-            return Err(refused(format!(
-                "the thread was started with Codex's sub-agent tools ({version}), which it keeps \
-                 for the whole thread; continue it without --no-tools, or ask in a new thread"
-            )));
+            Some("disabled") => said = true,
+            Some(version) => {
+                return Err(refused(format!(
+                    "the thread was started with Codex's sub-agent tools ({version}), which it \
+                     keeps for the whole thread; continue it without --no-tools, or ask in a new \
+                     thread"
+                )));
+            }
+            None => {}
         }
+    }
+    if !said {
+        return Err(refused(
+            "its thread does not say whether it was started without Codex's sub-agent tools, \
+             which a thread keeps; continue it without --no-tools, or ask in a new thread"
+                .into(),
+        ));
     }
     Ok(())
 }

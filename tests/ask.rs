@@ -2481,6 +2481,17 @@ fn no_tools_refuses_the_arguments_that_give_tools_back() {
         (HarnessId::Codex, &["--config=tools.view_image=true"]),
         (HarnessId::Codex, &["--enable", "shell_tool"]),
         (HarnessId::Codex, &["--sandbox", "workspace-write"]),
+        // A short option with its value attached, and a setting after `-c=`.
+        (HarnessId::Codex, &["-sdanger-full-access"]),
+        (HarnessId::Codex, &["-c=features.shell_tool=true"]),
+        (HarnessId::Codex, &["--yolo"]),
+        (HarnessId::Codex, &["--approve-for-me"]),
+        (HarnessId::Codex, &["--trust"]),
+        // Another folder, or another server, than the one whose MCP servers were listed.
+        (HarnessId::Codex, &["-C", "/elsewhere"]),
+        (HarnessId::Codex, &["--remote", "ws://127.0.0.1:1"]),
+        (HarnessId::OpenCode, &["--server", "http://127.0.0.1:4096"]),
+        (HarnessId::Pi, &["-e", "./tools.ts"]),
         (
             HarnessId::Codex,
             &["--dangerously-bypass-approvals-and-sandbox"],
@@ -2623,6 +2634,24 @@ fn codex_without_tools_disables_every_feature_and_mcp_server() {
         "{}",
         error.message
     );
+    // A thread that says nothing of its sub-agent tools (another Codex) is refused too.
+    let silent = "01a269e8-0000-7000-8000-000000000001";
+    codex_rollout(no_stores(&dir).codex_home.as_deref().unwrap(), silent, &[]);
+    let error = ask::ask_command(
+        HarnessId::Codex,
+        "the prompt",
+        &AskOpts {
+            no_tools: true,
+            exe: Some(exe.clone()),
+            session: Some(silent.into()),
+            ..opts()
+        },
+        &no_stores(&dir),
+        &dir,
+    )
+    .expect_err("refused");
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(error.message.contains("does not say"), "{}", error.message);
     // A server name that is no plain key of the setting is refused, never left on.
     let exe = fake_codex(&dir, r#"[{"name":"my.server","enabled":true}]"#);
     let error = refusal(
@@ -2772,6 +2801,19 @@ fn deepseek_without_tools_refuses_a_profile_it_cannot_vouch_for() {
     let error = refusal(HarnessId::DeepSeekHarness, &no_tools(fake_dsh(&dir, "")));
     assert!(
         error.message.contains("listed no plugin"),
+        "{}",
+        error.message
+    );
+    // Nor is one whose rows name no plugin: the dump is not what mukade reads.
+    let error = refusal(
+        HarnessId::DeepSeekHarness,
+        &no_tools(fake_dsh(
+            &dir,
+            "- id: tool-bash\n    name: '@deepseek-ai/dsh-tool-bash'\n",
+        )),
+    );
+    assert!(
+        error.message.contains("names no plugin"),
         "{}",
         error.message
     );

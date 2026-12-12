@@ -588,8 +588,6 @@ fn grep(input: &Value) -> Translation {
     }
 }
 
-/// A caller's arguments for dsh, split into the launcher's (`--patch <file>`, which it reads only
-/// before the app's first option) and the headless app's (everything else, in order).
 /// The package of a mounted plugin that keeps the profile loading: the tool registry and its
 /// executors. Every other plugin named for tools or MCP offers the model something, or serves what
 /// does, and is disabled.
@@ -647,8 +645,12 @@ fn no_tools_patch(
     }
     let mut patch = String::new();
     for row in rows.iter().filter(|row| !row.disabled) {
+        // A row whose plugin mukade cannot name could be a tool: the dump is not what it reads.
         let Some(name) = row.name.as_deref() else {
-            continue;
+            return Err(failed(
+                ErrorKind::Answer,
+                format!("row {} names no plugin", row.id),
+            ));
         };
         if !name.starts_with("@deepseek-ai/") {
             return Err(AskError::unsupported(format!(
@@ -715,6 +717,8 @@ fn profile_rows(dump: &str) -> Vec<ProfileRow> {
     rows
 }
 
+/// A caller's arguments for dsh, split into the launcher's (`--patch <file>`, which it reads only
+/// before the app's first option) and the headless app's (everything else, in order).
 fn launcher_args(extra: &[String]) -> (Vec<String>, Vec<String>) {
     let mut launcher = Vec::new();
     let mut app = Vec::new();
