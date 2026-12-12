@@ -80,8 +80,8 @@ The rules shared by every harness stay on their topic pages. What they say about
   16 MiB) and `dump --stream` never hold the session whole
   ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
 - **Ask and models.** `--provider` is refused (its environment chooses), `--effort` is passed as it is,
-  `--ephemeral` is `--no-session-persistence`, `--no-tools` is `--tools "" --strict-mcp-config`; a
-  continued session reports no `cost_usd` ([`mukade ask`](../ask-and-models.md#mukade-ask),
+  `--ephemeral` is `--no-session-persistence`, `--no-tools` is `--tools "" --strict-mcp-config` (`--tools` or `--mcp-config` after `--`
+  refused); a continued session reports no `cost_usd` ([`mukade ask`](../ask-and-models.md#mukade-ask),
   [`mukade models`](../ask-and-models.md#mukade-models)).
 - **Compaction.** `portable` needs a `/compact` in the source
   ([`portable`](../what-travels.md#portable-reuse-the-sources-compaction)); `native` writes the record

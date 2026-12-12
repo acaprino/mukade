@@ -2683,6 +2683,12 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
     } else {
         home.join(".hermes")
     };
+    // The refusals' words are the adapters' own (checked in tests/ask.rs).
+    let refusal = |harness| match mukade::harnesses::get(harness).no_tools() {
+        mukade::harnesses::NoTools::Refused(reason) => reason,
+        other => panic!("{harness}: {other:?}"),
+    };
+    let (codex_refusal, agy_refusal) = (refusal(HarnessId::Codex), refusal(HarnessId::Antigravity));
     let expected = serde_json::json!({
         "schema": "mukade.harnesses/1",
         "harnesses": [
@@ -2697,7 +2703,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                     "default": text(home.join(".claude"))
                 },
                 "ask": true,
-                "models": "catalog"
+                "models": "catalog",
+                "no_tools": {"supported": true, "how": "--strict-mcp-config --tools \"\""}
             },
             {
                 "harness": "codex",
@@ -2710,7 +2717,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                     "default": text(home.join(".codex"))
                 },
                 "ask": true,
-                "models": "harness"
+                "models": "harness",
+                "no_tools": {"supported": false, "reason": codex_refusal}
             },
             {
                 "harness": "opencode",
@@ -2723,7 +2731,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                     "default": text(home.join("xdg-config").join("opencode"))
                 },
                 "ask": true,
-                "models": "harness"
+                "models": "harness",
+                "no_tools": {"supported": true, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)"}
             },
             {
                 "harness": "pi",
@@ -2736,7 +2745,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                     "default": text(home.join(".pi").join("agent"))
                 },
                 "ask": true,
-                "models": "harness"
+                "models": "harness",
+                "no_tools": {"supported": true, "how": "--no-tools --no-mcp"}
             },
             {
                 "harness": "hermes",
@@ -2749,7 +2759,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                     "default": text(hermes_default)
                 },
                 "ask": true,
-                "models": null
+                "models": null,
+                "no_tools": {"supported": true, "how": "--toolsets= (no toolset)"}
             },
             {
                 "harness": "deepseek_harness",
@@ -2758,7 +2769,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "version": null,
                 "config": {"path":text(home.join(".dsh")),"source":"default","default":text(home.join(".dsh"))},
                 "ask": true,
-                "models": null
+                "models": null,
+                "no_tools": {"supported": true, "how": "a patch, applied last, that disables every tool and MCP plugin the headless profile mounts"}
             },
             {
                 "harness": "antigravity",
@@ -2771,7 +2783,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                     "default": text(home.join(".gemini").join("config"))
                 },
                 "ask": true,
-                "models": null
+                "models": null,
+                "no_tools": {"supported": false, "reason": agy_refusal}
             },
             {
                 "harness": "antigravity_ide",
@@ -2784,7 +2797,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                     "default": text(home.join(".gemini").join("config"))
                 },
                 "ask": false,
-                "models": null
+                "models": null,
+                "no_tools": {"supported": false, "reason": "it has no headless run mukade can start"}
             },
             {
                 "harness": "vscode_copilot",
@@ -2793,7 +2807,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "version": null,
                 "config": null,
                 "ask": false,
-                "models": null
+                "models": null,
+                "no_tools": {"supported": false, "reason": "it has no headless run mukade can start"}
             }
         ]
     });

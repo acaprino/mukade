@@ -171,7 +171,7 @@ More in [Host and automation options](automation.md#host-and-automation-options)
 | `--effort <level>` | ask | reasoning effort or thinking level, in the harness's words |
 | `--session <id>` | ask | continue this session of the harness instead of starting one |
 | `--ephemeral` | ask | keep nothing in the harness's store (Claude Code, Codex, OpenCode, Pi) |
-| `--no-tools` | ask | offer the model no tools (Claude Code, OpenCode, Pi) |
+| `--no-tools` | ask | offer the model no tools; refused (exit 2) where the harness would still offer one (Codex, Antigravity): `harnesses --json` says which |
 | `--prompt-file <path>` | ask | read the prompt from a file (`-`: stdin) |
 | `--cwd <dir>` | ask | the folder the harness runs in (default: this one) |
 | `--timeout <seconds>` | ask (default 600), models (default 120) | stop the run or the listing after this long; `0`: no deadline |

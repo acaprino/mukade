@@ -59,22 +59,23 @@ installation can use.
 
 ## Which harnesses can be asked
 
-`mukade harnesses --json` says it for each harness, in two keys
+`mukade harnesses --json` says it for each harness, in three keys
 ([`mukade harnesses --json`](finding-sessions.md#mukade-harnesses---json)): `ask`, whether
-`mukade ask` can send it a prompt (a harness with a headless run), and `models`, where
-`mukade models` gets its models (`harness`: its own command; `catalog`: mukade's; `null`: no list).
+`mukade ask` can send it a prompt (a harness with a headless run), `models`, where
+`mukade models` gets its models (`harness`: its own command; `catalog`: mukade's; `null`: no list),
+and `no_tools`, whether `mukade ask --no-tools` runs it ([below](#no-tools-a-run-that-can-only-answer)).
 
-| harness | `ask` | `models` |
-|---|---|---|
-| Claude Code (`claude_code`) | `true` | `catalog` |
-| Codex CLI (`codex`) | `true` | `harness` |
-| OpenCode (`opencode`) | `true` | `harness` |
-| Pi (`pi`) | `true` | `harness` |
-| Hermes Agent (`hermes`) | `true` | `null` |
-| DeepSeek Harness (`deepseek_harness`) | `true` | `null` |
-| Antigravity CLI (`antigravity`) | `true` | `null` |
-| Antigravity IDE (`antigravity_ide`) | `false` | `null` |
-| VS Code Copilot (`vscode_copilot`) | `false` | `null` |
+| harness | `ask` | `models` | `no_tools.supported` |
+|---|---|---|---|
+| Claude Code (`claude_code`) | `true` | `catalog` | `true` |
+| Codex CLI (`codex`) | `true` | `harness` | `false` |
+| OpenCode (`opencode`) | `true` | `harness` | `true` |
+| Pi (`pi`) | `true` | `harness` | `true` |
+| Hermes Agent (`hermes`) | `true` | `null` | `true` |
+| DeepSeek Harness (`deepseek_harness`) | `true` | `null` | `true` |
+| Antigravity CLI (`antigravity`) | `true` | `null` | `false` |
+| Antigravity IDE (`antigravity_ide`) | `false` | `null` | `false` |
+| VS Code Copilot (`vscode_copilot`) | `false` | `null` | `false` |
 
 ## `mukade models`
 
@@ -176,7 +177,7 @@ Sends one prompt to a harness's own program, headless, and prints its answer.
 | `--effort <level>` | the reasoning effort or thinking level, in the harness's own words (`low`, `high`, `xhigh`): one word of letters, digits, `-` and `_` |
 | `--session <id>` | continue this session instead of starting one, from any folder (Pi: its id or its file) |
 | `--ephemeral` | keep nothing in the harness's store, a continued session included (Claude Code, Codex, OpenCode, Pi) |
-| `--no-tools` | offer the model no tools, MCP servers' included: it can only answer (Claude Code, OpenCode, Pi) |
+| `--no-tools` | offer the model no tools, MCP servers' included: it can only answer. Refused (exit 2) for a harness that would still offer one ([below](#no-tools-a-run-that-can-only-answer)) |
 | `--prompt-file <path>` | read the prompt from a file (`-`: stdin) |
 | `--cwd <dir>` | the folder the harness runs in (default: this one; a relative path is resolved against where the command runs) |
 | `--timeout <seconds>` | stop the run, and every process it started, after this long (default 600; `0` none) |
@@ -207,16 +208,45 @@ How it continues a session, keeps nothing, and takes the tools away:
 | harness | `--session` | `--ephemeral` | `--no-tools` |
 |---|---|---|---|
 | Claude Code | `--resume <id>` | `--no-session-persistence`: a continued transcript stays as it was | `--tools "" --strict-mcp-config`: no built-in tool, no MCP server |
-| Codex CLI | `exec resume <id>` | `--ephemeral`; a continued session is forked (`exec fork --ephemeral`) | refused: limit the tools with `-- -c sandbox_mode="read-only"` |
+| Codex CLI | `exec resume <id>` | `--ephemeral`; a continued session is forked (`exec fork --ephemeral`) | refused: no switch removes every tool |
 | OpenCode | `--session <id>` | the session the run made, or its fork (`--fork`), is deleted after; `-c`, `-s`, `--session` or `--continue` after `--` is refused | every tool denied, MCP tools included, in an agent of mukade's (`OPENCODE_CONFIG_CONTENT`, merged into the caller's own); `--agent` after `--` is refused |
-| Pi | `--session <file>`: the session's own file | `--no-session`; a continued session is forked into the run's folder | `--no-tools` |
-| Hermes Agent | `--resume <id>` | refused: every run is kept | refused: choose its toolsets with `-- -t <toolsets>` |
-| DeepSeek Harness | `--session-id <id>` | refused: every run is kept | refused: choose a permission preset with `-- --permission-mode <preset>` |
-| Antigravity CLI | `--conversation <id>` | refused: every run records a conversation | refused |
+| Pi | `--session <file>`: the session's own file | `--no-session`; a continued session is forked into the run's folder | `--no-tools --no-mcp` |
+| Hermes Agent | `--resume <id>` | refused: every run is kept | `--toolsets=` (no toolset, MCP servers' included) |
+| DeepSeek Harness | `--session-id <id>` | refused: every run is kept | a patch of the run's own, applied last, that disables every tool and MCP plugin of the headless profile |
+| Antigravity CLI | `--conversation <id>` | refused: every run records a conversation | refused: no switch removes its tools |
 
 - Antigravity IDE and VS Code Copilot have no headless run: they cannot be asked (exit 2).
 - Antigravity CLI keeps its conversations in its own store and no variable moves it: `--root` or
   `MUKADE_AGY_HOME` naming another store is refused (exit 2) rather than ignored.
+
+### No tools: a run that can only answer
+
+`--no-tools` is for a prompt you do not trust, such as one holding pieces of another project: the
+harness must not read a file or run a command. mukade never starts a run with tools on. It
+translates the flag into the harness's own switches, or refuses the call before the harness
+starts (exit 2, `kind: unsupported`) with the harness and the reason:
+
+| harness | `--no-tools` is | refused after `--` (exit 2, `kind: invalid`) |
+|---|---|---|
+| Claude Code | `--strict-mcp-config --tools ""` | `--tools`, `--mcp-config` |
+| OpenCode | `--agent mukade-no-tools`, an agent whose permission denies every tool | `--agent` |
+| Pi | `--no-tools --no-mcp` | `--tools`, `-t`, `--no-builtin-tools`, `-nbt` |
+| Hermes Agent | `--toolsets=` | anything starting `--to` or `-t` (Hermes takes a prefix of an option) |
+| DeepSeek Harness | a patch, applied last, that disables every `@deepseek-ai/dsh-tool-*` and MCP plugin the headless profile mounts (mukade reads the profile with `dsh --dump-config` first) | `--profile`, `--from-default-profile` |
+| Codex CLI | refused: with `--sandbox read-only` and every tool feature disabled, its model catalog still gives the model `apply_patch`, and a GPT-6 model a JavaScript `exec` tool with nested tools and `spawn_agent` | |
+| Antigravity CLI | refused: in headless mode it still offers its tools, and only denies an action it cannot approve | |
+
+- A harness argument after `--` that would give a tool back is refused, never passed on.
+- **Hermes Agent** refuses to continue a session that was started with its tools (`--toolsets`
+  differs from the session's), without calling the model: exit 4. A session started with
+  `--no-tools` continues with `--no-tools`.
+- **DeepSeek Harness**: a profile that mounts a plugin from outside `@deepseek-ai/` is refused
+  (exit 2, the plugin named), because mukade cannot tell whether it gives the model a tool.
+- `mukade harnesses --json` says for each harness whether `--no-tools` runs it (`no_tools`,
+  [the JSON](finding-sessions.md#mukade-harnesses---json)), so a caller keeps no list of its own.
+- Each translation was checked live: with an MCP server configured, every request the harness
+  sent to a mock model offered no tool, on a new and on a continued session
+  ([record](../verification/no-tools-live.md)).
 
 ### Continuing a session
 

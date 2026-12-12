@@ -218,6 +218,15 @@ impl Harness for ClaudeCode {
         true
     }
 
+    // `--tools ""` takes every built-in tool away, and `--strict-mcp-config` with no
+    // `--mcp-config` every MCP server's (the user's, a project's, a plugin's).
+    fn no_tools(&self) -> super::NoTools {
+        super::NoTools::Supported {
+            how: "--strict-mcp-config --tools \"\"",
+            refused_args: &["--tools", "--mcp-config"],
+        }
+    }
+
     // Print mode reads the prompt on stdin. `--tools` takes several values: it goes first, so it
     // cannot swallow an option that follows.
     fn ask_command(

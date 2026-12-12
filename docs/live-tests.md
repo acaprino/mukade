@@ -137,6 +137,13 @@ Harness resume with it instead of the mock, and OpenCode, Pi and Hermes add a re
 check. Only those key variables are passed through. The chat scenarios do not run with `--models`. Each resume
 is one short prompt and costs that.
 
+### No tools
+
+`node tests/live/no_tools.mjs --mukade <path> [--harness <ids>] [--keep]` checks `mukade ask --no-tools` on every
+harness, against the mock model and with an MCP server configured: no request may offer a tool, and a harness
+`mukade harnesses --json` marks unsupported must be refused before it starts. It uses the harnesses the runner
+installed (`--install-only`) ([record](verification/no-tools-live.md)).
+
 ## Isolation, and what it does not cover
 
 - Every store, configuration file and session the harnesses write is under `.live/runs/<time>/`. Every harness

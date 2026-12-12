@@ -233,6 +233,16 @@ impl Harness for Antigravity {
         true
     }
 
+    // The headless reference (antigravity.google/docs/cli/headless) lists no switch that removes
+    // a tool: a tool action it cannot approve is denied one call at a time, with the tool still
+    // offered, and its `init` event lists the tools.
+    fn no_tools(&self) -> super::NoTools {
+        super::NoTools::Refused(
+            "Antigravity CLI has no switch that removes its tools: in headless mode it still \
+             offers them and only denies, one call at a time, an action it cannot approve",
+        )
+    }
+
     // Print mode takes the prompt as the argument of `-p` and answers one JSON object (the
     // receipt's resume command, seen live). Its model switch is not known to mukade, and every
     // run records a conversation.
@@ -252,11 +262,6 @@ impl Harness for Antigravity {
         if opts.ephemeral {
             return Err(AskError::unsupported(
                 "agy -p always records a conversation, and no flag turns that off",
-            ));
-        }
-        if opts.no_tools {
-            return Err(AskError::unsupported(
-                "Antigravity CLI has no switch that removes every tool",
             ));
         }
         // agy keeps its conversations in its own store and has no variable that moves it: a store

@@ -139,8 +139,9 @@ The rules shared by every harness stay on their topic pages. What they say about
 - **Reserved id and file.** `--dest-id` and `--dest-path` for every destination
   ([Host and automation options](../automation.md#host-and-automation-options)).
 - **Ask.** `--model` is `-m`, `--provider` is `--provider`, `--effort` is `--reasoning`, `--session`
-  is `--resume`; `--ephemeral` is refused (every run is kept) and so is `--no-tools` (choose its
-  toolsets with `-- -t <toolsets>`), each with exit 2. `reported_model` is the model Hermes says
+  is `--resume`; `--ephemeral` is refused (every run is kept, exit 2); `--no-tools` is `--toolsets=`
+  (no toolset, MCP servers' included; `-t` or `--toolsets` after `--` refused), and Hermes refuses
+  to continue with it a session started with tools (exit 4). `reported_model` is the model Hermes says
   answered; `usage` is the run alone: the session's total less what `state.db` had counted before
   the run ([`mukade ask`](../ask-and-models.md#mukade-ask)).
 - **Chat by hand.** `mukade chat join`, `send` and `wait`

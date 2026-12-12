@@ -147,7 +147,7 @@ The rules shared by every harness stay on their topic pages. What they say about
 - **Ask and models.** The prompt is an argument, so it may not start with `-`, and a `.cmd` launcher
   takes only one plain line. `--model`, `--provider` and `--effort` are refused (exit 2): mukade
   knows no agy switch for them **[U]**; pass agy's own after `--`. `--ephemeral` is refused (every
-  run records a conversation), and so is `--no-tools`. `--session` is `--conversation`; an answer in
+  run records a conversation), and so is `--no-tools`: in headless mode agy still offers its tools. `--session` is `--conversation`; an answer in
   another conversation than the one asked for is an error. `--root` or `MUKADE_AGY_HOME` naming
   another store than agy's own is refused (exit 2) rather than ignored
   ([`mukade ask`](../ask-and-models.md#mukade-ask), [`mukade models`](../ask-and-models.md#mukade-models)).

@@ -2203,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "mukade"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "axum",
@@ -2233,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-desktop"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "imago-shell",
  "serde",

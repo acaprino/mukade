@@ -255,6 +255,20 @@ impl Harness for Codex {
         true
     }
 
+    // Measured on Codex CLI 0.172.0 against a mock provider (docs/verification/no-tools-live.md):
+    // with `--sandbox read-only`, every tool feature disabled (`shell_tool`, `unified_exec`,
+    // `view_image`, `multi_agent`, `goals`, ...), `web_search = "disabled"` and
+    // `tools.experimental_request_user_input.enabled = false`, the model catalog still gives
+    // `apply_patch`, and to a GPT-6 model a JavaScript `exec` whose nested tools include
+    // `apply_patch` and the MCP resource readers, and `collaboration.spawn_agent`.
+    fn no_tools(&self) -> super::NoTools {
+        super::NoTools::Refused(
+            "Codex offers tools that no switch removes: with --sandbox read-only and every tool \
+             feature disabled, its model catalog still gives the model apply_patch, and a GPT-6 \
+             model a JavaScript exec tool with nested tools and spawn_agent",
+        )
+    }
+
     // `exec` reads the prompt on stdin when it is `-`. A continued session is `exec resume`; an
     // ephemeral one is `exec fork --ephemeral`, because `exec resume --ephemeral` still appends
     // the turn to the rollout it resumes ("Ephemeral runs").
@@ -265,12 +279,6 @@ impl Harness for Codex {
         roots: &StoreRoots,
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
-        if opts.no_tools {
-            return Err(AskError::unsupported(
-                "Codex offers its tools in every run and has no switch that removes them; limit \
-                 what they may do with `-- -c sandbox_mode=\"read-only\"`",
-            ));
-        }
         let file = scratch.join("last-message.txt");
         let mut args = vec!["exec".to_string()];
         match (&opts.session, opts.ephemeral) {

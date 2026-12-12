@@ -81,11 +81,11 @@ Mukade holds no API key and calls no provider.
 | harness | command | `--model` | `--provider` | `--effort` | `--session` | `--ephemeral` | `--no-tools` | `models` |
 |---|---|---|---|---|---|---|---|---|
 | Claude Code | `claude -p --output-format json` | `--model` | refused: the environment chooses it | `--effort` | `--resume` | `--no-session-persistence` | `--tools "" --strict-mcp-config` | catalog: the documented aliases |
-| Codex CLI | `codex exec --json -o <file> --skip-git-repo-check … -` | `-m` | `-c model_provider=…` | `-c model_reasoning_effort=…` | `exec resume … <id>` | `--ephemeral`; a continued session `exec fork … --ephemeral` | refused: no switch removes its tools | `codex debug models [--bundled]` |
+| Codex CLI | `codex exec --json -o <file> --skip-git-repo-check … -` | `-m` | `-c model_provider=…` | `-c model_reasoning_effort=…` | `exec resume … <id>` | `--ephemeral`; a continued session `exec fork … --ephemeral` | refused: no switch removes every tool (`apply_patch`, code mode's `exec`) | `codex debug models [--bundled]` |
 | OpenCode | `opencode run --standalone --format json` | `-m provider/model` | joined to the model | the model's `#variant` | `--session` (an id the store lacks refused) | the run's session, or its `--fork`, deleted after | `--agent mukade-no-tools`, every tool denied in `OPENCODE_CONFIG_CONTENT` | `opencode models --standalone` |
-| Pi | `pi -p --mode json` | `--model` | `--provider` (with `--model`) | `--thinking` | `--session <file>` | `--no-session`; a continued session `--fork <file> --session-dir <run>` | `--no-tools` | `pi --list-models [--offline]` |
-| Hermes Agent | `hermes chat -Q --oneshot --query-file - --format stream-json` | `-m` | `--provider` | `--reasoning` | `--resume` | refused | refused (`-- -t <toolsets>`) | refused: interactive only |
-| DeepSeek Harness | `dsh --profile headless … --json -` | a patch `agent-default-model` | the same patch (both needed) | refused | `--session-id` | refused | refused (`-- --permission-mode`) | refused: a profile names them |
+| Pi | `pi -p --mode json` | `--model` | `--provider` (with `--model`) | `--thinking` | `--session <file>` | `--no-session`; a continued session `--fork <file> --session-dir <run>` | `--no-tools --no-mcp` | `pi --list-models [--offline]` |
+| Hermes Agent | `hermes chat -Q --oneshot --query-file - --format stream-json` | `-m` | `--provider` | `--reasoning` | `--resume` | refused | `--toolsets=` | refused: interactive only |
+| DeepSeek Harness | `dsh --profile headless … --json -` | a patch `agent-default-model` | the same patch (both needed) | refused | `--session-id` | refused | a last patch disabling every tool and MCP plugin of the profile | refused: a profile names them |
 | Antigravity CLI | `agy --output-format json -p <prompt>` | refused **[U]** | refused | refused | `--conversation` | refused | refused | refused |
 | Antigravity IDE, VS Code Copilot | none: no headless run | | | | | | | refused |
 
@@ -107,6 +107,12 @@ Mukade holds no API key and calls no provider.
   `OPENCODE_CONFIG_CONTENT` (refused when that is not a JSON object), so it refuses `--agent` after `--`.
 - Claude Code's `--tools ""` alone still offered an MCP server's tools (seen live), so `--no-tools` adds
   `--strict-mcp-config`, which loads no MCP server.
+- `--no-tools` is checked in one place (`src/ask.rs` `checked`) from each adapter's `no_tools()`: the
+  switches it uses, and the harness arguments after `--` that would give a tool back (refused, exit 2), or
+  why the harness is refused. `mukade harnesses --json` prints the same answer (`no_tools`). DeepSeek
+  Harness reads its headless profile first (`dsh --dump-config`, with the caller's patches) and disables
+  every tool and MCP plugin in a patch given last; a plugin from outside `@deepseek-ai/` is refused
+  ([record](../../verification/no-tools-live.md)).
 - Pi looks a session up by id in the current folder's sessions first, and from another folder asks on stdin
   whether to fork it, reading the prompt as the answer: the id is resolved to its file in the store and given as
   an absolute path, for a kept run (`--session <file>`) and an ephemeral one (`--fork <file>`) alike.
