@@ -151,9 +151,10 @@ impl Harness for DeepSeekHarness {
     }
 
     // dsh's tools are plugins of its profile: a patch of the run's own, applied last, disables
-    // every plugin the composed profile mounts but those known to offer the model nothing
-    // ([`no_tools_patch`]). The caller's patches go into the tree that is read; another profile
-    // would be another tree, and the headless app's options name what it may write.
+    // every plugin the composed profile mounts but those known to offer the model nothing, and the
+    // profile composed with it is read again ([`no_tools_patch`]). The caller's patches go into
+    // the tree that is read; another profile would be another tree, and the headless app's
+    // options name what it may write.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "a patch, applied last, that disables every plugin of the headless profile (the \
@@ -187,7 +188,6 @@ impl Harness for DeepSeekHarness {
         // The launcher reads its own options only before the app's first one: a caller's patches
         // go first, and mukade's model patch after them, so the model asked for wins.
         let (launcher, app) = launcher_args(&opts.extra_args);
-        let launcher_patches = launcher.clone();
         args.extend(launcher);
         let mut files = Vec::new();
         match (&opts.model, &opts.provider) {
@@ -219,10 +219,8 @@ impl Harness for DeepSeekHarness {
         }
         if opts.no_tools {
             let patch = scratch.join("no-tools.patch.yml");
-            files.push((
-                patch.clone(),
-                no_tools_patch(opts, roots, &launcher_patches)?,
-            ));
+            let content = no_tools_patch(opts, roots, &args, &files, &patch)?;
+            files.push((patch.clone(), content));
             args.extend(["--patch".into(), patch.display().to_string()]);
         }
         args.push("--json".into());
@@ -614,7 +612,6 @@ const TOOL_FREE_PLUGINS: &[&str] = &[
     "@deepseek-ai/dsh-fs-sandbox",
     "@deepseek-ai/dsh-headless",
     "@deepseek-ai/dsh-headless/startup",
-    "@deepseek-ai/dsh-hmr",
     "@deepseek-ai/dsh-llm",
     "@deepseek-ai/dsh-llm-deepseek-account",
     "@deepseek-ai/dsh-llm-deepseek-api-key",
@@ -652,28 +649,24 @@ const TOOL_FREE_PLUGINS: &[&str] = &[
 ];
 
 /// A patch that leaves the headless profile no tool: every row of the composed tree (`dsh
-/// --profile headless <the caller's patches> --dump-config`, the user's patches included) that
-/// is not disabled and whose plugin is not one of [`TOOL_FREE_PLUGINS`], disabled by its id (a
-/// group with every plugin it holds: none of those kept is a group). The run is refused where a
-/// row could not be disabled so: one with no id.
+/// --profile headless <the run's patches> --dump-config`, the user's patches included) that is
+/// not disabled and whose plugin is not one of [`TOOL_FREE_PLUGINS`], disabled by its id (a group
+/// with every plugin it holds: none of those kept is a group). The run is refused where a row
+/// could not be disabled so: one with no id, one whose id mukade cannot write as dsh matches it,
+/// one marked as a group (the loader mounts it even when it is disabled). The tree is then
+/// composed again with the patch applied last (written to `patch`, after the run's other `files`),
+/// and the run is refused unless every row dsh would mount is one of those kept, and every `!!js`
+/// expression on those rows is one the profile as dsh ships it (`--dump-default-config`) holds at
+/// the same place: dsh runs them when it starts, and neither dump does.
 fn no_tools_patch(
     opts: &AskOpts,
     roots: &StoreRoots,
-    launcher: &[String],
+    run_args: &[String],
+    files: &[(PathBuf, String)],
+    patch: &Path,
 ) -> Result<String, AskError> {
     use crate::ask::ErrorKind;
-    let mut args = vec!["--profile".to_string(), "headless".to_string()];
-    args.extend(launcher.iter().cloned());
-    args.push("--dump-config".into());
     let what = "read the plugins of DeepSeek Harness's profile";
-    let dump = ask::preflight(
-        HarnessId::DeepSeekHarness,
-        opts,
-        roots,
-        &args,
-        DUMP_TIMEOUT,
-        what,
-    )?;
     let unread = |why: String| {
         AskError::new(
             ErrorKind::Answer,
@@ -685,33 +678,195 @@ fn no_tools_patch(
             "--no-tools is refused for DeepSeek Harness (deepseek_harness): {why}"
         ))
     };
-    let rows = profile_rows(&String::from_utf8_lossy(&dump)).map_err(unread)?;
-    if rows.is_empty() {
-        return Err(unread("it listed no plugin".into()));
+    if let Some(label) = control_label(opts, roots, run_args, patch) {
+        return Err(refused(format!(
+            "{label} holds a control character, and dsh prints it as it is in the list of \
+             plugins mukade reads"
+        )));
     }
-    let mut patch = String::new();
-    for (n, row) in rows.iter().enumerate().filter(|(_, row)| !row.disabled) {
-        let shown = row
-            .id
-            .clone()
-            .unwrap_or_else(|| format!("number {}", n + 1));
-        // A row whose plugin mukade cannot name could be a tool: the dump is not what it reads.
-        let Some(name) = row.name.as_deref() else {
-            return Err(unread(format!("row {shown} names no plugin")));
-        };
-        if TOOL_FREE_PLUGINS.contains(&name) {
-            continue;
+    let write = |file: &Path, content: &str| {
+        std::fs::write(file, content).map_err(|error| {
+            AskError::new(
+                ErrorKind::Spawn,
+                format!("could not write {}: {error}", file.display()),
+            )
+        })
+    };
+    for (file, content) in files {
+        write(file, content)?;
+    }
+    // The rows of the tree composed with `patches` after the run's: each names its plugin, and
+    // none is a group.
+    let dump = |patches: &[String]| {
+        let mut args = run_args.to_vec();
+        args.extend(patches.iter().cloned());
+        args.push("--dump-config".into());
+        let dump = ask::preflight(
+            HarnessId::DeepSeekHarness,
+            opts,
+            roots,
+            &args,
+            DUMP_TIMEOUT,
+            what,
+        )?;
+        let rows = profile_rows(&String::from_utf8_lossy(&dump)).map_err(unread)?;
+        if rows.is_empty() {
+            return Err(unread("it listed no plugin".into()));
         }
-        let Some(id) = row.id.as_deref() else {
+        for (n, row) in rows.iter().enumerate() {
+            // A row whose plugin mukade cannot name could be a tool: the dump is not what it reads.
+            let Some(name) = row.name.as_deref() else {
+                return Err(unread(format!("row {} names no plugin", row.shown(n))));
+            };
+            if row.group {
+                return Err(refused(format!(
+                    "its profile marks {name} (row {}), or a row it holds, as a group, and dsh \
+                     mounts a group even when it is disabled",
+                    row.shown(n)
+                )));
+            }
+        }
+        Ok(rows)
+    };
+    fn mounted(rows: &[ProfileRow]) -> impl Iterator<Item = (usize, &ProfileRow, String)> {
+        rows.iter().enumerate().filter_map(|(n, row)| {
+            let name = row.name.clone().unwrap_or_default();
+            (!row.disabled && !TOOL_FREE_PLUGINS.contains(&name.as_str())).then_some((n, row, name))
+        })
+    }
+    let mut content = String::new();
+    for (n, row, name) in mounted(&dump(&[])?) {
+        let Some(raw) = row.id.as_deref() else {
             return Err(refused(format!(
-                "its profile mounts {name} (row {shown}) with no id, and mukade disables a \
-                 plugin by its id"
+                "its profile mounts {name} (row {}) with no id, and mukade disables a plugin by \
+                 its id",
+                row.shown(n)
+            )));
+        };
+        let Some(id) = patch_id(raw) else {
+            return Err(refused(format!(
+                "its profile mounts {name} (row number {}) with the id {raw}, which is not a \
+                 string mukade can name in a patch as dsh matches it",
+                n + 1
             )));
         };
         // A JSON string is a YAML double-quoted scalar: no id can break out of it.
-        patch.push_str(&format!("- id: {}\n  disabled: true\n", Value::from(id)));
+        content.push_str(&format!("- id: {}\n  disabled: true\n", Value::from(id)));
     }
-    Ok(patch)
+    write(patch, &content)?;
+    // What dsh composes with the patch is what it mounts: no plugin but those kept.
+    let applied = ["--patch".to_string(), patch.display().to_string()];
+    let composed = dump(&applied)?;
+    if let Some((n, row, name)) = mounted(&composed).next() {
+        return Err(refused(format!(
+            "with mukade's patch applied, its profile still mounts {name} (row {})",
+            row.shown(n)
+        )));
+    }
+    // dsh runs the `!!js` expressions of what it mounts when it starts (one can mount plugins
+    // that neither dump shows), and the dumps print them as they are: each must be one the
+    // profile holds at the same place as dsh ships it, with no patch of the user's, the caller's
+    // or mukade's.
+    let running: Vec<_> = composed
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| !row.disabled)
+        .flat_map(|(n, row)| row.js.iter().map(move |text| (n, row, text)))
+        .collect();
+    if running.is_empty() {
+        return Ok(content);
+    }
+    let what = "read the profile of DeepSeek Harness as dsh ships it";
+    let args = ["--profile", "headless", "--dump-default-config"].map(String::from);
+    let shipped = ask::preflight(
+        HarnessId::DeepSeekHarness,
+        opts,
+        roots,
+        &args,
+        DUMP_TIMEOUT,
+        what,
+    )?;
+    let shipped = profile_rows(&String::from_utf8_lossy(&shipped)).map_err(|why| {
+        AskError::new(
+            ErrorKind::Answer,
+            format!("--no-tools could not {what} (dsh --dump-default-config): {why}"),
+        )
+    })?;
+    let known: std::collections::HashSet<_> = shipped
+        .iter()
+        .flat_map(|row| row.js.iter().map(move |text| (&row.id, &row.name, text)))
+        .collect();
+    if let Some((n, row, text)) = running
+        .into_iter()
+        .find(|(_, row, text)| !known.contains(&(&row.id, &row.name, *text)))
+    {
+        let whole = text
+            .lines()
+            .find(|line| line.contains("!!js"))
+            .unwrap_or(text)
+            .trim();
+        let mut line: String = whole.chars().take(80).collect();
+        if line.len() < whole.len() {
+            line.push_str("...");
+        }
+        return Err(refused(format!(
+            "its profile mounts {} (row {}) with a !!js expression that the profile as dsh \
+             ships it does not hold there ({line}), and dsh runs it when it starts",
+            row.name.as_deref().unwrap_or_default(),
+            row.shown(n)
+        )));
+    }
+    Ok(content)
+}
+
+/// The first of the paths dsh prints in the comments of `--dump-config` (each patch's, its home's,
+/// the folder a relative one is read from) that holds a control character, named: a line break
+/// there would add lines to the tree mukade reads.
+fn control_label(
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    run_args: &[String],
+    patch: &Path,
+) -> Option<String> {
+    let mut labels: Vec<(String, std::ffi::OsString)> = Vec::new();
+    let mut args = run_args.iter();
+    while let Some(arg) = args.next() {
+        let value = match arg.strip_prefix("--patch=") {
+            Some(value) => Some(value.to_string()),
+            None if arg == "--patch" => args.next().cloned(),
+            None => None,
+        };
+        if let Some(value) = value {
+            labels.push(("the patch path".into(), value.into()));
+        }
+    }
+    labels.push(("mukade's patch path".into(), patch.as_os_str().into()));
+    // dsh's home is `DSH_HOME`, else `.dsh` in the home of the user (`HOME`, `USERPROFILE`).
+    let home = roots
+        .dsh_home
+        .as_ref()
+        .map(|home| home.as_os_str().to_os_string())
+        .or_else(|| std::env::var_os("DSH_HOME"));
+    labels.extend(home.map(|home| ("DSH_HOME".to_string(), home)));
+    for variable in ["HOME", "USERPROFILE"] {
+        labels.extend(std::env::var_os(variable).map(|value| (variable.to_string(), value)));
+    }
+    // dsh resolves a relative path (a `--patch`, a relative `DSH_HOME`) against the real path of
+    // the folder it runs in (`process.cwd()`), its symlinks resolved: both are checked.
+    if let Some(cwd) = opts.cwd.clone().or_else(|| std::env::current_dir().ok()) {
+        let real = std::fs::canonicalize(&cwd).ok();
+        labels.push(("the folder dsh runs in".into(), cwd.into_os_string()));
+        labels.extend(real.map(|real| {
+            (
+                "the real path of the folder dsh runs in".to_string(),
+                real.into_os_string(),
+            )
+        }));
+    }
+    labels
+        .into_iter()
+        .find(|(_, value)| value.to_string_lossy().chars().any(char::is_control))
+        .map(|(what, value)| format!("{what} {:?}", value.to_string_lossy()))
 }
 
 /// How long the profile's plugins may take to be listed.
@@ -720,35 +875,112 @@ const DUMP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// One row of a composed dsh profile tree.
 #[derive(Debug, PartialEq)]
 struct ProfileRow {
+    /// The scalar of its `id` as the dump prints it: [`patch_id`] reads it.
     id: Option<String>,
     name: Option<String>,
-    /// `disabled: true`. A `!!js` expression is taken as enabled: it is decided when dsh runs.
+    /// `disabled: true`, exactly. A `!!js` expression is taken as enabled: it is decided when dsh
+    /// runs (and is one of [`Self::js`]).
     disabled: bool,
+    /// A `group` key that is not `false` or `null`, on the row or at any depth inside it: the
+    /// loader mounts a row marked so even when it, or the group it is in, is disabled.
+    group: bool,
+    /// Each line that holds a `!!js` expression (in its `disabled`, its `config` at any depth, any
+    /// key), with the lines of the keys and list items it is under (the row's first among them)
+    /// and the text of its block, as the dump prints them: where it is, and what dsh runs.
+    js: Vec<String>,
 }
 
-/// The rows `--dump-config` prints: a YAML list in block style, one row per `- ` at the start of
-/// a line, its keys (`id:`, `name:`, `disabled:`, in any order, the first on the `- ` line)
-/// indented by two spaces, and anything deeper the value of the key above it. A line of another
-/// shape at the start (a flow-style row, another document) is an error: the rows could not be
-/// read whole.
+impl ProfileRow {
+    /// The row named in a message: its id as printed, else its place.
+    fn shown(&self, index: usize) -> String {
+        self.id
+            .clone()
+            .unwrap_or_else(|| format!("number {}", index + 1))
+    }
+}
+
+/// The id a patch can name a row by, from the scalar the dump prints for it: a plain or a
+/// single-quoted one, over letters, digits and `_.:/@-`, that js-yaml reads as a string (a plain
+/// one starts with a letter or `_` and is not a word YAML reads as a boolean or null). Any other
+/// (a number, a boolean, null, a date, a `!!js` expression, a string in double quotes, with
+/// escapes, or in a block) is not one mukade writes back as dsh matches it.
+fn patch_id(raw: &str) -> Option<&str> {
+    let safe = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_.:/@-".contains(c))
+    };
+    if let Some(quoted) = raw
+        .strip_prefix('\'')
+        .and_then(|rest| rest.strip_suffix('\''))
+    {
+        return safe(quoted).then_some(quoted);
+    }
+    let word = raw.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+    let other = ["true", "false", "null", "yes", "no", "on", "off", "y", "n"]
+        .iter()
+        .any(|other| raw.eq_ignore_ascii_case(other));
+    (safe(raw) && word && !other).then_some(raw)
+}
+
+/// The rows `--dump-config` prints (js-yaml's block style): a source comment (`# == <label>`)
+/// before each run of rows, one row per `- ` at the start of a line, its keys (`id:`, `name:`,
+/// `disabled:`, in any order, the first on the `- ` line) indented by two spaces, and anything
+/// deeper the value of the key above it, where a `group` key is looked for too. The lines of a
+/// block scalar (`|`, `>`, tagged or not) are its text. Each line that holds a `!!js` expression
+/// is kept with the lines it is under and its block's text. A line of another shape at the start
+/// (a flow-style row, another document, a comment that is not followed by a row) is an error: the
+/// rows could not be read whole.
 fn profile_rows(dump: &str) -> Result<Vec<ProfileRow>, String> {
     let unquote = |value: &str| {
         let value = value.trim();
-        let quoted = value.len() >= 2
-            && ((value.starts_with('\'') && value.ends_with('\''))
-                || (value.starts_with('"') && value.ends_with('"')));
-        if quoted {
-            value[1..value.len() - 1].replace("''", "'")
-        } else {
-            value.to_string()
+        match value
+            .strip_prefix('\'')
+            .and_then(|rest| rest.strip_suffix('\''))
+        {
+            Some(quoted) => quoted.replace("''", "'"),
+            None => value.to_string(),
         }
     };
     let mut rows: Vec<ProfileRow> = Vec::new();
+    // The block scalar being read: deeper lines are its text, and that of the row's last `!!js`
+    // expression when it is one.
+    let mut block: Option<(usize, bool)> = None;
+    // The lines of the keys and list items the current line is under, with their indent.
+    let mut under: Vec<(usize, &str)> = Vec::new();
+    let mut after_comment = false;
     for line in dump.lines() {
-        if line.trim().is_empty() || line.starts_with('#') {
+        if std::mem::take(&mut after_comment) && !line.starts_with("- ") {
+            return Err(format!("a source comment that no row follows: {line:?}"));
+        }
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        if let Some((column, js)) = block
+            && (line.trim().is_empty() || indent > column)
+        {
+            if let Some(text) = rows
+                .last_mut()
+                .and_then(|row| row.js.last_mut())
+                .filter(|_| js)
+            {
+                text.push('\n');
+                text.push_str(line);
+            }
             continue;
         }
-        let key_line = if let Some(first) = line.strip_prefix("- ") {
+        if line.trim().is_empty() {
+            continue;
+        }
+        block = None;
+        if line.starts_with('#') {
+            // dsh's own comment: what follows it is a row, whatever its label holds.
+            if !line.starts_with("# == ") {
+                return Err(format!("a line it cannot read: {line:?}"));
+            }
+            after_comment = true;
+            continue;
+        }
+        if let Some(first) = line.strip_prefix("- ") {
             if first.starts_with(['{', '[', '-', ' ']) || !first.contains(':') {
                 return Err(format!("a row it cannot read: {line:?}"));
             }
@@ -756,28 +988,73 @@ fn profile_rows(dump: &str) -> Result<Vec<ProfileRow>, String> {
                 id: None,
                 name: None,
                 disabled: false,
+                group: false,
+                js: Vec::new(),
             });
-            first
+            under.clear();
         } else if !line.starts_with(' ') {
             return Err(format!("a line it cannot read: {line:?}"));
-        } else if let Some(key) = line.strip_prefix("  ").filter(|key| !key.starts_with(' ')) {
-            key
-        } else {
-            // Deeper: the value of a row's key (its config, a group's own rows).
-            continue;
-        };
+        }
         let row = rows
             .last_mut()
             .ok_or_else(|| format!("a line before the first row: {line:?}"))?;
+        while under.last().is_some_and(|(above, _)| *above >= indent) {
+            under.pop();
+        }
+        let js = line.contains("!!js");
+        if js {
+            let lines = under.iter().map(|(_, above)| *above).chain([line]);
+            row.js.push(lines.collect::<Vec<_>>().join("\n"));
+        }
+        under.push((indent, line));
+        // The key of the line, at any depth, past the `- ` of the lists it opens.
+        let mut key_line = line.trim_start_matches(' ');
+        while let Some(rest) = key_line.strip_prefix("- ") {
+            key_line = rest.trim_start_matches(' ');
+        }
+        let column = line.len() - key_line.len();
+        // A block scalar's text is deeper than its key, or as deep as the item it is.
+        let words: Vec<&str> = key_line.split_whitespace().collect();
+        if words.last().is_some_and(|last| {
+            last.starts_with(['|', '>'])
+                && last[1..]
+                    .chars()
+                    .all(|c| c == '-' || c == '+' || c.is_ascii_digit())
+        }) {
+            let item = words.len() == 1 || (words.len() == 2 && words[0].starts_with('!'));
+            block = Some((
+                if item {
+                    column.saturating_sub(2)
+                } else {
+                    column
+                },
+                js,
+            ));
+        }
         let Some((key, value)) = key_line.split_once(':') else {
-            return Err(format!("a line it cannot read: {line:?}"));
+            if column == 2 {
+                return Err(format!("a line it cannot read: {line:?}"));
+            }
+            // Deeper: an item of a list.
+            continue;
         };
+        let value = value.trim();
+        if key == "group" && value != "false" && value != "null" {
+            row.group = true;
+        }
+        if column != 2 {
+            // Deeper: the value of a row's key (its config, a group's own rows).
+            continue;
+        }
         match key {
-            "id" => row.id = Some(unquote(value)),
+            "id" => row.id = Some(value.to_string()),
             "name" => row.name = Some(unquote(value)),
-            "disabled" => row.disabled = value.trim() == "true",
+            "disabled" => row.disabled = value == "true",
             _ => {}
         }
+    }
+    if after_comment {
+        return Err("a source comment that no row follows, at the end".into());
     }
     Ok(rows)
 }

@@ -32,6 +32,183 @@ fn session_file(session: &str, roots: &StoreRoots) -> Result<PathBuf, AskError> 
     Ok(std::path::absolute(&file).unwrap_or(file))
 }
 
+/// What a model of Pi's models.json may merge into its requests with `--no-tools`: sampling
+/// parameters, none of which offers the model a tool.
+const SAMPLING_PARAMS: &[&str] = &[
+    "temperature",
+    "top_p",
+    "top_k",
+    "min_p",
+    "top_a",
+    "typical_p",
+    "presence_penalty",
+    "frequency_penalty",
+    "repetition_penalty",
+    "seed",
+    "stop",
+    "max_tokens",
+    "max_completion_tokens",
+];
+
+/// Pi merges a model's `samplingParams` (and those of its thinking level) from models.json into
+/// every request body, after the tools: a `tools` there reaches the model whatever `--no-tools`
+/// says. The file is the one in Pi's agent folder; one that cannot be read is refused. Returns
+/// that folder, absolute, for `--agent-dir`: a Pi whose package.json renames it (`piConfig`, or
+/// `PI_PACKAGE_DIR`) reads another folder and another variable, and would not read the file
+/// checked here.
+fn no_tools_models_json(opts: &AskOpts, roots: &StoreRoots) -> Result<PathBuf, AskError> {
+    let refused =
+        |why: String| AskError::unsupported(format!("--no-tools is refused for Pi (pi): {why}"));
+    let folder = match roots.pi_agent_dir.clone() {
+        Some(folder) => folder,
+        None => match crate::catalog::config_root(HarnessId::Pi) {
+            Some((folder, _)) => agent_folder(&folder, opts).ok_or_else(|| {
+                refused(format!(
+                    "mukade cannot tell which folder {} names, to check its models.json",
+                    folder.display()
+                ))
+            })?,
+            None => {
+                return Err(refused(
+                    "mukade cannot find Pi's agent folder, to check its models.json".into(),
+                ));
+            }
+        },
+    };
+    let folder = std::path::absolute(&folder).map_err(|error| {
+        refused(format!(
+            "mukade cannot tell which folder {} names, to check its models.json: {error}",
+            folder.display()
+        ))
+    })?;
+    let file = folder.join("models.json");
+    let text = match super::read_setup_file(&file) {
+        Ok(Some(text)) => text,
+        Ok(None) => return Ok(folder),
+        Err(error) => {
+            return Err(refused(format!(
+                "its models.json ({}) could not be read: {error}",
+                file.display()
+            )));
+        }
+    };
+    let document: Value = serde_json::from_str(&super::opencode::strip_jsonc(
+        text.trim_start_matches('\u{feff}'),
+    ))
+    .map_err(|error| {
+        refused(format!(
+            "its models.json ({}) is not JSON mukade can read: {error}",
+            file.display()
+        ))
+    })?;
+    match foreign_sampling_param(&document) {
+        Some(name) => Err(refused(format!(
+            "its models.json ({}) merges {name:?} into a model's requests (samplingParams), \
+             which could offer the model a tool; with --no-tools it takes there only {}",
+            file.display(),
+            SAMPLING_PARAMS.join(", ")
+        ))),
+        None => Ok(folder),
+    }
+}
+
+/// Pi rebuilds each request of a session it continues from the transcript, and a system message
+/// whose `toolsAdded` gave the model tools declares them again to a model whose API takes tool
+/// changes in the conversation (Anthropic's messages with native tool changes, the Responses
+/// API's `additional_tools`), whatever `--no-tools` says. With `--no-tools`, a session that ever
+/// gave the model a tool, or that mukade cannot read, is refused.
+fn no_tools_session(file: &Path) -> Result<(), AskError> {
+    use std::io::BufRead;
+    let refused = |why: String| {
+        AskError::unsupported(format!(
+            "--no-tools is refused for Pi (pi): the session to continue ({}) {why}",
+            file.display()
+        ))
+    };
+    let handle = match super::open_setup_file(file) {
+        Ok(Some(handle)) => handle,
+        Ok(None) => return Err(refused("is not there".into())),
+        Err(error) => return Err(refused(format!("could not be read: {error}"))),
+    };
+    for line in std::io::BufReader::new(handle).lines() {
+        let line = line.map_err(|error| refused(format!("could not be read: {error}")))?;
+        if !line.contains("toolsAdded") {
+            continue;
+        }
+        let entry: Value = serde_json::from_str(&line).map_err(|error| {
+            refused(format!(
+                "has an entry that names toolsAdded and is not JSON mukade can read: {error}"
+            ))
+        })?;
+        if adds_tools(&entry) {
+            return Err(refused(
+                "was made with tools (toolsAdded): Pi would declare them to the model again".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether a `toolsAdded` anywhere in `value` may name a tool: one that is not empty.
+fn adds_tools(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields.iter().any(|(name, field)| match name.as_str() {
+            "toolsAdded" => {
+                !matches!(field, Value::Null)
+                    && field.as_array().is_none_or(|tools| !tools.is_empty())
+            }
+            _ => adds_tools(field),
+        }),
+        Value::Array(items) => items.iter().any(adds_tools),
+        _ => false,
+    }
+}
+
+/// The folder Pi reads `PI_CODING_AGENT_DIR` as: `~` is the home folder, and a relative path is
+/// the folder Pi runs in. `None` for a form mukade does not read the way Pi does (a `file:` URL).
+fn agent_folder(folder: &Path, opts: &AskOpts) -> Option<PathBuf> {
+    let text = folder.to_str()?;
+    if text.starts_with("file:") {
+        return None;
+    }
+    let home = || crate::catalog::Vars::from_env().home;
+    let rest = text
+        .strip_prefix("~/")
+        .or_else(|| cfg!(windows).then(|| text.strip_prefix("~\\")).flatten());
+    let folder = match rest {
+        _ if text == "~" => home()?,
+        Some(rest) => home()?.join(rest),
+        None => folder.to_path_buf(),
+    };
+    Some(match &opts.cwd {
+        Some(cwd) if folder.is_relative() => cwd.join(folder),
+        _ => folder,
+    })
+}
+
+/// The first key of a `samplingParams`, anywhere in models.json, that is not a sampling parameter.
+fn foreign_sampling_param(value: &Value) -> Option<String> {
+    let foreign = |params: &Value| match params.as_object() {
+        Some(params) => params
+            .keys()
+            .find(|name| !SAMPLING_PARAMS.contains(&name.as_str()))
+            .cloned(),
+        None => Some(params.to_string()),
+    };
+    match value {
+        Value::Object(fields) => fields.iter().find_map(|(name, field)| match name.as_str() {
+            "samplingParams" => foreign(field),
+            "samplingParamsByThinkingLevel" => match field.as_object() {
+                Some(levels) => levels.values().find_map(foreign),
+                None => Some(field.to_string()),
+            },
+            _ => foreign_sampling_param(field),
+        }),
+        Value::Array(items) => items.iter().find_map(foreign_sampling_param),
+        _ => None,
+    }
+}
+
 impl Harness for Pi {
     fn id(&self) -> HarnessId {
         HarnessId::Pi
@@ -237,23 +414,30 @@ impl Harness for Pi {
     }
 
     // `--no-tools` takes the built-in and the extensions' tools away; `--no-mcp` connects no MCP
-    // server, so none of their tools is offered either. `--tools` and `--no-builtin-tools` would
+    // server, so none of their tools is offered either. `--no-extensions` loads none of the user's
+    // extensions: one may rewrite each request (`before_provider_request`) and add tools to it.
+    // A model's `samplingParams` in models.json are merged into each request too: with
+    // `--no-tools` they may hold only sampling parameters, and `--agent-dir` names the folder whose
+    // models.json mukade checked: a Pi rebranded by its package.json (`piConfig`) reads another
+    // folder and another variable than `PI_CODING_AGENT_DIR`. `--tools` and `--no-builtin-tools` would
     // name tools again, and an extension, a skill or a project's files the caller loads are code
     // that may register and turn on its own: the caller's arguments are those of the model, the
-    // prompt and what Pi leaves out.
+    // prompt and what Pi leaves out. Pi reads an option by its whole argument (`--model=x` goes to
+    // its extensions as a flag of theirs), so each value is the next argument.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
-            how: "--no-tools --no-mcp",
+            how: "--no-tools --no-mcp --no-extensions --agent-dir <the folder checked>, and \
+                  models.json's samplingParams only sampling parameters, and no session made with tools",
             allowed_args: const {
                 &[
-                    super::AllowedArg::value(&["--model"]),
-                    super::AllowedArg::value(&["--provider"]),
-                    super::AllowedArg::value(&["--api-key"]),
-                    super::AllowedArg::value(&["--system-prompt"]),
-                    super::AllowedArg::value(&["--append-system-prompt"]),
-                    super::AllowedArg::value(&["--thinking"]),
-                    super::AllowedArg::value(&["-n", "--name"]),
-                    super::AllowedArg::value(&["-xt", "--exclude-tools"]),
+                    super::AllowedArg::value(&["--model"]).without_equals(),
+                    super::AllowedArg::value(&["--provider"]).without_equals(),
+                    super::AllowedArg::value(&["--api-key"]).without_equals(),
+                    super::AllowedArg::value(&["--system-prompt"]).without_equals(),
+                    super::AllowedArg::value(&["--append-system-prompt"]).without_equals(),
+                    super::AllowedArg::value(&["--thinking"]).without_equals(),
+                    super::AllowedArg::value(&["-n", "--name"]).without_equals(),
+                    super::AllowedArg::value(&["-xt", "--exclude-tools"]).without_equals(),
                     super::AllowedArg::flag(&["-ne", "--no-extensions"]),
                     super::AllowedArg::flag(&["-ns", "--no-skills"]),
                     super::AllowedArg::flag(&["-np", "--no-prompt-templates"]),
@@ -296,19 +480,30 @@ impl Harness for Pi {
             args.extend(["--thinking".into(), effort.clone()]);
         }
         if opts.no_tools {
-            args.extend(["--no-tools".into(), "--no-mcp".into()]);
+            let folder = no_tools_models_json(opts, roots)?;
+            args.extend([
+                "--no-tools".into(),
+                "--no-mcp".into(),
+                "--no-extensions".into(),
+                "--agent-dir".into(),
+                folder.display().to_string(),
+            ]);
         }
+        let continued = |session: &str| {
+            let file = session_file(session, roots)?;
+            if opts.no_tools {
+                no_tools_session(&file)?;
+            }
+            Ok::<_, AskError>(file.display().to_string())
+        };
         match (&opts.session, opts.ephemeral) {
             (Some(session), true) => args.extend([
                 "--fork".into(),
-                session_file(session, roots)?.display().to_string(),
+                continued(session)?,
                 "--session-dir".into(),
                 scratch.join("sessions").display().to_string(),
             ]),
-            (Some(session), false) => args.extend([
-                "--session".into(),
-                session_file(session, roots)?.display().to_string(),
-            ]),
+            (Some(session), false) => args.extend(["--session".into(), continued(session)?]),
             (None, true) => args.push("--no-session".into()),
             (None, false) => {}
         }
@@ -732,6 +927,25 @@ mod tests {
     use super::shell_path;
     use crate::scratch::Scratch;
     use std::path::Path;
+
+    /// `PI_CODING_AGENT_DIR` as Pi reads it: `~` is the home folder, a relative path is the folder
+    /// Pi runs in, and a `file:` URL is not guessed at.
+    #[test]
+    fn the_agent_folder_is_read_as_pi_reads_it() {
+        let home = crate::catalog::Vars::from_env().home.unwrap();
+        let cwd = home.join("run-here");
+        let opts = crate::ask::AskOpts {
+            cwd: Some(cwd.clone()),
+            ..Default::default()
+        };
+        let folder = |path: &Path| super::agent_folder(path, &opts);
+        assert_eq!(folder(Path::new("~")), Some(home.clone()));
+        assert_eq!(folder(Path::new("~/agent")), Some(home.join("agent")));
+        assert_eq!(folder(Path::new("agent")), Some(cwd.join("agent")));
+        let absolute = home.join("elsewhere");
+        assert_eq!(folder(&absolute), Some(absolute.clone()));
+        assert_eq!(folder(Path::new("file:///agent")), None);
+    }
 
     fn put(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

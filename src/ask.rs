@@ -457,10 +457,18 @@ pub(crate) fn no_tools_guard(harness: HarnessId, opts: &AskOpts) -> Result<(), A
     }
 }
 
+thread_local! {
+    /// When the run [`ask_in`] is building on this thread must end: every [`preflight`] of its
+    /// command takes its time from that one deadline, not from a deadline of its own. `None` while
+    /// no run is built, or when the run's deadline is beyond what the clock can hold.
+    static RUN_ENDS: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
 /// What a harness's own command prints, run before the ask to read how the harness is set up
 /// (`--no-tools` reads its MCP servers, its features, its plugins): in the folder and with the
-/// stores of the run, stopped as the run would be, within `limit` and the run's deadline. `what`
-/// says what it reads, for the error.
+/// stores of the run, stopped as the run would be, within `limit` and what is left of the run's
+/// deadline. A preflight that would start after a stop or past the deadline is not started.
+/// `what` says what it reads, for the error.
 pub(crate) fn preflight(
     harness: HarnessId,
     opts: &AskOpts,
@@ -469,10 +477,52 @@ pub(crate) fn preflight(
     limit: Duration,
     what: &str,
 ) -> Result<Vec<u8>, AskError> {
+    preflight_exit(harness, opts, roots, args, limit, what)?.map_err(|failed| *failed)
+}
+
+/// [`preflight`], with `env` set as the run will set it (OpenCode's inline configuration, which
+/// mukade adds to): what the command reads is then the run's own setup, not the caller's.
+pub(crate) fn preflight_env(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    env: &[(String, String)],
+    limit: Duration,
+    what: &str,
+) -> Result<Vec<u8>, AskError> {
+    preflight_command(harness, opts, roots, args, env, limit, what)?.map_err(|failed| *failed)
+}
+
+/// [`preflight`], for a command whose failure can be an answer (Hermes's `config get` of a key
+/// that is not set): `Ok(Err(..))` is the error of a command that ran and exited with a failure,
+/// with what it printed on its standard error, as [`preflight`] would give it.
+pub(crate) fn preflight_exit(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    limit: Duration,
+    what: &str,
+) -> Result<Result<Vec<u8>, Box<AskError>>, AskError> {
+    preflight_command(harness, opts, roots, args, &[], limit, what)
+}
+
+/// [`preflight_exit`], with `env` set on the command after the stores.
+fn preflight_command(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    env: &[(String, String)],
+    limit: Duration,
+    what: &str,
+) -> Result<Result<Vec<u8>, Box<AskError>>, AskError> {
     let program = program(harness, opts);
     let mut command = Command::new(absolute_program(&program));
     command.args(args);
     roots.apply_to(harness, &mut command);
+    command.envs(env.iter().map(|(key, value)| (key, value)));
     if let Some(cwd) = &opts.cwd {
         command.current_dir(cwd);
     }
@@ -483,22 +533,54 @@ pub(crate) fn preflight(
             format!("--no-tools could not {what} ({shown}): {why}"),
         )
     };
-    let finished = crate::exe::run_stoppable(&mut command, None, opts.timeout.min(limit))
+    // The run's deadline, shared by its preflights; an adapter's command built outside a run
+    // counts it from here.
+    let left = RUN_ENDS
+        .get()
+        .or_else(|| Instant::now().checked_add(opts.timeout))
+        .map(|ends| ends.saturating_duration_since(Instant::now()));
+    if crate::exe::stop_requested() {
+        return Err(failed(
+            ErrorKind::Interrupted,
+            "it was not started: mukade was asked to stop".into(),
+        ));
+    }
+    if left.is_some_and(|left| left.is_zero()) {
+        return Err(failed(
+            ErrorKind::Timeout,
+            format!(
+                "it was not started: the run's deadline of {} had passed",
+                deadline(opts.timeout)
+            ),
+        ));
+    }
+    let bound = left.filter(|left| *left < limit);
+    let finished = crate::exe::run_stoppable(&mut command, None, bound.unwrap_or(limit))
         .map_err(|error| failed(ErrorKind::Spawn, error.to_string()))?;
     match finished.status {
-        Some(status) if status.success() => Ok(finished.stdout),
+        Some(status) if status.success() => Ok(Ok(finished.stdout)),
         Some(status) => {
             let stderr = String::from_utf8_lossy(&finished.stderr);
-            Err(failed(
+            Ok(Err(Box::new(failed(
                 ErrorKind::Failed,
                 format!("exited with {status}: {}", tail(&stderr)),
-            ))
+            ))))
         }
         None if finished.stopped => Err(failed(
             ErrorKind::Interrupted,
             "mukade was asked to stop".into(),
         )),
-        None => Err(failed(ErrorKind::Timeout, "it did not finish".into())),
+        None if bound.is_some() => Err(failed(
+            ErrorKind::Timeout,
+            format!(
+                "it did not finish within the run's deadline of {}",
+                deadline(opts.timeout)
+            ),
+        )),
+        None => Err(failed(
+            ErrorKind::Timeout,
+            format!("it did not finish within {}", deadline(limit)),
+        )),
     }
 }
 
@@ -625,7 +707,10 @@ fn ask_in(
     // Building the command may run the harness already (`--no-tools` reads how it is set up):
     // that time is the run's too.
     let begun = Instant::now();
-    let command = adapter.ask_command(prompt, opts, roots, scratch)?;
+    let outer = RUN_ENDS.replace(begun.checked_add(opts.timeout));
+    let command = adapter.ask_command(prompt, opts, roots, scratch);
+    RUN_ENDS.set(outer);
+    let command = command?;
     let shown = shown(&command, prompt);
     if crate::exe::stop_requested() {
         return Err(AskError::new(
@@ -2136,6 +2221,39 @@ mod tests {
             ..AskOpts::default()
         };
         assert_eq!(check("x", &nul_arg).unwrap_err().kind, ErrorKind::Invalid);
+    }
+
+    /// A preflight of a run whose deadline has passed is not started: the run fails as a timeout
+    /// that names the deadline, not as a program that could not be started.
+    #[test]
+    fn a_preflight_past_the_runs_deadline_is_not_started() {
+        let opts = AskOpts {
+            exe: Some("/no/such/codex".into()),
+            timeout: Duration::from_secs(7),
+            ..AskOpts::default()
+        };
+        let args = ["features", "list"].map(String::from);
+        let read = || {
+            preflight(
+                HarnessId::Codex,
+                &opts,
+                &StoreRoots::default(),
+                &args,
+                Duration::from_secs(60),
+                "list Codex's features",
+            )
+        };
+        let outer = RUN_ENDS.replace(Some(Instant::now()));
+        let late = read().expect_err("past the deadline");
+        RUN_ENDS.set(outer);
+        assert_eq!(late.kind, ErrorKind::Timeout, "{late}");
+        assert!(
+            late.message.contains("was not started")
+                && late.message.contains("the run's deadline of 7 s"),
+            "{late}"
+        );
+        // Within it, the program is started (and here it is not there).
+        assert_eq!(read().expect_err("no program").kind, ErrorKind::Spawn);
     }
 
     #[test]

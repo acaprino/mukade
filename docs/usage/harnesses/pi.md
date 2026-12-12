@@ -92,10 +92,23 @@ The rules shared by every harness stay on their topic pages. What they say about
   with `context_edit` records whole first
   ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
 - **Ask and models.** `--provider` goes with `--model`, `--effort` is `--thinking`, `--ephemeral` is
-  `--no-session` (a continued session is forked into the run's folder), `--no-tools` is `--no-tools --no-mcp`
-  (after `--` only the model's and the prompt's options and those that leave things out; `--tools`,
-  `--no-builtin-tools`, `--extension` or `--approve` refused);
-  `--session` is given to Pi as the session's file, so it continues from any folder
+  `--no-session` (a continued session is forked into the run's folder), `--no-tools` is
+  `--no-tools --no-mcp --no-extensions` (no extension of the user's loads: one can add tools to each
+  request). A model's `samplingParams` in models.json are merged into each request, so with
+  `--no-tools` they may hold only sampling parameters (`temperature`, `top_p` and the like); a
+  `tools` there, or a models.json mukade cannot read, is refused before the run. A models.json that
+  is not a plain file (a FIFO, a device), or that is larger than 16 MiB, is refused too. Pi is given
+  `--agent-dir` with the folder mukade checked: a Pi renamed by its package.json (`piConfig`, also
+  through `PI_PACKAGE_DIR`) reads another folder and ignores `PI_CODING_AGENT_DIR`. So it then reads
+  that folder's settings and keys too. `--agent-dir` came with Pi 1.7.0: an older Pi stops at once
+  with "Unknown option: --agent-dir", and no request is sent
+  (after `--` only the model's and the prompt's options and those that leave things out, each value
+  as the next argument; `--tools`, `--no-builtin-tools`, `--extension` or `--approve` refused, and
+  `--model=x` too: Pi reads it as a flag of its extensions, not as `--model`);
+  `--session` is given to Pi as the session's file, so it continues from any folder. With
+  `--no-tools`, a session that was made with tools (a `toolsAdded` in its file) is refused before
+  the run: Pi rebuilds the request from the session, and a model that takes tool changes in the
+  conversation (Anthropic's, the Responses API's `additional_tools`) is offered those tools again
   ([`mukade ask`](../ask-and-models.md#mukade-ask), [`mukade models`](../ask-and-models.md#mukade-models)).
 - **Chat.** The extension gives the room's messages with the turn, waits before the run settles, and a
   prompt you type or Escape ends the wait ([Local chat](../chat.md)).

@@ -297,7 +297,9 @@ impl Harness for Hermes {
     // and the plugins' included. Another `-t` would enable some again, and argparse reads an
     // option by any prefix of its name (`--tool`), with its value attached (`-tweb`), or inside a
     // cluster of short ones (`-Qtweb`): the caller's arguments are only those named whole below,
-    // and mukade's `--toolsets=` comes after them.
+    // and mukade's `--toolsets=` comes after them. `--image`, `--run-budget` and `--verbose` are
+    // not among them: the gateway that runs a `--oneshot` turn refuses each (Hermes 0.23.5). What
+    // reaches the request past the toolsets is refused before the run ([`check_no_tools_setup`]).
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--toolsets= (no toolset)",
@@ -308,11 +310,8 @@ impl Harness for Hermes {
                     super::AllowedArg::value(&["--base-url"]),
                     super::AllowedArg::value(&["--api-key"]),
                     super::AllowedArg::value(&["--reasoning"]),
-                    super::AllowedArg::value(&["--image"]),
                     super::AllowedArg::value(&["--max-turns"]),
-                    super::AllowedArg::value(&["--run-budget"]),
                     super::AllowedArg::value(&["--source"]),
-                    super::AllowedArg::flag(&["-v", "--verbose"]),
                     super::AllowedArg::flag(&["--ignore-rules"]),
                     super::AllowedArg::flag(&["--pass-session-id"]),
                 ]
@@ -334,6 +333,9 @@ impl Harness for Hermes {
             return Err(AskError::unsupported(
                 "Hermes keeps every run as a session, and no flag turns that off",
             ));
+        }
+        if opts.no_tools {
+            check_no_tools_setup(opts, roots)?;
         }
         let mut args: Vec<String> = [
             "chat",
@@ -442,12 +444,418 @@ impl Harness for Hermes {
         Ok(answer)
     }
 
+    /// The gateway a `--no-tools` run started is stopped once it has finished ([`stop_own_gateway`]).
+    fn after_ask(
+        &self,
+        command: &AskCommand,
+        opts: &AskOpts,
+        roots: &StoreRoots,
+        _stdout: &str,
+        _started: std::time::SystemTime,
+    ) -> Option<String> {
+        if opts.no_tools {
+            stop_own_gateway(&command.program, opts.cwd.as_deref(), roots);
+        }
+        None
+    }
+
     fn models(&self) -> Listing {
         Listing::Unsupported(
             "Hermes chooses its models in an interactive picker (hermes model) and has no command \
              that prints them; name one with --model and --provider"
                 .into(),
         )
+    }
+}
+
+/// How long one `hermes` command that `--no-tools` reads may take.
+const NO_TOOLS_READ: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The variable that sends a Hermes run to a gateway elsewhere (`hermes_cli/gateway_client.py`).
+const REMOTE_GATEWAY: &str = "HERMES_TUI_GATEWAY_URL";
+
+/// What `--toolsets=` does not take away, read before the run as the run would see it (its folder,
+/// its store), and refused: a plugin that is not Hermes's own, installed at all (one can add tools
+/// to each request with an `llm_request` middleware, or serve the model itself over ACP, which
+/// reads and writes files in the run's folder; Hermes 0.23.5 serves no model over ACP but from a
+/// plugin), whether `plugins list` shows it or it is only a folder of the home's plugins folder; an
+/// `extra_body` of a custom provider or of an auxiliary task, which Hermes merges into the request
+/// as it is; Codex's app-server as the runtime of the turn ([`codex_runtimes`]); and a gateway
+/// that already runs. Hermes runs every turn in a gateway its runs share, which keeps the plugins
+/// and the configuration it loaded: one elsewhere (`HERMES_TUI_GATEWAY_URL`), one that serves the
+/// home already, or the one of another home that a linked `gateway.lock` names (an overlay home)
+/// is refused, and the run starts its own from what mukade read (stopped after it:
+/// [`stop_own_gateway`]). What mukade cannot read is refused too.
+fn check_no_tools_setup(opts: &AskOpts, roots: &StoreRoots) -> Result<(), AskError> {
+    let refused = |why: String| {
+        AskError::unsupported(format!(
+            "--no-tools is refused for Hermes Agent (hermes): {why}"
+        ))
+    };
+    if std::env::var_os(REMOTE_GATEWAY)
+        .is_some_and(|url| url.to_str().is_none_or(|url| !url.trim().is_empty()))
+    {
+        return Err(refused(format!(
+            "{REMOTE_GATEWAY} sends the run to a gateway elsewhere, whose plugins and \
+             configuration mukade cannot read; unset it"
+        )));
+    }
+    let read = |args: &[&str], what: &str| {
+        let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        ask::preflight_exit(HarnessId::Hermes, opts, roots, &args, NO_TOOLS_READ, what)
+    };
+    let unread = |shown: &str, what: &str, why: String| {
+        AskError::new(
+            ask::ErrorKind::Answer,
+            format!("--no-tools could not {what} (hermes {shown}): {why}"),
+        )
+    };
+    let json = |args: &[&str], what: &str| -> Result<Option<Value>, AskError> {
+        let stdout = match read(args, what)? {
+            Ok(stdout) => stdout,
+            // `config get` of a key that is not set fails, and says so.
+            Err(failed)
+                if args[..2] == ["config", "get"]
+                    && failed
+                        .message
+                        .ends_with(&format!("Config key not set: {}", args[2])) =>
+            {
+                return Ok(None);
+            }
+            Err(failed) => return Err(*failed),
+        };
+        serde_json::from_slice(&stdout)
+            .map(Some)
+            .map_err(|error| unread(&args.join(" "), what, format!("not JSON: {error}")))
+    };
+
+    let listing = json(&["plugins", "list", "--json"], "list Hermes's plugins")?;
+    let foreign = foreign_plugins(listing.as_ref())
+        .map_err(|why| unread("plugins list --json", "list Hermes's plugins", why))?;
+    if !foreign.is_empty() {
+        return Err(refused(format!(
+            "plugins that are not Hermes's own are installed ({}): a plugin can add tools to each \
+             request, or serve the model itself over ACP with access to the files of the run's \
+             folder, whatever --toolsets= says, and a gateway that loaded one keeps it once it is \
+             disabled; remove them (hermes plugins remove <name>)",
+            foreign.join(", ")
+        )));
+    }
+
+    let what = "read Hermes's providers";
+    let custom = json(&["config", "get", "custom_providers", "--json"], what)?;
+    let providers = json(&["config", "get", "providers", "--json"], what)?;
+    let auxiliary = json(
+        &["config", "get", "auxiliary", "--json"],
+        "read Hermes's auxiliary models",
+    )?;
+    let bodies = extra_bodies(custom.as_ref(), providers.as_ref(), auxiliary.as_ref())
+        .map_err(|why| unread("config get", what, why))?;
+    if !bodies.is_empty() {
+        return Err(refused(format!(
+            "its configuration gives an extra_body to {}, which Hermes adds to each request as it \
+             is, whatever --toolsets= says, and which can carry tools; remove it",
+            bodies.join(", ")
+        )));
+    }
+
+    let what = "read Hermes's model";
+    let model = json(&["config", "get", "model", "--json"], what)?;
+    let fallbacks = json(&["config", "get", "fallback_providers", "--json"], what)?;
+    let fallback = json(&["config", "get", "fallback_model", "--json"], what)?;
+    let mut codex = Vec::new();
+    for (key, value) in [
+        ("model", &model),
+        ("fallback_providers", &fallbacks),
+        ("fallback_model", &fallback),
+        ("custom_providers", &custom),
+        ("providers", &providers),
+        ("auxiliary", &auxiliary),
+    ] {
+        if let Some(value) = value {
+            codex_runtimes(key, value, &mut codex);
+        }
+    }
+    if !codex.is_empty() {
+        return Err(refused(format!(
+            "its configuration hands the turn to Codex's app-server ({}: codex_app_server), \
+             which offers the model Codex's own tools, a shell among them, whatever --toolsets= \
+             says and whatever provider the run asks for; set it back (hermes codex-runtime auto) \
+             or remove it",
+            codex.join(", ")
+        )));
+    }
+
+    let args = ["config", "path"].map(String::from);
+    let what = "find Hermes's configuration";
+    let path = ask::preflight(HarnessId::Hermes, opts, roots, &args, NO_TOOLS_READ, what)?;
+    let path = String::from_utf8_lossy(&path).trim().to_string();
+    if path.is_empty() || path.lines().count() != 1 || !Path::new(&path).is_absolute() {
+        return Err(unread(
+            "config path",
+            what,
+            format!("not one absolute path: {path:?}"),
+        ));
+    }
+    let home = Path::new(&path)
+        .parent()
+        .ok_or_else(|| unread("config path", what, format!("{path} is in no folder")))?;
+    let folders = plugin_folders(home)
+        .map_err(|why| unread("config path", "read Hermes's plugins folder", why))?;
+    if !folders.is_empty() {
+        return Err(refused(format!(
+            "its plugins folder holds plugins ({}): Hermes loads a model provider's folder that \
+             has no manifest, which hermes plugins list does not show, and a plugin can add tools \
+             to each request, or serve the model itself over ACP with access to the files of the \
+             run's folder, whatever --toolsets= says; remove them",
+            folders.join(", ")
+        )));
+    }
+    // A home whose `gateway.lock` is a link is an overlay of the home the link leads to: Hermes
+    // runs the turn in that home's gateway, with its plugins and configuration, not these.
+    let lock = home.join("gateway.lock");
+    match std::fs::symlink_metadata(&lock) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(refused(format!(
+                "its gateway.lock is a link ({} -> {}), so Hermes runs the turn in the gateway of \
+                 the home it leads to, with that home's plugins and configuration, which mukade \
+                 did not read; ask in that home instead (HERMES_HOME)",
+                lock.display(),
+                std::fs::read_link(&lock)
+                    .map_or_else(|_| "?".into(), |to| to.display().to_string())
+            )));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(unread(
+                "config path",
+                "find whether Hermes's gateway runs",
+                format!("{}: {error}", lock.display()),
+            ));
+        }
+    }
+    if let Some(lock) = live_gateway(home)
+        .map_err(|why| unread("config path", "find whether Hermes's gateway runs", why))?
+    {
+        return Err(refused(format!(
+            "a gateway already serves its home ({}), and keeps the plugins and the configuration it \
+             loaded, which mukade cannot read; stop it (hermes gateway stop) and ask again",
+            lock.display()
+        )));
+    }
+    Ok(())
+}
+
+/// The plugins of `hermes plugins list --json` that are not Hermes's own (`source` other than
+/// `bundled`), enabled or not: a user's, one from git, the catalog or a Python package. A listing
+/// mukade cannot read is an error.
+fn foreign_plugins(listing: Option<&Value>) -> Result<Vec<String>, String> {
+    let Some(rows) = listing.and_then(Value::as_array) else {
+        return Err("not a list".into());
+    };
+    let mut foreign = Vec::new();
+    for row in rows {
+        let (Some(name), Some(source)) = (
+            row.get("name").and_then(Value::as_str),
+            row.get("source").and_then(Value::as_str),
+        ) else {
+            return Err(format!("a plugin without a name or a source: {row}"));
+        };
+        if source != "bundled" {
+            foreign.push(format!("{name} ({source})"));
+        }
+    }
+    Ok(foreign)
+}
+
+/// Where the configuration gives a request an `extra_body`: a custom provider of `custom_providers`
+/// (a list, `None` when not set) or of `providers` (a map), and an auxiliary task of `auxiliary`.
+/// An empty object, or none, adds nothing. A shape mukade cannot read is an error.
+fn extra_bodies(
+    custom: Option<&Value>,
+    providers: Option<&Value>,
+    auxiliary: Option<&Value>,
+) -> Result<Vec<String>, String> {
+    let adds = |entry: &Value| {
+        entry.get("extra_body").is_some_and(|body| {
+            !body.is_null() && body.as_object().is_none_or(|body| !body.is_empty())
+        })
+    };
+    let mut found = Vec::new();
+    match custom {
+        None => {}
+        Some(Value::Array(list)) => {
+            for (index, entry) in list.iter().enumerate() {
+                if adds(entry) {
+                    let name = entry.get("name").and_then(Value::as_str);
+                    found.push(name.map_or_else(
+                        || format!("custom_providers[{index}]"),
+                        |name| format!("custom_providers {name:?}"),
+                    ));
+                }
+            }
+        }
+        Some(other) => return Err(format!("custom_providers is not a list: {other}")),
+    }
+    for (key, section) in [("providers", providers), ("auxiliary", auxiliary)] {
+        let Some(Value::Object(entries)) = section else {
+            return Err(format!("{key} is not a map"));
+        };
+        found.extend(
+            entries
+                .iter()
+                .filter(|(_, entry)| adds(entry))
+                .map(|(name, _)| format!("{key}.{name}")),
+        );
+    }
+    Ok(found)
+}
+
+/// Where `value`, a setting named `key`, says `codex_app_server` (in any case, with spaces around
+/// it): `model.openai_runtime` (`hermes codex-runtime`), or the `api_mode` or `transport` of the
+/// model, of a provider or of a fallback. Hermes then runs the turn in a `codex app-server`, which
+/// offers the model Codex's tools whatever `--toolsets=` says (seen live with Hermes 0.23.5: a
+/// shell command ran, and read a host file). Any setting that says it is named, wherever it is.
+fn codex_runtimes(key: &str, value: &Value, found: &mut Vec<String>) {
+    match value {
+        Value::String(text) if text.trim().eq_ignore_ascii_case("codex_app_server") => {
+            found.push(key.to_string());
+        }
+        Value::Array(list) => {
+            for (index, item) in list.iter().enumerate() {
+                codex_runtimes(&format!("{key}[{index}]"), item, found);
+            }
+        }
+        Value::Object(entries) => {
+            for (name, item) in entries {
+                codex_runtimes(&format!("{key}.{name}"), item, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The folders of `<home>/plugins` that Hermes may load a plugin from, whatever `hermes plugins
+/// list` shows: each folder in it, and each in its `model-providers` (Hermes imports one there that
+/// has an `__init__.py` and no manifest, and lists it nowhere). A name that starts with a dot is
+/// passed over, as Hermes passes it over unless it has a manifest, which `plugins list` shows.
+fn plugin_folders(home: &Path) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    let mut folders = vec![home.join("plugins")];
+    while let Some(folder) = folders.pop() {
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("{}: {error}", folder.display())),
+        };
+        for entry in entries {
+            let entry = entry.map_err(|error| format!("{}: {error}", folder.display()))?;
+            let path = entry.path();
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
+            // A link is followed, as Hermes follows it; one that leads nowhere holds nothing.
+            match std::fs::metadata(&path) {
+                Ok(meta) if !meta.is_dir() => continue,
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(format!("{}: {error}", path.display())),
+            }
+            if folder == home.join("plugins") && name == "model-providers" {
+                folders.push(path);
+            } else if folder == home.join("plugins") {
+                found.push(name.to_string_lossy().into_owned());
+            } else {
+                found.push(format!("model-providers/{}", name.to_string_lossy()));
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// The lock of the gateway that serves `home` now, if one runs. Hermes runs every turn in a gateway
+/// its runs share, which keeps the plugins and the configuration it loaded (and loads a plugin
+/// enabled while it runs), so what mukade read of the home says nothing of it. The gateway holds
+/// `<home>/gateway.lock` as long as it runs: that lock, not `gateway.pid` (which can be gone while
+/// it runs, or left over), is what says so (`gateway/status.py`). A profile's home
+/// (`<root>/profiles/<name>`) may be served by its root's gateway: both are looked at.
+fn live_gateway(home: &Path) -> Result<Option<PathBuf>, String> {
+    let mut locks = vec![home.join("gateway.lock")];
+    if let Some(profiles) = home.parent()
+        && profiles.file_name().is_some_and(|name| name == "profiles")
+        && let Some(root) = profiles.parent()
+    {
+        locks.push(root.join("gateway.lock"));
+    }
+    for lock in locks {
+        if gateway_holds(&lock)?.is_some() {
+            return Ok(Some(lock));
+        }
+    }
+    Ok(None)
+}
+
+/// What the gateway that holds `lock` wrote in it, when one holds it.
+fn gateway_holds(lock: &Path) -> Result<Option<String>, String> {
+    use std::io::Read;
+    let mut file = match std::fs::File::open(lock) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{}: {error}", lock.display())),
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            // Nobody held it: it is given back at once.
+            let _ = file.unlock();
+            Ok(None)
+        }
+        Err(std::fs::TryLockError::WouldBlock) => {
+            let mut record = String::new();
+            // The record says who holds the lock; a held lock is a gateway whatever it says.
+            let _ = file.read_to_string(&mut record);
+            Ok(Some(record))
+        }
+        Err(std::fs::TryLockError::Error(error)) => Err(format!("{}: {error}", lock.display())),
+    }
+}
+
+/// Stops the gateway a `--no-tools` run started, with Hermes's own `gateway stop`: none served the
+/// home before the run ([`check_no_tools_setup`]), and the one the run started would refuse the
+/// next `--no-tools` run for as long as it waits for another client (ten minutes). Only a gateway a
+/// client started for itself (`--idle-exit`) is stopped, never one started by hand or as a service;
+/// `gateway stop` without `--yes` leaves one that has work. One that stays refuses the next run,
+/// which says how to stop it.
+fn stop_own_gateway(program: &str, cwd: Option<&Path>, roots: &StoreRoots) {
+    let hermes = |args: &[&str]| {
+        let mut process = std::process::Command::new(crate::exe::spawnable(program));
+        process.args(args);
+        if let Some(cwd) = cwd {
+            process.current_dir(cwd);
+        }
+        roots.apply_to(HarnessId::Hermes, &mut process);
+        crate::exe::run_within(&mut process, NO_TOOLS_READ)
+            .ok()
+            .filter(|finished| finished.status.is_some_and(|status| status.success()))
+            .map(|finished| finished.stdout)
+    };
+    let Some(path) = hermes(&["config", "path"]) else {
+        return;
+    };
+    let path = String::from_utf8_lossy(&path).trim().to_string();
+    let Some(home) = Path::new(&path).parent() else {
+        return;
+    };
+    let started_by_a_client = gateway_holds(&home.join("gateway.lock"))
+        .ok()
+        .flatten()
+        .and_then(|record| serde_json::from_str::<Value>(&record).ok())
+        .and_then(|record| record.get("argv").and_then(Value::as_array).cloned())
+        .is_some_and(|argv| argv.iter().any(|arg| arg.as_str() == Some("--idle-exit")));
+    if started_by_a_client {
+        hermes(&["gateway", "stop"]);
     }
 }
 

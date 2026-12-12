@@ -80,9 +80,23 @@ The rules shared by every harness stay on their topic pages. What they say about
   16 MiB) and `dump --stream` never hold the session whole
   ([A session of any size](../finding-sessions.md#a-session-of-any-size)).
 - **Ask and models.** `--provider` is refused (its environment chooses), `--effort` is passed as it is,
-  `--ephemeral` is `--no-session-persistence`, `--no-tools` is `--tools "" --strict-mcp-config` (after `--` only the prompt's, the
-  model's and the budget's options; `--tools`, `--mcp-config`, `--agents`, `--settings` or
-  `--input-format` refused); a continued session reports no `cost_usd` ([`mukade ask`](../ask-and-models.md#mukade-ask),
+  `--ephemeral` is `--no-session-persistence`, `--no-tools` is `--tools "" --strict-mcp-config` with
+  mukade's own `--settings`. Those settings, and the run's environment, set `CLAUDE_CODE_EXTRA_BODY` to
+  `{}` and `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` to `1`: a `tools` in the extra body and the advisor are
+  tools `--tools ""` leaves. They outrank the user's and a project's settings, but not managed
+  settings. So mukade reads the managed settings it can see before the run: the files of
+  `/etc/claude-code` (macOS `/Library/Application Support/ClaudeCode`, Windows
+  `C:\Program Files\ClaudeCode`) and their `managed-settings.d/*.json`, the registry's
+  `HKLM` and `HKCU\SOFTWARE\Policies\ClaudeCode` on Windows and under WSL, and the last
+  server-managed settings Claude Code kept (`remote-settings.json` in its folder). The run is
+  refused (`unsupported`) when one of them sets `CLAUDE_CODE_EXTRA_BODY` to more than `{}`, sets
+  `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` to anything but on, or starts a policy helper, and when one
+  cannot be read. A macOS configuration profile for Claude Code is refused whenever there is one:
+  mukade does not read it. Server-managed settings that an organization sends for the first time,
+  when the run starts, are out of mukade's sight.
+  After `--` only the prompt's, the model's and the budget's options; `--tools`, `--mcp-config`,
+  `--agents`, `--settings`, `--input-format` or `--json-schema` (it adds a StructuredOutput tool)
+  refused. A continued session reports no `cost_usd` ([`mukade ask`](../ask-and-models.md#mukade-ask),
   [`mukade models`](../ask-and-models.md#mukade-models)).
 - **Compaction.** `portable` needs a `/compact` in the source
   ([`portable`](../what-travels.md#portable-reuse-the-sources-compaction)); `native` writes the record

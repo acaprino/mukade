@@ -1340,7 +1340,8 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
 /// Whether `mukade ask <harness> --no-tools` runs: with the harness's switches (`how`) that take
 /// every tool away (`partial: false`) or leave some (`partial: true`, what is left in
 /// `remaining`), and the harness arguments it takes after `--` (`args`: each option's `names`,
-/// and its `value`: `none`, `any`, or `keys`, the settings it may set); or refused (`reason`, the
+/// and its `value`: `none`, `any`, or `keys`, the settings it may set; an option with a value
+/// says with `equals` whether a long name takes it after `=` too); or refused (`reason`, the
 /// error the ask gives).
 fn no_tools_json(harness: HarnessId) -> serde_json::Value {
     use crate::harnesses::{ArgValue, NoTools};
@@ -1350,10 +1351,15 @@ fn no_tools_json(harness: HarnessId) -> serde_json::Value {
         .iter()
         .map(|option| match option.value {
             ArgValue::None => json!({ "names": option.names, "value": "none" }),
-            ArgValue::Any => json!({ "names": option.names, "value": "any" }),
-            ArgValue::Keys(keys) => {
-                json!({ "names": option.names, "value": "keys", "keys": keys })
+            ArgValue::Any => {
+                json!({ "names": option.names, "value": "any", "equals": option.equals })
             }
+            ArgValue::Keys(keys) => json!({
+                "names": option.names,
+                "value": "keys",
+                "keys": keys,
+                "equals": option.equals,
+            }),
         })
         .collect();
     match no_tools {

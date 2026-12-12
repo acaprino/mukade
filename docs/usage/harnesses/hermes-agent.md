@@ -142,8 +142,20 @@ The rules shared by every harness stay on their topic pages. What they say about
   is `--resume`; `--ephemeral` is refused (every run is kept, exit 2); `--no-tools` is `--toolsets=`
   (no toolset, MCP servers' included, after the caller's arguments; after `--` only the model's,
   the provider's and the budget's options, so `-t`, `--toolsets` or a cluster such as `-Qtweb` is
-  refused), and Hermes refuses
-  to continue with it a session started with tools (exit 4). `reported_model` is the model Hermes says
+  refused, and so are `--image`, `--run-budget` and `-v`, which the gateway of a `--oneshot` turn
+  refuses), and Hermes refuses
+  to continue with it a session started with tools (exit 4). `--no-tools` reads Hermes first and is
+  refused (exit 2) when a plugin that is not Hermes's own is installed (mukade's chat plugin too),
+  when the home's plugins folder holds a plugin folder (`plugins list` does not show a model
+  provider without a manifest), when a custom provider or an auxiliary task has an `extra_body`,
+  when the configuration hands the turn to Codex's app-server (`model.openai_runtime:
+  codex_app_server`, or an `api_mode` or `transport` of `codex_app_server`: Codex then offers the
+  model its own tools, a shell among them; `hermes codex-runtime auto` sets it back), when
+  `HERMES_TUI_GATEWAY_URL` is set, when the home's `gateway.lock` is a link to another home's (an
+  overlay home, whose turns run in that home's gateway with its plugins), or when a gateway
+  already serves the home: stop it with `hermes gateway stop`. The run then starts its own gateway, and mukade stops it once the run has
+  finished
+  ([No tools](../ask-and-models.md#no-tools-a-run-that-can-only-answer)). `reported_model` is the model Hermes says
   answered; `usage` is the run alone: the session's total less what `state.db` had counted before
   the run ([`mukade ask`](../ask-and-models.md#mukade-ask)).
 - **Chat by hand.** `mukade chat join`, `send` and `wait`

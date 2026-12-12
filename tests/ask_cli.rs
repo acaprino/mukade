@@ -178,6 +178,21 @@ fn no_tools_refusals_start_nothing() {
             ],
             "invalid",
         ),
+        (
+            vec![
+                "ask",
+                "codex",
+                "--no-tools",
+                "--codex-exe",
+                &fake,
+                "--json",
+                "hi",
+                "--",
+                "resume",
+                "01a269e8-2774-7982-a183-48ff3ca1906e",
+            ],
+            "invalid",
+        ),
     ] {
         let (code, stdout, stderr) = cli(&dir, &args);
         assert_eq!(code, Some(2), "{args:?}: {stderr}");
@@ -192,6 +207,127 @@ fn no_tools_refusals_start_nothing() {
         );
     }
     assert!(!started.exists(), "the harness was started");
+}
+
+/// A Hermes run sent to a gateway elsewhere (`HERMES_TUI_GATEWAY_URL`) would use that gateway's
+/// plugins and configuration, which mukade cannot read: `--no-tools` is refused before Hermes is
+/// started, even to read how it is set up.
+#[test]
+fn hermes_no_tools_refuses_a_gateway_elsewhere() {
+    let dir = scratch("cli-no-tools-hermes-remote");
+    let started = dir.join("started.txt");
+    let fake = support::launcher(
+        &dir.join("bin"),
+        "hermes",
+        &format!("echo %* >> \"{}\"", started.display()),
+        &format!("echo \"$@\" >> '{}'", started.display()),
+    );
+    let fake = fake.display().to_string();
+    let args = [
+        "ask",
+        "hermes",
+        "--no-tools",
+        "--hermes-exe",
+        &fake,
+        "--json",
+        "hi",
+    ];
+    let (code, stdout, stderr) = support::cli_in(
+        &dir,
+        &dir,
+        &args,
+        &[("HERMES_TUI_GATEWAY_URL", "ws://127.0.0.1:1/gateway")],
+    );
+    assert_eq!(code, Some(2), "{stderr}");
+    let reply = json(&stdout);
+    assert_eq!(reply["error"]["kind"], "unsupported");
+    let message = reply["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("--no-tools is refused for Hermes Agent (hermes): ")
+            && message.contains("HERMES_TUI_GATEWAY_URL"),
+        "{message}"
+    );
+    assert!(!started.exists(), "Hermes was started");
+}
+
+/// dsh prints the path of its home's patch in the comments of `--dump-config`, and finds that
+/// home under `HOME` (`USERPROFILE` on Windows) when `DSH_HOME` is not set: a line break there
+/// would add lines to the tree mukade reads, so `--no-tools` is refused before dsh is started.
+#[test]
+fn deepseek_no_tools_refuses_a_home_that_breaks_a_line() {
+    let dir = scratch("cli-no-tools-dsh-home");
+    let started = dir.join("started.txt");
+    let fake = support::launcher(
+        &dir.join("bin"),
+        "dsh",
+        &format!("echo %* >> \"{}\"", started.display()),
+        &format!("echo \"$@\" >> '{}'", started.display()),
+    );
+    let fake = fake.display().to_string();
+    let args = [
+        "ask",
+        "deepseek_harness",
+        "--no-tools",
+        "--dsh-exe",
+        &fake,
+        "--json",
+        "hi",
+    ];
+    let broken = dir.join("home\n  disabled: true").display().to_string();
+    for variable in ["HOME", "USERPROFILE"] {
+        let (code, stdout, stderr) =
+            support::cli_in(&dir, &dir, &args, &[(variable, broken.as_str())]);
+        assert_eq!(code, Some(2), "{variable}: {stderr}");
+        let reply = json(&stdout);
+        assert_eq!(reply["error"]["kind"], "unsupported", "{variable}");
+        let message = reply["error"]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("--no-tools is refused for DeepSeek Harness (deepseek_harness): ")
+                && message.contains(&format!("{variable} \""))
+                && message.contains("control character"),
+            "{message}"
+        );
+    }
+    assert!(!started.exists(), "dsh was started");
+}
+
+/// A models catalog of the caller's (`OPENCODE_MODELS_PATH`, `OPENCODE_MODELS_URL`) can give a
+/// mode model a request body with tools (seen live), and OpenCode's `debug config` does not show
+/// it: `--no-tools` is refused before OpenCode is started, even to read how it is set up.
+#[test]
+fn opencode_no_tools_refuses_a_models_catalog_of_the_callers() {
+    let dir = scratch("cli-no-tools-opencode-catalog");
+    let started = dir.join("started.txt");
+    let fake = support::launcher(
+        &dir.join("bin"),
+        "opencode",
+        &format!("echo %* >> \"{}\"", started.display()),
+        &format!("echo \"$@\" >> '{}'", started.display()),
+    );
+    let fake = fake.display().to_string();
+    let args = [
+        "ask",
+        "opencode",
+        "--no-tools",
+        "--opencode-exe",
+        &fake,
+        "--json",
+        "hi",
+    ];
+    for name in ["OPENCODE_MODELS_PATH", "OPENCODE_MODELS_URL"] {
+        let (code, stdout, stderr) =
+            support::cli_in(&dir, &dir, &args, &[(name, "/somewhere/catalog.json")]);
+        assert_eq!(code, Some(2), "{stderr}");
+        let reply = json(&stdout);
+        assert_eq!(reply["error"]["kind"], "unsupported");
+        let message = reply["error"]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("--no-tools is refused for OpenCode (opencode): ")
+                && message.contains(&format!("{name} is set")),
+            "{message}"
+        );
+    }
+    assert!(!started.exists(), "OpenCode was started");
 }
 
 /// A reader that closes the output early has what it wanted: `models` and the help end quietly,
@@ -599,15 +735,7 @@ mod run {
         assert_eq!(code, Some(0), "{stderr}");
         assert_eq!(
             args(&dir, 1),
-            [
-                "-p",
-                "--mode",
-                "json",
-                "--verbose",
-                "--json",
-                "a b",
-                ""
-            ]
+            ["-p", "--mode", "json", "--verbose", "--json", "a b", ""]
         );
     }
 
@@ -773,6 +901,126 @@ mod run {
             args(&dir, 2),
             ["session", "delete", "ses_sig", "--standalone"]
         );
+    }
+
+    /// A fake Codex for `--no-tools` whose `features list` takes `features` seconds, `mcp list`
+    /// `mcp` seconds and the run itself `run` seconds; each writes its pid to `<record>/pid.<n>`.
+    fn slow_codex(dir: &Path, features: u32, mcp: u32, run: u32) -> String {
+        let exe = fake(
+            dir,
+            "codex",
+            &format!(
+                "echo $$ > \"$R/pid.$n\"\ncase \"$1\" in\n\
+                 features) sleep {features}; echo 'shell_tool  stable  true' ;;\n\
+                 mcp) sleep {mcp}; echo '[]' ;;\n\
+                 *) cat > /dev/null; sleep {run} ;;\nesac"
+            ),
+        );
+        exe.display().to_string()
+    }
+
+    /// The calls a fake made, by their first argument.
+    fn calls(dir: &Path) -> Vec<String> {
+        (1..)
+            .map(|n| args(dir, n))
+            .take_while(|args| !args.is_empty())
+            .map(|args| args[0].clone())
+            .collect()
+    }
+
+    /// Stopped while `--no-tools` reads how the harness is set up, mukade stops that command and
+    /// starts nothing after it, the run least of all.
+    #[test]
+    fn a_stop_during_a_preflight_starts_nothing_after_it() {
+        let dir = scratch("cli-run-signal-preflight");
+        let exe = slow_codex(&dir, 30, 0, 0);
+        let mukade = support::cli_command(
+            &dir,
+            &dir,
+            &[
+                "ask",
+                "codex",
+                "hi",
+                "--json",
+                "--no-tools",
+                "--codex-exe",
+                &exe,
+            ],
+            &[],
+        )
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+        let preflight = written(&dir, "pid.1");
+        let pid = libc::pid_t::try_from(mukade.id()).unwrap();
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+        let (code, stdout) = finish(mukade);
+        assert_eq!(code, Some(4), "{stdout}");
+        let reply = json(&stdout);
+        assert_eq!(reply["error"]["kind"], "interrupted", "{stdout}");
+        assert!(
+            reply["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("features list"),
+            "{stdout}"
+        );
+        assert!(gone(&preflight), "{} still runs", preflight.trim());
+        assert_eq!(calls(&dir), ["features"]);
+    }
+
+    /// The commands `--no-tools` runs before the run share its deadline with it: two slow ones
+    /// end at the deadline, not at twice it, and the run gets only the time they left.
+    #[test]
+    fn preflights_and_the_run_share_one_deadline() {
+        for (tag, (features, mcp, run), called, says) in [
+            (
+                "preflights",
+                (2, 30, 0),
+                &["features", "mcp"][..],
+                "could not list Codex's MCP servers",
+            ),
+            (
+                "run",
+                (2, 0, 30),
+                &["features", "mcp", "exec"],
+                "did not finish within 3 s",
+            ),
+        ] {
+            let dir = scratch(&format!("cli-run-deadline-{tag}"));
+            let exe = slow_codex(&dir, features, mcp, run);
+            let begun = std::time::Instant::now();
+            let (code, stdout, stderr) = cli(
+                &dir,
+                &[
+                    "ask",
+                    "codex",
+                    "hi",
+                    "--json",
+                    "--no-tools",
+                    "--timeout",
+                    "3",
+                    "--codex-exe",
+                    &exe,
+                ],
+            );
+            let took = begun.elapsed();
+            assert_eq!(code, Some(4), "{tag}: {stderr}");
+            let reply = json(&stdout);
+            assert_eq!(reply["error"]["kind"], "timeout", "{tag}: {stdout}");
+            let message = reply["error"]["message"].as_str().unwrap();
+            assert!(
+                message.contains(says) && message.contains("3 s"),
+                "{tag}: {message}"
+            );
+            // 3 s and the time mukade takes to start and stop; two deadlines would be 5 s.
+            assert!(
+                took < std::time::Duration::from_millis(4500),
+                "{tag}: {took:?}"
+            );
+            assert_eq!(calls(&dir), called, "{tag}");
+        }
     }
 
     /// Killed outright, mukade can do nothing: the kernel stops the harness it started.

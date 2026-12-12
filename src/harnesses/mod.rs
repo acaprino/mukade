@@ -544,10 +544,14 @@ pub enum NoTools {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AllowedArg {
     /// Its names, each written whole: `--model`, `-m`. A long one also takes its value after `=`
-    /// (`--model=x`); a short one takes it only as the next argument.
+    /// (`--model=x`) where [`AllowedArg::equals`] says so; a short one takes it only as the next
+    /// argument.
     pub names: &'static [&'static str],
     /// What it takes after it.
     pub value: ArgValue,
+    /// Whether the harness reads a long name's value after `=`. Pi does not: its parser matches
+    /// whole arguments, and hands `--model=x` to its extensions as a flag of theirs.
+    pub equals: bool,
 }
 
 /// What an [`AllowedArg`] takes.
@@ -555,7 +559,8 @@ pub struct AllowedArg {
 pub enum ArgValue {
     /// No value.
     None,
-    /// One value, any. As the next argument it may not start with `-`: write it after `=`.
+    /// One value, any. As the next argument it may not start with `-`: write it after `=`, where
+    /// the harness reads it there.
     Any,
     /// One `key=value` setting whose key is one of these (Codex's `-c`).
     Keys(&'static [&'static str]),
@@ -567,6 +572,7 @@ impl AllowedArg {
         Self {
             names,
             value: ArgValue::None,
+            equals: true,
         }
     }
 
@@ -575,6 +581,7 @@ impl AllowedArg {
         Self {
             names,
             value: ArgValue::Any,
+            equals: true,
         }
     }
 
@@ -583,6 +590,15 @@ impl AllowedArg {
         Self {
             names,
             value: ArgValue::Keys(keys),
+            equals: true,
+        }
+    }
+
+    /// The same option, for a harness that reads its value only as the next argument.
+    pub const fn without_equals(self) -> Self {
+        Self {
+            equals: false,
+            ..self
         }
     }
 }
@@ -640,17 +656,30 @@ impl NoTools {
             let value = match (option.value, attached) {
                 (ArgValue::None, None) => None,
                 (ArgValue::None, Some(_)) => return refused(arg, "takes no value"),
+                (_, Some(_)) if !option.equals => {
+                    return refused(
+                        arg,
+                        "takes its value only as the next argument: the harness does not read it \
+                         after '='",
+                    );
+                }
                 (_, Some(value)) => Some((value, arg)),
                 (_, None) => match args.get(i + 1) {
                     Some(value) if !value.starts_with('-') => {
                         i += 1;
                         Some((value.as_str(), value.as_str()))
                     }
-                    _ => {
+                    _ if option.equals => {
                         return refused(
                             arg,
                             "needs its value after it, one that does not start with '-' (else \
                              write it after '=')",
+                        );
+                    }
+                    _ => {
+                        return refused(
+                            arg,
+                            "needs its value after it, one that does not start with '-'",
                         );
                     }
                 },
@@ -668,6 +697,53 @@ impl NoTools {
         }
         None
     }
+}
+
+/// The most of a harness's setup file that `--no-tools` reads before the run.
+const MAX_SETUP_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// A setup file a `--no-tools` check reads before the run (a harness's settings, its models, a
+/// session it continues): `None` where there is no such file. Anything but a regular file (a FIFO
+/// would hold mukade in `open` forever, past its deadline and its stop) and a file larger than
+/// [`MAX_SETUP_FILE_BYTES`] are errors, as is one that is not UTF-8.
+fn read_setup_file(file: &Path) -> std::io::Result<Option<String>> {
+    use std::io::Read;
+    let Some(handle) = open_setup_file(file)? else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::new();
+    handle
+        .take(MAX_SETUP_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SETUP_FILE_BYTES {
+        return Err(std::io::Error::other(format!(
+            "it is larger than {} MiB",
+            MAX_SETUP_FILE_BYTES / 1024 / 1024
+        )));
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| std::io::Error::other("it is not UTF-8"))
+}
+
+/// [`read_setup_file`]'s file, open and not read: `None` where there is none, an error where it
+/// is not a regular file.
+fn open_setup_file(file: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    // Opening a FIFO without a writer blocks; with O_NONBLOCK it returns at once, and the
+    // check below refuses it. A regular file reads the same either way.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let handle = match options.open(file) {
+        Ok(handle) => handle,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if !handle.metadata()?.is_file() {
+        return Err(std::io::Error::other("it is not a regular file"));
+    }
+    Ok(Some(handle))
 }
 
 /// The adapter of a harness.

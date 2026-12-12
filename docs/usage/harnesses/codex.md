@@ -137,7 +137,8 @@ The rules shared by every harness stay on their topic pages. What they say about
   `--no-tools` disables every tool feature and MCP server, makes the sandbox read-only and sends
   approvals to no one, and takes after `--` only the model's own options, but the tools the model
   catalog gives remain (`apply_patch`; code mode's `exec` for a GPT-6 or GPT-5.6 model):
-  partial, and a thread started with sub-agent tools is not continued with it; mukade counts the run's tokens alone; a model the picker hides is marked
+  partial, and a thread started with sub-agent tools is not continued with it; `codex features list`
+  and `codex mcp list` run first, and with the run share one `--timeout`; mukade counts the run's tokens alone; a model the picker hides is marked
   `hidden` ([`mukade ask`](../ask-and-models.md#mukade-ask),
   [`mukade models`](../ask-and-models.md#mukade-models)).
 - **Chat.** On Windows Codex runs the hooks with PowerShell ([Local chat](../chat.md)); a launched

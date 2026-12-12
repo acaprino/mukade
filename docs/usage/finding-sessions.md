@@ -119,8 +119,8 @@ caches the result ([Where its files go](configuration.md#where-its-files-go)).
       "config": { "path": "C:\\Users\\you\\.claude", "source": "default", "default": "C:\\Users\\you\\.claude" },
       "ask": true,
       "models": "catalog",
-      "no_tools": { "supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\"",
-                    "args": [{ "names": ["--append-system-prompt"], "value": "any" }, …,
+      "no_tools": { "supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\" --settings <CLAUDE_CODE_EXTRA_BODY={}, CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1>",
+                    "args": [{ "names": ["--append-system-prompt"], "value": "any", "equals": true }, …,
                              { "names": ["--no-session-persistence"], "value": "none" }] }
     }
   ]
@@ -136,7 +136,7 @@ caches the result ([Where its files go](configuration.md#where-its-files-go)).
 | `config` | the configuration folder in use, `source` `environment` or `default`, and the `default` folder; `null` where the catalog has not established it |
 | `ask` | whether [`mukade ask`](ask-and-models.md#mukade-ask) can send it a prompt (a harness with a headless run). `false` for the source-only Antigravity IDE and VS Code Copilot |
 | `models` | where [`mukade models`](ask-and-models.md#mukade-models) gets its models: `harness` (its own command: Codex, OpenCode, Pi), `catalog` (mukade's, for Claude Code), `null` (no list) |
-| `no_tools` | whether [`mukade ask --no-tools`](ask-and-models.md#no-tools-a-run-that-can-only-answer) runs it: `{"supported": true, "partial": false, "how": …, "args": […]}` with the switches mukade uses; `{"supported": true, "partial": true, "how": …, "remaining": …, "args": […]}` where some tools stay that no switch removes (Codex), named in `remaining`; or `{"supported": false, "reason": …}` with why it is refused (exit 2). `args` are the harness arguments it takes after `--`, every other one refused: each option's `names`, and its `value`, `none`, `any`, or `keys` with the settings it may set (`keys`). Read this instead of keeping a list of your own; for a prompt that must reach no tool, take only `partial: false` |
+| `no_tools` | whether [`mukade ask --no-tools`](ask-and-models.md#no-tools-a-run-that-can-only-answer) runs it: `{"supported": true, "partial": false, "how": …, "args": […]}` with the switches mukade uses; `{"supported": true, "partial": true, "how": …, "remaining": …, "args": […]}` where some tools stay that no switch removes (Codex), named in `remaining`; or `{"supported": false, "reason": …}` with why it is refused (exit 2). `args` are the harness arguments it takes after `--`, every other one refused: each option's `names`, and its `value`, `none`, `any`, or `keys` with the settings it may set (`keys`); an option with a value says with `equals` whether a long name takes it after `=` too (`--model=x`), or only as the next argument (`equals: false`, Pi). Read this instead of keeping a list of your own; for a prompt that must reach no tool, take only `partial: false` |
 
 ### Every command on `PATH`
 

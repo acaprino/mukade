@@ -2697,25 +2697,87 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
     else {
         panic!("Codex runs with the tools it cannot remove, marked partial");
     };
-    // The arguments each takes with --no-tools, in the shape the JSON gives them; their list is
-    // the adapters' own (checked in tests/ask.rs).
-    let args = |harness| {
-        use mukade::harnesses::ArgValue;
-        let listed: Vec<serde_json::Value> = mukade::harnesses::get(harness)
-            .no_tools()
-            .allowed_args()
-            .iter()
-            .map(|option| match option.value {
-                ArgValue::None => serde_json::json!({"names": option.names, "value": "none"}),
-                ArgValue::Any => serde_json::json!({"names": option.names, "value": "any"}),
-                ArgValue::Keys(keys) => {
-                    serde_json::json!({"names": option.names, "value": "keys", "keys": keys})
-                }
-            })
-            .collect();
-        assert!(!listed.is_empty(), "{harness}");
-        serde_json::Value::Array(listed)
-    };
+    // The arguments each takes with --no-tools, written out: any change to what a harness takes is
+    // seen here. `any` takes its value after `=` too, `spaced` only as the next argument.
+    let any = |names: &[&str]| serde_json::json!({"names": names, "value": "any", "equals": true});
+    let spaced =
+        |names: &[&str]| serde_json::json!({"names": names, "value": "any", "equals": false});
+    let flag = |names: &[&str]| serde_json::json!({"names": names, "value": "none"});
+    let claude_args = serde_json::json!([
+        any(&["--append-system-prompt"]),
+        any(&["--system-prompt"]),
+        any(&["--fallback-model"]),
+        any(&["--max-budget-usd"]),
+        any(&["--effort"]),
+        any(&["-n", "--name"]),
+        flag(&["--exclude-dynamic-system-prompt-sections"]),
+        flag(&["--disable-slash-commands"]),
+        flag(&["--no-session-persistence"]),
+    ]);
+    let codex_args = serde_json::json!([
+        {
+            "names": ["-c", "--config"],
+            "value": "keys",
+            "keys": [
+                "model",
+                "model_provider",
+                "model_reasoning_effort",
+                "model_reasoning_summary",
+                "model_verbosity",
+                "model_context_window",
+                "model_auto_compact_token_limit",
+                "service_tier",
+                "hide_agent_reasoning",
+                "show_raw_agent_reasoning"
+            ],
+            "equals": true
+        },
+        any(&["-m", "--model"]),
+        any(&["--disable"]),
+        any(&["-i", "--image"]),
+        any(&["--output-schema"]),
+        any(&["--local-provider"]),
+        any(&["--color"]),
+        flag(&["--oss"]),
+        flag(&["--strict-config"]),
+    ]);
+    let opencode_args = serde_json::json!([
+        any(&["--title"]),
+        any(&["-f", "--file"]),
+        any(&["--log-level"]),
+        flag(&["--thinking"]),
+        flag(&["--print-logs"]),
+        flag(&["--archived"]),
+    ]);
+    let pi_args = serde_json::json!([
+        spaced(&["--model"]),
+        spaced(&["--provider"]),
+        spaced(&["--api-key"]),
+        spaced(&["--system-prompt"]),
+        spaced(&["--append-system-prompt"]),
+        spaced(&["--thinking"]),
+        spaced(&["-n", "--name"]),
+        spaced(&["-xt", "--exclude-tools"]),
+        flag(&["-ne", "--no-extensions"]),
+        flag(&["-ns", "--no-skills"]),
+        flag(&["-np", "--no-prompt-templates"]),
+        flag(&["-nc", "--no-context-files"]),
+        flag(&["-na", "--no-approve"]),
+        flag(&["--no-themes"]),
+        flag(&["--offline"]),
+        flag(&["--verbose"]),
+    ]);
+    let hermes_args = serde_json::json!([
+        any(&["-m", "--model"]),
+        any(&["--provider"]),
+        any(&["--base-url"]),
+        any(&["--api-key"]),
+        any(&["--reasoning"]),
+        any(&["--max-turns"]),
+        any(&["--source"]),
+        flag(&["--ignore-rules"]),
+        flag(&["--pass-session-id"]),
+    ]);
     let expected = serde_json::json!({
         "schema": "mukade.harnesses/1",
         "harnesses": [
@@ -2731,7 +2793,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "catalog",
-                "no_tools": {"supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\"", "args": args(HarnessId::ClaudeCode)}
+                "no_tools": {"supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\" --settings <CLAUDE_CODE_EXTRA_BODY={}, CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1>, and no managed settings that give a tool back", "args": claude_args}
             },
             {
                 "harness": "codex",
@@ -2745,7 +2807,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": true, "how": codex_how, "remaining": codex_remaining, "args": args(HarnessId::Codex)}
+                "no_tools": {"supported": true, "partial": true, "how": codex_how, "remaining": codex_remaining, "args": codex_args}
             },
             {
                 "harness": "opencode",
@@ -2759,7 +2821,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)", "args": args(HarnessId::OpenCode)}
+                "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)", "args": opencode_args}
             },
             {
                 "harness": "pi",
@@ -2773,7 +2835,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": false, "how": "--no-tools --no-mcp", "args": args(HarnessId::Pi)}
+                "no_tools": {"supported": true, "partial": false, "how": "--no-tools --no-mcp --no-extensions --agent-dir <the folder checked>, and models.json's samplingParams only sampling parameters, and no session made with tools", "args": pi_args}
             },
             {
                 "harness": "hermes",
@@ -2787,7 +2849,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)", "args": args(HarnessId::Hermes)}
+                "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)", "args": hermes_args}
             },
             {
                 "harness": "deepseek_harness",
@@ -2797,7 +2859,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "config": {"path":text(home.join(".dsh")),"source":"default","default":text(home.join(".dsh"))},
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every plugin of the headless profile (the caller's patches included) but those known to offer the model no tool", "args": [{"names": ["--patch"], "value": "any"}]}
+                "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every plugin of the headless profile (the caller's patches included) but those known to offer the model no tool", "args": [{"names": ["--patch"], "value": "any", "equals": true}]}
             },
             {
                 "harness": "antigravity",
