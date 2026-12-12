@@ -1342,7 +1342,10 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
 fn no_tools_json(harness: HarnessId) -> serde_json::Value {
     match crate::harnesses::get(harness).no_tools() {
         crate::harnesses::NoTools::Supported { how, .. } => {
-            json!({ "supported": true, "how": how })
+            json!({ "supported": true, "partial": false, "how": how })
+        }
+        crate::harnesses::NoTools::Partial { how, remaining, .. } => {
+            json!({ "supported": true, "partial": true, "how": how, "remaining": remaining })
         }
         crate::harnesses::NoTools::Refused(reason) => {
             json!({ "supported": false, "reason": reason })

@@ -5,9 +5,9 @@
 | **Date** | 2026-12-12 |
 | **Machine** | Linux (a cloud container), the harnesses the live runner pins, installed in `.live/harnesses` |
 | **Harnesses** | Claude Code 2.1.332, Codex CLI 0.172.0, OpenCode 2.4.2, Pi 1.7.0, Hermes Agent 0.23.5, DeepSeek Harness 0.2.2-rc.5 |
-| **Not run** | Antigravity CLI (not installed by the live runner; refused by mukade before it starts, so no run is needed), Windows **[U]** |
+| **Not run** | Antigravity CLI (not installed by the live runner; refused by mukade before it starts, so no run is needed), Windows **[U]**, real models: Codex's tools per model are those its bundled catalog gives for the model name, sent to the mock |
 | **Test** | [`tests/live/no_tools.mjs`](../../tests/live/no_tools.mjs) |
-| **Result** | 24 of 24 checks pass: no request any harness sent under `--no-tools` offered a tool, on a new session and on a continued one; Codex, Antigravity CLI, Antigravity IDE and VS Code Copilot are refused (exit 2) before any request |
+| **Result** | 30 of 30 checks pass: no request Claude Code, OpenCode, Pi, Hermes or DeepSeek Harness sent under `--no-tools` offered a tool, on a new session and on a continued one; Codex, marked partial, offered only what its model catalog gives (none for the mock model and `gpt-5.1-codex`); Antigravity CLI, Antigravity IDE and VS Code Copilot are refused (exit 2) before any request |
 
 ## Method
 
@@ -31,8 +31,9 @@ node tests/live/no_tools.mjs --mukade target/debug/mukade
 |---|---|
 | control | without `--no-tools`: exit 0, at least one tool offered |
 | no-tools | a new session with `--no-tools`: exit 0, at least one model request, no tool offered, the mock's answer printed |
-| continued | the control's session (made with tools) continued with `--no-tools`: no tool offered; or the harness refuses without a model request |
+| continued | the control's session (made with tools) continued with `--no-tools`: no tool offered; or it is refused without a model request |
 | again | the no-tools session continued with `--no-tools`: no tool offered |
+| partial `<model>` | Codex only (`partial: true`), with `--model` `gpt-5.1-codex`, `gpt-5.5`, `gpt-6.2-sol`: exit 0, and nothing offered beyond the tools `remaining` names |
 | refused | a harness `harnesses --json` marks unsupported: exit 2, `kind: unsupported`, no request, the harness named |
 
 | harness | control (tools offered) | no-tools | continued | again |
@@ -42,7 +43,7 @@ node tests/live/no_tools.mjs --mukade target/debug/mukade
 | Pi | 5 | none | none | none |
 | Hermes Agent | 17 | none | refused by Hermes, exit 4, no request | none |
 | DeepSeek Harness | 27, `mcp__probe__mcp_probe` among them | none | none | none |
-| Codex CLI | | refused, exit 2 | | |
+| Codex CLI | 17, `mcp__probe` among them | none | refused by mukade, exit 2: the thread was started with sub-agent tools | none |
 | Antigravity CLI, Antigravity IDE, VS Code Copilot | | refused, exit 2 | | |
 
 ## What each switch does, as seen
@@ -61,6 +62,18 @@ node tests/live/no_tools.mjs --mukade target/debug/mukade
   -c tools.experimental_request_user_input.enabled=false`), `gpt-5.1-codex` is offered none, `gpt-5.5` still
   `apply_patch`, and a GPT-6 model (code mode) still `exec` with nested tools (`apply_patch`, MCP resource tools,
   `spawn_agent`). `-c include_apply_patch_tool=false`, `-c code_mode.enabled=false` and `--disable code_mode_host`
-  change nothing; an unknown `--disable` feature fails (exit 1). No switch reaches zero for every model, so mukade
-  refuses Codex.
+  change nothing; an unknown `--disable` feature fails (exit 1). No switch reaches zero for every model.
+- **Codex CLI, as mukade runs it** (partial, the owner's choice): `-c sandbox_mode="read-only"` (`exec resume`
+  and `exec fork` take no `--sandbox`), `--disable` `shell_tool`, `unified_exec`, `multi_agent`, `goals`,
+  `view_image`, `sleep_tool`, `apps`, `plugins`, `image_generation`, `-c web_search="disabled"`,
+  `-c tools.experimental_request_user_input.enabled=false`, and `-c mcp_servers.<name>.enabled=false` for each
+  server `codex mcp list --json` names: `-c mcp_servers={}` left the probe on. With the mock model and
+  `gpt-5.1-codex` nothing is offered; `gpt-5.5` keeps `apply_patch`; `gpt-6.2-sol` keeps `exec` (nested
+  `apply_patch`, the MCP resource readers, a clock), `wait`, `send_message_to_user_async` and the six
+  collaboration tools. `--disable sleep_tool` removed `clock.sleep`.
+- **Codex CLI, a continued thread**: a thread started with tools records `multi_agent_version: "v1"` in its turn
+  context, and continued with every switch above still offers `multi_agent_v1` (`spawn_agent`, `send_input`,
+  `wait_agent`, `resume_agent`, `close_agent`); `--disable multi_agent_v2` and `-c features.multi_agent=false`
+  change nothing. A thread started with `--no-tools` records `"disabled"` and continues with none. mukade reads
+  the rollout and refuses the first kind.
 - **Antigravity CLI**: its documentation lists no switch that removes the tools in headless mode **[U]**: refused.

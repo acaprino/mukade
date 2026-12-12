@@ -514,7 +514,8 @@ fn destination_of(harness: &dyn Harness) -> Result<&dyn Destination, HopError> {
 
 /// The adapter of a harness.
 /// Whether a harness can be asked with no tool ([`Harness::no_tools`]). A harness that would
-/// still offer the model one tool is refused, never run with it.
+/// still offer the model a tool is refused, never run with it, unless it is marked
+/// [`NoTools::Partial`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoTools {
     /// The harness's own switches take every tool away.
@@ -527,6 +528,17 @@ pub enum NoTools {
         /// option written with its value attached, `-tweb`).
         refused_args: &'static [&'static str],
     },
+    /// The harness's own switches take away every tool they can, and some still reach the
+    /// model: the owner's choice for Codex, whose model catalog gives tools no switch removes.
+    /// `mukade harnesses --json` reports it as `partial`, with what remains.
+    Partial {
+        /// As in [`NoTools::Supported`].
+        how: &'static str,
+        /// As in [`NoTools::Supported`].
+        refused_args: &'static [&'static str],
+        /// The tools that still reach the model, in words.
+        remaining: &'static str,
+    },
     /// Why the harness cannot be asked without tools.
     Refused(&'static str),
 }
@@ -534,7 +546,9 @@ pub enum NoTools {
 impl NoTools {
     /// The first of `args` that would give a tool back.
     pub fn refused_arg<'a>(&self, args: &'a [String]) -> Option<&'a str> {
-        let NoTools::Supported { refused_args, .. } = self else {
+        let (NoTools::Supported { refused_args, .. } | NoTools::Partial { refused_args, .. }) =
+            self
+        else {
             return None;
         };
         args.iter().map(String::as_str).find(|arg| {

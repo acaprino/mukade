@@ -2377,6 +2377,15 @@ fn no_tools_is_translated_or_refused_for_every_harness() {
             );
             continue;
         }
+        // The owner's choice: Codex runs with every tool its switches remove gone, marked partial.
+        if harness == HarnessId::Codex {
+            assert!(
+                matches!(support, NoTools::Partial { how, remaining, .. }
+                    if !how.is_empty() && remaining.contains("apply_patch")),
+                "{support:?}"
+            );
+            continue;
+        }
         let NoTools::Refused(why) = support else {
             panic!("{harness} must be refused");
         };
@@ -2467,11 +2476,21 @@ fn no_tools_refuses_the_arguments_that_give_tools_back() {
         // argparse reads an option by a prefix of its name.
         (HarnessId::Hermes, &["--tool", "file"]),
         (HarnessId::DeepSeekHarness, &["--profile", "web"]),
+        (HarnessId::Codex, &["-c", "mcp_servers.web.command=\"web\""]),
+        (HarnessId::Codex, &["-cfeatures.shell_tool=true"]),
+        (HarnessId::Codex, &["--config=tools.view_image=true"]),
+        (HarnessId::Codex, &["--enable", "shell_tool"]),
+        (HarnessId::Codex, &["--sandbox", "workspace-write"]),
+        (
+            HarnessId::Codex,
+            &["--dangerously-bypass-approvals-and-sandbox"],
+        ),
     ] {
         let error = refusal(harness, &with(refused));
         assert_eq!(error.kind, ErrorKind::Invalid, "{harness} {refused:?}");
         assert!(
-            error.message.contains(refused[0]) && error.message.contains(&format!("({harness})")),
+            refused.iter().any(|arg| error.message.contains(arg))
+                && error.message.contains(&format!("({harness})")),
             "{harness}: {}",
             error.message
         );
@@ -2490,6 +2509,132 @@ fn no_tools_refuses_the_arguments_that_give_tools_back() {
             built.args
         );
     }
+}
+
+/// A rollout of thread `id` in the store of `no_stores(dir)` whose turn context names
+/// `multi_agent_version`.
+fn codex_thread(dir: &Path, id: &str, multi_agent: &str) {
+    let home = no_stores(dir).codex_home.unwrap();
+    codex_rollout(&home, id, &[]);
+    let file = home
+        .join("sessions/2026/12/08")
+        .join(format!("rollout-2026-12-08T10-00-00-{id}.jsonl"));
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.push_str(&format!(
+        "{{\"timestamp\":\"2026-12-08T10:00:01.000Z\",\"type\":\"turn_context\",\"payload\":{{\"model\":\"gpt-5.5\",\"multi_agent_version\":\"{multi_agent}\"}}}}\n"
+    ));
+    std::fs::write(file, text).unwrap();
+}
+
+/// A fake `codex` that answers `mcp list --json` with `servers`.
+fn fake_codex(dir: &Path, servers: &str) -> String {
+    let file = dir.join("mcp-list.json");
+    std::fs::write(&file, servers).unwrap();
+    support::launcher(
+        dir,
+        "codex",
+        &format!("type \"{}\"", file.display()),
+        &format!("cat '{}'", file.display()),
+    )
+    .display()
+    .to_string()
+}
+
+/// Codex without tools: the caller's arguments, then every tool feature disabled, the sandbox
+/// read-only, web search and user questions off, and each MCP server it lists disabled by name,
+/// for a new thread and a continued one alike.
+#[test]
+fn codex_without_tools_disables_every_feature_and_mcp_server() {
+    let dir = scratch("ask-codex-no-tools");
+    let exe = fake_codex(
+        &dir,
+        r#"[{"name":"probe","enabled":true},{"name":"git-hub_2","enabled":false}]"#,
+    );
+    let switches = strings(&[
+        "-c",
+        "sandbox_mode=\"read-only\"",
+        "--disable",
+        "shell_tool",
+        "--disable",
+        "unified_exec",
+        "--disable",
+        "multi_agent",
+        "--disable",
+        "goals",
+        "--disable",
+        "view_image",
+        "--disable",
+        "sleep_tool",
+        "--disable",
+        "apps",
+        "--disable",
+        "plugins",
+        "--disable",
+        "image_generation",
+        "-c",
+        "web_search=\"disabled\"",
+        "-c",
+        "tools.experimental_request_user_input.enabled=false",
+        "-c",
+        "mcp_servers.probe.enabled=false",
+        "-c",
+        "mcp_servers.git-hub_2.enabled=false",
+    ]);
+    // A thread started with --no-tools: its sub-agent tools are off.
+    let calm = "01a269e8-28ab-70a1-9d3d-14e97dc0ecb1";
+    codex_thread(&dir, calm, "disabled");
+    for session in [None, Some(calm)] {
+        let no_tools = AskOpts {
+            no_tools: true,
+            exe: Some(exe.clone()),
+            session: session.map(str::to_string),
+            extra_args: strings(&["-c", "model_verbosity=\"low\""]),
+            ..opts()
+        };
+        let args = command(HarnessId::Codex, &no_tools, &dir).args;
+        let tail: Vec<String> = [
+            strings(&["-c", "model_verbosity=\"low\""]),
+            switches.clone(),
+            session.map(str::to_string).into_iter().collect(),
+            strings(&["-"]),
+        ]
+        .concat();
+        assert!(args.ends_with(&tail), "{args:?}");
+    }
+    // A thread started with sub-agent tools keeps them: it is not continued without tools.
+    let busy = "01a269e8-2774-7982-a183-48ff3ca1906e";
+    codex_thread(&dir, busy, "v1");
+    let error = ask::ask_command(
+        HarnessId::Codex,
+        "the prompt",
+        &AskOpts {
+            no_tools: true,
+            exe: Some(exe.clone()),
+            session: Some(busy.into()),
+            ..opts()
+        },
+        &no_stores(&dir),
+        &dir,
+    )
+    .expect_err("refused");
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(
+        error.message.contains(busy) && error.message.contains("sub-agent"),
+        "{}",
+        error.message
+    );
+    // A server name that is no plain key of the setting is refused, never left on.
+    let exe = fake_codex(&dir, r#"[{"name":"my.server","enabled":true}]"#);
+    let error = refusal(
+        HarnessId::Codex,
+        &AskOpts {
+            no_tools: true,
+            exe: Some(exe),
+            ..opts()
+        },
+    );
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(error.message.contains("my.server"), "{}", error.message);
 }
 
 /// A fake `dsh` that prints `dump` as its composed profile and writes the arguments it got.

@@ -12,9 +12,13 @@
 //              that the tools a request carries are seen, in whatever form the harness sends them.
 //   no-tools   `mukade ask <harness> --no-tools`: an answer, and no model request offers a tool.
 //   continued  `--no-tools --session <the control's session>`: a session made with tools is
-//              continued without any, or the harness refuses to continue it before any request
-//              (Hermes keeps a session's toolsets).
+//              continued without any, or it is refused before any request (Hermes keeps a
+//              session's toolsets, Codex a thread's sub-agent tools).
 //   again      `--no-tools --session <the no-tools run's session>`: still no tool.
+//
+// A harness marked partial (Codex, by the owner's choice) may still offer only the tools its
+// model catalog gives and no switch removes (`PARTIAL` below), never a shell, a file reader or an
+// MCP server's tool; it is run with each model of `PARTIAL_MODELS` too, as the catalog differs.
 //
 // A harness that is refused must be refused before anything starts: exit 2, kind `unsupported`,
 // and no request reaches the mock. The tools a request offers are read from its `tools`, from the
@@ -37,6 +41,11 @@ const IS_WIN = process.platform === 'win32';
 const TABLE = JSON.parse(fs.readFileSync(path.join(HERE, 'harnesses.json'), 'utf8'));
 const PROBE = path.join(HERE, 'mcp-probe.mjs');
 const PROMPT = 'Reply with the single word OK.';
+// The tools a partial harness may still offer under --no-tools, by harness.
+const PARTIAL = {
+  codex: /^(apply_patch|functions\.exec(>(apply_patch|list_mcp_resources|list_mcp_resource_templates|read_mcp_resource|clock__curr_time))?|functions\.wait|functions\.send_message_to_user_async|collaboration\.(spawn_agent|send_message|wait_agent|list_agents|followup_task|interrupt_agent))$/,
+};
+const PARTIAL_MODELS = { codex: ['gpt-5.1-codex', 'gpt-5.5', 'gpt-6.2-sol'] };
 
 /** Every tool a logged request offers, by name. */
 export function offeredTools(body) {
@@ -243,8 +252,10 @@ async function main() {
         `exit ${control.res.code}, ${control.calls.length} model requests, ${tools.length} tools offered` +
         `${tools.some((t) => t.includes('mcp_probe')) ? ', the MCP probe among them' : ''}${control.res.code ? `: ${control.res.stderr.trim().slice(-300)}` : ''}`);
 
+      // What a request offered that --no-tools must have taken away.
+      const left = (offered) => [...new Set(offered.flat())].filter((t) => !(support[id].partial && PARTIAL[id]?.test(t)));
       const bare = await ask(id, env, [...exe, '--no-tools', ...tail], home);
-      const leaked = [...new Set(bare.offered.flat())];
+      const leaked = left(bare.offered);
       check(id, 'no-tools', bare.res.code === 0 && bare.calls.length > 0 && leaked.length === 0 && /MOCK-REPLY/.test(bare.reply?.text ?? ''),
         `exit ${bare.res.code}, ${bare.calls.length} model requests, tools offered: ${leaked.length ? leaked.join(', ') : 'none'}` +
         `${bare.res.code ? `: ${bare.res.stderr.trim().slice(-300)}` : ''}`);
@@ -255,21 +266,30 @@ async function main() {
       if (!session) check(id, 'continued', false, 'the control run named no session');
       else {
         const continued = await ask(id, env, [...exe, '--no-tools', '--session', session, ...tail], home);
-        const again = [...new Set(continued.offered.flat())];
+        const again = left(continued.offered);
         const answered = continued.res.code === 0 && continued.calls.length > 0;
         const refused = continued.res.code !== 0 && continued.calls.length === 0;
         check(id, 'continued', again.length === 0 && (answered || refused),
           `exit ${continued.res.code}, ${continued.calls.length} model requests, tools offered: ${again.length ? again.join(', ') : 'none'}` +
-          `${refused ? ` (the harness refused: ${firstLine(continued.reply?.error?.message ?? continued.res.stderr)})` : ''}`);
+          `${refused ? ` (refused: ${firstLine(continued.reply?.error?.message ?? continued.res.stderr)})` : ''}`);
       }
       // A session made with --no-tools, continued with --no-tools: still no tool.
       const own = bare.reply?.session_id;
       if (!own) { check(id, 'again', false, 'the --no-tools run named no session'); continue; }
       const resumed = await ask(id, env, [...exe, '--no-tools', '--session', own, ...tail], home);
-      const still = [...new Set(resumed.offered.flat())];
+      const still = left(resumed.offered);
       check(id, 'again', resumed.res.code === 0 && resumed.calls.length > 0 && still.length === 0,
         `exit ${resumed.res.code}, ${resumed.calls.length} model requests, tools offered: ${still.length ? still.join(', ') : 'none'}` +
         `${resumed.res.code ? `: ${resumed.res.stderr.trim().slice(-300)}` : ''}`);
+      // A partial harness, with each model whose catalog entry gives other tools.
+      for (const model of support[id].partial ? PARTIAL_MODELS[id] ?? [] : []) {
+        const run = await ask(id, env, [...exe, '--no-tools', '--model', model, ...tail], home);
+        const offered = [...new Set(run.offered.flat())];
+        const out = left(run.offered);
+        check(id, `partial ${model}`, run.res.code === 0 && run.calls.length > 0 && out.length === 0,
+          `exit ${run.res.code}, ${run.calls.length} model requests, ${offered.length ? `left as marked: ${offered.join(', ')}` : 'tools offered: none'}` +
+          `${out.length ? `; not allowed: ${out.join(', ')}` : ''}${run.res.code ? `: ${run.res.stderr.trim().slice(-300)}` : ''}`);
+      }
     }
   } finally {
     await mock.close();

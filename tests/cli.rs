@@ -2688,7 +2688,15 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
         mukade::harnesses::NoTools::Refused(reason) => reason,
         other => panic!("{harness}: {other:?}"),
     };
-    let (codex_refusal, agy_refusal) = (refusal(HarnessId::Codex), refusal(HarnessId::Antigravity));
+    let agy_refusal = refusal(HarnessId::Antigravity);
+    let mukade::harnesses::NoTools::Partial {
+        how: codex_how,
+        remaining: codex_remaining,
+        ..
+    } = mukade::harnesses::get(HarnessId::Codex).no_tools()
+    else {
+        panic!("Codex runs with the tools it cannot remove, marked partial");
+    };
     let expected = serde_json::json!({
         "schema": "mukade.harnesses/1",
         "harnesses": [
@@ -2704,7 +2712,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "catalog",
-                "no_tools": {"supported": true, "how": "--strict-mcp-config --tools \"\""}
+                "no_tools": {"supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\""}
             },
             {
                 "harness": "codex",
@@ -2718,7 +2726,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": false, "reason": codex_refusal}
+                "no_tools": {"supported": true, "partial": true, "how": codex_how, "remaining": codex_remaining}
             },
             {
                 "harness": "opencode",
@@ -2732,7 +2740,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)"}
+                "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)"}
             },
             {
                 "harness": "pi",
@@ -2746,7 +2754,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "how": "--no-tools --no-mcp"}
+                "no_tools": {"supported": true, "partial": false, "how": "--no-tools --no-mcp"}
             },
             {
                 "harness": "hermes",
@@ -2760,7 +2768,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "how": "--toolsets= (no toolset)"}
+                "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)"}
             },
             {
                 "harness": "deepseek_harness",
@@ -2770,7 +2778,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "config": {"path":text(home.join(".dsh")),"source":"default","default":text(home.join(".dsh"))},
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "how": "a patch, applied last, that disables every tool and MCP plugin the headless profile mounts"}
+                "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every tool and MCP plugin the headless profile mounts"}
             },
             {
                 "harness": "antigravity",

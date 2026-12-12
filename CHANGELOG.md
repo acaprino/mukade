@@ -5,9 +5,9 @@ version the files hold is the release's notes on GitHub; the pull request into m
 
 ## 0.1.6
 
-- `mukade ask --no-tools` now covers every harness, and never starts a run with tools on. Hermes Agent runs with no toolset (`--toolsets=`), DeepSeek Harness with every tool and MCP plugin of its profile disabled, Pi with `--no-mcp` too. Codex CLI and Antigravity CLI are refused (exit 2) with the reason: no switch of theirs removes every tool.
+- `mukade ask --no-tools` now covers every harness. Hermes Agent runs with no toolset (`--toolsets=`), DeepSeek Harness with every tool and MCP plugin of its profile disabled, Pi with `--no-mcp` too. Codex CLI runs with every tool feature and MCP server disabled and a read-only sandbox, marked partial: the tools its model catalog gives (`apply_patch`, code mode's `exec`) remain. Antigravity CLI is refused (exit 2) with the reason.
 - A harness argument after `--` that would give a tool back under `--no-tools` (`--tools`, `--agent`, `--toolsets`, `--profile`…) is refused (exit 2) instead of passed on.
-- `mukade harnesses --json` says for each harness whether `--no-tools` runs it, in a new `no_tools` key (`supported`, and `how` or `reason`).
+- `mukade harnesses --json` says for each harness whether `--no-tools` runs it, in a new `no_tools` key (`supported`, `partial`, and `how` with `remaining`, or `reason`).
 
 ## 0.1.5
 

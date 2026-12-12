@@ -81,7 +81,7 @@ Mukade holds no API key and calls no provider.
 | harness | command | `--model` | `--provider` | `--effort` | `--session` | `--ephemeral` | `--no-tools` | `models` |
 |---|---|---|---|---|---|---|---|---|
 | Claude Code | `claude -p --output-format json` | `--model` | refused: the environment chooses it | `--effort` | `--resume` | `--no-session-persistence` | `--tools "" --strict-mcp-config` | catalog: the documented aliases |
-| Codex CLI | `codex exec --json -o <file> --skip-git-repo-check … -` | `-m` | `-c model_provider=…` | `-c model_reasoning_effort=…` | `exec resume … <id>` | `--ephemeral`; a continued session `exec fork … --ephemeral` | refused: no switch removes every tool (`apply_patch`, code mode's `exec`) | `codex debug models [--bundled]` |
+| Codex CLI | `codex exec --json -o <file> --skip-git-repo-check … -` | `-m` | `-c model_provider=…` | `-c model_reasoning_effort=…` | `exec resume … <id>` | `--ephemeral`; a continued session `exec fork … --ephemeral` | partial: every tool feature and MCP server disabled, `sandbox_mode="read-only"`; the model catalog's `apply_patch` (and code mode's `exec`) remain | `codex debug models [--bundled]` |
 | OpenCode | `opencode run --standalone --format json` | `-m provider/model` | joined to the model | the model's `#variant` | `--session` (an id the store lacks refused) | the run's session, or its `--fork`, deleted after | `--agent mukade-no-tools`, every tool denied in `OPENCODE_CONFIG_CONTENT` | `opencode models --standalone` |
 | Pi | `pi -p --mode json` | `--model` | `--provider` (with `--model`) | `--thinking` | `--session <file>` | `--no-session`; a continued session `--fork <file> --session-dir <run>` | `--no-tools --no-mcp` | `pi --list-models [--offline]` |
 | Hermes Agent | `hermes chat -Q --oneshot --query-file - --format stream-json` | `-m` | `--provider` | `--reasoning` | `--resume` | refused | `--toolsets=` | refused: interactive only |
@@ -109,7 +109,9 @@ Mukade holds no API key and calls no provider.
   `--strict-mcp-config`, which loads no MCP server.
 - `--no-tools` is checked in one place (`src/ask.rs` `checked`) from each adapter's `no_tools()`: the
   switches it uses, and the harness arguments after `--` that would give a tool back (refused, exit 2), or
-  why the harness is refused. `mukade harnesses --json` prints the same answer (`no_tools`). DeepSeek
+  why the harness is refused; Codex is `Partial`, with the tools that remain, by the owner's choice.
+  Codex disables each MCP server `codex mcp list --json` names (`-c mcp_servers.<name>.enabled=false`;
+  `-c mcp_servers={}` leaves them on) and continues only a thread started without sub-agent tools. `mukade harnesses --json` prints the same answer (`no_tools`). DeepSeek
   Harness reads its headless profile first (`dsh --dump-config`, with the caller's patches) and disables
   every tool and MCP plugin in a patch given last; a plugin from outside `@deepseek-ai/` is refused
   ([record](../../verification/no-tools-live.md)).

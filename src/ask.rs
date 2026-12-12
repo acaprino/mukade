@@ -422,7 +422,8 @@ fn checked(
 }
 
 /// `--no-tools` for `harness`: refused where its switches would leave the model a tool, and where
-/// the caller's own arguments would give one back. Nothing is ever run with a tool left on.
+/// the caller's own arguments would give one back. Only a harness marked
+/// [`crate::harnesses::NoTools::Partial`] runs with tools its switches cannot remove.
 fn check_no_tools(
     harness: HarnessId,
     no_tools: crate::harnesses::NoTools,
