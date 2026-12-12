@@ -226,31 +226,47 @@ How it continues a session, keeps nothing, and takes the tools away:
 harness must not read a file or run a command. mukade translates the flag into the harness's own
 switches, or refuses the call before the harness starts (exit 2, `kind: unsupported`) with the
 harness and the reason. The one exception is Codex, run with every tool its switches remove gone
-and marked partial: a few tools its model catalog gives cannot be removed:
+and marked partial: a few tools its model catalog gives cannot be removed.
 
-| harness | `--no-tools` is | refused after `--` (exit 2, `kind: invalid`) |
+With `--no-tools`, a harness argument after `--` goes through only when it is one of the options
+the table names, with the value it takes: any other is refused before the harness starts (exit 2,
+`kind: invalid`), a positional argument too (it could name a subcommand or a session). A harness
+reads its options its own way (a prefix of a name, a cluster of short options, a setting in every
+form `-c` takes it), so mukade lets through what it knows gives no tool, never the other way round.
+A value given as the next argument may not start with `-`: write it after `=` (`--opt=-x`).
+
+| harness | `--no-tools` is | taken after `--` |
 |---|---|---|
-| Claude Code | `--strict-mcp-config --tools ""` | `--tools`, `--mcp-config` |
-| OpenCode | `--agent mukade-no-tools`, an agent whose permission denies every tool | `--agent` |
-| Pi | `--no-tools --no-mcp` | `--tools`, `-t`, `--no-builtin-tools`, `-nbt` |
-| Hermes Agent | `--toolsets=` | anything starting `--to` or `-t` (Hermes takes a prefix of an option) |
-| DeepSeek Harness | a patch, applied last, that disables every `@deepseek-ai/dsh-tool-*` and MCP plugin the headless profile mounts (mukade reads the profile with `dsh --dump-config` first) | `--profile`, `--from-default-profile` |
-| Codex CLI | **partial**: `-c sandbox_mode="read-only"`, `--disable` for every tool feature (`shell_tool`, `unified_exec`, `multi_agent`, `goals`, `view_image`, `sleep_tool`, `apps`, `plugins`, `image_generation`), `web_search` and `request_user_input` off, and each MCP server `codex mcp list` names disabled by name. What its model catalog gives remains: `apply_patch` (which the read-only sandbox does not apply) for a model such as `gpt-5.5`, and for a GPT-6 model in code mode a JavaScript `exec` with nested tools, `wait` and the sub-agent tools; `gpt-5.1-codex` is offered none | `--enable`, `--sandbox`, `-s`, `--full-auto`, `--dangerously-bypass-approvals-and-sandbox`, `--profile`, `-p`, `--config=…`, and a `-c` setting of `mcp_servers`, `features`, `tools`, `web_search`, `sandbox_mode` or `include_apply_patch_tool` |
+| Claude Code | `--strict-mcp-config --tools ""` | `--append-system-prompt`, `--system-prompt`, `--fallback-model`, `--max-budget-usd`, `--json-schema`, `--effort`, `-n`/`--name`, `--exclude-dynamic-system-prompt-sections`, `--disable-slash-commands`, `--no-session-persistence` |
+| OpenCode | `--agent mukade-no-tools`, an agent whose permission denies every tool | `--title`, `-f`/`--file`, `--log-level`, `--thinking`, `--print-logs`, `--archived` |
+| Pi | `--no-tools --no-mcp` | `--model`, `--provider`, `--api-key`, `--system-prompt`, `--append-system-prompt`, `--thinking`, `-n`/`--name`, `-xt`/`--exclude-tools`, and what leaves things out: `-ne`, `-ns`, `-np`, `-nc`, `-na` (their long names too), `--no-themes`, `--offline`, `--verbose` |
+| Hermes Agent | `--toolsets=`, after the caller's arguments | `-m`/`--model`, `--provider`, `--base-url`, `--api-key`, `--reasoning`, `--image`, `--max-turns`, `--run-budget`, `--source`, `-v`/`--verbose`, `--ignore-rules`, `--pass-session-id` |
+| DeepSeek Harness | a patch, applied last, that disables every plugin the headless profile mounts (the caller's patches included; mukade reads the profile with `dsh --dump-config` first) but those known to offer the model no tool: the model and its providers, the session and its store, the sandbox, the agent loop, the tool registry and its native executor | `--patch` |
+| Codex CLI | **partial**: `-c sandbox_mode="read-only"`, `-c approval_policy="never"` and `-c approvals_reviewer="user"` (no one, no model either, approves what the sandbox refuses), `--disable` for every tool feature (`shell_tool`, `unified_exec`, `multi_agent`, `goals`, `view_image`, `sleep_tool`, `apps`, `plugins`, `image_generation`) and for every other feature `codex features list` shows on that is not known to be tool-free (a user's `code_mode`, `browser_use`, a feature added later), `web_search` and `request_user_input` off, and each MCP server `codex mcp list` names disabled by name. What its model catalog gives remains: `apply_patch` (which the read-only sandbox does not apply) for a model such as `gpt-5.5`, and for a model in code mode (GPT-6, GPT-5.6) a JavaScript `exec` with nested tools, `wait` and the sub-agent tools; `gpt-5.1-codex` is offered none | `-c`/`--config` with one of the model's own settings (`model`, `model_provider`, `model_reasoning_effort`, `model_reasoning_summary`, `model_verbosity`, `model_context_window`, `model_auto_compact_token_limit`, `service_tier`, `hide_agent_reasoning`, `show_raw_agent_reasoning`), `-m`/`--model`, `--disable`, `-i`/`--image`, `--output-schema`, `--local-provider`, `--color`, `--oss`, `--strict-config` |
 | Antigravity CLI | refused: in headless mode it still offers its tools, and only denies an action it cannot approve | |
 
-- A harness argument after `--` that would give a tool back is refused, never passed on.
+- A harness argument after `--` that is not in the table is refused, never passed on; the
+  message names it and what the harness takes. `mukade harnesses --json` gives the same list
+  (`args`).
 - **Codex CLI** keeps the sub-agent tools a thread was started with for the whole thread:
-  `--no-tools --session` continues only a thread started with `--no-tools`, and refuses another
+  `--no-tools --session` continues only a thread whose turn context says it was started without
+  them (`multi_agent_version: "disabled"`, a thread started with `--no-tools`), and refuses another
   (exit 2).
 - **Hermes Agent** refuses to continue a session that was started with its tools (`--toolsets`
   differs from the session's), without calling the model: exit 4. A session started with
   `--no-tools` continues with `--no-tools`.
-- **DeepSeek Harness**: a profile that mounts a plugin from outside `@deepseek-ai/` is refused
-  (exit 2, the plugin named), because mukade cannot tell whether it gives the model a tool.
+- **DeepSeek Harness**: a plugin mukade does not know (one from outside `@deepseek-ai/`, a group,
+  an include, one dsh adds later) is disabled with the rest; a group goes with the plugins it holds.
+  A row with no id, which no patch can disable, refuses the run (exit 2, the plugin named); so does
+  a dump mukade cannot read whole, or whose rows name no plugin (exit 4), rather than read as a
+  profile without tools.
+- What `--no-tools` reads before the run (Codex's features and MCP servers, DeepSeek Harness's
+  profile) is read in the run's folder, with its stores; it stops when mukade is asked to stop, and
+  its time counts toward `--timeout`.
 - `mukade harnesses --json` says for each harness whether `--no-tools` runs it (`no_tools`,
   [the JSON](finding-sessions.md#mukade-harnesses---json)): `supported`, and `partial` with the
-  tools that `remaining` names. A caller that needs no tool at all takes only `partial: false`,
-  and keeps no list of its own.
+  tools that `remaining` names, and `args`, the harness arguments it takes after `--`. A caller
+  that needs no tool at all takes only `partial: false`, and keeps no list of its own.
 - Each translation was checked live: with an MCP server configured, every request the harness
   sent to a mock model offered no tool (Codex: only those `remaining` names), on a new and on a
   continued session

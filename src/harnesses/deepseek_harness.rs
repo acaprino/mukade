@@ -151,13 +151,14 @@ impl Harness for DeepSeekHarness {
     }
 
     // dsh's tools are plugins of its profile: a patch of the run's own, applied last, disables
-    // every one the composed profile mounts ([`no_tools_patch`]). Another profile would be
-    // another tree.
+    // every plugin the composed profile mounts but those known to offer the model nothing
+    // ([`no_tools_patch`]). The caller's patches go into the tree that is read; another profile
+    // would be another tree, and the headless app's options name what it may write.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
-            how: "a patch, applied last, that disables every tool and MCP plugin the headless \
-                  profile mounts",
-            refused_args: &["--profile", "--from-default-profile"],
+            how: "a patch, applied last, that disables every plugin of the headless profile (the \
+                  caller's patches included) but those known to offer the model no tool",
+            allowed_args: const { &[super::AllowedArg::value(&["--patch"])] },
         }
     }
 
@@ -171,6 +172,7 @@ impl Harness for DeepSeekHarness {
         roots: &StoreRoots,
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
+        ask::no_tools_guard(HarnessId::DeepSeekHarness, opts)?;
         if opts.ephemeral {
             return Err(AskError::unsupported(
                 "DeepSeek Harness keeps every headless run as a session, and no flag turns that off",
@@ -588,84 +590,126 @@ fn grep(input: &Value) -> Translation {
     }
 }
 
-/// A caller's arguments for dsh, split into the launcher's (`--patch <file>`, which it reads only
-/// before the app's first option) and the headless app's (everything else, in order).
-/// The package of a mounted plugin that keeps the profile loading: the tool registry and its
-/// executors. Every other plugin named for tools or MCP offers the model something, or serves what
-/// does, and is disabled.
-const TOOL_INFRASTRUCTURE: [&str; 3] = [
-    "@deepseek-ai/dsh-tools",
+/// The plugins of dsh's headless profile that offer the model no tool, nor serve one that does:
+/// the model and its providers, the session and its store, the sandbox, the agent loop, the tool
+/// registry and its native executor (with no tool registered, it runs none). Every other plugin
+/// the composed profile mounts is disabled for `--no-tools`: a tool's, an MCP client's, a
+/// sub-agent's, a skill's, a command's, a group of plugins, one that is not dsh's own, one dsh
+/// adds later.
+const TOOL_FREE_PLUGINS: &[&str] = &[
+    "@deepseek-ai/cordis-plugin-timer",
+    "@deepseek-ai/dsh-agent",
+    "@deepseek-ai/dsh-agent-default-model",
+    "@deepseek-ai/dsh-agent-instructions",
+    "@deepseek-ai/dsh-agent-loop",
+    "@deepseek-ai/dsh-api-gateway",
+    "@deepseek-ai/dsh-api-remote-access",
+    "@deepseek-ai/dsh-attachment-local",
+    "@deepseek-ai/dsh-authorization",
+    "@deepseek-ai/dsh-compaction-basic",
+    "@deepseek-ai/dsh-compaction-image-offload",
+    "@deepseek-ai/dsh-credentials-local",
+    "@deepseek-ai/dsh-deepseek-account",
+    "@deepseek-ai/dsh-deepseek-llm-api-extensions",
+    "@deepseek-ai/dsh-fs-sandbox",
+    "@deepseek-ai/dsh-headless",
+    "@deepseek-ai/dsh-headless/startup",
+    "@deepseek-ai/dsh-hmr",
+    "@deepseek-ai/dsh-llm",
+    "@deepseek-ai/dsh-llm-deepseek-account",
+    "@deepseek-ai/dsh-llm-deepseek-api-key",
+    "@deepseek-ai/dsh-llm-pi-ai",
+    "@deepseek-ai/dsh-llm-retry",
+    "@deepseek-ai/dsh-otel",
+    "@deepseek-ai/dsh-permission-presets",
+    "@deepseek-ai/dsh-plugin-package-inventory-deepseek",
+    "@deepseek-ai/dsh-sandbox-local",
+    "@deepseek-ai/dsh-sandbox-policy",
+    "@deepseek-ai/dsh-session",
+    "@deepseek-ai/dsh-session-checkpoint-policy",
+    "@deepseek-ai/dsh-session-log-deepseek",
+    "@deepseek-ai/dsh-session-persistence-jsonl",
+    "@deepseek-ai/dsh-session-projection",
+    "@deepseek-ai/dsh-session-projection-cache",
+    "@deepseek-ai/dsh-session-query-sqlite",
+    "@deepseek-ai/dsh-session-telemetry-otel",
+    "@deepseek-ai/dsh-session-title",
+    "@deepseek-ai/dsh-session-title-first-prompt-llm",
+    "@deepseek-ai/dsh-shell-env",
+    "@deepseek-ai/dsh-spill-local",
+    "@deepseek-ai/dsh-spill-policy",
+    "@deepseek-ai/dsh-storage",
+    "@deepseek-ai/dsh-storage-domain",
+    "@deepseek-ai/dsh-storage-json",
+    "@deepseek-ai/dsh-system-prompt",
+    "@deepseek-ai/dsh-token-meter",
     "@deepseek-ai/dsh-tool-executor-native",
-    "@deepseek-ai/dsh-tool-executor-ptc",
+    "@deepseek-ai/dsh-tools",
+    "@deepseek-ai/dsh-typert-loader",
+    "@deepseek-ai/dsh-typert-registry",
+    "@deepseek-ai/dsh-user-approval",
+    "@deepseek-ai/dsh-working-directory",
 ];
 
 /// A patch that leaves the headless profile no tool: every row of the composed tree (`dsh
-/// --profile headless <the caller's patches> --dump-config`, the user's patches included) whose
-/// plugin is one of dsh's own tool or MCP plugins, disabled. A plugin that is not dsh's own may
-/// register tools under any name: with one mounted, the run is refused.
+/// --profile headless <the caller's patches> --dump-config`, the user's patches included) that
+/// is not disabled and whose plugin is not one of [`TOOL_FREE_PLUGINS`], disabled by its id (a
+/// group with every plugin it holds: none of those kept is a group). The run is refused where a
+/// row could not be disabled so: one with no id.
 fn no_tools_patch(
     opts: &AskOpts,
     roots: &StoreRoots,
     launcher: &[String],
 ) -> Result<String, AskError> {
     use crate::ask::ErrorKind;
-    let program = ask::program(HarnessId::DeepSeekHarness, opts);
-    let mut command = std::process::Command::new(crate::exe::spawnable(&program));
-    command
-        .args(["--profile", "headless"])
-        .args(launcher)
-        .arg("--dump-config");
-    roots.apply_to(HarnessId::DeepSeekHarness, &mut command);
-    if let Some(cwd) = &opts.cwd {
-        command.current_dir(cwd);
-    }
-    let shown = format!("{program} --profile headless --dump-config");
-    let failed = |kind, why: String| {
+    let mut args = vec!["--profile".to_string(), "headless".to_string()];
+    args.extend(launcher.iter().cloned());
+    args.push("--dump-config".into());
+    let what = "read the plugins of DeepSeek Harness's profile";
+    let dump = ask::preflight(
+        HarnessId::DeepSeekHarness,
+        opts,
+        roots,
+        &args,
+        DUMP_TIMEOUT,
+        what,
+    )?;
+    let unread = |why: String| {
         AskError::new(
-            kind,
-            format!(
-                "--no-tools could not read the plugins of DeepSeek Harness's profile ({shown}): {why}"
-            ),
+            ErrorKind::Answer,
+            format!("--no-tools could not {what} (dsh --dump-config): {why}"),
         )
     };
-    let finished = crate::exe::run_within(&mut command, opts.timeout.min(DUMP_TIMEOUT))
-        .map_err(|error| failed(ErrorKind::Spawn, error.to_string()))?;
-    match finished.status {
-        Some(status) if status.success() => {}
-        Some(status) => {
-            let stderr = String::from_utf8_lossy(&finished.stderr);
-            return Err(failed(
-                ErrorKind::Failed,
-                format!("exited with {status}: {}", ask::tail(&stderr)),
-            ));
-        }
-        None => return Err(failed(ErrorKind::Timeout, "it did not finish".into())),
-    }
-    let rows = profile_rows(&String::from_utf8_lossy(&finished.stdout));
+    let refused = |why: String| {
+        AskError::unsupported(format!(
+            "--no-tools is refused for DeepSeek Harness (deepseek_harness): {why}"
+        ))
+    };
+    let rows = profile_rows(&String::from_utf8_lossy(&dump)).map_err(unread)?;
     if rows.is_empty() {
-        return Err(failed(ErrorKind::Answer, "it listed no plugin".into()));
+        return Err(unread("it listed no plugin".into()));
     }
     let mut patch = String::new();
-    for row in rows.iter().filter(|row| !row.disabled) {
+    for (n, row) in rows.iter().enumerate().filter(|(_, row)| !row.disabled) {
+        let shown = row
+            .id
+            .clone()
+            .unwrap_or_else(|| format!("number {}", n + 1));
+        // A row whose plugin mukade cannot name could be a tool: the dump is not what it reads.
         let Some(name) = row.name.as_deref() else {
-            continue;
+            return Err(unread(format!("row {shown} names no plugin")));
         };
-        if !name.starts_with("@deepseek-ai/") {
-            return Err(AskError::unsupported(format!(
-                "--no-tools is refused for DeepSeek Harness (deepseek_harness): its profile mounts \
-                 {name} (row {}), a plugin that is not dsh's own and may offer the model tools",
-                row.id
+        if TOOL_FREE_PLUGINS.contains(&name) {
+            continue;
+        }
+        let Some(id) = row.id.as_deref() else {
+            return Err(refused(format!(
+                "its profile mounts {name} (row {shown}) with no id, and mukade disables a \
+                 plugin by its id"
             )));
-        }
-        let package = name.trim_start_matches("@deepseek-ai/");
-        let offers = package.contains("tool") || package.contains("mcp");
-        if offers && !TOOL_INFRASTRUCTURE.contains(&name) {
-            // A JSON string is a YAML double-quoted scalar: no id can break out of it.
-            patch.push_str(&format!(
-                "- id: {}\n  disabled: true\n",
-                Value::from(row.id.as_str())
-            ));
-        }
+        };
+        // A JSON string is a YAML double-quoted scalar: no id can break out of it.
+        patch.push_str(&format!("- id: {}\n  disabled: true\n", Value::from(id)));
     }
     Ok(patch)
 }
@@ -676,15 +720,18 @@ const DUMP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// One row of a composed dsh profile tree.
 #[derive(Debug, PartialEq)]
 struct ProfileRow {
-    id: String,
+    id: Option<String>,
     name: Option<String>,
     /// `disabled: true`. A `!!js` expression is taken as enabled: it is decided when dsh runs.
     disabled: bool,
 }
 
-/// The rows `--dump-config` prints: a YAML list, one `- id:` per row at the start of a line, its
-/// `name:` and `disabled:` indented by two spaces under it.
-fn profile_rows(dump: &str) -> Vec<ProfileRow> {
+/// The rows `--dump-config` prints: a YAML list in block style, one row per `- ` at the start of
+/// a line, its keys (`id:`, `name:`, `disabled:`, in any order, the first on the `- ` line)
+/// indented by two spaces, and anything deeper the value of the key above it. A line of another
+/// shape at the start (a flow-style row, another document) is an error: the rows could not be
+/// read whole.
+fn profile_rows(dump: &str) -> Result<Vec<ProfileRow>, String> {
     let unquote = |value: &str| {
         let value = value.trim();
         let quoted = value.len() >= 2
@@ -698,23 +745,45 @@ fn profile_rows(dump: &str) -> Vec<ProfileRow> {
     };
     let mut rows: Vec<ProfileRow> = Vec::new();
     for line in dump.lines() {
-        if let Some(id) = line.strip_prefix("- id:") {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let key_line = if let Some(first) = line.strip_prefix("- ") {
+            if first.starts_with(['{', '[', '-', ' ']) || !first.contains(':') {
+                return Err(format!("a row it cannot read: {line:?}"));
+            }
             rows.push(ProfileRow {
-                id: unquote(id),
+                id: None,
                 name: None,
                 disabled: false,
             });
-        } else if let Some(row) = rows.last_mut() {
-            if let Some(name) = line.strip_prefix("  name:") {
-                row.name = Some(unquote(name));
-            } else if let Some(disabled) = line.strip_prefix("  disabled:") {
-                row.disabled = disabled.trim() == "true";
-            }
+            first
+        } else if !line.starts_with(' ') {
+            return Err(format!("a line it cannot read: {line:?}"));
+        } else if let Some(key) = line.strip_prefix("  ").filter(|key| !key.starts_with(' ')) {
+            key
+        } else {
+            // Deeper: the value of a row's key (its config, a group's own rows).
+            continue;
+        };
+        let row = rows
+            .last_mut()
+            .ok_or_else(|| format!("a line before the first row: {line:?}"))?;
+        let Some((key, value)) = key_line.split_once(':') else {
+            return Err(format!("a line it cannot read: {line:?}"));
+        };
+        match key {
+            "id" => row.id = Some(unquote(value)),
+            "name" => row.name = Some(unquote(value)),
+            "disabled" => row.disabled = value.trim() == "true",
+            _ => {}
         }
     }
-    rows
+    Ok(rows)
 }
 
+/// A caller's arguments for dsh, split into the launcher's (`--patch <file>`, which it reads only
+/// before the app's first option) and the headless app's (everything else, in order).
 fn launcher_args(extra: &[String]) -> (Vec<String>, Vec<String>) {
     let mut launcher = Vec::new();
     let mut app = Vec::new();

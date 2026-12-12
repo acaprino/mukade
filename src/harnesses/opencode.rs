@@ -362,12 +362,23 @@ impl Harness for OpenCode {
 
     // An agent of mukade's whose permission denies every tool, and the same denial for every
     // other agent, in the configuration of the run (`OPENCODE_CONFIG_CONTENT`). The caller's
-    // `--agent` would run another agent.
+    // `--agent` would run another agent, `--server` another server, which reads its own
+    // configuration and never this run's, and `--auto` would approve what is not denied: the
+    // caller's arguments are those of the title, the files attached and the logs.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--agent mukade-no-tools, an agent whose permission denies every tool \
                   (OPENCODE_CONFIG_CONTENT)",
-            refused_args: &["--agent"],
+            allowed_args: const {
+                &[
+                    super::AllowedArg::value(&["--title"]),
+                    super::AllowedArg::value(&["-f", "--file"]),
+                    super::AllowedArg::value(&["--log-level"]),
+                    super::AllowedArg::flag(&["--thinking"]),
+                    super::AllowedArg::flag(&["--print-logs"]),
+                    super::AllowedArg::flag(&["--archived"]),
+                ]
+            },
         }
     }
 
@@ -382,6 +393,7 @@ impl Harness for OpenCode {
         roots: &StoreRoots,
         _scratch: &Path,
     ) -> Result<AskCommand, AskError> {
+        ask::no_tools_guard(HarnessId::OpenCode, opts)?;
         if opts.model.is_none() && opts.provider.is_some() {
             return Err(AskError::invalid(
                 "OpenCode names a provider with its model (provider/model): pass --model too",

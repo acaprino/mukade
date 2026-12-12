@@ -414,33 +414,104 @@ fn checked(
     opts: &AskOpts,
 ) -> Result<&'static dyn crate::harnesses::Harness, AskError> {
     check(prompt, opts)?;
-    let adapter = crate::harnesses::get(harness);
-    if opts.no_tools {
-        check_no_tools(harness, adapter.no_tools(), &opts.extra_args)?;
-    }
-    Ok(adapter)
+    no_tools_guard(harness, opts)?;
+    Ok(crate::harnesses::get(harness))
 }
 
 /// `--no-tools` for `harness`: refused where its switches would leave the model a tool, and where
-/// the caller's own arguments would give one back. Only a harness marked
-/// [`crate::harnesses::NoTools::Partial`] runs with tools its switches cannot remove.
-fn check_no_tools(
-    harness: HarnessId,
-    no_tools: crate::harnesses::NoTools,
-    extra_args: &[String],
-) -> Result<(), AskError> {
+/// the caller's own arguments are not ones it knows to give the model none. Only a harness marked
+/// [`crate::harnesses::NoTools::Partial`] runs with tools its switches cannot remove. Every
+/// adapter's [`crate::harnesses::Harness::ask_command`] makes this check too, so that no command
+/// built for `--no-tools` leaves the model a tool, whoever builds it.
+pub(crate) fn no_tools_guard(harness: HarnessId, opts: &AskOpts) -> Result<(), AskError> {
+    if !opts.no_tools {
+        return Ok(());
+    }
+    let no_tools = crate::harnesses::get(harness).no_tools();
     let name = &crate::catalog::entry(harness).display;
     if let crate::harnesses::NoTools::Refused(why) = no_tools {
         return Err(AskError::unsupported(format!(
             "--no-tools is refused for {name} ({harness}): {why}"
         )));
     }
-    match no_tools.refused_arg(extra_args) {
-        Some(arg) => Err(AskError::invalid(format!(
-            "--no-tools is refused for {name} ({harness}): the harness argument {arg} would give \
-             the model tools back; leave it out"
-        ))),
+    match no_tools.refused_arg(&opts.extra_args) {
+        Some(refused) => {
+            let taken: Vec<String> = no_tools
+                .allowed_args()
+                .iter()
+                .map(|option| option.names.join("/"))
+                .collect();
+            Err(AskError::invalid(format!(
+                "--no-tools is refused for {name} ({harness}): the harness argument {:?} {}; \
+                 with --no-tools it takes {}",
+                refused.arg,
+                refused.why,
+                if taken.is_empty() {
+                    "no argument".to_string()
+                } else {
+                    format!("only {}", taken.join(", "))
+                }
+            )))
+        }
         None => Ok(()),
+    }
+}
+
+/// What a harness's own command prints, run before the ask to read how the harness is set up
+/// (`--no-tools` reads its MCP servers, its features, its plugins): in the folder and with the
+/// stores of the run, stopped as the run would be, within `limit` and the run's deadline. `what`
+/// says what it reads, for the error.
+pub(crate) fn preflight(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    limit: Duration,
+    what: &str,
+) -> Result<Vec<u8>, AskError> {
+    let program = program(harness, opts);
+    let mut command = Command::new(absolute_program(&program));
+    command.args(args);
+    roots.apply_to(harness, &mut command);
+    if let Some(cwd) = &opts.cwd {
+        command.current_dir(cwd);
+    }
+    let shown = format!("{program} {}", args.join(" "));
+    let failed = |kind, why: String| {
+        AskError::new(
+            kind,
+            format!("--no-tools could not {what} ({shown}): {why}"),
+        )
+    };
+    let finished = crate::exe::run_stoppable(&mut command, None, opts.timeout.min(limit))
+        .map_err(|error| failed(ErrorKind::Spawn, error.to_string()))?;
+    match finished.status {
+        Some(status) if status.success() => Ok(finished.stdout),
+        Some(status) => {
+            let stderr = String::from_utf8_lossy(&finished.stderr);
+            Err(failed(
+                ErrorKind::Failed,
+                format!("exited with {status}: {}", tail(&stderr)),
+            ))
+        }
+        None if finished.stopped => Err(failed(
+            ErrorKind::Interrupted,
+            "mukade was asked to stop".into(),
+        )),
+        None => Err(failed(ErrorKind::Timeout, "it did not finish".into())),
+    }
+}
+
+/// The program to start, as [`crate::exe::spawnable`] gives it, made absolute when it is a
+/// relative path: it is this process's, not the folder the harness runs in.
+fn absolute_program(program: &str) -> String {
+    let program = crate::exe::spawnable(program);
+    if Path::new(&program).components().count() > 1 {
+        std::path::absolute(&program)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or(program)
+    } else {
+        program
     }
 }
 
@@ -551,8 +622,30 @@ fn ask_in(
     scratch: &Path,
 ) -> Result<AskReply, AskError> {
     let adapter = crate::harnesses::get(harness);
+    // Building the command may run the harness already (`--no-tools` reads how it is set up):
+    // that time is the run's too.
+    let begun = Instant::now();
     let command = adapter.ask_command(prompt, opts, roots, scratch)?;
     let shown = shown(&command, prompt);
+    if crate::exe::stop_requested() {
+        return Err(AskError::new(
+            ErrorKind::Interrupted,
+            format!("{shown} was not started: mukade was asked to stop"),
+        ));
+    }
+    let Some(left) = opts
+        .timeout
+        .checked_sub(begun.elapsed())
+        .filter(|left| !left.is_zero())
+    else {
+        return Err(AskError::new(
+            ErrorKind::Timeout,
+            format!(
+                "{shown} was not started: preparing it took the whole {}",
+                deadline(opts.timeout)
+            ),
+        ));
+    };
     for (file, content) in &command.files {
         std::fs::write(file, content).map_err(|error| {
             AskError::new(
@@ -561,16 +654,7 @@ fn ask_in(
             )
         })?;
     }
-    // A relative path to the program is this process's too, not the folder the harness runs in.
-    let program = crate::exe::spawnable(&command.program);
-    let program = if Path::new(&program).components().count() > 1 {
-        std::path::absolute(&program)
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or(program)
-    } else {
-        program
-    };
-    let mut process = Command::new(program);
+    let mut process = Command::new(absolute_program(&command.program));
     process.args(&command.args);
     if let Some(cwd) = &opts.cwd {
         process.current_dir(cwd);
@@ -582,7 +666,7 @@ fn ask_in(
     let finished = crate::exe::run_stoppable(
         &mut process,
         command.stdin.as_deref().map(str::as_bytes),
-        opts.timeout,
+        left,
     )
     .map_err(|error| AskError::new(ErrorKind::Spawn, format!("{shown}: {error}")))?;
     let stdout = String::from_utf8_lossy(&finished.stdout);
