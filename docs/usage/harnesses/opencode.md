@@ -135,7 +135,7 @@ The rules shared by every harness stay on their topic pages. What they say about
 - **Ask and models.** A model is `provider/model`, an effort its `#variant`; `--ephemeral` deletes the
   session the run made (or its fork of the one continued), and one it leaves is exit 5 with the
   command that removes it; `--no-tools` runs an agent of mukade's
-  with every tool denied. To continue a session, select the database holding its ID
+  with every tool denied (`--agent` after `--` refused). To continue a session, select the database holding its ID
   ([`mukade ask`](../ask-and-models.md#mukade-ask), [`mukade models`](../ask-and-models.md#mukade-models)).
 - **Chat.** The launched instance runs its own private server (`--standalone`; `--server` is refused),
   joins with its first prompt, and gets the room's messages as a synthetic message

@@ -236,6 +236,16 @@ impl Harness for Pi {
         true
     }
 
+    // `--no-tools` takes the built-in and the extensions' tools away; `--no-mcp` connects no MCP
+    // server, so none of their tools is offered either. `--tools` and `--no-builtin-tools` would
+    // name tools again.
+    fn no_tools(&self) -> super::NoTools {
+        super::NoTools::Supported {
+            how: "--no-tools --no-mcp",
+            refused_args: &["--tools", "-t", "--no-builtin-tools", "-nbt"],
+        }
+    }
+
     // Print mode reads the prompt on stdin; `--mode json` prints its events. The session continued
     // is named by its file, absolute: given an id, Pi asks on stdin whether to fork a session of
     // another project folder, and would read the prompt as the answer; and it would read a relative
@@ -264,7 +274,7 @@ impl Harness for Pi {
             args.extend(["--thinking".into(), effort.clone()]);
         }
         if opts.no_tools {
-            args.push("--no-tools".into());
+            args.extend(["--no-tools".into(), "--no-mcp".into()]);
         }
         match (&opts.session, opts.ephemeral) {
             (Some(session), true) => args.extend([

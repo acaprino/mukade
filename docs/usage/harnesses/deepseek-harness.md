@@ -127,8 +127,9 @@ The rules shared by every harness stay on their topic pages. What they say about
 - **Ask.** `--model` and `--provider` go together, in a patch of the run's own
   (`agent-default-model`), applied after the profile; one without the other is refused (exit 2).
   `--session` is `--session-id`, and dsh refuses a session recorded in another folder: run it with
-  the session's `--cwd`. `--effort`, `--ephemeral` (every run is kept) and `--no-tools` (choose a
-  permission preset with `-- --permission-mode <preset>`) are refused (exit 2). The model patch lives
+  the session's `--cwd`. `--effort` and `--ephemeral` (every run is kept) are refused (exit 2). `--no-tools`
+  reads the headless profile (`dsh --dump-config`) and adds a last patch that disables every tool
+  and MCP plugin in it; a plugin from outside `@deepseek-ai/` is refused (exit 2). The model patch lives
   in the run's folder under `mukade-data/tmp/ask-*/`, removed when the run ends
   ([`mukade ask`](../ask-and-models.md#mukade-ask),
   [Where its files go](../configuration.md#where-its-files-go)).

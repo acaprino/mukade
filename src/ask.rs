@@ -404,8 +404,44 @@ pub fn ask_command(
     roots: &StoreRoots,
     scratch: &Path,
 ) -> Result<AskCommand, AskError> {
+    checked(harness, prompt, opts)?.ask_command(prompt, opts, roots, scratch)
+}
+
+/// The adapter of `harness`, once the common checks of what the caller asked for are made.
+fn checked(
+    harness: HarnessId,
+    prompt: &str,
+    opts: &AskOpts,
+) -> Result<&'static dyn crate::harnesses::Harness, AskError> {
     check(prompt, opts)?;
-    crate::harnesses::get(harness).ask_command(prompt, opts, roots, scratch)
+    let adapter = crate::harnesses::get(harness);
+    if opts.no_tools {
+        check_no_tools(harness, adapter.no_tools(), &opts.extra_args)?;
+    }
+    Ok(adapter)
+}
+
+/// `--no-tools` for `harness`: refused where its switches would leave the model a tool, and where
+/// the caller's own arguments would give one back. Only a harness marked
+/// [`crate::harnesses::NoTools::Partial`] runs with tools its switches cannot remove.
+fn check_no_tools(
+    harness: HarnessId,
+    no_tools: crate::harnesses::NoTools,
+    extra_args: &[String],
+) -> Result<(), AskError> {
+    let name = &crate::catalog::entry(harness).display;
+    if let crate::harnesses::NoTools::Refused(why) = no_tools {
+        return Err(AskError::unsupported(format!(
+            "--no-tools is refused for {name} ({harness}): {why}"
+        )));
+    }
+    match no_tools.refused_arg(extra_args) {
+        Some(arg) => Err(AskError::invalid(format!(
+            "--no-tools is refused for {name} ({harness}): the harness argument {arg} would give \
+             the model tools back; leave it out"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// The program an adapter starts: the caller's executable, else the one mukade finds.
@@ -463,10 +499,9 @@ pub fn ask(
     roots: &StoreRoots,
     opts: &AskOpts,
 ) -> Result<AskReply, AskError> {
-    check(prompt, opts)?;
+    let adapter = checked(harness, prompt, opts)?;
     // The harness may run in another folder (`opts.cwd`): a relative store is this process's.
     let roots = &roots.absolute();
-    let adapter = crate::harnesses::get(harness);
     if !adapter.can_ask() {
         // The adapter's refusal says why; it touches no folder.
         return Err(adapter

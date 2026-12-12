@@ -360,6 +360,17 @@ impl Harness for OpenCode {
         true
     }
 
+    // An agent of mukade's whose permission denies every tool, and the same denial for every
+    // other agent, in the configuration of the run (`OPENCODE_CONFIG_CONTENT`). The caller's
+    // `--agent` would run another agent.
+    fn no_tools(&self) -> super::NoTools {
+        super::NoTools::Supported {
+            how: "--agent mukade-no-tools, an agent whose permission denies every tool \
+                  (OPENCODE_CONFIG_CONTENT)",
+            refused_args: &["--agent"],
+        }
+    }
+
     // `run` reads the prompt on stdin, with a private server that keeps to the store the caller
     // named. Every run writes to the store: an ephemeral one is a new session, or a fork of the
     // one continued, deleted once the answer is in (`after_ask`). A model is `provider/model`, an
@@ -384,17 +395,6 @@ impl Harness for OpenCode {
             return Err(AskError::invalid(format!(
                 "--ephemeral deletes the session the run makes, and {arg} would make the run \
                  continue one of the store's: name it with --session, which forks it"
-            )));
-        }
-        if opts.no_tools
-            && let Some(arg) = opts
-                .extra_args
-                .iter()
-                .find(|arg| *arg == "--agent" || arg.starts_with("--agent="))
-        {
-            return Err(AskError::invalid(format!(
-                "--no-tools runs OpenCode with an agent of mukade's that may use no tool: leave \
-                 {arg} out"
             )));
         }
         // `run --session` makes the session when the store has none by that id: a mistyped id

@@ -3,6 +3,12 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.6
+
+- `mukade ask --no-tools` now covers every harness. Hermes Agent runs with no toolset (`--toolsets=`), DeepSeek Harness with every tool and MCP plugin of its profile disabled, Pi with `--no-mcp` too. Codex CLI runs with every tool feature and MCP server disabled and a read-only sandbox, marked partial: the tools its model catalog gives (`apply_patch`, code mode's `exec`) remain. Antigravity CLI is refused (exit 2) with the reason.
+- A harness argument after `--` that would give a tool back under `--no-tools` (`--tools`, `--agent`, `--toolsets`, `--profile`…) is refused (exit 2) instead of passed on.
+- `mukade harnesses --json` says for each harness whether `--no-tools` runs it, in a new `no_tools` key (`supported`, `partial`, and `how` with `remaining`, or `reason`).
+
 ## 0.1.5
 
 - Hermes Agent joins chat rooms: run `mukade chat trust hermes` once to install and enable mukade's plugin with Hermes's own commands, then `mukade chat launch hermes --room <name>`. It receives the room's messages with each turn, answers with the room's tools, and with `--listen` wakes when a message is addressed to it.
