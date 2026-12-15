@@ -246,8 +246,80 @@ pub mod chat;
 
 mod ask;
 
+/// Run one of Mukade's command lines to its end: `args` exclude the program name. A failure is
+/// said on standard error and ends the process with its code ([`exit_code`]).
+pub fn program(args: &[String]) {
+    let started = std::time::Instant::now();
+    #[cfg(windows)]
+    let result = match args {
+        [mode, payload] if mode == "--internal-console" => crate::serve::run_console_child(payload),
+        _ => run(args),
+    };
+    #[cfg(not(windows))]
+    let result = run(args);
+    let phases = crate::timing::report();
+    if !phases.is_empty() {
+        eprint!("{phases}");
+        eprintln!(
+            "{:<28} {:>9.1} ms",
+            "total",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    if let Err(error) = result {
+        // A closed standard output ends the program quietly, exit 0; any other failure is said,
+        // with its code.
+        crate::output::fail(&error, exit_code(&error));
+    }
+}
+
+/// The command line that runs `command` when this build leaves it out: the chat and the remote
+/// endpoints are `mukade-chat`'s, `ask` and `models` are `mukade-ask`'s (the release builds
+/// `mukade` without those features, so it stays small).
+fn elsewhere(command: &str) -> Option<&'static str> {
+    match command {
+        "chat" | "endpoints" if cfg!(not(feature = "chat")) => Some("mukade-chat"),
+        "ask" | "models" if cfg!(not(feature = "remote")) => Some("mukade-ask"),
+        _ => None,
+    }
+}
+
+/// Hand the whole command line to `program`, the command line beside this one, with this
+/// process's input and output, and end with its exit code. `mukade chat …` and `mukade ask …`
+/// keep working for scripts and for the harness configurations `chat trust` wrote.
+fn forward(program: &str, args: &[String]) -> Result<()> {
+    let sibling = std::env::current_exe()
+        .context("could not find this program's own path")?
+        .with_file_name(format!("{program}{}", std::env::consts::EXE_SUFFIX));
+    anyhow::ensure!(
+        sibling.is_file(),
+        "`mukade {}` is run by {program}, which is not beside mukade: {} is missing",
+        args[0],
+        sibling.display()
+    );
+    let mut command = std::process::Command::new(&sibling);
+    command.args(args);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // It takes this process's place: signals and the exit code are its own.
+        Err(command.exec()).with_context(|| format!("could not run {}", sibling.display()))
+    }
+    #[cfg(not(unix))]
+    {
+        // No job object: `chat start` leaves a service that must outlive this process.
+        let status = command
+            .status()
+            .with_context(|| format!("could not run {}", sibling.display()))?;
+        std::process::exit(status.code().unwrap_or(1))
+    }
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     let (command, rest) = args.split_first().context(USAGE)?;
+    if let Some(program) = elsewhere(command) {
+        return forward(program, args);
+    }
     // Before anything is installed or read: `chat status` and `endpoints` create no intent files.
     #[cfg(feature = "chat")]
     if command == "chat" {

@@ -66,7 +66,7 @@ name = "mukade"
 path = "src/bin/mukade.rs"
 
 [workspace]
-members = ["crates/vago-core", "crates/vago", "apps/desktop/src-tauri"]
+members = ["crates/vago-core", "crates/vago", "crates/mukade-chat", "crates/mukade-ask", "apps/desktop/src-tauri"]
 default-members = [".", "crates/vago-core", "crates/vago"]
 resolver = "3"
 

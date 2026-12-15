@@ -2232,6 +2232,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mukade-ask"
+version = "0.1.7"
+dependencies = [
+ "mukade",
+]
+
+[[package]]
+name = "mukade-chat"
+version = "0.1.7"
+dependencies = [
+ "mukade",
+]
+
+[[package]]
 name = "mukade-desktop"
 version = "0.1.7"
 dependencies = [

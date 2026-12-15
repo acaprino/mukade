@@ -7,6 +7,8 @@
     "Cargo.toml",
     "crates/vago-core/Cargo.toml",
     "crates/vago/Cargo.toml",
+    "crates/mukade-chat/Cargo.toml",
+    "crates/mukade-ask/Cargo.toml",
     "apps/desktop/src-tauri/Cargo.toml",
     "apps/desktop/src-tauri/tauri.conf.json"
   ],
@@ -17,18 +19,22 @@
     "mukade",
     "vago-core",
     "vago",
+    "mukade-chat",
+    "mukade-ask",
     "mukade-desktop"
   ],
   "prepare": [],
   "npm": ".",
   "build": [
-    "cargo build --release --locked -p mukade --bin mukade",
-    "cargo build --release --locked -p vago --bin vago",
+    "cargo build --release --locked -p mukade --bin mukade --no-default-features",
+    "cargo build --release --locked -p mukade-chat -p mukade-ask -p vago",
     "cd apps\\desktop && ..\\..\\node_modules\\.bin\\tauri.cmd build --no-bundle --features custom-protocol -- --locked"
   ],
   "release": [
     "target/release/mukade-ui.exe",
     "target/release/mukade.exe",
+    "target/release/mukade-chat.exe",
+    "target/release/mukade-ask.exe",
     "target/release/vago.exe",
     "docs/desktop.md -> README-desktop.md",
     "LICENSE"

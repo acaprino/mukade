@@ -17,7 +17,8 @@
         "cargo build --locked -p mukade --bin mukade",
         "cargo test --locked -p mukade-desktop",
         "cargo test --locked --no-fail-fast -p mukade",
-        "cargo test --locked -p vago-core -p vago"
+        "cargo test --locked -p vago-core -p vago",
+        "cargo check --locked -p mukade --bin mukade --no-default-features"
       ],
       "artifact": { "name": "mukade-Linux", "path": "target/debug/mukade" }
     },

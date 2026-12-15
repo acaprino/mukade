@@ -10,6 +10,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 pub struct Inner {
     cli: Cli,
+    /// `mukade-chat --serve`: the chat's requests (`chat_*`) are its own.
+    chat: Cli,
     writes: Mutex<Writes>,
     write_finished: Condvar,
 }
@@ -18,9 +20,10 @@ pub struct Inner {
 pub struct AppState(Arc<Inner>);
 
 impl AppState {
-    pub fn new(cli: Cli) -> Self {
+    pub fn new(cli: Cli, chat: Cli) -> Self {
         Self(Arc::new(Inner {
             cli,
+            chat,
             writes: Mutex::new(Writes::default()),
             write_finished: Condvar::new(),
         }))
@@ -33,7 +36,16 @@ impl AppState {
 
     /// Ask the command line; it blocks until the answer.
     pub fn ask(&self, op: &str, args: Value) -> CmdResult<Value> {
-        self.0.cli.request(op, args)
+        self.command_line(op).request(op, args)
+    }
+
+    /// The command line that answers `op`: the chat's for `chat_*`, Mukade's for the rest.
+    fn command_line(&self, op: &str) -> &Cli {
+        if op.starts_with("chat_") {
+            &self.0.chat
+        } else {
+            &self.0.cli
+        }
     }
 
     /// Ask without treating loss of the reply as a confirmed failure of the write.
@@ -179,9 +191,12 @@ mod tests {
     use crate::cli::Launcher;
 
     fn state() -> AppState {
-        AppState::new(Cli::new(|| -> CmdResult<Launcher> {
-            Err(CmdError::failed("no command line in these tests"))
-        }))
+        let none = || {
+            Cli::new(|| -> CmdResult<Launcher> {
+                Err(CmdError::failed("no command line in these tests"))
+            })
+        };
+        AppState::new(none(), none())
     }
 
     #[test]

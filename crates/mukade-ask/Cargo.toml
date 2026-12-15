@@ -1,0 +1,13 @@
+[package]
+name = "mukade-ask"
+description = "Ask a coding-agent harness or a remote endpoint one prompt, and list its models, as its own command line."
+version = "0.1.7"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/acaprino/mukade"
+publish = false
+
+# The command line is Mukade's library with the chat and the remote endpoints built in: this crate
+# only names the program. `mukade` itself is released without them.
+[dependencies]
+mukade = { path = "../..", features = ["chat", "remote"] }

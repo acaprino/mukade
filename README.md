@@ -37,7 +37,7 @@ Start a task in Claude Code and pick it up in Pi, Codex CLI, or another supporte
 
 ## Quickstart
 
-**Windows x64.** Download `Mukade-<version>-setup.exe` or extract `Mukade-<version>-windows-x64.zip` to a local folder. The release includes the CLI, `mukade.exe`, and the desktop app, `mukade-ui.exe`. The desktop app uses WebView2 and needs the CLI beside it. [Latest release](https://github.com/acaprino/mukade/releases/latest)
+**Windows x64.** Download `Mukade-<version>-setup.exe` or extract `Mukade-<version>-windows-x64.zip` to a local folder. The release includes the desktop app, `mukade-ui.exe`, and four small command lines: `mukade.exe` (sessions and hops), `mukade-chat.exe` (the chat rooms), `mukade-ask.exe` (ask a harness, list its models) and `vago.exe` (find the harnesses). `mukade chat …` and `mukade ask …` still work: `mukade.exe` hands them to the program beside it. The desktop app uses WebView2 and needs the command lines beside it. [Latest release](https://github.com/acaprino/mukade/releases/latest)
 
 In PowerShell, from the folder containing `mukade.exe`, point Mukade at your Claude Code and Pi stores. The example uses their standard paths. Substitute an ID from the session list.
 

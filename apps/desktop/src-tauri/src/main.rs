@@ -38,7 +38,10 @@ fn run_event(app: &AppHandle, event: RunEvent) {
 }
 
 fn main() {
-    let state = state::AppState::new(cli::Cli::beside_this_program());
+    let state = state::AppState::new(
+        cli::Cli::beside_this_program(),
+        cli::Cli::chat_beside_this_program(),
+    );
     tauri::Builder::default()
         .plugin(plugin())
         .plugin(tauri_plugin_dialog::init())

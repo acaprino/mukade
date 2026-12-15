@@ -7,7 +7,7 @@ rooms. Specification: [`superpowers/specs/2026-11-12-desktop-design.md`](superpo
 ## Run and build
 
 **Download (Windows x64):** `Mukade-<version>-windows-x64.zip` from the
-[releases](https://github.com/acaprino/mukade/releases) holds `mukade-ui.exe` and `mukade.exe`. Extract it
+[releases](https://github.com/acaprino/mukade/releases) holds `mukade-ui.exe` and the command lines (`mukade.exe`, `mukade-chat.exe`, `mukade-ask.exe`, `vago.exe`). Extract it
 to a plain local folder outside any git checkout and OneDrive, then run `mukade-ui.exe`; its data
 goes to `mukade-data` beside it. The programs are not signed: SmartScreen may ask once.
 
@@ -41,10 +41,12 @@ installed copy, or set `MUKADE_DATA_DIR` for every new process
 ([how](usage/chat.md)). The app needs the WebView2 runtime (part of
 Windows 11).
 
-**The window and the command line.** `mukade-ui` links nothing of Mukade. It starts the `mukade` beside it
+**The window and the command lines.** `mukade-ui` links nothing of Mukade. It starts the `mukade` beside it
 once, as [`mukade serve`](usage/automation.md#mukade-serve), and every command of the page that reads a store, writes a
-session, asks a harness, opens a terminal or talks to the chat service is a request to that process, its
-answer JSON (`apps/desktop/src-tauri/src/cli.rs`). The window keeps only its own: the command line it was
+session, asks a harness or opens a terminal is a request to that process, its answer JSON. What talks to the chat
+service (the requests named `chat_…`) goes the same way to the `mukade-chat` beside it, started as
+`mukade-chat --serve` by the first of them; `MUKADE_CHAT_CLI` names another one, as `MUKADE_CLI` names another
+`mukade` (`apps/desktop/src-tauri/src/cli.rs`). The window keeps only its own: the command line it was
 started with, the native dialogs, the hop or import it waits for, and quitting. One process for the
 window's life: it keeps the installations it listed and the session the reader has open, and answers
 several requests at once, so the chat is polled while a hop writes. It starts with the window, which
