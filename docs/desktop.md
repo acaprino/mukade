@@ -7,7 +7,7 @@ rooms. Specification: [`superpowers/specs/2026-11-12-desktop-design.md`](superpo
 ## Run and build
 
 **Download (Windows x64):** `Mukade-<version>-windows-x64.zip` from the
-[releases](https://github.com/acaprino/mukade/releases) holds `mukade-ui.exe` and the command lines (`mukade.exe`, `mukade-chat.exe`, `mukade-ask.exe`, `vago.exe`). Extract it
+[releases](https://github.com/acaprino/mukade/releases) holds `mukade-ui.exe` and the command lines (`mukade.exe`, `mukade-chat.exe`, `vago.exe`). Extract it
 to a plain local folder outside any git checkout and OneDrive, then run `mukade-ui.exe`; its data
 goes to `mukade-data` beside it. The programs are not signed: SmartScreen may ask once.
 

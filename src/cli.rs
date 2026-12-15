@@ -274,18 +274,26 @@ pub fn program(args: &[String]) {
 }
 
 /// The command line that runs `command` when this build leaves it out: the chat and the remote
-/// endpoints are `mukade-chat`'s, `ask` and `models` are `mukade-ask`'s (the release builds
-/// `mukade` without those features, so it stays small).
+/// endpoints are `mukade-chat`'s (the release builds `mukade` without them, so it stays small).
+/// `ask remote` and `models remote` go there too, from where they are recognised (`cli::ask`).
 fn elsewhere(command: &str) -> Option<&'static str> {
     match command {
         "chat" | "endpoints" if cfg!(not(feature = "chat")) => Some("mukade-chat"),
-        "ask" | "models" if cfg!(not(feature = "remote")) => Some("mukade-ask"),
         _ => None,
     }
 }
 
+/// [`forward`] `command` and its arguments `rest`.
+#[cfg(not(feature = "remote"))]
+fn forward_command(program: &str, command: &str, rest: &[String]) -> Result<()> {
+    let args: Vec<String> = std::iter::once(command.to_owned())
+        .chain(rest.iter().cloned())
+        .collect();
+    forward(program, &args)
+}
+
 /// Hand the whole command line to `program`, the command line beside this one, with this
-/// process's input and output, and end with its exit code. `mukade chat …` and `mukade ask …`
+/// process's input and output, and end with its exit code. `mukade chat …` and `mukade ask remote …`
 /// keep working for scripts and for the harness configurations `chat trust` wrote.
 fn forward(program: &str, args: &[String]) -> Result<()> {
     let sibling = std::env::current_exe()
