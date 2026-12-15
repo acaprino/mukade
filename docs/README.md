@@ -13,6 +13,7 @@ New here: the [project README](../README.md), then the [usage guide](usage/READM
 | [Desktop app](desktop.md) | you want the window: browse, read, hop, export, import, resume, chat |
 | [Open points](../next.md) | you want the status board: done, to verify, known limits |
 | [Windows checklist](verification/windows-checklist.md) | you settle an open check: steps, pass criterion |
+| [Finding installations (formerly Vago)](vago/superpowers/specs/2026-12-08-harness-app-design.md) | you work on `crates/vago-core` or `mukade harnesses list/describe/scan/versions`: the finder's design, its later phases (system operations, portable copies) and the [per-harness facts](vago/superpowers/specs/2026-12-08-vago-harness-facts.md); recorded runs are in [vago/verification](vago/verification) |
 | [Live tests](live-tests.md) | you check mukade against real installs of the six harnesses, or a harness update: `node tests/live/run.mjs` |
 
 ## Harness pages

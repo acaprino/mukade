@@ -1,4 +1,9 @@
-use crate::http;
+//! `mukade harnesses list|describe|scan|versions`: the installation finder that came from Vago. It
+//! inventories system installations and portable copies through `vago-core`, inspects one, scans
+//! folders for portable copies and reads the harnesses' version feeds.
+
+mod http;
+
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
@@ -12,16 +17,13 @@ use vago_core::finder::{
 use vago_core::versions::{self, FeedKind, VERSIONS_SCHEMA, VersionsReport};
 
 const USAGE: &str = "\
-vago: find, install and keep coding-agent harnesses
+mukade harnesses: find and inspect the coding-agent harnesses on this computer
 
 Usage:
-  vago list [<harness>] [--check-updates] [--json]
-  vago describe <target> [--json]
-  vago scan <folder>... [--json]
-  vago versions <harness> [--offline] [--json]
-  vago --identity
-  vago --version
-  vago --help
+  mukade harnesses list [<harness>] [--check-updates] [--json]
+  mukade harnesses describe <target> [--json]
+  mukade harnesses scan <folder>... [--json]
+  mukade harnesses versions <harness> [--offline] [--json]
 ";
 
 /// Errors produced while parsing or running a CLI command.
@@ -29,7 +31,6 @@ Usage:
 pub(crate) enum CliError {
     MissingCommand,
     InvalidUtf8,
-    UnexpectedArguments(&'static str),
     UnknownCommand(String),
     InvalidUsage(String),
     Failed(String),
@@ -41,7 +42,6 @@ impl fmt::Display for CliError {
         match self {
             Self::MissingCommand => f.write_str(USAGE.trim_end()),
             Self::InvalidUtf8 => f.write_str("command is not valid UTF-8"),
-            Self::UnexpectedArguments(flag) => write!(f, "{flag} takes no arguments"),
             Self::UnknownCommand(command) => write!(f, "unknown command: {command}"),
             Self::InvalidUsage(msg) | Self::Failed(msg) => f.write_str(msg),
             Self::Io(err) => err.fmt(f),
@@ -55,7 +55,6 @@ impl Error for CliError {
             Self::Io(err) => Some(err),
             Self::MissingCommand
             | Self::InvalidUtf8
-            | Self::UnexpectedArguments(_)
             | Self::UnknownCommand(_)
             | Self::InvalidUsage(_)
             | Self::Failed(_) => None,
@@ -63,7 +62,15 @@ impl Error for CliError {
     }
 }
 
-/// Run the Vago command line against `args` (excluding argv[0]), writing output to `out`.
+/// Whether `word`, the first argument after `harnesses`, names one of the finder's commands.
+pub(crate) fn is_command(word: &str) -> bool {
+    matches!(
+        word,
+        "list" | "describe" | "scan" | "versions" | "-h" | "--help" | "help"
+    )
+}
+
+/// Run the finder against `args` (after `harnesses`), writing output to `out`.
 pub(crate) fn run<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError> {
     let Some((raw_command, rest)) = args.split_first() else {
         return Err(CliError::MissingCommand);
@@ -73,27 +80,7 @@ pub(crate) fn run<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliErr
     };
 
     match command {
-        "--identity" => {
-            if !rest.is_empty() {
-                return Err(CliError::UnexpectedArguments("--identity"));
-            }
-            write_stdout(out, format_args!("{}\n", vago_core::identity().to_json()))
-        }
-        "-V" | "--version" => {
-            if !rest.is_empty() {
-                return Err(CliError::UnexpectedArguments("--version"));
-            }
-            write_stdout(
-                out,
-                format_args!("{} {}\n", vago_core::NAME, vago_core::VERSION),
-            )
-        }
-        "-h" | "--help" | "help" => {
-            if !rest.is_empty() {
-                return Err(CliError::UnexpectedArguments("--help"));
-            }
-            write_stdout(out, format_args!("{USAGE}"))
-        }
+        "-h" | "--help" | "help" => write_stdout(out, format_args!("{USAGE}")),
         "list" => cmd_list(rest, out),
         "describe" => cmd_describe(rest, out),
         "scan" => cmd_scan(rest, out),
@@ -184,7 +171,7 @@ fn cmd_describe<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError
     }
 
     let target = target.ok_or_else(|| {
-        CliError::InvalidUsage("Usage: vago describe <target> [--json]".to_string())
+        CliError::InvalidUsage("Usage: mukade harnesses describe <target> [--json]".to_string())
     })?;
 
     let ctx = FinderContext::from_host();
@@ -228,7 +215,7 @@ fn cmd_scan<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError> {
 
     if folders.is_empty() {
         return Err(CliError::InvalidUsage(
-            "Usage: vago scan <folder>... [--json]".to_string(),
+            "Usage: mukade harnesses scan <folder>... [--json]".to_string(),
         ));
     }
     for folder in &folders {
@@ -279,7 +266,9 @@ fn cmd_versions<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError
     }
 
     let harness = harness.ok_or_else(|| {
-        CliError::InvalidUsage("Usage: vago versions <harness> [--offline] [--json]".to_string())
+        CliError::InvalidUsage(
+            "Usage: mukade harnesses versions <harness> [--offline] [--json]".to_string(),
+        )
     })?;
     let entry = catalog::entry(&harness).ok_or_else(|| {
         CliError::InvalidUsage(format!(
@@ -705,7 +694,7 @@ mod tests {
 
     #[test]
     fn broken_pipe_is_ignored_on_write_and_flush() {
-        let args = vec![OsString::from("--identity")];
+        let args = vec![OsString::from("--help")];
 
         let mut on_write = FailingWriter {
             write_error: Some(io::ErrorKind::BrokenPipe),
@@ -722,7 +711,7 @@ mod tests {
 
     #[test]
     fn non_broken_pipe_io_error_is_propagated() {
-        let args = vec![OsString::from("--identity")];
+        let args = vec![OsString::from("--help")];
 
         let mut on_write = FailingWriter {
             write_error: Some(io::ErrorKind::PermissionDenied),

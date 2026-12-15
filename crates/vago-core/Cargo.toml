@@ -1,10 +1,10 @@
 [package]
 name = "vago-core"
 description = "Core harness catalog, executable finder, and marker types for Vago."
-version.workspace = true
-edition.workspace = true
+version = "0.1.5"
+edition = "2024"
 license = "Apache-2.0"
-repository.workspace = true
+repository = "https://github.com/acaprino/mukade"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

@@ -4713,9 +4713,10 @@ dependencies = [
 
 [[package]]
 name = "vago-core"
-version = "0.1.0"
-source = "git+https://github.com/acaprino/vago?tag=v0.1.0#a089a52f242e21f1c3d09b167129c6ba35d39cb8"
+version = "0.1.5"
 dependencies = [
+ "libc",
+ "process-wrap",
  "serde",
  "serde_json",
 ]

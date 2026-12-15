@@ -31,6 +31,7 @@ Start a task in Claude Code and pick it up in Pi, Codex CLI, or another supporte
 
 - **Find and inspect history.** Browse standard and portable stores, including supported session branches and subagents.
 - **Carry sessions between machines.** Export a session as JSON, then import it into a writable harness.
+- **Find every installation.** `mukade harnesses list` inventories system installations and portable copies, `describe` inspects one, `scan` finds portable copies in a folder and `versions` reads the upstream feed (formerly Vago).
 - **Ask a harness from a script.** Find installed harnesses and available models, send a prompt, and capture the answer as text or JSON.
 - **Connect running agents.** Use a local MCP room when agents need to exchange messages or follow work across harnesses.
 

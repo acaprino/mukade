@@ -1,6 +1,9 @@
 # Vago: find, install and keep the coding-agent harnesses
 
-Status: proposed, nothing is built.
+Status: phases 1 to 3 built (the finder), and part of phase 6 (the window). On 2026-12-15 the owner merged Vago into
+Mukade ("voglio unificare vago e mukade in un solo applicativo"): `vago-core` lives in Mukade's `crates/vago-core`,
+the `vago` commands are `mukade harnesses list|describe|scan|versions`, and the window is Mukade's. Where this document
+names `acaprino/vago`, its release or the `vago` executable, read Mukade; the phases still to come are Mukade's.
 
 - 2026-12-08, the owner decided on a separate app ("Io farei proprio un altro applicativo invece") and named it
   **Vago**, after Vago Biotech in Oni, the lab where the simulated-life dolls are built, repaired and recycled.

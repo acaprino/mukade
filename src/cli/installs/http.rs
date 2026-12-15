@@ -1,5 +1,5 @@
 //! Lightweight HTTPS GET helper using the system `curl` binary for on-demand version lookups
-//! (`vago versions` and `vago list --check-updates`).
+//! (`mukade harnesses versions` and `mukade harnesses list --check-updates`).
 
 use std::io::Read;
 use std::process::{Command, Stdio};
@@ -15,7 +15,7 @@ pub(crate) fn fetch_text(url: &str, accept: &str) -> Result<String, String> {
         return Err(format!("refusing non-HTTPS URL: {url}"));
     }
     let program = if cfg!(windows) { "curl.exe" } else { "curl" };
-    let user_agent = format!("vago/{}", vago_core::VERSION);
+    let user_agent = format!("mukade/{}", env!("CARGO_PKG_VERSION"));
     let accept_header = format!("Accept: {accept}");
     let max_size_str = MAX_HTTP_BYTES.to_string();
     let mut command = Command::new(program);
