@@ -8,6 +8,7 @@ mod cli;
 mod commands;
 mod error;
 mod state;
+mod vago;
 
 use imago_shell::{DARK_GROUND, LIGHT_GROUND, Material, Options, on_run_event, open_main, plugin};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
@@ -114,6 +115,10 @@ fn main() {
             commands::harness_inventory,
             commands::system_roots,
             commands::scan_folder,
+            commands::finder_startup,
+            commands::finder_list,
+            commands::finder_describe,
+            commands::finder_scan,
             commands::quit,
         ])
         .build(tauri::generate_context!())

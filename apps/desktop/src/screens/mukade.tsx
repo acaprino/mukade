@@ -2,7 +2,7 @@
 // (src/controller.ts, chatcontroller.ts, harnesscontroller.ts) hold what the page remembers and ask Rust; this file puts them in the
 // shell's regions and tells the window what the shell cannot know: the view in its title. Sessions has the installations and the
 // folders in its sidebar and the details of the session in its inspector; Chat the rooms and the members, and only while the service
-// runs; Harnesses is a page of cards and has neither. Settings are a dialog of the palette, not a view.
+// runs; Harnesses is a page of cards with the details of the chosen copy in its inspector. Settings are a dialog of the palette, not a view.
 import { useEffect, useMemo, useRef } from 'react';
 import { AppWindow, ScreenBoundary, useNotify, useWindow, type AppView } from '@acaprino/imago';
 import { Note } from '@acaprino/sigrid/components';
@@ -15,6 +15,7 @@ import { ChatScreen } from './chat.tsx';
 import { Dialogs } from './dialogs.tsx';
 import { SessionInspector } from './detail.tsx';
 import { HarnessesScreen } from './harnesses.tsx';
+import { InstallationInspector } from './installation.tsx';
 import { ControllerContext, useController, useStore } from './hooks.ts';
 import { MembersInspector } from './members.tsx';
 import { RoomsSidebar, SessionsSidebar } from './sidebar.tsx';
@@ -32,6 +33,7 @@ function Window() {
   const chat = c.chat;
   useStore(chat);
   useStore(c.harnesses);
+  useStore(c.finder);
   const notify = useNotify();
   const window_ = useWindow();
   const field = useRef<HTMLInputElement>(null);
@@ -87,7 +89,8 @@ function Window() {
       sidebar={s.commandLine ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
       inspector={s.commandLine ? undefined : view === 'sessions'
         ? <ScreenBoundary of={s.selected}><SessionInspector /></ScreenBoundary>
-        : chatOn ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary> : undefined}
+        : chatOn ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary>
+          : view === 'harnesses' ? <ScreenBoundary of={c.finder.selected}><InstallationInspector /></ScreenBoundary> : undefined}
       actions={(
         <Cluster gap="sm" justify="end">
           <Button variant="outline" onClick={() => void c.scanFolder()} title="Look for portable or custom installations in a folder"><Icon name="folder" />Scan folder</Button>

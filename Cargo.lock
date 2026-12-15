@@ -2243,11 +2243,14 @@ name = "mukade-desktop"
 version = "0.1.7"
 dependencies = [
  "imago-shell",
+ "libc",
+ "process-wrap",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tempfile",
 ]
 
 [[package]]

@@ -26,3 +26,14 @@ tauri = { version = "=2.12.5", features = [] }
 tauri-plugin-dialog = "=2.8.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+
+# The finder's command line (`vago`, src/vago.rs) is run once per request: its whole process tree
+# is ended at a timeout (a process group on Unix, a job object on Windows).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "11.1", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
+
+[dev-dependencies]
+tempfile = "3"

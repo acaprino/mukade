@@ -4,6 +4,7 @@
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
+import type { CopyList, FinderStartup, InstallationDescription, ScanReport } from './finder.ts';
 import type {
   ChatEvent, ChatStatus, CmdError, Exported, FolderScan, HandedOff, HandoffOptions, HarnessView, HopArgs, HopOptions, InstallationList,
   Member, Page, RawPage, WriteOperation, Resumed, Room, SessionRow, Startup, TranscriptView, Work,
@@ -73,6 +74,13 @@ export const api = {
   /** The folders a system scan reads, one at a time. */
   systemRoots: () => invoke<string[]>('system_roots'),
   scanFolder: (dir: string) => invoke<FolderScan>('scan_folder', { dir }),
+  /** The harness finder beside the window (`vago --identity`). */
+  finderStartup: () => invoke<FinderStartup>('finder_startup'),
+  /** Every copy of a harness on this computer (`vago list`); `checkUpdates` reads the upstream feeds too. */
+  finderList: (checkUpdates = false) => invoke<CopyList>('finder_list', { checkUpdates }),
+  finderDescribe: (target: string) => invoke<InstallationDescription>('finder_describe', { target }),
+  /** Registers the portable copies under `folder` (`vago scan`). */
+  finderScan: (folder: string) => invoke<ScanReport>('finder_scan', { folder }),
   quit: () => invoke<void>('quit'),
 };
 

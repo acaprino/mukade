@@ -1,5 +1,6 @@
 // What the commands answer outside Tauri: `npm run dev` in a browser. Made-up sessions shaped like real listings; nothing here touches a store.
 
+import type { InstallationRecord } from './finder.ts';
 import type { ChatEvent, HandedOff, HandoffOptions, HopArgs, Installation, Member, Receipt, Room, RowView, SessionRow, TranscriptView, Work, WriteOperation } from './types.ts';
 
 const now = Date.now();
@@ -305,6 +306,29 @@ function startWrite(kind: WriteOperation['kind'], args: Pick<HopArgs, 'dest'>, d
   return operation;
 }
 
+/** What `vago list` would answer: a system copy of each harness that is found, and one portable copy of Claude Code. */
+function finderRecords(checkUpdates: boolean): InstallationRecord[] {
+  const found = installations.filter((item) => !item.scanned && item.destination);
+  const system = found.map((item, i): InstallationRecord => {
+    const missing = i === 4;
+    const version = missing ? null : `1.${i}.0`;
+    return {
+      target: item.harness, harness: item.harness, display: item.label, kind: 'system', bundled: false, method: missing ? 'unknown' : i === 0 ? 'native' : 'npm',
+      name: item.label, folder: null, executable: missing ? null : { path: `C:\\Users\\me\\AppData\\Roaming\\npm\\${item.harness}.cmd` },
+      version, latest_version: checkUpdates && version ? (i === 1 ? '1.2.0' : version) : null,
+      home: { path: `C:\\Users\\me\\.${item.harness}`, source: 'default', conflicts: [], exists: !missing, size_bytes: 18_432_000 + i * 1_000_000, login_present: !missing },
+      config: null, active: !missing, status: missing ? 'not_found' : 'ok', origin: 'system', moved: false,
+    };
+  });
+  const portable: InstallationRecord = {
+    target: 'D:\\boxes\\claude-lab', harness: 'claude_code', display: 'Claude Code', kind: 'portable', bundled: false, method: 'npm', name: 'claude-lab',
+    folder: 'D:\\boxes\\claude-lab', executable: { path: 'D:\\boxes\\claude-lab\\claude.exe' }, version: '2.1.332', latest_version: null,
+    home: { path: 'D:\\boxes\\claude-lab\\home', source: 'marker', conflicts: [], exists: true, size_bytes: 4_800_000, login_present: true },
+    config: null, active: false, status: 'ok', origin: 'vago_portable', moved: false,
+  };
+  return [...system, portable];
+}
+
 export async function answer(command: string, args: Record<string, unknown> = {}): Promise<unknown> {
   const key = String(args.installation ?? args.source ?? 'claude_code');
   const installation = installations.find((item) => item.key === key) ?? installations[0];
@@ -403,6 +427,26 @@ export async function answer(command: string, args: Record<string, unknown> = {}
     case 'system_roots': return delay(['C:\\Users\\me', 'C:\\Program Files', 'D:\\apps', 'D:\\Software']);
     case 'scan_folder': return delay({ dir: String(args.dir), visited: 120, truncated: false,
       found: String(args.dir) === 'D:\\apps' ? [{ harness: 'opencode', store: JANURA.store, engine: JANURA.engine }] : [] }, 400);
+    case 'finder_startup': return delay({ cli_path: 'C:\\work\\mukade\\vago.exe', identity: { name: 'vago', version: '0.1.0', target: 'preview' } }, 60);
+    case 'finder_list': return delay({ schema: 'vago.installations/1', installations: finderRecords(Boolean(args.checkUpdates)), warnings: [] }, 350);
+    case 'finder_describe': {
+      const record = finderRecords(false).find((one) => one.target === args.target);
+      if (!record) throw { kind: 'failed', message: `no installation matches ${String(args.target)}` };
+      return delay({
+        schema: 'vago.description/1', installation: record,
+        inspection: {
+          parts: [
+            { path: `${record.home.path}\\projects`, kind: 'sessions', disposable: false, verified: true, exists: true, size_bytes: 14_200_000 },
+            { path: `${record.home.path}\\logs`, kind: 'logs', disposable: true, verified: true, exists: true, size_bytes: 3_100_000 },
+          ],
+          credential_overrides: record.harness === 'claude_code' ? ['ANTHROPIC_API_KEY'] : [],
+          co_tenants: record.harness === 'codex' ? [{ name: 'Codex desktop app', present: true, impact: 'shares this home' }] : [],
+          services: [], outside_writes: record.kind === 'portable' ? ['The login of the Console stays in the system keyring'] : [],
+        },
+        versions_kept: record.kind === 'portable' ? ['2.1.330', '2.1.332'] : [],
+      }, 300);
+    }
+    case 'finder_scan': return delay({ schema: 'vago.scan/1', scanned_folders: [String(args.folder)], found: [], added: 0, registry_path: null }, 300);
     case 'quit': return undefined;
     default: throw { kind: 'failed', message: `no mock for ${command}` };
   }

@@ -12,6 +12,8 @@ pub struct Inner {
     cli: Cli,
     /// `mukade-chat --serve`: the chat's requests (`chat_*`) are its own.
     chat: Cli,
+    /// `vago`, the harness finder, run once per request.
+    finder: crate::vago::Cli,
     writes: Mutex<Writes>,
     write_finished: Condvar,
 }
@@ -24,6 +26,7 @@ impl AppState {
         Self(Arc::new(Inner {
             cli,
             chat,
+            finder: crate::vago::Cli::beside_this_program(),
             writes: Mutex::new(Writes::default()),
             write_finished: Condvar::new(),
         }))
@@ -37,6 +40,11 @@ impl AppState {
     /// Ask the command line; it blocks until the answer.
     pub fn ask(&self, op: &str, args: Value) -> CmdResult<Value> {
         self.command_line(op).request(op, args)
+    }
+
+    /// The harness finder (`vago`), a handle of its own for a blocking task.
+    pub fn finder(&self) -> crate::vago::Cli {
+        self.0.finder.clone()
     }
 
     /// The command line that answers `op`: the chat's for `chat_*`, Mukade's for the rest.

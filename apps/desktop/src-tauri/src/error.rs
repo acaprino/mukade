@@ -26,6 +26,11 @@ impl CmdError {
         Self::new("failed", message, None)
     }
 
+    /// A failure of another command line (`vago`), with the exit code it ended with.
+    pub fn failed_with(message: impl Into<String>, exit_code: Option<i32>) -> Self {
+        Self::new("failed", message, exit_code)
+    }
+
     fn new(kind: &str, message: impl Into<String>, exit_code: Option<i32>) -> Self {
         Self {
             kind: kind.to_string(),
