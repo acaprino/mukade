@@ -32,7 +32,6 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "\
 mukade harnesses [[<harness>] --json]
-mukade harnesses list|describe|scan|versions [options]  (mukade harnesses --help)
 mukade models [<harness>] [--json] [--offline]          (mukade models --help)
 mukade models remote --endpoint <name> | --base-url <url>
 mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
@@ -246,7 +245,6 @@ MUKADE_OPENCODE_EXE, then PATH and the install locations, never --opencode-exe.
 pub mod chat;
 
 mod ask;
-mod installs;
 
 pub fn run(args: &[String]) -> Result<()> {
     let (command, rest) = args.split_first().context(USAGE)?;
@@ -278,11 +276,6 @@ pub fn run(args: &[String]) -> Result<()> {
     if matches!(command.as_str(), "-h" | "--help" | "help") {
         out!("{USAGE}")?;
         return Ok(());
-    }
-    // The installation finder (Vago's commands): it reads no session and installs no intent file.
-    if command == "harnesses" && rest.first().is_some_and(|word| installs::is_command(word)) {
-        let args: Vec<std::ffi::OsString> = rest.iter().map(std::ffi::OsString::from).collect();
-        return installs::run(&args, &mut std::io::stdout().lock()).map_err(anyhow::Error::new);
     }
     if std::env::var_os("MUKADE_DATA_DIR")
         .is_some_and(|path| !std::path::Path::new(&path).is_absolute())

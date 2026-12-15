@@ -1,0 +1,10 @@
+[package]
+name = "vago"
+description = "Find, install, repair, clean, reset and run portable copies of coding-agent harnesses."
+version = "0.1.7"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/acaprino/mukade"
+
+[dependencies]
+vago-core = { path = "../vago-core" }

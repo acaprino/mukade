@@ -66,8 +66,8 @@ name = "mukade"
 path = "src/bin/mukade.rs"
 
 [workspace]
-members = ["crates/vago-core", "apps/desktop/src-tauri"]
-default-members = [".", "crates/vago-core"]
+members = ["crates/vago-core", "crates/vago", "apps/desktop/src-tauri"]
+default-members = [".", "crates/vago-core", "crates/vago"]
 resolver = "3"
 
 # The CLI stays the default build: `cargo build` and `cargo test` never pull the desktop app's

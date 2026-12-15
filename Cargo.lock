@@ -4712,8 +4712,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vago"
+version = "0.1.7"
+dependencies = [
+ "vago-core",
+]
+
+[[package]]
 name = "vago-core"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "libc",
  "process-wrap",

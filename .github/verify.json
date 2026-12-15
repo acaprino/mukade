@@ -16,7 +16,8 @@
         "npm test",
         "cargo build --locked -p mukade --bin mukade",
         "cargo test --locked -p mukade-desktop",
-        "cargo test --locked --no-fail-fast -p mukade"
+        "cargo test --locked --no-fail-fast -p mukade",
+        "cargo test --locked -p vago-core -p vago"
       ],
       "artifact": { "name": "mukade-Linux", "path": "target/debug/mukade" }
     },
