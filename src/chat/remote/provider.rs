@@ -9,8 +9,9 @@ use super::context::{Context, TurnRole};
 use super::profile::{self, Endpoint, OutputField, Protocol};
 use genai::adapter::AdapterKind;
 use genai::chat::{
-    ChatMessage, ChatOptions, ChatRequest, ChatResponseFormat, JsonSpec, ReasoningEffort,
-    Tool as GenaiTool, ToolName as GenaiToolName, ToolResponse as GenaiToolResponse,
+    ChatMessage, ChatOptions, ChatRequest, ChatResponseFormat, ChatRole, ContentPart, JsonSpec,
+    ReasoningEffort, Tool as GenaiTool, ToolName as GenaiToolName,
+    ToolResponse as GenaiToolResponse,
 };
 use genai::resolver::{AuthData, Endpoint as BaseUrl};
 use genai::{Client, ModelIden, ServiceTarget};
@@ -114,9 +115,44 @@ pub enum TurnOutcome {
 pub struct Conversation {
     request: ChatRequest,
     options: ChatOptions,
+    pub(crate) vision: Option<super::vision::Vision>,
 }
 
 impl Conversation {
+    /// Genai's ToolResponse is text-only. Attach this round's numbered images to
+    /// the outbound copy only. All parallel calls must have their responses first.
+    fn next_request(&mut self, adapter: AdapterKind) -> ChatRequest {
+        let mut request = self.request.clone();
+        let Some(vision) = &mut self.vision else {
+            return request;
+        };
+        let images = vision.take_round();
+        if images.is_empty() {
+            return request;
+        }
+        let mut parts = Vec::with_capacity(images.len() * 2);
+        for image in images {
+            parts.push(ContentPart::from_text(image.label));
+            parts.push(ContentPart::from_binary_base64(
+                image.mime, image.data, None,
+            ));
+        }
+        if adapter == AdapterKind::Anthropic {
+            // Messages requires tool_result blocks first in a single user message.
+            let results = request
+                .messages
+                .last_mut()
+                .expect("images follow tool results");
+            results.role = ChatRole::User;
+            for part in parts {
+                results.content.push(part);
+            }
+        } else {
+            request.messages.push(ChatMessage::user(parts));
+        }
+        request
+    }
+
     /// Append tool execution results for the most recent [`TurnOutcome::ToolCalls`] turn as a
     /// single tool-role message (which `genai` fans out per tool on OpenAI and combines into one
     /// `user` turn on Anthropic).
@@ -280,7 +316,7 @@ pub struct Usage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
     pub text: String,
-    /// The provider echoed the configured credential. Its text was withheld.
+    /// The provider echoed the configured credential or image data. Its text was withheld.
     pub withheld: bool,
     /// The provider stopped at the output limit.
     pub truncated: bool,
@@ -509,7 +545,11 @@ impl Model {
                 schema.schema.clone(),
             )));
         }
-        Ok(Conversation { request, options })
+        Ok(Conversation {
+            request,
+            options,
+            vision: None,
+        })
     }
 
     /// Execute one provider turn of `conversation`. When the model emits tool calls, the
@@ -523,7 +563,7 @@ impl Model {
             .client
             .exec_chat(
                 self.target.clone(),
-                conversation.request.clone(),
+                conversation.next_request(self.target.model.adapter_kind),
                 Some(&conversation.options),
             )
             .await
@@ -534,7 +574,9 @@ impl Model {
             .is_some_and(|reason| reason.is_max_tokens());
         // A name, as the provider reports it: only the characters of a model id, and short.
         let raw_model = response.provider_model_iden.model_name.to_string();
-        let reported_model = (!self.contains_key(&raw_model))
+        let image_echo =
+            |s: &str| conversation.vision.is_some() && super::vision::contains_image(s);
+        let reported_model = (!self.contains_key(&raw_model) && !image_echo(&raw_model))
             .then(|| {
                 raw_model
                     .chars()
@@ -582,13 +624,13 @@ impl Model {
             if truncated {
                 return Err(ProviderError::Empty { cut: true, usage });
             }
-            let call_leaks_key = calls.iter().any(|call| {
-                self.contains_key(&call.call_id)
-                    || self.contains_key(&call.name)
-                    || serde_json::to_string(&call.arguments)
-                        .is_ok_and(|raw| self.contains_key(&raw))
-            });
-            if call_leaks_key {
+            let sensitive = |s: &str| self.contains_key(s) || image_echo(s);
+            if calls.iter().any(|call| {
+                sensitive(&call.call_id)
+                    || sensitive(&call.name)
+                    || serde_json::to_string(&call.arguments).is_ok_and(|raw| sensitive(&raw))
+            }) || (conversation.vision.is_some() && response.texts().into_iter().any(image_echo))
+            {
                 return Ok(TurnOutcome::Final(Reply {
                     text: String::new(),
                     withheld: true,
@@ -610,7 +652,7 @@ impl Model {
         }
         // Every text part: an Anthropic answer may come in several blocks.
         let raw = response.into_texts().join("\n\n");
-        let withheld = self.contains_key(&raw);
+        let withheld = self.contains_key(&raw) || image_echo(&raw);
         let text = if withheld {
             String::new()
         } else {

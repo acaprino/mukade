@@ -500,11 +500,16 @@ provider client as [Remote room members](chat-remote.md).
   - Stdio entry: `command`, optional `type` (`"stdio"`), optional `args`, `env`, `cwd`. Spawned
     servers are terminated when the run ends, times out, or is interrupted.
   - `--mcp` and `--schema` can be combined in the same call.
+  - [`--vision`](mcp-vision.md) allows inline MCP PNG and JPEG images to reach this endpoint
+    for this run. The next request receives the current round's images. Older rounds keep text.
+    `--max-vision-bytes` lowers the 128 MiB cumulative budget. Without opt-in the model sees
+    text placeholders. Mask secrets in pixels and metadata at the source.
 - **JSON contracts**: `mukade ask remote --json` emits `mukade.ask/1` with `"harness": "remote"`,
   `"ephemeral": true`, `"session_id": null`, `"protocol"`, `"truncated"`, optional `"endpoint"`,
   and (when `--mcp` is used) `"tool_rounds"` and `"tool_calls"` (omitted when `--mcp` is not used).
   Each entry of `"tool_calls"` holds `name`, `server`, `is_error`, `duration_ms` and, for a call
-  that failed, `error`: what the model was told, credentials masked, cut to 1 KiB. The output of a
+  that failed, `error` with a masked description up to 1 KiB. An error containing an image
+  gets a generic description to keep its contents private. The output of a
   call that worked is not kept.
   A run with `--mcp` that fails (out of `--max-tool-rounds`, past `--timeout`, a server gone, an
   answer that breaks `--schema`) keeps what it did in its failure object, beside `"error"`:

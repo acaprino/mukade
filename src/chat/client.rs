@@ -4,8 +4,8 @@ use crate::bus::ChatError;
 use rmcp::{
     RoleClient, ServiceExt,
     model::{
-        CallToolRequest, CallToolRequestParams, CancelledNotificationParam, ClientInfo,
-        ClientRequest, RequestId, ServerResult,
+        CallToolRequest, CallToolRequestParams, CancelledNotificationParam,
+        ClientConfig as McpClientConfig, ClientRequest, RequestId, ServerResult,
     },
     service::{PeerRequestOptions, RunningService},
     transport::streamable_http_client::{
@@ -24,7 +24,7 @@ pub struct ClientConfig {
     pub instance_id: String,
 }
 pub struct ChatClient {
-    running: RunningService<RoleClient, ClientInfo>,
+    running: RunningService<RoleClient, McpClientConfig>,
     service_id: String,
     /// Requests sent and not answered yet; [`ChatClient::close`] cancels them.
     in_flight: std::sync::Mutex<Vec<RequestId>>,
@@ -126,10 +126,12 @@ impl ChatClient {
         }
         let running = tokio::time::timeout(
             Duration::from_secs(10),
-            ClientInfo::default().serve(StreamableHttpClientTransport::with_client(
-                http,
-                config.transport_config()?,
-            )),
+            McpClientConfig::default()
+                .with_protocol_version(rmcp::model::ProtocolVersion::V_2025_11_25)
+                .serve(StreamableHttpClientTransport::with_client(
+                    http,
+                    config.transport_config()?,
+                )),
         )
         .await
         .map_err(|_| error("transport_failure", "Chat initialization timed out"))?
@@ -141,7 +143,7 @@ impl ChatClient {
     }
     /// For embedding/testing: caller has authenticated health and pinned this identity in the transport headers.
     pub fn from_pinned_running(
-        running: RunningService<RoleClient, ClientInfo>,
+        running: RunningService<RoleClient, McpClientConfig>,
         service_id: String,
     ) -> Self {
         Self {
@@ -150,7 +152,7 @@ impl ChatClient {
             in_flight: std::sync::Mutex::new(Vec::new()),
         }
     }
-    pub fn running(&self) -> &RunningService<RoleClient, ClientInfo> {
+    pub fn running(&self) -> &RunningService<RoleClient, McpClientConfig> {
         &self.running
     }
     pub async fn call(&self, operation: &str, args: Value) -> Result<Value, ChatError> {

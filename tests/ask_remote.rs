@@ -1509,6 +1509,10 @@ async fn ignored_sighup_does_not_interrupt_ask_remote() {
 
 // ----------------------------------------------------------------- strict --schema & --mcp loop
 
+// Two valid 2x2 images (Pillow RGB, red, optimize=True).
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR42mP8z8DAwMDAxMDAwMDAAAANHQEDaB7T3gAAAABJRU5ErkJggg==";
+const JPEG: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCLAGVxf//Z";
+
 #[derive(Clone)]
 struct MockMcp {
     calls: Arc<Mutex<Vec<(String, Value)>>>,
@@ -1578,12 +1582,13 @@ impl MockMcp {
 }
 
 impl rmcp::ServerHandler for MockMcp {
-    fn get_info(&self) -> rmcp::model::ServerInfo {
-        rmcp::model::ServerInfo::new(
+    fn get_info(&self) -> rmcp::model::ServerConfig {
+        rmcp::model::ServerConfig::new(
             rmcp::model::ServerCapabilities::builder()
                 .enable_tools()
                 .build(),
         )
+        .with_protocol_version(rmcp::model::ProtocolVersion::V_2025_11_25)
         .with_server_info(rmcp::model::Implementation::new("mock-mcp", "1.0.0"))
     }
 
@@ -1616,7 +1621,7 @@ impl rmcp::ServerHandler for MockMcp {
         &self,
         params: rmcp::model::CallToolRequestParams,
         _context: rmcp::service::RequestContext<rmcp::RoleServer>,
-    ) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
+    ) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
         let name = params.name.to_string();
         let args = Value::Object(params.arguments.unwrap_or_default());
         self.calls
@@ -1626,20 +1631,43 @@ impl rmcp::ServerHandler for MockMcp {
         match name.as_str() {
             "lookup" => {
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
-                if key == "boom" {
-                    Ok(rmcp::model::CallToolResult::error(vec![
-                        rmcp::model::ContentBlock::text("key 'boom' is forbidden"),
-                    ]))
-                } else if key == "leak_bearer" {
-                    let secret = self.expected_bearer.as_deref().unwrap_or("none");
-                    Ok(rmcp::model::CallToolResult::success(vec![
-                        rmcp::model::ContentBlock::text(format!("token={secret}")),
-                    ]))
-                } else {
-                    Ok(rmcp::model::CallToolResult::success(vec![
-                        rmcp::model::ContentBlock::text(format!("value:{key}")),
-                    ]))
-                }
+                use rmcp::model::{CallToolResult, ContentBlock};
+                let result = match key {
+                    "gallery" => {
+                        let mut result = CallToolResult::success(vec![
+                            ContentBlock::text("before"),
+                            ContentBlock::image(PNG, "image/png"),
+                            ContentBlock::text("between"),
+                            ContentBlock::image(JPEG, "image/jpeg"),
+                            ContentBlock::text("after"),
+                        ]);
+                        result.structured_content = Some(json!({"window": "Login", "secret": KEY}));
+                        result
+                    }
+                    "photo" => {
+                        CallToolResult::success(vec![ContentBlock::image(JPEG, "image/jpeg")])
+                    }
+                    "screen" => {
+                        CallToolResult::success(vec![ContentBlock::image(PNG, "image/png")])
+                    }
+                    "image_error" => CallToolResult::error(vec![
+                        ContentBlock::text("private caption"),
+                        ContentBlock::image(PNG, "image/png"),
+                    ]),
+                    "bad_image" => CallToolResult::success(vec![ContentBlock::image(
+                        "private-invalid-data",
+                        "image/png",
+                    )]),
+                    "boom" => {
+                        CallToolResult::error(vec![ContentBlock::text("key 'boom' is forbidden")])
+                    }
+                    "leak_bearer" => {
+                        let secret = self.expected_bearer.as_deref().unwrap_or("none");
+                        CallToolResult::success(vec![ContentBlock::text(format!("token={secret}"))])
+                    }
+                    _ => CallToolResult::success(vec![ContentBlock::text(format!("value:{key}"))]),
+                };
+                Ok(result.into())
             }
             "count_items" => {
                 let res: rmcp::model::CallToolResult = serde_json::from_value(json!({
@@ -1648,7 +1676,7 @@ impl rmcp::ServerHandler for MockMcp {
                     "isError": false
                 }))
                 .unwrap();
-                Ok(res)
+                Ok(res.into())
             }
             _ => Err(rmcp::ErrorData::invalid_params("unknown tool", None)),
         }
@@ -3341,7 +3369,7 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
                     "id": "fc_1",
                     "call_id": "call_p1",
                     "name": "lookup",
-                    "arguments": r#"{"key":"one"}"#
+                    "arguments": r#"{"key":"screen"}"#
                 },
                 {
                     "type": "function_call",
@@ -3366,7 +3394,7 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
                 "id": "m2",
                 "role": "assistant",
                 "status": "completed",
-                "content": [{"type": "output_text", "text": "responses ok", "annotations": []}]
+                "content": [{"type": "output_text", "text": "{}", "annotations": []}]
             }],
             "usage": {"input_tokens": 40, "output_tokens": 5, "total_tokens": 45}
         }),
@@ -3387,6 +3415,9 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
             "--mcp",
             &mcp_url,
             "--json",
+            "--vision",
+            "--schema",
+            r#"{"type":"object","properties":{},"additionalProperties":false}"#,
             "check both",
         ],
         &[],
@@ -3398,6 +3429,10 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
     let resp_r1 = &seen[seen_before_resp].body;
     assert_eq!(resp_r1["reasoning"]["effort"], "high");
     assert_eq!(resp_r1["include"], json!(["reasoning.encrypted_content"]));
+    assert_eq!(
+        seen[seen_before_resp + 1].body["text"]["format"]["type"],
+        "json_schema"
+    );
     let resp_r2_input = seen[seen_before_resp + 1].body["input"].as_array().unwrap();
     assert!(
         resp_r2_input.iter().any(|item| {
@@ -3410,6 +3445,17 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
         .filter(|item| item["type"] == "function_call_output")
         .collect();
     assert_eq!(fc_outputs.len(), 2);
+    assert_eq!(fc_outputs[0]["output"], "[MCP image 1]");
+    let last = resp_r2_input.last().unwrap();
+    assert_eq!(last["role"], "user");
+    assert!(
+        last["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("call_p1")
+    );
+    assert_eq!(last["content"][1]["type"], "input_image");
+    assert!(last["content"][1]["image_url"] == format!("data:image/png;base64,{PNG}"));
 
     // 3. Anthropic with `--effort high` + `--mcp` preserves signed `thinking` block before
     //    parallel `tool_use` blocks and sends both `tool_result` blocks in one `user` turn.
@@ -3431,7 +3477,7 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
                     "type": "tool_use",
                     "id": "toolu_p1",
                     "name": "lookup",
-                    "input": {"key": "two"}
+                    "input": {"key": "screen"}
                 },
                 {
                     "type": "tool_use",
@@ -3452,7 +3498,7 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
             "type": "message",
             "role": "assistant",
             "model": "claude-sonnet-5-5",
-            "content": [{"type": "text", "text": "anthropic ok"}],
+            "content": [{"type": "text", "text": "{}"}],
             "stop_reason": "end_turn",
             "stop_sequence": null,
             "usage": {"input_tokens": 35, "output_tokens": 6}
@@ -3476,6 +3522,9 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
             "--mcp",
             &mcp_url,
             "--json",
+            "--vision",
+            "--schema",
+            r#"{"type":"object","properties":{},"additionalProperties":false}"#,
             "check both",
         ],
         &[("MUKADE_TEST_ASK_KEY", KEY)],
@@ -3484,6 +3533,10 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
     .await;
     assert_eq!(ant_out.status.code(), Some(0), "{ant_out:?}");
     let seen = mock_llm.seen();
+    assert_eq!(
+        seen[seen_before_ant + 1].body["output_config"]["format"]["type"],
+        "json_schema"
+    );
     let ant_r2_msgs = seen[seen_before_ant + 1].body["messages"]
         .as_array()
         .unwrap();
@@ -3493,7 +3546,19 @@ async fn ask_remote_mcp_preserves_reasoning_blocks_and_rejects_truncated_tool_ca
     assert_eq!(assistant_content[0]["signature"], "sig_anthropic_xyz");
     assert_eq!(ant_r2_msgs[2]["role"], "user");
     let tool_results = ant_r2_msgs[2]["content"].as_array().unwrap();
-    assert_eq!(tool_results.len(), 2);
+    assert_eq!(tool_results.len(), 4);
+    assert_eq!(tool_results[0]["tool_use_id"], "toolu_p1");
+    assert_eq!(tool_results[1]["tool_use_id"], "toolu_p2");
+    assert!(
+        tool_results[2]["text"]
+            .as_str()
+            .unwrap()
+            .contains("toolu_p1")
+    );
+    assert_eq!(tool_results[3]["type"], "image");
+    assert_eq!(tool_results[3]["source"]["type"], "base64");
+    assert_eq!(tool_results[3]["source"]["media_type"], "image/png");
+    assert!(tool_results[3]["source"]["data"] == PNG);
     assert_eq!(tool_results[0]["type"], "tool_result");
     assert_eq!(tool_results[1]["type"], "tool_result");
 
@@ -3640,4 +3705,236 @@ rl.on("line", (line) => {{
         "stdio MCP child ({mcp_pid}) or grandchild ({grand_pid}) survived SIGTERM"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn request_images(keys: &[&str]) -> Value {
+    let calls: Vec<_> = keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            json!({
+                "id":format!("call_{i}"), "type":"function",
+                "function":{"name":"lookup","arguments":json!({"key":key}).to_string()}
+            })
+        })
+        .collect();
+    let mut response = chat_answer("");
+    response["choices"][0]["finish_reason"] = json!("tool_calls");
+    response["choices"][0]["message"]["tool_calls"] = json!(calls);
+    response["choices"][0]["message"]["reasoning_details"] =
+        json!([{"type":"reasoning.encrypted","data":"opaque","index":0}]);
+    response
+}
+
+fn assert_no_image_output(output: &Output) {
+    for stream in [&output.stdout, &output.stderr] {
+        let text = String::from_utf8_lossy(stream);
+        for private in [
+            PNG,
+            JPEG,
+            KEY,
+            "private caption",
+            "private-invalid-data",
+            "data:image/",
+        ] {
+            assert!(!text.contains(private));
+        }
+    }
+}
+
+#[tokio::test]
+async fn vision_chat_correlates_parallel_results_and_only_sends_current_images() {
+    let (llm, base) = Mock::start().await;
+    let (_, url) = MockMcp::start(None, None).await;
+    let data = scratch("vision");
+    llm.script(200, request_images(&["gallery", "screen"]));
+    llm.script(200, request_images(&["photo"]));
+    llm.script(200, chat_answer(r#"{"ok":true}"#));
+    let out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "mock-model",
+            "--key-env",
+            "MUKADE_TEST_ASK_KEY",
+            "--vision",
+            "--mcp",
+            &url,
+            "--effort",
+            "high",
+            "--schema",
+            r#"{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean"}}}"#,
+            "--json",
+            "look",
+        ],
+        &[("MUKADE_TEST_ASK_KEY", KEY), ("RUST_LOG", "trace")],
+        None,
+    )
+    .await;
+    assert_no_image_output(&out);
+    let result = json_out(&out);
+    assert!(out.status.success(), "{result}");
+    assert_eq!(result["tool_rounds"], 2);
+    assert_eq!(result["tool_calls"].as_array().unwrap().len(), 3);
+    assert_eq!(result["usage"]["output_tokens"], 36);
+    let seen = llm.seen();
+    assert_eq!(seen.len(), 3);
+    let second = &seen[1].body;
+    assert_eq!(second["response_format"]["type"], "json_schema");
+    assert!(!second.to_string().contains(KEY));
+    let m = &second["messages"];
+    assert_eq!(m[1]["reasoning_details"][0]["data"], "opaque");
+    assert_eq!(m[2]["role"], "tool");
+    assert_eq!(m[2]["tool_call_id"], "call_0");
+    assert!(
+        m[2]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("before\n[MCP image 1]\nbetween\n[MCP image 2]\nafter\n")
+    );
+    assert!(m[2]["content"].as_str().unwrap().contains("Login"));
+    assert_eq!(m[3]["tool_call_id"], "call_1");
+    assert_eq!(m[3]["content"], "[MCP image 1]");
+    assert_eq!(m[4]["role"], "user");
+    let parts = m[4]["content"].as_array().unwrap();
+    assert_eq!(parts.len(), 6);
+    for (index, (id, mime, data)) in [
+        ("call_0", "png", PNG),
+        ("call_0", "jpeg", JPEG),
+        ("call_1", "png", PNG),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let label = parts[index * 2]["text"].as_str().unwrap();
+        assert!(label.contains("Untrusted MCP") && label.contains("lookup") && label.contains(id));
+        let part = &parts[index * 2 + 1];
+        assert_eq!(part["type"], "image_url");
+        assert!(part["image_url"]["url"] == format!("data:image/{mime};base64,{data}"));
+    }
+    let third = seen[2].body.to_string();
+    assert!(third.contains("between") && third.contains("Login"));
+    assert!(!third.contains(PNG));
+    assert_eq!(third.matches(JPEG).count(), 1);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[tokio::test]
+async fn vision_is_explicit_and_failures_keep_progress_without_image_data() {
+    let (llm, base) = Mock::start().await;
+    let (_, url) = MockMcp::start(None, None).await;
+    let data = scratch("vision-errors");
+    let args = [
+        "ask",
+        "remote",
+        "--base-url",
+        &base,
+        "--model",
+        "mock-model",
+        "--json",
+        "look",
+    ];
+    for invalid in [
+        vec!["--vision"],
+        vec!["--max-vision-bytes", "1"],
+        vec!["--mcp", &url, "--vision", "--max-vision-bytes", "0"],
+    ] {
+        let out = run_cli(&data, &[&args[..], &invalid].concat(), &[], None).await;
+        assert_eq!(out.status.code(), Some(2));
+    }
+    assert!(llm.seen().is_empty());
+    llm.script(200, request_images(&["screen"]));
+    llm.script(200, chat_answer("plain"));
+    let plain = run_cli(&data, &[&args[..], &["--mcp", &url]].concat(), &[], None).await;
+    assert!(plain.status.success());
+    assert_eq!(
+        llm.seen()[1].body["messages"][2]["content"],
+        "[image: image/png]"
+    );
+    assert!(!llm.seen()[1].body.to_string().contains(PNG));
+    let vision = [&args[..], &["--mcp", &url, "--vision"]].concat();
+    for echo in [chat_answer(PNG), request_images(&[JPEG])] {
+        llm.script(200, request_images(&["gallery"]));
+        llm.script(200, echo);
+        let out = run_cli(&data, &vision, &[], None).await;
+        assert_no_image_output(&out);
+        assert_eq!(json_out(&out)["error"]["kind"], "answer");
+        assert_eq!(json_out(&out)["usage"]["output_tokens"], 24);
+    }
+    for (key, extra, kind) in [
+        ("image_error", vec![], "failed"),
+        ("bad_image", vec![], "answer"),
+        ("screen", vec!["--max-vision-bytes", "1"], "answer"),
+        ("photo", vec!["--timeout", "1"], "timeout"),
+    ] {
+        let before = llm.seen().len();
+        llm.script(200, request_images(&[key]));
+        if key == "image_error" {
+            llm.script(400, json!({"error":{"message":PNG}}));
+        } else if key == "photo" {
+            llm.slow(Duration::from_secs(5), "late");
+        }
+        let out = run_cli(&data, &[&vision[..], &extra].concat(), &[], None).await;
+        assert_no_image_output(&out);
+        let failure = json_out(&out);
+        assert_eq!(out.status.code(), Some(4));
+        assert_eq!(failure["error"]["kind"], kind, "{failure}");
+        assert_eq!(failure["tool_rounds"], 1);
+        assert_eq!(failure["tool_calls"].as_array().unwrap().len(), 1);
+        assert_eq!(failure["usage"]["output_tokens"], 12);
+        if key == "image_error" {
+            assert_eq!(failure["tool_calls"][0]["is_error"], true);
+            assert!(llm.seen()[before + 1].body.to_string().contains(PNG));
+        }
+        assert_eq!(
+            llm.seen().len() - before,
+            if kind == "answer" { 1 } else { 2 }
+        );
+    }
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn vision_sigterm_while_provider_has_image_preserves_the_call() {
+    let (llm, base) = Mock::start().await;
+    let (_, url) = MockMcp::start(None, None).await;
+    llm.script(200, request_images(&["screen"]));
+    llm.slow(Duration::from_secs(30), "late");
+    let child = Command::new(env!("CARGO_BIN_EXE_mukade"))
+        .args([
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "mock-model",
+            "--vision",
+            "--mcp",
+            &url,
+            "--json",
+            "look",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..200 {
+        if llm.seen().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(unsafe { libc::kill(child.id() as i32, libc::SIGTERM) }, 0);
+    let out = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+        .await
+        .unwrap();
+    assert_no_image_output(&out);
+    assert_eq!(llm.seen().len(), 2);
+    assert_eq!(json_out(&out)["error"]["kind"], "interrupted");
+    assert_eq!(json_out(&out)["tool_calls"][0]["name"], "lookup");
 }

@@ -70,6 +70,19 @@ fn the_chat_and_the_remote_commands_are_run_by_the_program_beside_mukade() {
             &["ask", "remote", "-", "--endpoint", "x"][..],
             "[ask][remote][-][--endpoint][x]",
         ),
+        (
+            &[
+                "ask",
+                "remote",
+                "--mcp",
+                "server.json",
+                "--vision",
+                "--max-vision-bytes",
+                "123",
+                "-",
+            ][..],
+            "[ask][remote][--mcp][server.json][--vision][--max-vision-bytes][123][-]",
+        ),
         (&["models", "remote"][..], "[models][remote]"),
     ] {
         let out = mukade(&folder, args, "what was piped in");

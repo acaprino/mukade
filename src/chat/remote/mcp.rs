@@ -19,7 +19,7 @@ use rmcp::{
     RoleClient, ServiceError, ServiceExt,
     model::{
         CallToolRequest, CallToolRequestParams, CallToolResult, CancelledNotificationParam,
-        ClientInfo, ClientRequest, ContentBlock, ResourceContents, ServerResult,
+        ClientConfig, ClientRequest, ContentBlock, ImageContent, ResourceContents, ServerResult,
     },
     service::{PeerRequestOptions, RunningService},
     transport::streamable_http_client::{
@@ -99,7 +99,7 @@ impl Drop for StdioChild {
 struct ConnectedServer {
     label: String,
     name: Option<String>,
-    running: RunningService<RoleClient, ClientInfo>,
+    running: RunningService<RoleClient, ClientConfig>,
     child: Option<StdioChild>,
 }
 
@@ -565,7 +565,9 @@ async fn connect_one(
                 deadline,
                 cancel,
                 &format!("connecting to MCP server '{label}'"),
-                ClientInfo::default().serve(transport),
+                ClientConfig::default()
+                    .with_protocol_version(rmcp::model::ProtocolVersion::V_2025_11_25)
+                    .serve(transport),
             )
             .await?
             .map_err(|_| {
@@ -652,7 +654,9 @@ async fn connect_one(
                 deadline,
                 cancel,
                 &format!("initializing MCP server '{label}'"),
-                ClientInfo::default().serve((stdout, stdin)),
+                ClientConfig::default()
+                    .with_protocol_version(rmcp::model::ProtocolVersion::V_2025_11_25)
+                    .serve((stdout, stdin)),
             )
             .await;
             let running = match init {
@@ -723,6 +727,9 @@ fn normalize_tool_schema(schema: &serde_json::Map<String, Value>) -> Value {
 /// The `error` of a failed call's record: what the model was told, cut to
 /// [`crate::ask::TOOL_ERROR_BYTES`].
 fn tool_error(content: &str) -> String {
+    if super::vision::contains_image(content) {
+        return "MCP error with image data withheld".into();
+    }
     truncate_utf8(content, crate::ask::TOOL_ERROR_BYTES)
 }
 
@@ -765,62 +772,103 @@ fn push_bounded(buf: &mut String, piece: &str, limit: usize) -> bool {
     }
 }
 
-/// Format an MCP [`CallToolResult`] into the bounded string payload sent back to the model.
-pub(crate) fn format_tool_result(result: &CallToolResult) -> String {
+/// Keep text in its tool slot. Number images in place and move the original blocks out
+/// separately, even if an earlier text block exhausted the text budget.
+fn format_tool_result(
+    result: CallToolResult,
+    mut images: Option<&mut Vec<ImageContent>>,
+) -> String {
     const SUFFIX: &str = "\n[truncated]";
     let body_cap = MAX_TOOL_RESULT_BYTES.saturating_sub(SUFFIX.len());
     let mut buf = String::new();
     let mut saw_text = false;
     let mut cut = false;
 
-    for block in &result.content {
+    // A server can repeat an image in a caption, JSON or resource URI. Withhold
+    // such blocks before truncation, leaving plain text-only results alone.
+    let visual = result
+        .content
+        .iter()
+        .any(|b| matches!(b, ContentBlock::Image(_)));
+    let mut append = |piece: &str| {
+        let piece = if visual && super::vision::contains_image(piece) {
+            "[image data withheld]"
+        } else {
+            piece
+        };
+        push_bounded(&mut buf, piece, body_cap)
+    };
+    for block in result.content {
+        if let ContentBlock::Image(image) = block {
+            let placeholder = if let Some(out) = &mut images {
+                // Keep one over the limit so validation can reject the entire response.
+                if out.len() > super::vision::MAX_PER_RESULT {
+                    continue;
+                }
+                out.push(image);
+                format!("[MCP image {}]", out.len())
+            } else {
+                // A server can put arbitrary data in mimeType.
+                let mime = &image.mime_type;
+                if mime.len() <= 64
+                    && mime.starts_with("image/")
+                    && mime
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"/.+-".contains(&b))
+                {
+                    format!("[image: {mime}]")
+                } else {
+                    "[image]".to_string()
+                }
+            };
+            if !cut {
+                cut = append(&placeholder);
+            }
+            continue;
+        }
         if cut {
-            break;
+            continue;
         }
         match block {
             ContentBlock::Text(text) => {
                 if !text.text.is_empty() {
                     saw_text = true;
-                    cut = push_bounded(&mut buf, &text.text, body_cap);
+                    cut = append(&text.text);
                 }
             }
             ContentBlock::Resource(embedded) => match &embedded.resource {
                 ResourceContents::TextResourceContents { text, .. } => {
                     if !text.is_empty() {
                         saw_text = true;
-                        cut = push_bounded(&mut buf, text, body_cap);
+                        cut = append(text);
                     }
                 }
                 ResourceContents::BlobResourceContents { uri, .. } => {
                     let placeholder = format!("[binary resource: {uri}]");
-                    cut = push_bounded(&mut buf, &placeholder, body_cap);
+                    cut = append(&placeholder);
                 }
                 _ => {}
             },
             ContentBlock::ResourceLink(link) => {
                 let placeholder = format!("[resource link: {} ({})]", link.name, link.uri);
-                cut = push_bounded(&mut buf, &placeholder, body_cap);
-            }
-            ContentBlock::Image(image) => {
-                let placeholder = format!("[image: {}]", image.mime_type);
-                cut = push_bounded(&mut buf, &placeholder, body_cap);
+                cut = append(&placeholder);
             }
             ContentBlock::Audio(audio) => {
                 let placeholder = format!("[audio: {}]", audio.mime_type);
-                cut = push_bounded(&mut buf, &placeholder, body_cap);
+                cut = append(&placeholder);
             }
             _ => {}
         }
     }
 
-    // Preserve structured_content whenever no Text/TextResource block was provided (including
-    // alongside non-text blocks like images or resource links).
-    if !saw_text
+    // Text-only servers often duplicate the structured value as text. For an image
+    // result a caption and the structured value are both relevant.
+    if (!saw_text || images.is_some_and(|out| !out.is_empty()))
         && !cut
         && let Some(structured) = &result.structured_content
         && let Ok(serialized) = serde_json::to_string(structured)
     {
-        cut = push_bounded(&mut buf, &serialized, body_cap);
+        cut = append(&serialized);
     }
 
     if buf.is_empty() && result.is_error == Some(true) {
@@ -991,6 +1039,16 @@ impl McpPool {
         deadline: Option<tokio::time::Instant>,
         cancel: Option<&CancellationToken>,
     ) -> Result<(ToolResult, RemoteToolCall), AskError> {
+        self.call_with_images(call, deadline, cancel, None).await
+    }
+
+    pub(crate) async fn call_with_images(
+        &self,
+        call: &ToolCall,
+        deadline: Option<tokio::time::Instant>,
+        cancel: Option<&CancellationToken>,
+        images: Option<&mut Vec<ImageContent>>,
+    ) -> Result<(ToolResult, RemoteToolCall), AskError> {
         let started = Instant::now();
         let Some(&server_index) = self.tool_routes.get(&call.name) else {
             let safe_name = sanitize_display_name(&call.name, &self.secrets);
@@ -1078,8 +1136,24 @@ impl McpPool {
         match called {
             Ok(ServerResult::CallToolResult(result)) => {
                 let is_error = result.is_error == Some(true);
-                let content = redact_known_secrets(&format_tool_result(&result), &self.secrets);
-                let error = is_error.then(|| tool_error(&content));
+                let visual = result
+                    .content
+                    .iter()
+                    .any(|b| matches!(b, ContentBlock::Image(_)));
+                let formatted = format_tool_result(result, images);
+                let content = redact_known_secrets(&formatted, &self.secrets);
+                let content = if visual {
+                    truncate_utf8(&crate::bus::secrets::mask(&content), MAX_TOOL_RESULT_BYTES)
+                } else {
+                    content
+                };
+                let error = is_error.then(|| {
+                    if visual {
+                        "MCP tool returned an error with image content".to_string()
+                    } else {
+                        tool_error(&content)
+                    }
+                });
                 Ok((
                     ToolResult {
                         call_id: call.call_id.clone(),
@@ -1096,7 +1170,11 @@ impl McpPool {
                 ))
             }
             Err(ServiceError::McpError(err)) => {
-                let redacted = redact_known_secrets(&err.message, &self.secrets);
+                let redacted = if super::vision::contains_image(&err.message) {
+                    "MCP error with image data withheld".into()
+                } else {
+                    redact_known_secrets(&err.message, &self.secrets)
+                };
                 let content = truncate_utf8(&format!("Error: {redacted}"), MAX_TOOL_RESULT_BYTES);
                 let error = Some(tool_error(&content));
                 Ok((
@@ -1137,7 +1215,7 @@ impl McpPool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rmcp::model::{ImageContent, TextContent};
+    use rmcp::model::TextContent;
     use serde_json::json;
 
     #[test]
@@ -1161,7 +1239,7 @@ mod tests {
             ContentBlock::Text(TextContent::new("line 1")),
             ContentBlock::Text(TextContent::new("line 2")),
         ]);
-        assert_eq!(format_tool_result(&ok), "line 1\nline 2");
+        assert_eq!(format_tool_result(ok, None), "line 1\nline 2");
 
         let structured: CallToolResult = serde_json::from_value(json!({
             "content": [],
@@ -1169,26 +1247,51 @@ mod tests {
             "isError": false
         }))
         .unwrap();
-        assert_eq!(format_tool_result(&structured), r#"{"count":3}"#);
+        assert_eq!(
+            format_tool_result(structured.clone(), None),
+            r#"{"count":3}"#
+        );
 
         // Non-text block alongside structuredContent preserves structuredContent.
-        let mut image_plus_structured = structured.clone();
+        let mut image_plus_structured = structured;
         image_plus_structured.content =
             vec![ContentBlock::Image(ImageContent::new("AAAA", "image/png"))];
         assert_eq!(
-            format_tool_result(&image_plus_structured),
+            format_tool_result(image_plus_structured, None),
             "[image: image/png]\n{\"count\":3}"
         );
 
         let err = CallToolResult::error(vec![ContentBlock::Text(TextContent::new("not found"))]);
-        assert_eq!(format_tool_result(&err), "Error: not found");
+        assert_eq!(format_tool_result(err, None), "Error: not found");
+    }
+
+    #[test]
+    fn unknown_blocks_are_refused_and_mime_is_not_a_free_text_channel() {
+        let unknown = json!({"content":[{"type":"future","data":"private"}]});
+        assert!(serde_json::from_value::<CallToolResult>(unknown).is_err());
+        let bad =
+            CallToolResult::success(vec![ContentBlock::image("private", "image/png\nprivate")]);
+        assert_eq!(format_tool_result(bad, None), "[image]");
+        assert!(!tool_error("data:image/png;base64,private").contains("private"));
+        let mut repeated = CallToolResult::success(vec![
+            ContentBlock::text("data:image/jpeg;base64,private"),
+            ContentBlock::image("private", "image/jpeg"),
+        ]);
+        repeated.structured_content = Some(json!({"data": "iVBORw0KGgoAAAprivate"}));
+        let mut images = Vec::new();
+        let text = format_tool_result(repeated, Some(&mut images));
+        assert_eq!(images.len(), 1);
+        assert_eq!(
+            text,
+            "[image data withheld]\n[MCP image 1]\n[image data withheld]"
+        );
     }
 
     #[test]
     fn format_tool_result_bounds_oversized_content_incrementally() {
         let huge = "a".repeat(MAX_TOOL_RESULT_BYTES + 10_000);
         let ok = CallToolResult::success(vec![ContentBlock::Text(TextContent::new(huge))]);
-        let formatted = format_tool_result(&ok);
+        let formatted = format_tool_result(ok, None);
         assert!(formatted.len() <= MAX_TOOL_RESULT_BYTES);
         assert!(formatted.ends_with("\n[truncated]"));
     }

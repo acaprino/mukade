@@ -895,6 +895,8 @@ pub const MAX_TOOL_ROUNDS_LIMIT: u32 = 200;
 pub const MAX_TOOL_CALLS_PER_ROUND: usize = 64;
 /// Maximum total tool calls executed across an entire `mukade ask remote --mcp` run.
 pub const MAX_TOOL_CALLS_PER_RUN: usize = 512;
+/// Maximum cumulative encoded-file bytes (before base64) in one Vision run.
+pub const MAX_VISION_BYTES: usize = 128 * 1024 * 1024;
 /// Maximum size of a `--schema` or `--mcp` JSON input/file (1 MiB).
 const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 
@@ -1480,6 +1482,10 @@ pub struct RemoteAskOpts {
     pub schema_name: Option<String>,
     /// MCP servers whose tools are exposed to the model in a tool-calling loop (`--mcp`).
     pub mcp_servers: Vec<McpServerSpec>,
+    /// Allow inline PNG/JPEG MCP results to reach this endpoint for this run only.
+    pub vision: bool,
+    /// Optional lower cumulative image budget, before base64 encoding.
+    pub max_vision_bytes: Option<usize>,
     /// Ceiling on MCP tool-calling rounds (`None`: [`DEFAULT_MAX_TOOL_ROUNDS`]).
     pub max_tool_rounds: Option<u32>,
     /// The deadline of the request. [`Duration::MAX`] sets none.
@@ -1501,6 +1507,8 @@ impl Default for RemoteAskOpts {
             schema: None,
             schema_name: None,
             mcp_servers: Vec::new(),
+            vision: false,
+            max_vision_bytes: None,
             max_tool_rounds: None,
             timeout: DEFAULT_TIMEOUT,
         }
@@ -1824,8 +1832,25 @@ async fn run_mcp_loop(
                 progress.rounds += 1;
                 let mut results = Vec::with_capacity(calls.len());
                 for call in &calls {
-                    let (result, record) = pool.call(call, deadline, cancel).await?;
+                    let mut images = Vec::new();
+                    let (result, record) = pool
+                        .call_with_images(
+                            call,
+                            deadline,
+                            cancel,
+                            conversation.vision.as_ref().map(|_| &mut images),
+                        )
+                        .await?;
                     progress.calls.push(record);
+                    if let Some(vision) = &mut conversation.vision {
+                        with_deadline_or_cancel(
+                            deadline,
+                            cancel,
+                            "MCP image validation",
+                            vision.add(call, images),
+                        )
+                        .await??;
+                    }
                     results.push(result);
                 }
                 conversation.push_tool_results(results);
@@ -1897,6 +1922,19 @@ pub(crate) async fn ask_remote_cancellable(
         }
         None => None,
     };
+    if opts.vision && opts.mcp_servers.is_empty() {
+        return Err(AskError::invalid("--vision requires --mcp"));
+    }
+    if let Some(bytes) = opts.max_vision_bytes {
+        if !opts.vision {
+            return Err(AskError::invalid("--max-vision-bytes requires --vision"));
+        }
+        if !(1..=MAX_VISION_BYTES).contains(&bytes) {
+            return Err(AskError::invalid(format!(
+                "--max-vision-bytes takes a whole number from 1 to {MAX_VISION_BYTES}"
+            )));
+        }
+    }
     if opts.max_tool_rounds.is_some() && opts.mcp_servers.is_empty() {
         return Err(AskError::invalid("--max-tool-rounds requires --mcp"));
     }
@@ -2011,6 +2049,11 @@ pub(crate) async fn ask_remote_cancellable(
             .map_err(map_provider_error)
         {
             Ok(mut conversation) => {
+                if opts.vision {
+                    conversation.vision = Some(crate::chat::remote::vision::Vision::new(
+                        opts.max_vision_bytes.unwrap_or(MAX_VISION_BYTES),
+                    ));
+                }
                 run_mcp_loop(
                     &model,
                     &pool,
@@ -2054,7 +2097,11 @@ pub(crate) async fn ask_remote_cancellable(
     if reply.withheld {
         return Err(fail(AskError::new(
             ErrorKind::Answer,
-            "the answer contained the configured API key and was withheld",
+            if opts.vision {
+                "the provider returned a credential or image data and the answer was withheld"
+            } else {
+                "the answer contained the configured API key and was withheld"
+            },
         )));
     }
     let text = reply.text.trim().to_string();

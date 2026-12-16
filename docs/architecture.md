@@ -81,6 +81,7 @@ and from `writer::for_harness` a writer that refuses every write (exit 2) withou
 |---|---|
 | `src/tools.rs` | the canonical dispatch (`translate_with`), the accepted-keys check, the L11 offered-set safety net, the text form, the shared argument readers (`edit_call`, `grep_call`, …) and shared reasons |
 | `src/summary.rs` | running and timing the summary command, trimming and refusing an empty reply |
+| `src/chat/remote/{mcp,vision,provider}.rs` | [Remote ask with MCP images](usage/mcp-vision.md) keeps masked text in tool results and attaches validated images to one outbound request. Only `provider.rs` names the model SDK. Room members have no tools |
 | `src/ask.rs`, `src/models.rs` | `mukade ask` and `mukade models`: checking what the caller asked for (no empty prompt, no value that reads as an option), the run's folder under `mukade-data/tmp`, running the command with its stdin and deadline, the error kinds and exit codes, the shapes `AskReply` and `ModelList`. They name no harness ([design](superpowers/specs/2026-12-08-ask-and-models-design.md)) |
 | `src/hop.rs` | the pipeline: read, compact, plan, write, resume |
 | `src/registry.rs` | the hop registry in `mukade-data/registry`: what each hop and write wrote where, block fingerprints and record ids, read back to link a fork to its origin's copy and to name an earlier copy |

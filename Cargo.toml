@@ -20,7 +20,7 @@ anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 uuid = { version = "1", features = ["v4", "v7"] }
 rusqlite = { version = "=0.40.2", features = ["bundled"] }
-rmcp = { version = "=2.2.0", optional = true, default-features = false, features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "=3.15.0", optional = true, default-features = false, features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }
 tokio = { version = "=1.54.1", optional = true, features = ["rt-multi-thread", "macros", "signal", "process", "sync", "time", "net"] }
 tokio-util = { version = "=0.7.20", optional = true }
 axum = { version = "=0.8.9", optional = true }
@@ -32,6 +32,10 @@ futures-util = { version = "=0.3.34", optional = true }
 # src/chat/remote/provider.rs. Its own TLS (aws-lc, which needs NASM on Windows) stays off: the
 # `remote` feature turns on reqwest's native TLS instead.
 genai = { version = "=0.7.7", optional = true, default-features = false }
+# Validate untrusted inline MCP images before handing them to the provider.
+base64 = { version = "=0.23.1", optional = true }
+png = { version = "=0.18.1", optional = true }
+zune-jpeg = { version = "=0.5.17", optional = true, default-features = false, features = ["std"] }
 # Decodes the frames of a DeepSeek Harness session log. Without its `hash` feature: the content
 # checksum is compared by `reader::zstd_frames`, which carries its own XXH64.
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
@@ -47,7 +51,7 @@ default = ["chat", "remote", "plugins"]
 plugins = ["dep:mukade-plugin-registry"]
 chat = ["dep:rmcp", "dep:tokio", "dep:tokio-util", "dep:axum", "dep:reqwest", "dep:subtle", "dep:futures-util"]
 # A room member that is a remote model (`mukade chat remote`). It needs the chat service.
-remote = ["chat", "dep:genai", "reqwest/native-tls"]
+remote = ["chat", "dep:genai", "dep:base64", "dep:png", "dep:zune-jpeg", "reqwest/native-tls"]
 
 [target.'cfg(windows)'.dependencies]
 process-wrap = { version = "11.1", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
