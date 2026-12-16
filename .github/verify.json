@@ -12,7 +12,7 @@
       "checks": [
         "npx imago-check",
         "npx --no sigrid-check apps/desktop/src",
-        "npx tsc --noEmit",
+        "npm run build",
         "npm test",
         "cargo test --locked -p mukade --no-default-features --test forward",
         "cargo build --locked -p mukade --bin mukade",
