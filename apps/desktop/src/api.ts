@@ -6,7 +6,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
 import type { CopyList, FinderStartup, ForgetReport, InstallationDescription, ScanReport } from './finder.ts';
 import type {
-  ChatEvent, ChatStatus, CmdError, Exported, FolderScan, HandedOff, HandoffOptions, HarnessView, HopArgs, HopOptions, InstallationList,
+  ChatEvent, ChatStatus, CmdError, Exported, FolderScan, HandedOff, HandoffOptions, HarnessView, HopArgs, HopOptions, InstallationList, Stated,
   Member, Page, RawPage, WriteOperation, Resumed, Room, SessionRow, Startup, TranscriptView, Work,
 } from './types.ts';
 
@@ -49,7 +49,9 @@ export const api = {
   hopOptions: (source: string, id: string) => invoke<HopOptions>('hop_options', { source, id }),
   hop: (args: HopArgs) => invoke<WriteOperation>('hop', { args }),
   export: (installation: string, id: string, to?: string) => invoke<Exported>('export', { installation, id, to }),
-  import: (document: string, into: string, prompt?: string) => invoke<WriteOperation>('import', { document, into, prompt }),
+  import: (document: string, into: string, prompt?: string, stated: Stated = {}) => invoke<WriteOperation>('import', {
+    document, into, prompt, cwd: stated.cwd, model: stated.model, modelProvider: stated.model_provider, destVersion: stated.dest_version,
+  }),
   resume: (installation: string, id: string) => invoke<Resumed>('resume', { installation, id }),
   /** The git work in the session's folder, read-only. */
   work: (installation: string, id: string) => invoke<Work>('work', { installation, id }),

@@ -1458,11 +1458,19 @@ fn deliver(result: Result<Receipt, HopError>, manifest: Option<ManifestOutput<'_
             let written = (*receipt).clone();
             (written, Some(HopError::ResumeFailed { reason, receipt }))
         }
-        Err(HopError::ChildWriteFailed { reason, receipt }) => {
+        Err(HopError::ChildWriteFailed {
+            reason,
+            receipt,
+            uncertain,
+        }) => {
             let written = (*receipt).clone();
             (
                 written,
-                Some(HopError::ChildWriteFailed { reason, receipt }),
+                Some(HopError::ChildWriteFailed {
+                    reason,
+                    receipt,
+                    uncertain,
+                }),
             )
         }
         Err(other) => return Err(anyhow::Error::new(other)),

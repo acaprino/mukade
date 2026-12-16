@@ -200,7 +200,7 @@ refuses any data folder (`data_folder_refused: MUKADE_DATA_DIR must be absolute`
 |---|---|
 | `intent-prompts/*.md` | the editable summary prompts: `generic.md` is the default, every other file stem is an `--intent` name ([`mukade intents`](what-travels.md#mukade-intents)); copied on first start and never overwritten. A host may set an absolute `MUKADE_INTENT_DIR` to keep them elsewhere |
 | `handoff-prompts/continue.md` | the editable template of the [handoff](work-and-handoff.md#mukade-handoff) note: written beside the executable the first time a handoff needs it, from the built-in default, and never overwritten |
-| `mukade-data/handoffs/<harness>-<id>.md` | the note a [handoff](work-and-handoff.md#mukade-handoff) wrote for that session, replaced by the next one for it |
+| `mukade-data/handoffs/<harness>-<id>-<time>-<tag>.md` | the note a [handoff](work-and-handoff.md#mukade-handoff) wrote for that session, one file for each handoff |
 | `mukade-data/cache/probes.json` | versions and OpenCode project IDs learned from harness binaries, keyed by the binary's path, size and modification time, so the next hop does not ask again; past 256 entries it starts over |
 | `mukade-data/cache/claude-list-4-<hash>.json` | what `list claude_code` read from each session file (ID, title, cwd, time, why a read would refuse it), keyed by path, size and modification time, so only changed files are read next time; one per Claude Code `projects/` folder, rewritten whole; a file modified in the last 2 seconds is never kept in it. `list claude_code --children` keeps the same for the subagent transcripts (`claude-subagents-4-<hash>.json`) and their `meta.json` files (`claude-subagent-meta-1-<hash>.json`); `list deepseek_harness` keeps its own (`dsh-list-<hash>.json`) |
 | `mukade-data/registry/<harness>/source-<hash>.json` | the [hop registry](moving-sessions.md#the-hop-registry): each session written from that source session, where, and a fingerprint and the record ids of each block; at most 32 per source session; a `.lock` file of the same name beside it; `MUKADE_REGISTRY=off` keeps nothing |
@@ -244,7 +244,9 @@ mukade looks for no other place:
   `mukade cannot determine its data directory: MUKADE_DATA_DIR must be absolute`: it writes its
   script nowhere else;
 - the hop registry is not updated: a warning on stderr and `manifest.registry.error`, never a failed
-  hop.
+  hop;
+- in the desktop app, a hop or an import ends with the warning `the manifest was not saved: …` in
+  its receipt (and the registry's, `the hop registry was not updated: …`), the session written.
 
 Set `MUKADE_DATA_DIR` to an absolute writable folder, or run the executable from a writable
 location.

@@ -184,6 +184,12 @@ pub struct HopArgs {
     pub model: Option<String>,
     #[serde(default)]
     pub model_provider: Option<String>,
+    /// The destination's version, instead of the one its program reports.
+    #[serde(default)]
+    pub dest_version: Option<String>,
+    /// The folder the session is written for, a full path, instead of the source's.
+    #[serde(default)]
+    pub cwd: Option<String>,
     /// Write the conversation without its tool calls and results.
     #[serde(default)]
     pub without_tools: bool,
@@ -198,6 +204,36 @@ fn given(text: &Option<String>) -> Option<String> {
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map(str::to_string)
+}
+
+/// A folder given for the destination: a full path, since `serve` has no folder of its own to
+/// resolve another against.
+fn folder(text: &Option<String>) -> CmdResult<Option<String>> {
+    match given(text) {
+        Some(dir) if !Path::new(&dir).is_absolute() => Err(CmdError::refused(format!(
+            "the folder {dir} is not a full path"
+        ))),
+        dir => Ok(dir),
+    }
+}
+
+/// What the person states about the destination over what Mukade reads from it: its model, its
+/// provider and its version (the command line's `--model`, `--model-provider`, `--dest-version`).
+fn stated(
+    write: &mut WriteDetails,
+    model: &Option<String>,
+    provider: &Option<String>,
+    version: &Option<String>,
+) {
+    if let Some(model) = given(model) {
+        write.model = Some(model);
+    }
+    if let Some(provider) = given(provider) {
+        write.model_provider = Some(provider);
+    }
+    if let Some(version) = given(version) {
+        write.dest_version = Some(version);
+    }
 }
 
 fn compaction(args: &HopArgs) -> CmdResult<Compaction> {
@@ -298,33 +334,72 @@ fn data_dir() -> Option<PathBuf> {
     crate::portable::data_dir()
 }
 
-fn save_manifest(receipt: &crate::Receipt, dest: &Location) -> Option<String> {
-    let dir = data_dir()?.join("manifests");
-    std::fs::create_dir_all(&dir).ok()?;
+/// The manifest saved under `data/manifests`, or why it was not.
+fn save_manifest(
+    receipt: &crate::Receipt,
+    dest: &Location,
+    data: Option<&Path>,
+) -> Result<String, String> {
+    let dir = data
+        .ok_or("no mukade-data folder beside the executable")?
+        .join("manifests");
     let name = format!("{}-{}.json", dest.harness.as_str(), receipt.dest_id);
     let path = dir.join(name.replace(['/', '\\'], "_"));
-    std::fs::write(&path, serde_json::to_vec_pretty(&receipt.manifest).ok()?).ok()?;
-    Some(path.display().to_string())
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| error.to_string())
+        .and_then(|()| {
+            crate::portable::atomic_replace(&path, |file| {
+                Ok(serde_json::to_writer_pretty(file, &receipt.manifest)?)
+            })
+            .map_err(|error| format!("{error:#}"))
+        })
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(path.display().to_string())
 }
 
 /// A written session's receipt, or the error; a write that happened before something else broke
 /// is still a receipt, with that as its warning.
 fn deliver(result: Result<crate::Receipt, HopError>, dest: &Location) -> CmdResult<ReceiptView> {
+    deliver_in(result, dest, data_dir().as_deref())
+}
+
+/// [`deliver`] with the data folder stated. What was written but not kept (the manifest, the
+/// registry's record) is a warning of the receipt too: the window shows nothing else of it.
+fn deliver_in(
+    result: Result<crate::Receipt, HopError>,
+    dest: &Location,
+    data: Option<&Path>,
+) -> CmdResult<ReceiptView> {
     let (receipt, warning) = match result {
         Ok(receipt) => (receipt, None),
         Err(HopError::ResumeFailed { reason, receipt }) => (
             *receipt,
             Some(format!("the resume prompt failed: {reason}")),
         ),
-        Err(HopError::ChildWriteFailed { reason, receipt }) => (
+        Err(HopError::ChildWriteFailed {
+            reason,
+            receipt,
+            uncertain,
+        }) => (
             *receipt,
-            Some(format!(
-                "the session was written; a subagent session was not: {reason}"
-            )),
+            Some(if uncertain {
+                format!(
+                    "the session was written; a subagent session may be too, check the destination for it: {reason}"
+                )
+            } else {
+                format!("the session was written; a subagent session was not: {reason}")
+            }),
         ),
         Err(error) => return Err(error.into()),
     };
-    let manifest = save_manifest(&receipt, dest);
+    let mut warnings: Vec<String> = warning.into_iter().collect();
+    let manifest = save_manifest(&receipt, dest, data)
+        .map_err(|why| warnings.push(format!("the manifest was not saved: {why}")))
+        .ok();
+    if let Some(error) = receipt.manifest["registry"]["error"].as_str() {
+        warnings.push(format!("the hop registry was not updated: {error}"));
+    }
+    let warning = (!warnings.is_empty()).then(|| warnings.join("; "));
     Ok(receipt::receipt(
         &receipt,
         &dest.key(),
@@ -350,9 +425,9 @@ pub fn hop(state: &AppState, args: &HopArgs) -> CmdResult<ReceiptView> {
     let interrupted = interrupted(args.interrupted.as_deref())?;
     let reasoning = reasoning(args.reasoning.as_deref())?;
     let reference = SessionRef::id(source.harness, info.id.clone());
-    // The destination's facts depend on the folder: the listing's, else the session's own, read
-    // only when the window holds no copy of it.
-    let cwd = match info.cwd.clone() {
+    // The destination's facts depend on the folder: the one stated, else the listing's, else the
+    // session's own, read only when the window holds no copy of it.
+    let cwd = match folder(&args.cwd)?.or_else(|| info.cwd.clone()) {
         Some(cwd) => Some(cwd),
         None => match state.cached_session(&args.source, &info.id) {
             Some(session) => session.meta.cwd.clone(),
@@ -371,12 +446,12 @@ pub fn hop(state: &AppState, args: &HopArgs) -> CmdResult<ReceiptView> {
             })?);
         }
     }
-    if let Some(model) = given(&args.model) {
-        write.model = Some(model);
-    }
-    if let Some(provider) = given(&args.model_provider) {
-        write.model_provider = Some(provider);
-    }
+    stated(
+        &mut write,
+        &args.model,
+        &args.model_provider,
+        &args.dest_version,
+    );
     write.without_tools = args.without_tools;
     write.interrupted = interrupted;
     let request = HopRequest {
@@ -461,16 +536,34 @@ pub fn export(state: &AppState, key: &str, id: &str, to: Option<&str>) -> CmdRes
     })
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportArgs {
+    /// The document file.
+    pub document: String,
+    /// The installation it becomes a session of.
+    pub into: String,
+    /// Run once in the destination after the write.
+    #[serde(default)]
+    pub prompt: Option<String>,
+    /// The folder the session is written for, a full path, instead of the document's.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// The destination's model, provider and version, instead of the ones Mukade reads from it.
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub model_provider: Option<String>,
+    #[serde(default)]
+    pub dest_version: Option<String>,
+}
+
 /// F8: a document file written into an installation as a new session.
-pub fn import(
-    state: &AppState,
-    document: &str,
-    into: &str,
-    prompt_text: Option<&str>,
-) -> CmdResult<ReceiptView> {
-    let dest = state.location(into)?;
+pub fn import(state: &AppState, args: &ImportArgs) -> CmdResult<ReceiptView> {
+    let dest = state.location(&args.into)?;
     crate::harnesses::destination(dest.harness)?;
-    let path = Path::new(document.trim().trim_matches('"'));
+    let cwd = folder(&args.cwd)?;
+    let path = Path::new(args.document.trim().trim_matches('"'));
     let text = std::fs::read_to_string(path)
         .map_err(|error| CmdError::not_found(format!("{}: {error}", path.display())))?;
     let doc: Value =
@@ -479,12 +572,20 @@ pub fn import(
         })?;
     crate::hop::validate_import_document(&doc)?;
     let session = crate::hop::read_document(&doc)?;
+    let cwd = cwd.or_else(|| session.meta.cwd.clone());
+    let mut write = write_details_for(&dest, cwd.as_deref());
+    stated(
+        &mut write,
+        &args.model,
+        &args.model_provider,
+        &args.dest_version,
+    );
     let opts = ImportOpts {
-        cwd: session.meta.cwd.clone(),
+        cwd,
         roots: dest.roots.clone(),
         reasoning: ReasoningPolicy::default(),
-        write: write_details_for(&dest, session.meta.cwd.as_deref()),
-        resume: prompt(prompt_text),
+        write,
+        resume: prompt(args.prompt.as_deref()),
         source_facts: SourceFacts::of(&session),
         compaction: "none".to_string(),
         summary: None,
@@ -519,6 +620,18 @@ pub fn resume_plan(state: &AppState, key: &str, id: &str) -> CmdResult<(Resumed,
             .map_err(crate::hop::classify_read)?,
     };
     check_readable(&info, id)?;
+    // A store the harness's own program cannot be pointed at: no command of it reaches the session.
+    if let Some(refusal) = crate::harnesses::get(location.harness).foreign_store(&location.roots) {
+        return Ok((
+            Resumed {
+                launched: false,
+                refusal: Some(refusal),
+                command: Vec::new(),
+                cwd: info.cwd.clone(),
+            },
+            location,
+        ));
+    }
     if let Some(refusal) = crate::harnesses::get(location.harness).resume_refusal(&info) {
         let command = crate::catalog::resume(
             location.harness,
@@ -699,7 +812,7 @@ fn handoff_plan(
         data.ok_or_else(|| CmdError::refused("no mukade-data folder beside the executable"))?;
     let path = handoff::note_path(data, source.harness, &info.id);
     handoff::save(note, &path)
-        .map_err(|error| CmdError::failed(format!("{}: {error}", path.display())))?;
+        .map_err(|error| CmdError::failed(format!("{}: {error:#}", path.display())))?;
     let prompt = handoff::first_prompt(&path);
     let command = crate::catalog::interactive_start(dest.harness, &dest.engine(), &prompt)
         .ok_or_else(|| {
@@ -852,6 +965,73 @@ mod tests {
                 .kind,
             "not_found"
         );
+    }
+
+    /// What was written but not kept is said in the receipt: a manifest that could not be saved,
+    /// a registry record that could not be written.
+    #[test]
+    fn a_manifest_or_registry_that_was_not_kept_is_a_warning_of_the_receipt() {
+        let scratch = Scratch::new("deliver-warnings");
+        let location = locations::standard_locations(&StoreRoots::default()).remove(0);
+        let written = crate::Receipt {
+            dest_id: "d1".into(),
+            location: "d1.jsonl".into(),
+            resume_command: Vec::new(),
+            manifest: serde_json::json!({"registry": {"error": "cannot read r.json"}}),
+            resume_output: None,
+        };
+        // A file where the data folder should be: no manifest can be saved in it.
+        let data = scratch.join("data");
+        std::fs::write(&data, "not a folder").unwrap();
+        let view = deliver_in(Ok(written.clone()), &location, Some(&data)).unwrap();
+        let warning = view.warning.expect("a warning");
+        assert!(warning.contains("the manifest was not saved"), "{warning}");
+        assert!(warning.contains("cannot read r.json"), "{warning}");
+        assert!(view.manifest_path.is_none());
+        let folder = scratch.join("folder");
+        let view = deliver_in(Ok(written), &location, Some(&folder)).unwrap();
+        assert!(
+            view.manifest_path
+                .is_some_and(|path| Path::new(&path).is_file())
+        );
+        assert!(view.warning.is_some_and(|w| !w.contains("manifest")));
+    }
+
+    /// agy cannot be pointed at a store other than its own: a session written there is not
+    /// resumed, by the receipt or from the list, with a command that would look elsewhere.
+    #[test]
+    fn a_session_in_a_store_its_harness_cannot_reach_is_not_resumed() {
+        let scratch = Scratch::new("agy-elsewhere");
+        let roots = StoreRoots {
+            agy_home: Some(scratch.join("agy")),
+            ..StoreRoots::default()
+        };
+        let state = AppState::new(roots);
+        state.set_listed(
+            "antigravity",
+            vec![SessionInfo {
+                id: "c1".into(),
+                path: "c1.db".into(),
+                ..Default::default()
+            }],
+        );
+        let (plan, location) = resume_plan(&state, "antigravity", "c1").unwrap();
+        let refusal = plan.refusal.expect("a refusal");
+        assert!(refusal.contains("no variable moves it"), "{refusal}");
+        assert!(plan.command.is_empty(), "{:?}", plan.command);
+        let written = crate::Receipt {
+            dest_id: "c1".into(),
+            location: "c1.db".into(),
+            resume_command: Vec::new(),
+            manifest: Value::Null,
+            resume_output: None,
+        };
+        let view = receipt::receipt(&written, &location.key(), &location, None, None);
+        assert!(
+            view.refusal
+                .is_some_and(|why| why.contains("no variable moves it"))
+        );
+        assert!(view.interactive.is_empty());
     }
 
     #[test]
@@ -1023,8 +1203,10 @@ mod tests {
         .unwrap();
         assert_eq!(dest.key(), "claude_code");
         assert!(!handed.launched);
-        let saved = crate::handoff::note_path(&data, crate::model::HarnessId::Codex, "h1");
-        assert_eq!(handed.note_path, saved.display().to_string());
+        let saved = PathBuf::from(&handed.note_path);
+        assert_eq!(saved.parent(), Some(data.join("handoffs").as_path()));
+        let name = saved.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("codex-h1-"), "{name}");
         assert_eq!(std::fs::read_to_string(&saved).unwrap(), "my edited note");
         assert_eq!(handed.cwd, folder.display().to_string());
         assert_eq!(
