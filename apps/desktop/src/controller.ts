@@ -60,7 +60,7 @@ export class Controller extends Store {
   onView: (view: ViewId) => void = () => {};
   /** The transcript is drawn and may take the focus (the reader sets it). */
   focusReader: () => void = () => {};
-  /** The inspector is docked beside the content (the width says so): the details open by themselves. Set by the inspectors as they draw. */
+  /** The inspector is docked beside the content (the width says so): the details open by themselves. Set by the inspectors once drawn (`useDocked`). */
   docked = true;
   /** The list of sessions takes the focus on its selected row (the list sets it). */
   focusList: () => void = () => {};

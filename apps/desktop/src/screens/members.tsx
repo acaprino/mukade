@@ -9,7 +9,7 @@ import type { ChatController } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
 import { shortTime } from '../tree.ts';
 import type { Member } from '../types.ts';
-import { useController, useStore } from './hooks.ts';
+import { useController, useDocked, useStore } from './hooks.ts';
 import { HarnessMark } from './mark.tsx';
 
 function when(iso: string): string {
@@ -55,8 +55,9 @@ export function MembersInspector() {
   useStore(chat);
   const layout = useAppShell();
   const room = chat.current();
-  const open = chat.membersOpen ?? layout.inspector === 'docked';
-  c.docked = layout.inspector === 'docked';
+  const docked = layout.inspector === 'docked';
+  const open = chat.membersOpen ?? docked;
+  useDocked(c, docked);
   const mine = room ? chat.mine[room.room_id] : undefined;
   const opened = chat.members.find((member) => member.member_id === chat.openMember);
   const owed = instructions(chat.events, chat.members).reverse();

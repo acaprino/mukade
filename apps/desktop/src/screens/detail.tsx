@@ -12,7 +12,7 @@ import { currentInstallation, selectedRow } from '../state.ts';
 import { ancestors, childrenText, kindText, mark } from '../tree.ts';
 import type { SessionRow } from '../types.ts';
 import { atRisk, canStartIn, isHosted, leaf, otherRows, repositoryError, repositoryLine } from '../work.ts';
-import { useController } from './hooks.ts';
+import { useController, useDocked } from './hooks.ts';
 
 function Work({ c }: { c: Controller }) {
   const read = c.work;
@@ -86,8 +86,9 @@ export function SessionInspector() {
   const layout = useAppShell();
   const installation = currentInstallation(s);
   const row = selectedRow(s);
-  const open = s.detailOpen ?? layout.inspector === 'docked';
-  c.docked = layout.inspector === 'docked';
+  const docked = layout.inspector === 'docked';
+  const open = s.detailOpen ?? docked;
+  useDocked(c, docked);
   const folder = row?.cwd;
   useEffect(() => {
     if (installation && row && folder) c.readWork(installation.key, row);
