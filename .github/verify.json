@@ -15,7 +15,7 @@
         "npx --no sigrid-check apps/desktop/src",
         "npx tsc --noEmit",
         "npm test",
-        "cargo test --locked -p mukade --no-default-features --test forward",
+        "cargo test --locked -p mukade --no-default-features --test forward --test serve",
         "cargo build --locked -p mukade --bin mukade",
         "cargo test --locked -p mukade-desktop",
         "cargo test --locked --no-fail-fast -p mukade",
