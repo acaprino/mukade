@@ -81,8 +81,9 @@ left out where there is none.
 
 - The process keeps what it listed and the session it read last, so a large session is read once
   for its transcript, its turn limits and its raw pages.
-- Requests run at the same time, each on a thread of its own. Send a request that needs the result
-  of another only after reading that answer.
+- Requests run at the same time, each on a thread of its own, at most 32 at once: the next line is
+  read when one of them ends. Send a request that needs the result of another only after reading
+  that answer.
 - `installations` lists every installation's sessions, and `sessions` lists one installation's when
   `installations` has not. `sessions` answers from that listing: ask `installations` again to see a
   session written since.
@@ -90,11 +91,14 @@ left out where there is none.
   session among the sessions this process listed: list its installation first. Otherwise the
   answer is `not_found`, `<id> is not listed in <installation>: reload the list`. `resume` also
   finds a session not listed yet, such as one a `hop` just wrote.
-- A line that is not a request is answered with the id `null`; an empty line is skipped.
+- A line that is not a request is refused with its `id` when that is a number, else with the id
+  `null`; an empty line is skipped. A line longer than 16 MiB is not read: it is refused with the
+  id `null`.
 - An argument an operation does not take is refused before anything is done.
 - An unknown operation is refused, with the list of the operations it knows.
 - An operation that stops unexpectedly is answered `failed`, `<operation> stopped unexpectedly`;
-  the process goes on.
+  the process goes on. A `hop` or an `import` that stops so is answered `outcome_unknown` instead:
+  the session may already be written, so check the destination before writing it again.
 - In a `mukade` built without the chat service (the cargo feature `chat`, below), every `chat_`
   operation is refused: `this mukade was built without the chat service`.
 - The arguments are the operation's, by name; the forms of the results are the window's
