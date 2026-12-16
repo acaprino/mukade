@@ -58,7 +58,9 @@ member it creates as the host's, so that what it writes reaches the others as th
 set-role, which changes the role of a member that already joined; and retire, which removes
 a member; rejoin --host, which recovers a member that the host created (a member credential may
 not). They take the host's own credential (the file host-credential beside credential),
-which no agent is given: an agent that sends them is refused.
+which an agent's chat tools never carry: sent through them, they are refused. Any program of
+this user can still run these commands, an agent with a shell included: they are not a barrier
+between the user and the user's own programs.
 
 An argument is the operation's field with dashes: room_id is --room-id. A boolean is a bare
 flag (--latest). A list is comma-separated (--recipients codex-1,pi-1). --text-file <file|->
@@ -1190,8 +1192,12 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
     client.close().await;
     let room_id = room_id?;
     let kit = adapter::Kit {
-        exe: std::env::current_exe()
-            .map_err(|_| failed("transport_failure", "the mukade executable cannot be found"))?,
+        exe: std::env::current_exe().map_err(|_| {
+            failed(
+                "transport_failure",
+                "this program's own path cannot be found",
+            )
+        })?,
         folder: paths
             .bus_dir
             .join("adapters")
@@ -1566,8 +1572,12 @@ fn run_trust(harness: crate::HarnessId, dry_run: bool) -> Result<Value, ChatErro
     use crate::chat::adapter;
     let adapter_of = crate::harnesses::get(harness);
     let kit = adapter::Kit {
-        exe: std::env::current_exe()
-            .map_err(|_| failed("transport_failure", "the mukade executable cannot be found"))?,
+        exe: std::env::current_exe().map_err(|_| {
+            failed(
+                "transport_failure",
+                "this program's own path cannot be found",
+            )
+        })?,
         folder: PathBuf::new(),
         project: PathBuf::new(),
         // Only the hooks matter here; the MCP entry is not part of what is trusted.

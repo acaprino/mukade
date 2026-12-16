@@ -246,17 +246,18 @@ pub mod chat;
 
 mod ask;
 
-/// Run one of Mukade's command lines to its end: `args` exclude the program name. A failure is
-/// said on standard error and ends the process with its code ([`exit_code`]).
-pub fn program(args: &[String]) {
+/// Run one of Mukade's command lines, `name` (`mukade`, `mukade-chat`), to its end: `args` exclude
+/// the program name. A failure is said on standard error and ends the process with its code
+/// ([`exit_code`]).
+pub fn program(name: &str, args: &[String]) {
     let started = std::time::Instant::now();
     #[cfg(windows)]
     let result = match args {
         [mode, payload] if mode == "--internal-console" => crate::serve::run_console_child(payload),
-        _ => run(args),
+        _ => run(name, args),
     };
     #[cfg(not(windows))]
-    let result = run(args);
+    let result = run(name, args);
     let phases = crate::timing::report();
     if !phases.is_empty() {
         eprint!("{phases}");
@@ -321,6 +322,10 @@ fn forward(program: &str, args: &[String]) -> Result<()> {
     }
     #[cfg(not(unix))]
     {
+        // Ctrl-C and Ctrl-Break reach every process of the console: the program handed over stops
+        // its own way (a remote member leaves its room first), and this one waits for it.
+        #[cfg(windows)]
+        ignore_console_breaks();
         // No job object: `chat start` leaves a service that must outlive this process.
         let status = command
             .status()
@@ -329,7 +334,23 @@ fn forward(program: &str, args: &[String]) -> Result<()> {
     }
 }
 
-pub fn run(args: &[String]) -> Result<()> {
+/// Let Ctrl-C and Ctrl-Break pass this process by. A handler of its own that says they were
+/// handled, not `SetConsoleCtrlHandler(NULL, TRUE)`, whose ignoring a child inherits.
+#[cfg(windows)]
+fn ignore_console_breaks() {
+    use windows_sys::Win32::System::Console::{
+        CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler,
+    };
+    unsafe extern "system" fn handled(event: u32) -> windows_sys::core::BOOL {
+        // Closing the console or ending the session still ends this process.
+        i32::from(event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
+    }
+    // SAFETY: `handled` is a plain function that lives as long as the process and touches nothing.
+    unsafe { SetConsoleCtrlHandler(Some(handled), 1) };
+}
+
+/// [`program`] without its ending: `name` is the program's, as `--identity` and `--version` say it.
+pub fn run(name: &str, args: &[String]) -> Result<()> {
     let (command, rest) = args.split_first().context(USAGE)?;
     if let Some(program) = elsewhere(command) {
         return forward(program, args);
@@ -354,9 +375,14 @@ pub fn run(args: &[String]) -> Result<()> {
         anyhow::ensure!(rest.is_empty(), "--identity takes no arguments");
         outln!(
             "{}",
-            json!({ "name":"mukade", "version":env!("CARGO_PKG_VERSION"),
+            json!({ "name":name, "version":env!("CARGO_PKG_VERSION"),
             "commit":option_env!("MUKADE_SOURCE_COMMIT"), "target": if cfg!(all(windows, target_arch="x86_64", target_env="msvc")) { "x86_64-pc-windows-msvc" } else { "other" } })
         )?;
+        return Ok(());
+    }
+    if matches!(command.as_str(), "-V" | "--version") {
+        anyhow::ensure!(rest.is_empty(), "{command} takes no arguments");
+        outln!("{name} {}", env!("CARGO_PKG_VERSION"))?;
         return Ok(());
     }
     if matches!(command.as_str(), "-h" | "--help" | "help") {

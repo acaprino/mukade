@@ -430,6 +430,22 @@ fn trust_is_answered_without_a_service_for_a_harness_that_needs_none() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("no chat adapter"));
     assert!(!root.join("bus").join("instance.json").exists());
 
+    // A Codex that cannot be started is named, with the reason.
+    let missing = scratch().join("no-codex");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
+        .args(["chat", "trust", "codex", "--dry-run"])
+        .env("MUKADE_DATA_DIR", &root)
+        .env("MUKADE_CODEX_EXE", &missing)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_ne!(out.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("the harness server could not be started: ")
+            && said.contains(missing.to_str().unwrap()),
+        "{said}"
+    );
+
     for bad in [
         vec!["chat", "trust"],
         vec!["chat", "trust", "codex", "--yes"],

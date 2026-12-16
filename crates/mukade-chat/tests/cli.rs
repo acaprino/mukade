@@ -106,3 +106,161 @@ fn serve_names_the_protocol_and_answers_the_chat() {
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The service the window starts and stops is reaped by `--serve`, which runs as long as the
+/// window: no defunct process is left after a stop.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_service_the_window_stops_leaves_no_defunct_process() {
+    use std::io::{BufRead, BufReader};
+    let folder = folder("reaped");
+    let home = folder.join("home");
+    let mut serve = Command::new(env!("CARGO_BIN_EXE_mukade-chat"))
+        .arg("--serve")
+        .env("MUKADE_DATA_DIR", folder.join("data"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("CODEX_HOME", home.join(".codex"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("mukade-chat starts");
+    let mut input = serve.stdin.take().expect("piped");
+    let mut output = BufReader::new(serve.stdout.take().expect("piped")).lines();
+    let mut ask = move |id: u32, op: &str| {
+        writeln!(input, "{{\"id\":{id},\"op\":\"{op}\",\"args\":{{}}}}").unwrap();
+        loop {
+            let line = output.next().expect("an answer").unwrap();
+            if line.starts_with(&format!("{{\"id\":{id},")) {
+                return line;
+            }
+        }
+    };
+    let started = ask(1, "chat_start");
+    assert!(started.contains(r#""ok":true"#), "{started}");
+    let stopped = ask(2, "chat_stop");
+    assert!(stopped.contains(r#""status":"stopped""#), "{stopped}");
+
+    // A child of `--serve` whose state is Z (`<pid> (<name>) <state> <parent pid> …`).
+    let defunct = || {
+        std::fs::read_dir("/proc")
+            .unwrap()
+            .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path().join("stat")).ok())
+            .filter(|stat| {
+                let fields: Vec<&str> = stat
+                    .rsplit_once(')')
+                    .map_or("", |(_, rest)| rest)
+                    .split_whitespace()
+                    .collect();
+                fields.first() == Some(&"Z")
+                    && fields.get(1) == Some(&serve.id().to_string().as_str())
+            })
+            .collect::<Vec<_>>()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !defunct().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let left = defunct();
+    drop(ask);
+    let _ = serve.wait();
+    assert!(left.is_empty(), "{left:?}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn it_names_itself_and_tells_its_window_protocol_from_the_service() {
+    let folder = folder("named");
+    let identity = lines(&mukade_chat(&folder, &["--identity"], ""));
+    assert!(
+        identity[0].starts_with(r#"{"name":"mukade-chat","version":""#),
+        "{}",
+        identity[0]
+    );
+    for flag in ["--version", "-V"] {
+        let version = lines(&mukade_chat(&folder, &[flag], ""));
+        assert_eq!(
+            version,
+            [format!("mukade-chat {}", env!("CARGO_PKG_VERSION"))]
+        );
+    }
+    let help = lines(&mukade_chat(&folder, &["--help"], "")).join("\n");
+    assert!(help.starts_with("mukade-chat: "), "{help}");
+    assert!(help.contains("mukade-chat --serve"), "{help}");
+    assert!(help.contains("mukade chat start"), "{help}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// What the release runs: `chat launch` inside mukade-chat writes hooks that name mukade-chat, and
+/// that command line, run as the harness runs it, joins the room. A stand-in Claude Code keeps the
+/// kit's hooks and the room's variables; the hook is then run with its input.
+#[cfg(unix)]
+#[test]
+fn a_launch_writes_hooks_that_run_mukade_chat_and_join_the_room() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = folder("launch");
+    let claude = folder.join("claude");
+    std::fs::write(
+        &claude,
+        "#!/bin/sh\ncp \"$2/hooks/hooks.json\" \"$KEPT/hooks.json\"\nenv | grep '^MUKADE_' > \"$KEPT/env\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let home = folder.join("home");
+    let run = |program: &str, args: &[&str], vars: &[(String, String)], input: &str| {
+        let mut child = Command::new(program)
+            .args(args)
+            .env("MUKADE_DATA_DIR", folder.join("data"))
+            .env("HOME", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env("CODEX_HOME", home.join(".codex"))
+            .env("MUKADE_CLAUDE_EXE", &claude)
+            .env("KEPT", &folder)
+            .envs(vars.iter().cloned())
+            .current_dir(&home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("it starts");
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait_with_output().expect("it ends")
+    };
+    let cli = env!("CARGO_BIN_EXE_mukade-chat");
+    let launched = run(cli, &["launch", "claude_code", "--room", "r"], &[], "");
+    let hooks: serde_json::Value = std::fs::read_to_string(folder.join("hooks.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let command = hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let vars: Vec<(String, String)> = std::fs::read_to_string(folder.join("env"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+    let hook = run("sh", &["-c", &command], &vars, r#"{"session_id":"s1"}"#);
+    let stopped = run(cli, &["stop"], &[], "");
+    assert!(
+        launched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&launched.stderr)
+    );
+    assert_eq!(
+        command,
+        format!("\"{cli}\" chat hook claude_code session-start")
+    );
+    let said = String::from_utf8_lossy(&hook.stdout);
+    assert!(
+        hook.status.success() && said.contains("[mukade chat] You are"),
+        "{said}\n{}",
+        String::from_utf8_lossy(&hook.stderr)
+    );
+    assert!(stopped.status.success());
+    let _ = std::fs::remove_dir_all(&folder);
+}

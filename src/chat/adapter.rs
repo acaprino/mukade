@@ -728,7 +728,15 @@ impl StdioRpc {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .map_err(|_| failed())?;
+            .map_err(|error| {
+                refused(
+                    "transport_failure",
+                    format!(
+                        "the harness server could not be started: {}: {error}",
+                        command.get_program().to_string_lossy()
+                    ),
+                )
+            })?;
         let stdin = child.stdin.take().ok_or_else(failed)?;
         let stdout = child.stdout.take().ok_or_else(failed)?;
         let (sender, lines) = std::sync::mpsc::channel();

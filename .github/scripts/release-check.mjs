@@ -1,5 +1,5 @@
 // Checks the staged release in RELEASE_DIR (release.json "checks", run by build.mjs --ci): the three command lines
-// say the version the files hold, built for the release's target, and the small mukade hands `chat` and `endpoints`
+// say their name and the version the files hold, built for the release's target (and the commit, on GitHub Actions), and the small mukade hands `chat` and `endpoints`
 // to the mukade-chat beside it. Every run has its own empty home and data, so no store of the machine is read or written.
 // Usage: node .github/scripts/release-check.mjs (RELEASE_DIR set)
 import { execFileSync } from 'node:child_process';
@@ -33,10 +33,13 @@ const expect = (ok, what, seen) => {
 
 try {
   for (const name of ['mukade', 'mukade-chat', 'vago', 'mukade-ui']) expect(existsSync(exe(name)), `${name} is in the release`, exe(name));
-  for (const [program, name] of [['mukade', 'mukade'], ['mukade-chat', 'mukade'], ['vago', 'vago']]) {
+  for (const [program, name] of [['mukade', 'mukade'], ['mukade-chat', 'mukade-chat'], ['vago', 'vago']]) {
     const identity = JSON.parse(run(program, ['--identity']));
     expect(identity.name === name && identity.version === version && identity.target === target,
       `${program} --identity is ${name} ${version} for ${target}`, identity);
+    // Mukade's two name the commit a build on GitHub Actions was made from (build.rs).
+    const commit = process.env.GITHUB_SHA;
+    if (commit && name !== 'vago') expect(identity.commit === commit, `${program} --identity names commit ${commit}`, identity);
   }
   // The small mukade has no chat of its own: an answer means it found mukade-chat beside it.
   const status = JSON.parse(run('mukade', ['chat', 'status']));
