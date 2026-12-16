@@ -33,7 +33,8 @@ const expect = (ok, what, seen) => {
 
 try {
   for (const name of ['mukade', 'mukade-chat', 'vago', 'mukade-ui']) expect(existsSync(exe(name)), `${name} is in the release`, exe(name));
-  for (const [program, name] of [['mukade', 'mukade'], ['mukade-chat', 'mukade-chat'], ['vago', 'vago']]) {
+  // mukade-chat names the suite's program, `mukade`: Daodan's bundle checks that name.
+  for (const [program, name] of [['mukade', 'mukade'], ['mukade-chat', 'mukade'], ['vago', 'vago']]) {
     const identity = JSON.parse(run(program, ['--identity']));
     expect(identity.name === name && identity.version === version && identity.target === target,
       `${program} --identity is ${name} ${version} for ${target}`, identity);

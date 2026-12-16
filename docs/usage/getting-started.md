@@ -61,8 +61,7 @@ Good to know:
   `MUKADE_DATA_DIR` ([The data folder](chat.md#the-data-folder)).
 - `mukade help`, `-h` or `--help` prints the usage text; `mukade models --help`, `mukade ask --help`
   and `mukade chat --help` print their own options.
-- `mukade --identity` prints `{"name","version","commit","target"}` as JSON; `mukade-chat --identity`
-  prints the same with the name `mukade-chat`.
+- `mukade --identity` prints `{"name","version","commit","target"}` as JSON.
 
 **A machine you do not own:** run `mukade.exe` from the stick; deleting its folder leaves nothing on
 the machine ([Where its files go](configuration.md#where-its-files-go)).

@@ -273,16 +273,6 @@ pub fn program(args: &[String]) {
     }
 }
 
-/// What `--identity` prints for the program `name` (`mukade`, or `mukade-chat`, which names
-/// itself so that a check can tell the two apart): its version, the commit it was built from and
-/// its target, as one line of JSON.
-pub fn identity(name: &str) -> String {
-    json!({ "name": name, "version": env!("CARGO_PKG_VERSION"),
-        "commit": option_env!("MUKADE_SOURCE_COMMIT"),
-        "target": if cfg!(all(windows, target_arch = "x86_64", target_env = "msvc")) { "x86_64-pc-windows-msvc" } else { "other" } })
-    .to_string()
-}
-
 /// The command line that runs `command` when this build leaves it out: the chat and the remote
 /// endpoints are `mukade-chat`'s (the release builds `mukade` without them, so it stays small).
 /// `ask remote` and `models remote` go there too, from where they are recognised (`cli::ask`).
@@ -362,7 +352,11 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     if command == "--identity" {
         anyhow::ensure!(rest.is_empty(), "--identity takes no arguments");
-        outln!("{}", identity("mukade"))?;
+        outln!(
+            "{}",
+            json!({ "name":"mukade", "version":env!("CARGO_PKG_VERSION"),
+            "commit":option_env!("MUKADE_SOURCE_COMMIT"), "target": if cfg!(all(windows, target_arch="x86_64", target_env="msvc")) { "x86_64-pc-windows-msvc" } else { "other" } })
+        )?;
         return Ok(());
     }
     if matches!(command.as_str(), "-h" | "--help" | "help") {
