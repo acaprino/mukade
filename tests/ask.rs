@@ -546,9 +546,13 @@ fn claude_code_no_tools_settings_empty_the_variables_that_add_tools() {
     ];
     assert_eq!(
         settings,
-        serde_json::json!({"env": serde_json::Map::from_iter(
-            emptied.map(|(name, value)| (name.to_string(), serde_json::json!(value)))
-        )})
+        serde_json::json!({
+            "env": serde_json::Map::from_iter(
+                emptied.map(|(name, value)| (name.to_string(), serde_json::json!(value)))
+            ),
+            // An `@path` in the prompt is expanded with these tools even under `--tools ""`.
+            "permissions": {"deny": ["Read", "Bash", "Glob", "Grep"]},
+        })
     );
     for (name, value) in emptied {
         assert!(
