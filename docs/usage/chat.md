@@ -174,7 +174,7 @@ What the launched instance gets, without any setting of yours changing:
    - OpenCode and Pi get the credential in the environment only: the plugin files hold none.
    - **Antigravity CLI is the exception to "without any setting of yours changing".** mukade adds a
      `mukade` entry to the project's `.agents/hooks.json`, beside the project's own hooks. It holds
-     the mukade executable's path and no credential, **stays after the instance exits**, and does
+     the path of `mukade-chat` (the program that runs `chat launch`) and no credential, **stays after the instance exits**, and does
      nothing outside a room (agy 1.5.20 also ignores it when the executable is gone, in print
      mode). Delete the `mukade` key to undo it; keep it out of commits. The room's tools come from
      `mukade chat connect antigravity`: without it the member receives and cannot send. In print
@@ -251,7 +251,8 @@ mukade chat trust codex
 2. Without it, Codex's own server (`codex app-server`) records trust for exactly those three, in
    `~/.codex/config.toml` under `[hooks.state]`. Your other hooks and plugins' hooks are not
    touched. Both forms start `codex app-server`; neither needs the chat service.
-3. The hooks name the mukade executable by its path. After mukade moves to another path, run it
+3. The hooks name by its path the program that ran `chat launch` or `chat trust`: in the release
+   `mukade-chat`, to which `mukade chat …` hands them. After it moves to another path, run it
    again; until then Codex shows them as `modified` and skips them.
 4. `claude_code`, `opencode`, `pi`, `deepseek_harness` and `antigravity` answer `not_needed`; a
    harness without an adapter is refused (exit 2).
