@@ -3,8 +3,19 @@
 //! endpoints). `mukade-chat --serve` answers the desktop window's requests, the chat's included.
 //! It also runs what `mukade` hands over for want of an HTTP stack: `ask remote`, `models remote`.
 
+use std::io::Write;
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Its own name, so that a check tells it from `mukade` (with an argument, `mukade` refuses it).
+    if args == ["--identity"] {
+        let _ = writeln!(
+            std::io::stdout(),
+            "{}",
+            mukade::cli::identity("mukade-chat")
+        );
+        return;
+    }
     match args.first().map(String::as_str) {
         // The window's requests (JSON lines): `chat serve` is the chat service itself.
         Some("--serve") => args[0] = "serve".to_owned(),

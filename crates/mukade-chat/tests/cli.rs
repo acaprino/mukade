@@ -106,3 +106,27 @@ fn serve_names_the_protocol_and_answers_the_chat() {
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn identity_names_mukade_chat_and_takes_no_arguments() {
+    let folder = folder("identity");
+    let said = lines(&mukade_chat(&folder, &["--identity"], ""));
+    assert!(
+        said[0].starts_with(&format!(
+            r#"{{"name":"mukade-chat","version":"{}","#,
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{}",
+        said[0]
+    );
+    assert!(said[0].contains(r#""target":""#), "{}", said[0]);
+
+    let extra = mukade_chat(&folder, &["--identity", "extra"], "");
+    assert!(!extra.status.success());
+    assert!(
+        String::from_utf8_lossy(&extra.stderr).contains("--identity takes no arguments"),
+        "{}",
+        String::from_utf8_lossy(&extra.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
