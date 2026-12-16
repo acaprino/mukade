@@ -10,7 +10,7 @@ import { api, errorText, onCloseBlocked, onFilesDropped } from './api.ts';
 import { ChatController } from './chatcontroller.ts';
 import { FinderController } from './findercontroller.ts';
 import { HarnessController } from './harnesscontroller.ts';
-import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
+import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, portableFolders, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
 import { toTranscript } from './transcript.ts';
 import { ancestors } from './tree.ts';
@@ -66,6 +66,8 @@ export class Controller extends Store {
   focusList: () => void = () => {};
   /** The filter of the chat takes the focus (the chat sets it while it is on the page). */
   focusChatFilter: () => void = () => {};
+  /** Ctrl+F on the Harnesses page: its filter takes the focus (screens/harnesses.tsx sets it while drawn). */
+  focusHarnessFilter: () => void = () => {};
   /** What the keys do to the conversation drawn (the reader sets it while it is on the page). */
   readerKeys: { top(): void; end(): void; by(pixels: number): void } | null = null;
   private startupScan: string[] = [];
@@ -633,8 +635,16 @@ export class Controller extends Store {
   async scanFolder(): Promise<void> {
     const dir = await api.pick('folder').catch((error) => { this.report(errorText(error), true); return null; });
     if (!dir) return;
+    // Mukade's own walk names the portable folders it holds, which `vago` registers with its own walk of `dir`.
+    const scanned = await api.scanFolder(dir).catch(() => null);
     await this.addFolders([dir]);
-    await this.finder.register(dir);
+    await this.finder.register([dir, ...portableFolders(scanned?.found ?? [])], dir);
+  }
+
+  /** R: every store again, and on the Harnesses page the binaries and the copies too. */
+  reload(): void {
+    void this.loadInventory();
+    if (this.state.view === 'harnesses') { void this.harnesses.refresh(); void this.finder.refresh(); }
   }
 
   /** The installations a harness page lists, for the screens that need them. */

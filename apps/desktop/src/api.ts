@@ -79,8 +79,8 @@ export const api = {
   /** Every copy of a harness on this computer (`vago list`); `checkUpdates` reads the upstream feeds too. */
   finderList: (checkUpdates = false) => invoke<CopyList>('finder_list', { checkUpdates }),
   finderDescribe: (target: string) => invoke<InstallationDescription>('finder_describe', { target }),
-  /** Registers the portable copies under `folder` (`vago scan`). */
-  finderScan: (folder: string) => invoke<ScanReport>('finder_scan', { folder }),
+  /** Registers the portable copies under each folder (`vago scan`). */
+  finderScan: (folders: string[]) => invoke<ScanReport>('finder_scan', { folders }),
   /** Takes a registered portable folder out of the list (`vago forget`): a deleted or moved copy is otherwise listed as missing. */
   finderForget: (folder: string) => invoke<ForgetReport>('finder_forget', { folder }),
   quit: () => invoke<void>('quit'),

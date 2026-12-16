@@ -369,18 +369,22 @@ impl Cli {
         parse_schema_json(&stdout, &launcher.program, "describe", DESCRIPTION_SCHEMA)
     }
 
-    /// Run `vago scan --json -- <folder>` and return the `vago.scan/1` JSON.
-    pub fn scan_folder(&self, folder: &str) -> CmdResult<Value> {
-        let trimmed = strip_outer_quotes(folder.trim());
-        if trimmed.is_empty() {
+    /// Run `vago scan --json -- <folder>...` and return the `vago.scan/1` JSON.
+    pub fn scan_folders(&self, folders: &[String]) -> CmdResult<Value> {
+        let folders: Vec<&str> = folders
+            .iter()
+            .map(|folder| strip_outer_quotes(folder.trim()))
+            .filter(|folder| !folder.is_empty())
+            .collect();
+        if folders.is_empty() {
             return Err(CmdError::refused("Enter a folder path to scan."));
         }
-        let args = vec![
+        let mut args = vec![
             OsString::from("scan"),
             OsString::from("--json"),
             OsString::from("--"),
-            OsString::from(trimmed),
         ];
+        args.extend(folders.into_iter().map(OsString::from));
         let launcher = (self.launcher)(args)?;
         let stdout = launcher.run(self.read_timeout)?;
         parse_schema_json(&stdout, &launcher.program, "scan", SCAN_SCHEMA)
@@ -716,7 +720,9 @@ mod tests {
         );
 
         let (scan_cli, scan_seen) = fake_cli("scan_ok", PROBE_TIMEOUT);
-        let scanned = scan_cli.scan_folder(" \"D:\\Portables\" ").unwrap();
+        let scanned = scan_cli
+            .scan_folders(&[" \"D:\\Portables\" ".into(), "  ".into(), "E:\\Lab".into()])
+            .unwrap();
         assert_eq!(scanned["schema"], SCAN_SCHEMA);
         assert_eq!(
             scan_seen.lock().unwrap().as_slice(),
@@ -725,6 +731,7 @@ mod tests {
                 OsString::from("--json"),
                 OsString::from("--"),
                 OsString::from("D:\\Portables"),
+                OsString::from("E:\\Lab"),
             ]]
         );
 
@@ -750,8 +757,13 @@ mod tests {
             cli.describe_installation("   ").unwrap_err().kind,
             "refused"
         );
-        assert_eq!(cli.scan_folder("").unwrap_err().kind, "refused");
-        assert_eq!(cli.scan_folder(" \"\" ").unwrap_err().kind, "refused");
+        assert_eq!(cli.scan_folders(&[]).unwrap_err().kind, "refused");
+        assert_eq!(
+            cli.scan_folders(&["".into(), " \"\" ".into()])
+                .unwrap_err()
+                .kind,
+            "refused"
+        );
         assert_eq!(
             cli.list_installations(Some("--bad"), false)
                 .unwrap_err()

@@ -13,6 +13,7 @@ import { commandLine, roomNameRefusal, roomNamed } from '../chatmodel.ts';
 import type { Controller, Dialog as DialogState } from '../controller.ts';
 import type { HandoffOptions, Resumed, SessionRow } from '../types.ts';
 import { WriteDialog } from './hop.tsx';
+import { useStore } from './hooks.ts';
 import { SearchDialog } from './search.tsx';
 
 const CANCEL = (c: Controller) => <Button variant="outline" onClick={() => c.close()}>Cancel</Button>;
@@ -162,6 +163,11 @@ function Settings({ c }: { c: Controller }) {
   const [sound, changeSound] = useSoundChoice();
   const own = useWindow().own;
   const palette = useCommandPalette();
+  const finder = c.finder;
+  useStore(finder);
+  // About names the harness finder that answers the Harnesses page.
+  useEffect(() => { void finder.identify(); }, [finder]);
+  const vago = finder.startup;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) c.close(); }} title="Settings" description="Appearance, motion, sound and About" width="lg" footer={<><Spacer /><Button variant="default" onClick={() => c.close()}>Close</Button></>}>
       <Column gap="lg">
@@ -187,7 +193,16 @@ function Settings({ c }: { c: Controller }) {
           <SoundSettings value={sound} onChange={changeSound} />
         </Section>
         <Section title="About Mukade" level={3} icon={<Icon name="info" />}>
-          <DescriptionList aria-label="About Mukade" items={[{ name: 'Version', value: c.programVersion || '—' }]} />
+          <DescriptionList
+            aria-label="About Mukade"
+            items={[
+              { name: 'Version', value: c.programVersion || '—' },
+              vago
+                ? { name: 'Harness finder', value: `${vago.identity.name} ${vago.identity.version} (${vago.identity.target})` }
+                : { name: 'Harness finder', value: finder.startupError ? <Text tone="danger">{finder.startupError}</Text> : '—' },
+              vago ? { name: 'Finder program', value: vago.cli_path, code: true } : null,
+            ]}
+          />
         </Section>
       </Column>
     </Dialog>
