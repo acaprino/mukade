@@ -250,12 +250,6 @@ pub fn parse_marker(json: &str) -> Result<PortableMarker, MarkerError> {
             "portable marker field \"harness\" is empty".to_string(),
         ));
     }
-    if catalog::entry(&marker.harness).is_none() {
-        return Err(MarkerError::InvalidField(format!(
-            "portable marker names an unknown harness: {:?}",
-            marker.harness
-        )));
-    }
     if marker.home.trim().is_empty() {
         return Err(MarkerError::InvalidField(
             "portable marker field \"home\" is empty".to_string(),
@@ -485,23 +479,28 @@ impl ScanState {
     }
 
     fn inspect_dir(&mut self, dir: &Path, platform: &str) -> bool {
-        match inspect_any_portable(dir, platform) {
-            Some(Ok(copy)) => {
+        // A copy of a harness outside vago's catalog is refused here, not by `parse_marker`:
+        // Mukade reads the same markers for the harnesses of its own catalog.
+        let err = match inspect_any_portable(dir, platform) {
+            Some(Ok(copy)) if catalog::entry(&copy.harness).is_some() => {
                 if self.seen.insert(normalized_key(&copy.folder, platform)) {
                     self.found.push(copy);
                 }
-                true
+                return true;
             }
-            Some(Err(err)) => {
-                let clean = canonicalize_clean(dir);
-                if self.warned.insert(normalized_key(&clean, platform)) {
-                    self.warnings
-                        .push(format!("{}: {err}", clean.join(MARKER_FILE).display()));
-                }
-                true
-            }
-            None => false,
+            Some(Ok(copy)) => format!(
+                "portable marker names a harness vago does not know: {:?}",
+                copy.harness
+            ),
+            Some(Err(err)) => err.to_string(),
+            None => return false,
+        };
+        let clean = canonicalize_clean(dir);
+        if self.warned.insert(normalized_key(&clean, platform)) {
+            self.warnings
+                .push(format!("{}: {err}", clean.join(MARKER_FILE).display()));
         }
+        true
     }
 }
 
@@ -1290,7 +1289,7 @@ mod tests {
             outcome
                 .warnings
                 .iter()
-                .any(|w| w.contains("unknown-portable") && w.contains("unknown harness"))
+                .any(|w| w.contains("unknown-portable") && w.contains("vago does not know"))
         );
         assert!(
             outcome
