@@ -71,6 +71,11 @@ pub(crate) fn request(action: &str, payload: Value) -> Result<Value> {
     let data = crate::portable::data_dir()
         .context("Plugin sync needs an absolute MUKADE_DATA_DIR or a portable data folder")?
         .join("plugins");
+    let _guard = if matches!(action, "apply" | "sync_now" | "recover_sync") {
+        Some(vago_core::maintenance_lock(false).map_err(anyhow::Error::msg)?)
+    } else {
+        None
+    };
     mukade_plugin_registry::request(&data, action, payload)
 }
 

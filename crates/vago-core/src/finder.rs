@@ -369,7 +369,7 @@ pub fn describe_target(
 
     let moved_recovery = if record.moved {
         Some(format!(
-            "Portable folder moved from {} to {}. Launching its native launcher will relocate internal paths automatically, or move it back to the original path.",
+            "Portable folder moved from {} to {}. Launch it from the new folder and check any plugin or session settings that use absolute paths.",
             record.old_location.as_deref().unwrap_or("(unknown)"),
             record.folder.as_deref().unwrap_or("(unknown)"),
         ))

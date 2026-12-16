@@ -56,6 +56,31 @@ pub const fn identity() -> Identity {
     }
 }
 
+/// Shared by the Vago process and Mukade's plugin writers. The OS releases
+/// the lock even if one of the programs is killed during maintenance.
+pub fn maintenance_lock(exclusive: bool) -> Result<std::fs::File, String> {
+    let path = finder::FinderContext::for_scan()
+        .vago_data_dir
+        .ok_or("Cannot locate the Vago data folder")?;
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    let file = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path.join("maintenance.lock"))
+        .map_err(|e| e.to_string())?;
+    if exclusive {
+        file.try_lock()
+    } else {
+        file.try_lock_shared()
+    }
+    .map_err(|_| {
+        "A harness or plugin operation is in progress. Try again when it finishes.".to_string()
+    })?;
+    Ok(file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

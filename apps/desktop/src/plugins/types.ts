@@ -37,7 +37,7 @@ export interface Registry {
   revision: number;
   plugins: Plugin[];
   targets: Target[];
-  settings: { auto_sync: boolean };
+  settings: { auto_sync: boolean; background_sync?: boolean };
 }
 export interface InstalledPlugin {
   id: string;

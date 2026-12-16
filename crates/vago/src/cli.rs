@@ -19,6 +19,13 @@ Usage:
   vago describe <target> [--json]
   vago scan <folder>... [--json]
   vago versions <harness> [--offline] [--json]
+  vago install <harness> [--method npm|native|standalone|script|winget] [--portable <new-folder>]
+  vago update|repair|rollback|reset|uninstall|recover <target>
+  vago clean <target> [--deep]
+  vago run <target>
+  vago history [--json]
+  Changes accept --dry-run, --json and --confirm <plan-id>. Install and update
+  accept --to-version <x.y.z>. Use --yes for unattended non-destructive changes.
   vago --identity
   vago --version
   vago --help
@@ -98,6 +105,9 @@ pub(crate) fn run<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliErr
         "describe" => cmd_describe(rest, out),
         "scan" => cmd_scan(rest, out),
         "versions" => cmd_versions(rest, out),
+        "install" | "update" | "repair" | "rollback" | "clean" | "reset" | "uninstall" | "run"
+        | "history" | "recover" => crate::manage::command(command, rest, out)
+            .map_err(|e| CliError::Failed(format!("{e:#}"))),
         other => Err(CliError::UnknownCommand(other.to_owned())),
     }
 }
@@ -240,6 +250,7 @@ fn cmd_scan<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError> {
         }
     }
 
+    let _guard = vago_core::maintenance_lock(true).map_err(CliError::Failed)?;
     let report = finder::scan_and_register(&ctx, &folders).map_err(CliError::Failed)?;
 
     if json {

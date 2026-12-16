@@ -1,6 +1,8 @@
 // One user request runs at a time. Full plans received directly count until a fresh service
 // observation replaces them. A confirmed apply dismisses its review and reports its result from any page.
 import * as React from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { inTauri, invoke } from '../api.ts';
 import type { ApplyProgress, CheckResult, Plan, Review, Snapshot } from './types.ts';
 import { displayedPlan, mustReview, planObservation, type CellStatus, type HeldPlan } from './model.ts';
 import { message, plural } from './format.ts';
@@ -354,16 +356,40 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
     else await applyPlan(fresh, 'confirm');
   }, [attempt, refreshPlan, show, applyPlan]);
 
+  const [nativeTimer, setNativeTimer] = React.useState(false);
+  const background = !!snapshot?.registry.settings.auto_sync && !!snapshot.registry.settings.background_sync;
+  React.useEffect(() => {
+    if (!inTauri || !snapshot) return;
+    let live = true;
+    void invoke('plugin_background', { enabled: background }).then(() => {
+      if (live) setNativeTimer(background);
+    }).catch(e => {
+      if (live) say.current(message(e), { kind: 'error' });
+    });
+    return () => { live = false; };
+  }, [background, !!snapshot]);
+  React.useEffect(() => {
+    if (!inTauri) return;
+    const unlisten = [
+      listen('plugin-inventory', () => void registry.reload()),
+      listen<string>('plugin-sync-error', event => say.current(event.payload, { kind: 'error' })),
+      listen('harness-busy', () => say.current('Wait for the current operation to finish before quitting.', { kind: 'error' })),
+    ];
+    return () => { for (const listener of unlisten) void listener.then(stop => stop()); };
+  }, [registry.reload]);
+
+  const lastAutomatic = React.useRef(0);
   const automatic = snapshot?.registry.settings.auto_sync && !!snapshot.registry.plugins.length;
   React.useEffect(() => {
-    if (!automatic) return;
+    if (!automatic) { lastAutomatic.current = 0; return; }
     let timer: number;
     const run = () => {
       if (working.current || planning.current || reviewRef.current) {
         timer = window.setTimeout(run, 60_000);
         return;
       }
-      timer = window.setTimeout(run, 60 * 60 * 1000);
+      lastAutomatic.current = Date.now();
+      if (!nativeTimer) timer = window.setTimeout(run, 60 * 60 * 1000);
       void attempt(async () => {
         setChecking(true);
         try {
@@ -377,9 +403,15 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
         }
       });
     };
-    timer = window.setTimeout(run, 0);
-    return () => window.clearTimeout(timer);
-  }, [automatic, attempt, hold, adopt]);
+    const listener = nativeTimer ? listen('plugin-sync-due', run) : null;
+    if (!nativeTimer || !lastAutomatic.current) {
+      timer = window.setTimeout(run, Math.max(0, lastAutomatic.current + 3_600_000 - Date.now()));
+    }
+    return () => {
+      window.clearTimeout(timer);
+      if (listener) void listener.then(stop => stop());
+    };
+  }, [automatic, nativeTimer, attempt, hold, adopt]);
 
   const plan = displayedPlan(snapshot, heldPlan);
   const api = React.useMemo<SyncApi>(

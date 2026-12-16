@@ -79,6 +79,9 @@ impl AppState {
         if writes.exiting {
             return Err(CmdError::refused("Mukade is closing"));
         }
+        if writes.maintenance {
+            return Err(CmdError::refused("Wait for harness maintenance to finish"));
+        }
         if let Some(current) = &writes.current {
             return Ok(current.clone());
         }
@@ -135,6 +138,30 @@ impl AppState {
         Ok(())
     }
 
+    pub fn maintain<T>(&self, work: impl FnOnce() -> CmdResult<T>) -> CmdResult<T> {
+        {
+            let mut writes = Self::locked(&self.0.writes);
+            if writes.exiting || writes.running() {
+                return Err(CmdError::refused(
+                    "Wait for the current operation to finish",
+                ));
+            }
+            writes.maintenance = true;
+        }
+        struct Guard<'a>(&'a Inner);
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                AppState::locked(&self.0.writes).maintenance = false;
+                self.0.write_finished.notify_all();
+            }
+        }
+        let _guard = Guard(&self.0);
+        work()
+    }
+    pub fn maintaining(&self) -> bool {
+        Self::locked(&self.0.writes).maintenance
+    }
+
     pub fn writes_running(&self) -> usize {
         usize::from(Self::locked(&self.0.writes).running())
     }
@@ -157,13 +184,16 @@ struct Writes {
     sequence: u64,
     current: Option<WriteOperation>,
     exiting: bool,
+    maintenance: bool,
 }
 
 impl Writes {
     fn running(&self) -> bool {
-        self.current
-            .as_ref()
-            .is_some_and(|op| matches!(op.outcome, WriteOutcome::Running))
+        self.maintenance
+            || self
+                .current
+                .as_ref()
+                .is_some_and(|op| matches!(op.outcome, WriteOutcome::Running))
     }
 }
 
@@ -225,6 +255,28 @@ mod tests {
             panic!("a write that could not start is refused before it is sent");
         };
         assert_eq!(error.message, "mukade");
+    }
+
+    #[test]
+    fn maintenance_and_session_writes_exclude_each_other_even_after_a_failure() {
+        let state = state();
+        let result: CmdResult<()> = state.maintain(|| {
+            assert!(state.maintaining());
+            assert_eq!(state.writes_running(), 1);
+            assert!(state.maintain(|| Ok(())).is_err());
+            assert!(
+                state
+                    .start_write(WriteKind::Import, None, |_| panic!("concurrent import"))
+                    .is_err()
+            );
+            Err(CmdError::failed("simulated failure"))
+        });
+        assert!(result.is_err());
+        assert_eq!(state.writes_running(), 0);
+        let write = state.start_write(WriteKind::Hop, None, |_| {}).unwrap();
+        assert!(state.maintain(|| Ok(())).is_err());
+        state.finish_write(write.id, Ok(serde_json::json!({})));
+        state.maintain(|| Ok(())).unwrap();
     }
 
     #[test]

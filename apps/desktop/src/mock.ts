@@ -429,6 +429,18 @@ export async function answer(command: string, args: Record<string, unknown> = {}
     case 'system_roots': return delay(['C:\\Users\\me', 'C:\\Program Files', 'D:\\apps', 'D:\\Software']);
     case 'scan_folder': return delay({ dir: String(args.dir), visited: 120, truncated: false,
       found: String(args.dir) === 'D:\\apps' ? [{ harness: 'opencode', store: JANURA.store, engine: JANURA.engine }] : [] }, 400);
+    case 'finder_history': return delay({ entries: [] });
+    case 'finder_run': throw new Error('Opening a terminal requires the desktop app.');
+    case 'finder_operation': {
+      const op = args.operation as import('./maintenance.ts').Operation;
+      const record = finderRecords(false).find(r => r.target === op.target);
+      if (!record || op.confirm) throw new Error('Changes require the desktop app.');
+      return delay({ id: 'preview', applied: false, plan: {
+        ...record, executable: record.executable?.path ?? null, action: op.action, method: op.method ?? record.method, source: record.home.source, home: op.portable ?? record.home.path,
+        steps: [op.action + ' ' + record.display], warnings: ['Browser preview only. Changes require the desktop app.'],
+        bytes: op.action === 'reset' ? record.home.size_bytes : 0, requested_version: op.version,
+      } });
+    }
     case 'finder_startup': return delay({ cli_path: 'C:\\work\\mukade\\vago.exe', identity: { name: 'vago', version: '0.1.0', target: 'preview' } }, 60);
     case 'finder_list': return delay({ schema: 'vago.installations/1', installations: finderRecords(Boolean(args.checkUpdates)), warnings: [] }, 350);
     case 'finder_describe': {

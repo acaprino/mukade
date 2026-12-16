@@ -1,0 +1,493 @@
+//! Exercise the real CLI and launcher against an isolated npm and profile.
+//! No calls to real registries, package managers or account data.
+#![cfg(unix)]
+use serde_json::Value;
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+struct Host(tempfile::TempDir);
+fn script(path: &Path, text: &str) {
+    fs::write(path, format!("#!/bin/sh\nset -eu\n{text}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+impl Host {
+    fn new() -> Self {
+        let host = Self(tempfile::tempdir().unwrap());
+        for sub in ["bin", "home/.codex", "data", "work"] {
+            fs::create_dir_all(host.path(sub)).unwrap();
+        }
+        script(
+            &host.path("bin/npm"),
+            r#"
+if [ "$1" = prefix ]; then echo "$PREFIX"; exit 0; fi
+if [ "$2" = "--global" ]; then
+  root="$4/lib"
+  if [ "$1" = uninstall ]; then
+    if [ -f "$PREFIX/skip-removal" ]; then exit 0; fi
+    unlink "$PREFIX/bin/codex"
+    unlink "$root/node_modules/@openai/codex/bin/codex.js"
+    unlink "$root/node_modules/@openai/codex/package.json"
+    rmdir "$root/node_modules/@openai/codex/bin" "$root/node_modules/@openai/codex"
+    exit 0
+  fi
+else root="$3"; fi
+for last in "$@"; do :; done
+version="$(printf %s "$last" | cut -d@ -f3)"
+if [ "$version" = "latest" ]; then version=1.0.0; fi
+pkg="$root/node_modules/@openai/codex"
+mkdir -p "$pkg/bin"
+printf '{"name":"@openai/codex","version":"%s","bin":{"codex":"bin/codex.js"}}' "$version" > "$pkg/package.json"
+printf '#!/bin/sh\necho "codex-cli %s"\n' "$version" > "$pkg/bin/codex.js"
+if [ "$version" = "9.0.0" ]; then echo 'exit 1' >> "$pkg/bin/codex.js"; fi
+chmod +x "$pkg/bin/codex.js"
+if [ "$2" = "--global" ]; then ln -sf "$pkg/bin/codex.js" "$PREFIX/bin/codex"; fi
+"#,
+        );
+        script(&host.path("bin/node"), "exec /bin/sh \"$@\"");
+        host
+    }
+    fn path(&self, s: &str) -> PathBuf {
+        self.0.path().join(s)
+    }
+    fn cmd(&self) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_vago"));
+        c.env_clear()
+            .env("HOME", self.path("home"))
+            .env("VAGO_USE_SYSTEM_NODE", "1")
+            .env("PREFIX", self.0.path())
+            .env("VAGO_PORTABLES_FILE", self.path("data/portables.json"))
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", self.path("bin").display()),
+            )
+            .current_dir(self.path("work"));
+        c
+    }
+    fn ok(&self, args: &[&str]) -> Value {
+        let out = self.cmd().args(args).arg("--json").output().unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+    fn refused(&self, args: &[&str]) -> String {
+        let out = self.cmd().args(args).arg("--json").output().unwrap();
+        assert!(!out.status.success(), "{args:?} unexpectedly accepted");
+        String::from_utf8(out.stderr).unwrap()
+    }
+    fn preview(&self, args: &[&str]) -> Value {
+        self.ok(&[args, &["--dry-run"]].concat())
+    }
+    fn apply(&self, args: &[&str]) -> Value {
+        let preview = self.preview(args);
+        let id = preview["id"].as_str().unwrap();
+        let result = self.ok(&[args, &["--confirm", id]].concat());
+        assert_eq!(result["applied"], true);
+        result
+    }
+    fn config(&self) -> PathBuf {
+        let file = self.path("home/.codex/config.toml");
+        fs::write(&file, "test").unwrap();
+        file
+    }
+}
+
+#[test]
+fn reset_requires_the_exact_review_and_preserves_programs() {
+    let h = Host::new();
+    let config = h.config();
+    let program = h.path("home/.codex/packages/standalone");
+    fs::create_dir_all(&program).unwrap();
+    fs::write(program.join("binary"), "keep").unwrap();
+    let preview = h.preview(&["reset", "codex"]);
+    assert!(config.is_file());
+    h.refused(&["reset", "codex", "--yes"]);
+    fs::write(&config, "changed").unwrap();
+    assert!(
+        h.refused(&[
+            "reset",
+            "codex",
+            "--confirm",
+            preview["id"].as_str().unwrap()
+        ])
+        .contains("changed")
+    );
+    h.apply(&["reset", "codex"]);
+    assert!(!config.exists());
+    assert!(program.join("binary").is_file());
+    let history = h.ok(&["history"]);
+    assert_eq!(history["entries"][0]["state"], "completed");
+}
+
+#[test]
+fn clean_only_touches_verified_data_and_rejects_links() {
+    let h = Host::new();
+    let file = h.config();
+    let log = h.path("home/.codex/log");
+    std::os::unix::fs::symlink(h.path("work"), &log).unwrap();
+    h.refused(&["clean", "codex", "--dry-run"]);
+    fs::remove_file(&log).unwrap();
+    fs::create_dir(&log).unwrap();
+    fs::write(log.join("today"), "test").unwrap();
+    h.apply(&["clean", "codex"]);
+    assert!(file.exists() && !log.exists());
+}
+
+#[test]
+fn empty_user_root_and_occupied_home_are_rejected() {
+    let h = Host::new();
+    h.refused(&["reset", "codex", "--dry-run"]);
+    fs::write(h.path("home/config.toml"), "").unwrap();
+    assert!(
+        !h.cmd()
+            .env("CODEX_HOME", h.path("home"))
+            .args(["reset", "codex", "--dry-run"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let file = h.config();
+    let _hold = fs::File::open(file).unwrap();
+    h.refused(&["reset", "codex", "--dry-run"]);
+}
+
+#[test]
+fn system_npm_install_update_repair_reset_and_uninstall() {
+    let h = Host::new();
+    let config = h.config();
+    h.apply(&["install", "codex", "--method", "npm"]);
+    h.apply(&["update", "codex", "--to-version", "2.0.0"]);
+    h.refused(&["update", "codex", "--to-version", "1.0.0", "--yes"]);
+    h.apply(&["repair", "codex"]);
+    assert!(config.exists());
+    h.apply(&["reset", "codex"]);
+    assert!(!config.exists());
+    h.config();
+    fs::write(h.path("skip-removal"), "").unwrap();
+    let preview = h.preview(&["uninstall", "codex"]);
+    assert!(
+        h.refused(&[
+            "uninstall",
+            "codex",
+            "--confirm",
+            preview["id"].as_str().unwrap()
+        ])
+        .contains("still present")
+    );
+    fs::remove_file(h.path("skip-removal")).unwrap();
+    h.apply(&["uninstall", "codex"]);
+    assert!(config.exists() && !h.path("bin/codex").exists());
+}
+
+#[test]
+fn portable_launcher_updates_rolls_back_and_rejects_a_broken_build() {
+    let h = Host::new();
+    let system = h.config();
+    let dir = h.path("portable with spaces");
+    let folder = dir.to_str().unwrap();
+    h.apply(&[
+        "install",
+        "codex",
+        "--portable",
+        folder,
+        "--to-version",
+        "1.0.0",
+    ]);
+    let version = || {
+        let out = Command::new(dir.join("codex"))
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert!(version().contains("1.0.0"));
+    h.apply(&["update", folder, "--to-version", "2.0.0"]);
+    assert!(version().contains("2.0.0"));
+    h.apply(&["repair", folder]);
+    h.apply(&["rollback", folder]);
+    assert!(version().contains("1.0.0"));
+    h.refused(&["update", folder, "--to-version", "9.0.0", "--yes"]);
+    assert!(version().contains("1.0.0"));
+    h.apply(&["clean", folder]);
+    h.apply(&["reset", folder]);
+    h.apply(&["uninstall", folder]);
+    assert!(!dir.exists() && system.exists());
+}
+
+#[test]
+fn recover_each_interruption_in_a_reset_without_losing_the_program() {
+    for step in 0..=5 {
+        let h = Host::new();
+        let config = h.config();
+        let home = config.parent().unwrap();
+        let nonce = "c".repeat(64);
+        let fresh = home.with_file_name(format!(".vago-new-{nonce}"));
+        let old = home.with_file_name(format!(".vago-deleting-{nonce}"));
+        let file = h.path("data/locks/codex.lock");
+        let binary = "packages/standalone";
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::create_dir_all(home.join(binary)).unwrap();
+        fs::write(home.join(binary).join("binary"), "keep").unwrap();
+        fs::write(&file,serde_json::json!({"pid":9999999,"operation":"reset","home":home,"keep":[binary],"extra":[],"nonce":nonce}).to_string()).unwrap();
+        if step >= 1 {
+            fs::create_dir(&fresh).unwrap();
+        }
+        if step >= 2 {
+            fs::rename(home, &old).unwrap();
+        }
+        if step >= 3 {
+            fs::create_dir(fresh.join("packages")).unwrap();
+            fs::rename(old.join(binary), fresh.join(binary)).unwrap();
+        }
+        if step >= 4 {
+            fs::rename(&fresh, home).unwrap();
+        }
+        if step >= 5 {
+            fs::remove_dir_all(&old).unwrap();
+        }
+        h.apply(&["recover", "codex"]);
+        assert_eq!(config.is_file(), step < 4);
+        assert!(home.join(binary).join("binary").is_file());
+        assert!(!old.exists() && !fresh.exists() && !file.exists());
+        h.refused(&["recover", "codex", "--dry-run"]);
+    }
+}
+
+#[test]
+fn reset_refuses_indirect_conflicting_and_unreadable_homes() {
+    let h = Host::new();
+    let config = h.config();
+    let link = h.path("link");
+    std::os::unix::fs::symlink(config.parent().unwrap(), &link).unwrap();
+    let reset = |c: &mut Command| {
+        assert!(
+            !c.args(["reset", "codex", "--dry-run"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        )
+    };
+    reset(h.cmd().env("CODEX_HOME", link));
+    let login = h.path("bin/login");
+    script(&login, "echo CODEX_HOME=/another/profile");
+    reset(
+        h.cmd()
+            .env("CODEX_HOME", config.parent().unwrap())
+            .env("SHELL", &login),
+    );
+    script(&login, "exit 1");
+    reset(h.cmd().env("SHELL", &login));
+    assert!(config.is_file());
+}
+
+#[test]
+fn reset_and_uninstall_of_a_standalone_codex_are_separate() {
+    let h = Host::new();
+    let config = h.config();
+    let program = h.path("home/.codex/packages/standalone/releases/1-target");
+    let bin = h.path("home/.local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(program.join("bin")).unwrap();
+    fs::write(program.join("codex-package.json"), "{}").unwrap();
+    script(
+        &program.join("bin/codex"),
+        "echo codex-cli 1.0.0\ntouch \"$CODEX_HOME/changed-by-probe\"",
+    );
+    std::os::unix::fs::symlink(program.join("bin/codex"), bin.join("codex")).unwrap();
+    h.apply(&["reset", "codex"]);
+    assert!(!config.exists() && program.is_dir());
+    h.config();
+    h.apply(&["uninstall", "codex"]);
+    assert!(config.exists() && !program.exists() && !bin.join("codex").is_symlink());
+}
+
+#[test]
+fn native_claude_reset_keeps_local_code_and_removes_the_previewed_sidecar() {
+    let h = Host::new();
+    let home = h.path("home/.claude");
+    fs::create_dir_all(home.join("local")).unwrap();
+    fs::write(home.join("settings.json"), "{}").unwrap();
+    fs::write(h.path("home/.claude.json"), "{}").unwrap();
+    let result = h.apply(&["reset", "claude_code"]);
+    assert_eq!(
+        result["plan"]["remove"][0],
+        h.path("home/.claude.json").to_str().unwrap()
+    );
+    assert!(home.join("local").is_dir() && !home.join("settings.json").exists());
+    assert!(!h.path("home/.claude.json").exists());
+}
+
+#[test]
+fn refuses_a_non_global_npm_program_and_untrusted_arguments() {
+    let h = Host::new();
+    let dir = h.path("work/node_modules/@openai/codex");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("package.json"),
+        r#"{"bin":"cli.js","name":"@openai/codex","version":"1.0.0"}"#,
+    )
+    .unwrap();
+    script(&dir.join("cli.js"), "echo codex-cli 1.0.0");
+    std::os::unix::fs::symlink(dir.join("cli.js"), h.path("bin/codex")).unwrap();
+    h.refused(&["uninstall", "codex", "--dry-run"]);
+    h.refused(&["update", "codex", "--to-version", "../other", "--dry-run"]);
+    h.refused(&["recover", "../other", "--dry-run"]);
+    h.refused(&["reset", "codex", "--portable", "/other", "--dry-run"]);
+    h.refused(&[
+        "install",
+        "codex",
+        "--portable",
+        h.path("home").to_str().unwrap(),
+        "--dry-run",
+    ]);
+    assert!(dir.join("cli.js").is_file());
+}
+
+fn populate(h: &Host, entries: &[&str]) {
+    for entry in entries {
+        let path = h.path(entry);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "{}").unwrap();
+    }
+}
+
+#[test]
+fn opencode_clean_and_reset_respect_xdg_boundaries() {
+    let h = Host::new();
+    let files = [
+        "home/.local/share/opencode/opencode.db",
+        "home/.config/opencode/opencode.json",
+        "home/.local/state/opencode/log",
+        "home/.cache/opencode/index",
+        "home/.config/another/profile",
+        "home/.cache/another/data",
+    ];
+    populate(&h, &files);
+    h.apply(&["clean", "opencode"]);
+    for (i, path) in files.iter().enumerate() {
+        assert_eq!(h.path(path).is_file(), i != 3, "{path}");
+    }
+    populate(&h, &files);
+    h.apply(&["reset", "opencode"]);
+    for (i, path) in files.iter().enumerate() {
+        assert_eq!(h.path(path).is_file(), i >= 4, "{path}");
+    }
+}
+
+#[test]
+fn clean_keeps_plans_receipts_partial_downloads_and_offline_extensions() {
+    let h = Host::new();
+    let keep = [
+        "home/.claude/settings.json",
+        "home/.claude/plans/notes",
+        "home/.hermes/config.yaml",
+        "home/.hermes/cache/partials/ongoing",
+        "home/.hermes/logs/update_receipts/last",
+        "home/.pi/agent/settings.json",
+        "home/.pi/agent/tmp/extensions/addon",
+    ];
+    let remove = [
+        "home/.claude/debug/old",
+        "home/.hermes/logs/old",
+        "home/.hermes/cache/old",
+        "home/.pi/agent/install/staging/old",
+    ];
+    populate(&h, &keep);
+    populate(&h, &remove);
+    h.apply(&["clean", "claude_code"]);
+    h.apply(&["clean", "hermes"]);
+    let pi = |args: &[&str]| {
+        let r = h
+            .cmd()
+            .env("PI_OFFLINE", "1")
+            .args(["clean", "pi", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        serde_json::from_slice::<Value>(&r.stdout).unwrap()
+    };
+    pi(&["--confirm", pi(&["--dry-run"])["id"].as_str().unwrap()]);
+    for file in keep {
+        assert!(h.path(file).is_file(), "{file}");
+    }
+    for file in remove {
+        assert!(!h.path(file).exists(), "{file}");
+    }
+    h.refused(&["clean", "claude_code", "--deep", "--yes"]);
+    h.apply(&["clean", "claude_code", "--deep"]);
+    assert!(!h.path("home/.claude/plans/notes").exists());
+    assert!(h.path("home/.claude/settings.json").is_file());
+}
+
+#[test]
+fn moved_portable_runs_before_rescan_and_refuses_deleting_unrelated_files() {
+    let h = Host::new();
+    let original = h.path("original");
+    let moved = h.path("new location");
+    let target = moved.to_str().unwrap();
+    h.apply(&["install", "codex", "--portable", original.to_str().unwrap()]);
+    fs::rename(&original, &moved).unwrap();
+    let registry = h.path("data/portables.json");
+    let before = fs::read(&registry).unwrap();
+    let result = Command::new(moved.join("codex"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(before, fs::read(registry).unwrap());
+    h.ok(&["scan", target]);
+    h.apply(&["repair", target]);
+    fs::write(moved.join("notes"), "leave alone").unwrap();
+    assert!(
+        h.refused(&["uninstall", target, "--dry-run"])
+            .contains("Unexpected entry")
+    );
+    assert!(moved.join("notes").is_file());
+}
+
+#[test]
+fn shared_user_folders_cannot_be_treated_as_a_profile() {
+    let h = Host::new();
+    populate(&h, &["home/Documents/config.toml", "home/Documents/notes"]);
+    let result = h
+        .cmd()
+        .env("CODEX_HOME", h.path("home/Documents"))
+        .args(["reset", "codex", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(h.path("home/Documents/notes").is_file());
+}
+
+#[test]
+fn an_active_plugin_write_prevents_reset_until_the_lock_is_released() {
+    let h = Host::new();
+    let config = h.config();
+    let lock = fs::File::create(h.path("data/maintenance.lock")).unwrap();
+    lock.lock_shared().unwrap();
+    let plan = h.preview(&["reset", "codex"]);
+    let args = ["reset", "codex", "--confirm", plan["id"].as_str().unwrap()];
+    assert!(h.refused(&args).contains("in progress"));
+    assert!(config.is_file());
+    drop(lock);
+    h.ok(&args);
+    assert!(!config.exists());
+}

@@ -1,3 +1,4 @@
+import type { Entry, Operation, Review } from './maintenance.ts';
 // The commands of src-tauri/src/main.rs, typed. Outside Tauri (the browser at `npm run dev`) the
 // same calls answer from `mock.ts`, so every view can be seen without stores.
 
@@ -75,6 +76,9 @@ export const api = {
   systemRoots: () => invoke<string[]>('system_roots'),
   scanFolder: (dir: string) => invoke<FolderScan>('scan_folder', { dir }),
   /** The harness finder beside the window (`vago --identity`). */
+  finderOperation: (operation: Operation) => invoke<Review>('finder_operation', { operation }),
+  finderHistory: () => invoke<{ entries: Entry[] }>('finder_history'),
+  finderRun: (target: string) => invoke<void>('finder_run', { target }),
   finderStartup: () => invoke<FinderStartup>('finder_startup'),
   /** Every copy of a harness on this computer (`vago list`); `checkUpdates` reads the upstream feeds too. */
   finderList: (checkUpdates = false) => invoke<CopyList>('finder_list', { checkUpdates }),

@@ -1,3 +1,4 @@
+import { OperationHistory } from './maintenance.tsx';
 // The harnesses page: a card for every harness with its binary, version and standard store; under it every copy of the program the
 // finder (`vago`) knows on this computer, system and portable, each opening its details in the inspector; then the other installations
 // found for it (custom stores); a scan of the whole computer, one folder at a time. It has no sidebar: the page is the cards.
@@ -95,6 +96,7 @@ function HarnessCard({ c, harness }: { c: Controller; harness: HarnessView }) {
   const standard = installations.find((item) => item.key === harness.id);
   const others = installations.filter((item) => item.harness === harness.id && item.scanned);
   const copies = c.finder.copiesOf(harness.id);
+  const missing = c.finder.records.find(row => row.harness === harness.id && row.status === 'not_found');
   const update = copies.find(hasUpdateAvailable);
   const feedError = c.finder.updateErrors[harness.id];
   return (
@@ -116,6 +118,9 @@ function HarnessCard({ c, harness }: { c: Controller; harness: HarnessView }) {
           { name: 'Writes', value: harness.destination ? 'yes: a hop or an import can land here' : 'no: read only' },
         ]}
       />
+      {missing ? <Cluster><Button variant="outline" size="sm" onClick={() => c.finder.select(missing.target)}>
+        <Icon name="download" />{missing.interrupted_operation ? 'Recover' : 'Install'} {harness.display}…
+      </Button></Cluster> : null}
       {standard && standard.count > 0 ? (
         <Cluster><Button variant="outline" size="sm" onClick={() => { c.chooseView('sessions'); void c.pickInstallation(standard.key); }}><Icon name="history" />Show sessions</Button></Cluster>
       ) : null}
@@ -178,6 +183,7 @@ export function HarnessesScreen() {
       tools={(
         <Column gap="sm">
         <Cluster gap="sm">
+          <OperationHistory />
           {scan
             ? <Button variant="outline" size="sm" onClick={() => h.stopScan()}>Stop the scan</Button>
             : <Button variant="default" size="sm" title="Look in your home and in every folder of every drive" onClick={() => void h.scanComputer()}><Icon name="search" />Scan this computer</Button>}

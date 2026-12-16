@@ -28,7 +28,11 @@ Selecting one row never subscribes you to the rest of the store.
    for the results. An unavailable source keeps its last installation and shows the reason.
 
 Automatic sync is off initially. Enable it to check the list immediately, on startup and every hour
-while Mukade is open. It installs and updates selected plugins on enabled profiles. It leaves removals,
+while Mukade is open. Enable **Keep syncing in the system tray** to continue hourly checks after closing
+the window. **Open Mukade** brings the window back. **Quit Mukade** stops the background checks
+until you launch Mukade again. This setting leaves your system startup preferences unchanged.
+
+Automatic sync installs and updates selected plugins on enabled profiles. It leaves removals,
 replacements of unowned copies and plans with warnings for review. Only add sources you trust.
 Plugins can run code in the harnesses where you install them.
 

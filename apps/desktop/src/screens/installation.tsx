@@ -1,3 +1,4 @@
+import { Maintenance } from './maintenance.tsx';
 // The details of the copy of a harness chosen on the Harnesses page, in Sigrid's `Inspector` (not modal: the cards stay beside it):
 // what `vago describe` says of it. Its summary, its home with what it holds and how much, who shares it, what stays outside it.
 import { DescriptionList, Empty, ItemList, ItemRow, Note, type DescriptionItem } from '@acaprino/sigrid/components';
@@ -67,7 +68,7 @@ function HomeDetailsSection({
           items={existingParts.map((part) => ({
             name: shortPartName(part.path, active.home.path),
             value: formatSize(part.size_bytes, part.size_approximate),
-            note: part.disposable && part.verified ? 'disposable' : part.kind,
+            note: part.disposable && part.verified && part.kind !== 'history' ? 'disposable' : part.kind,
           }))}
         />
       ) : null}
@@ -159,6 +160,7 @@ export function InstallationInspector() {
               {finder.describeError}
             </Note>
           ) : null}
+          <Maintenance key={active.target} item={active} />
           {active.marker_error ? <Note tone="error" announce={false} title="Unreadable or incompatible portable marker">{active.marker_error}</Note> : null}
           {description?.moved_recovery ? <Note tone="warning" announce={false} title="Portable folder moved">{description.moved_recovery}</Note> : null}
           {active.interrupted_operation ? <Note tone="warning" announce={false} title="Interrupted operation lock">{active.interrupted_operation}</Note> : null}
