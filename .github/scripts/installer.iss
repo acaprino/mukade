@@ -2,6 +2,8 @@
 ; (release\installer\ aside) goes into the install folder, for the current user (no administrator rights: the programs
 ; write their data beside them, which a folder of Program Files would refuse). The uninstaller removes the files it
 ; installed and nothing else, so what a program made beside them (its data, logs, the webview's cache) stays.
+; Before an upgrade and before an uninstall, a background service the install folder runs is stopped with its own
+; command ([Code], StopServices): Restart Manager closes windows, not a service with none.
 ; .github\scripts\build.mjs builds it with Inno Setup 6 into release\installer\<App>-<Version>-setup.exe:
 ;   ISCC /DApp=<name> /DVersion=<x.y.z> /DExe=<main program> /DSource=<release folder> /O<output folder> installer.iss
 
@@ -52,3 +54,39 @@ Name: "{autodesktop}\{#App}"; Filename: "{app}\{#Exe}"; Tasks: desktopicon
 [Run]
 ; shellexec: a program that asks for administrator rights starts through UAC.
 Filename: "{app}\{#Exe}"; Description: "{cm:LaunchProgram,{#App}}"; Flags: nowait postinstall skipifsilent shellexec
+
+[Code]
+// A service an app of the suite leaves running holds its program and its database open: an upgrade would find the
+// files in use, an uninstall would leave them. Each one is stopped with the command of the version installed, which
+// waits until the process has gone. Nothing is run for an app that has no such program in its folder.
+procedure StopService(const Program_, Params: String);
+var
+  Code: Integer;
+begin
+  if not FileExists(ExpandConstant('{app}\') + Program_) then Exit;
+  if Exec(ExpandConstant('{app}\') + Program_, Params, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) then
+    Log(Format('%s %s: exit code %d', [Program_, Params, Code]))
+  else
+    Log(Format('%s %s did not start: %s', [Program_, Params, SysErrorMessage(Code)]));
+end;
+
+procedure StopServices();
+begin
+  // Mukade's chat service: mukade-chat.exe since 0.1.7, mukade.exe before it (its chat stop hands over too).
+  if FileExists(ExpandConstant('{app}\mukade-chat.exe')) then
+    StopService('mukade-chat.exe', 'stop')
+  else
+    StopService('mukade.exe', 'chat stop');
+end;
+
+// A failed stop does not stop the setup: Restart Manager (CloseApplications) still finds what holds the files.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopServices();
+  Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then StopServices();
+end;
