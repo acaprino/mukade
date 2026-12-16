@@ -180,7 +180,7 @@ Resume.
 
 Verify on `develop` runs no browser and starts no window: one Linux job runs the checks of the table above
 (and keeps the `mukade` it built as the artifact `mukade-Linux`), and one Windows job runs `cargo clippy` on the
-code only Windows compiles.
+code only Windows compiles, the small `mukade` of the release (`--no-default-features`) included.
 
 Hop and Import retain the active operation and its receipt in the native process until the result is
 dismissed. If the WebView reloads, the replacement page reconnects to that operation. Closing the

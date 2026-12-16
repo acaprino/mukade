@@ -22,6 +22,7 @@ pub(super) fn call(bus: &mut Bus, op: &str, args: &Value, roots: &StoreRoots) ->
 /// caller write as the user. Called before anything changes, for a request without that credential.
 /// A room or member that is not there, and a member that is not a host's, are left to the
 /// operation, which answers as it always did.
+#[cfg(feature = "chat")]
 pub(crate) fn refuse_host_recovery(bus: &Bus, args: &Value) -> Result<()> {
     let (Some(room_id), Some(member_id)) = (arg(args, "room_id"), arg(args, "member_id")) else {
         return Ok(());

@@ -245,6 +245,7 @@ impl Kind {
 
 /// Without the host's credential a host-only operation or field does not exist: the answers are
 /// the ones for any unknown name.
+#[cfg(feature = "chat")]
 pub(crate) fn require_authority(host: bool, name: &str, arguments: &Value) -> Result<()> {
     if !host {
         let bare = name.strip_prefix("chat_").unwrap_or(name);
