@@ -2232,15 +2232,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "mukade-chat"
+version = "0.1.7"
+dependencies = [
+ "mukade",
+]
+
+[[package]]
 name = "mukade-desktop"
 version = "0.1.7"
 dependencies = [
  "imago-shell",
+ "libc",
+ "process-wrap",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tempfile",
 ]
 
 [[package]]
@@ -4712,10 +4722,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "vago-core"
-version = "0.1.0"
-source = "git+https://github.com/acaprino/vago?tag=v0.1.0#a089a52f242e21f1c3d09b167129c6ba35d39cb8"
+name = "vago"
+version = "0.1.7"
 dependencies = [
+ "vago-core",
+]
+
+[[package]]
+name = "vago-core"
+version = "0.1.7"
+dependencies = [
+ "libc",
+ "process-wrap",
  "serde",
  "serde_json",
 ]

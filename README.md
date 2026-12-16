@@ -31,12 +31,13 @@ Start a task in Claude Code and pick it up in Pi, Codex CLI, or another supporte
 
 - **Find and inspect history.** Browse standard and portable stores, including supported session branches and subagents.
 - **Carry sessions between machines.** Export a session as JSON, then import it into a writable harness.
+- **Find every installation.** `vago.exe`, beside `mukade.exe`, inventories system installations and portable copies (`vago list`), inspects one (`describe`), finds portable copies in a folder (`scan`) and reads the upstream version feeds (`versions`).
 - **Ask a harness from a script.** Find installed harnesses and available models, send a prompt, and capture the answer as text or JSON.
 - **Connect running agents.** Use a local MCP room when agents need to exchange messages or follow work across harnesses.
 
 ## Quickstart
 
-**Windows x64.** Download `Mukade-<version>-setup.exe` or extract `Mukade-<version>-windows-x64.zip` to a local folder. The release includes the CLI, `mukade.exe`, and the desktop app, `mukade-ui.exe`. The desktop app uses WebView2 and needs the CLI beside it. [Latest release](https://github.com/acaprino/mukade/releases/latest)
+**Windows x64.** Download `Mukade-<version>-setup.exe` or extract `Mukade-<version>-windows-x64.zip` to a local folder. The release includes the desktop app, `mukade-ui.exe`, and three small command lines: `mukade.exe` (sessions, hops, asking a harness), `mukade-chat.exe` (the chat rooms and the remote endpoints) and `vago.exe` (find the harnesses). `mukade chat …` and `mukade ask remote …` still work: `mukade.exe` hands them to `mukade-chat.exe` beside it. The desktop app uses WebView2 and needs the command lines beside it. [Latest release](https://github.com/acaprino/mukade/releases/latest)
 
 In PowerShell, from the folder containing `mukade.exe`, point Mukade at your Claude Code and Pi stores. The example uses their standard paths. Substitute an ID from the session list.
 

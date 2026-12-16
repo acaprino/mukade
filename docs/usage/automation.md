@@ -42,6 +42,10 @@ The machine interface the desktop window uses: `mukade-ui` links nothing of Muka
 `mukade` beside it for everything it shows and does ([desktop](../desktop.md)). Any program can use
 it the same way.
 
+The released `mukade` is built without the chat: it refuses the `chat_…` operations (`this mukade was built
+without the chat service`). `mukade-chat --serve` speaks the same protocol and answers them, and the window asks
+it for those. A `mukade` built from source with its default features answers every operation.
+
 It takes no options (`mukade serve` with an argument is exit 1, `serve takes no arguments`). The
 stores, the data folder and the executables come from the variables, as for every command
 ([Stores, executables and files](configuration.md)).

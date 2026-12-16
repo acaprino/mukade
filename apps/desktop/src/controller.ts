@@ -6,6 +6,7 @@
 
 import { api, errorText, onCloseBlocked, onFilesDropped } from './api.ts';
 import { ChatController } from './chatcontroller.ts';
+import { FinderController } from './findercontroller.ts';
 import { HarnessController } from './harnesscontroller.ts';
 import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
@@ -46,6 +47,7 @@ export class Controller extends Store {
   readonly state: State = createState();
   readonly chat: ChatController;
   readonly harnesses: HarnessController;
+  readonly finder: FinderController;
   /** The one dialog that is open, or none. */
   dialog: Dialog | null = null;
   /** The work in the selected session's folder. */
@@ -78,6 +80,7 @@ export class Controller extends Store {
     super();
     this.chat = new ChatController(this);
     this.harnesses = new HarnessController(this);
+    this.finder = new FinderController(this);
   }
 
   // --- the dialog ---------------------------------------------------------------------------------
@@ -242,7 +245,7 @@ export class Controller extends Store {
   /** The window's own choice of a view, from its title bar or its palette. */
   chooseView(view: ViewId): void {
     this.switchView(view);
-    if (view === 'harnesses') void this.harnesses.show();
+    if (view === 'harnesses') { void this.harnesses.show(); void this.finder.show(); }
   }
 
   // --- loading ------------------------------------------------------------------------------------
@@ -613,6 +616,7 @@ export class Controller extends Store {
     const dir = await api.pick('folder').catch((error) => { this.report(errorText(error), true); return null; });
     if (!dir) return;
     await this.addFolders([dir]);
+    await this.finder.register(dir);
   }
 
   /** The installations a harness page lists, for the screens that need them. */

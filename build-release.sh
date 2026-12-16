@@ -1,8 +1,9 @@
 #!/usr/bin/env sh
 # Build Mukade and assemble the portable package in ./release (build-release.bat for Windows):
 #   release/mukade-ui        the desktop app (Tauri, the UI embedded)
-#   release/mukade           the command line
-# Both sit in one folder: they share release/mukade-data (exports, manifests, the chat service).
+#   release/mukade           the command line of sessions and hops
+#   release/mukade-chat      the swarm chat's and the remote endpoints', release/vago finds the harnesses
+# All sit in one folder: they share release/mukade-data (exports, manifests, the chat service).
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -14,8 +15,9 @@ command -v cargo >/dev/null || { echo "cargo is required (Rust)"; exit 1; }
 echo "[1/4] Frontend dependencies"
 npm ci
 
-echo "[2/4] Command line (mukade, release profile)"
-cargo build --release --locked -p mukade --bin mukade
+echo "[2/4] Command lines (mukade, mukade-chat, vago; release profile)"
+cargo build --release --locked -p mukade --bin mukade --no-default-features
+cargo build --release --locked -p mukade-chat -p vago
 
 echo "[3/4] Desktop app (mukade-ui, the UI embedded)"
 (cd apps/desktop && npx tauri build --no-bundle --features custom-protocol)
@@ -23,7 +25,9 @@ echo "[3/4] Desktop app (mukade-ui, the UI embedded)"
 echo "[4/4] Copy to release"
 mkdir -p release
 # Only the programs are replaced: release/mukade-data, if it is there, is the user's and stays.
-cp target/release/mukade release/mukade
+for program in mukade mukade-chat vago; do
+  cp "target/release/$program" "release/$program"
+done
 cp target/release/mukade-ui release/mukade-ui
 cp docs/desktop.md release/README-desktop.md
 cp LICENSE release/LICENSE

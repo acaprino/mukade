@@ -82,6 +82,39 @@ requests! {
     fn scan_folder(dir: String);
 }
 
+/// The harness finder beside the window (`vago --identity`): its path and version, or why it
+/// cannot be used. The Harnesses page asks it when it opens.
+#[tauri::command]
+pub async fn finder_startup(state: State<'_, AppState>) -> CmdResult<crate::vago::StartupInfo> {
+    let finder = state.finder();
+    blocking(move || finder.startup()).await
+}
+
+/// Every installation `vago list` finds (`vago.installations/1`); `check_updates` reads the
+/// upstream version feeds too.
+#[tauri::command]
+pub async fn finder_list(
+    state: State<'_, AppState>,
+    check_updates: Option<bool>,
+) -> CmdResult<Value> {
+    let finder = state.finder();
+    blocking(move || finder.list_installations(None, check_updates.unwrap_or(false))).await
+}
+
+/// One installation, inspected (`vago describe`, `vago.description/1`).
+#[tauri::command]
+pub async fn finder_describe(state: State<'_, AppState>, target: String) -> CmdResult<Value> {
+    let finder = state.finder();
+    blocking(move || finder.describe_installation(&target)).await
+}
+
+/// The portable copies under `folder`, registered (`vago scan`, `vago.scan/1`).
+#[tauri::command]
+pub async fn finder_scan(state: State<'_, AppState>, folder: String) -> CmdResult<Value> {
+    let finder = state.finder();
+    blocking(move || finder.scan_folder(&folder)).await
+}
+
 /// What the command line asked for: `--turns N` and each `--scan <dir>`; any legacy sandbox
 /// folders migrated from `mukade-data/sandboxes.json`; and, when `mukade serve` cannot be used
 /// (missing, of another release, ended at once), why: the page says it once.

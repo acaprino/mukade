@@ -409,6 +409,11 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         [] => anyhow::bail!("name the harness to ask\n\n{ASK_USAGE}"),
         [_, _, ..] => anyhow::bail!("one prompt only: quote it as one argument\n\n{ASK_USAGE}"),
     };
+    // A remote endpoint is asked by `mukade-chat` when this build has no HTTP stack.
+    #[cfg(not(feature = "remote"))]
+    if target == "remote" {
+        return super::forward_command("mukade-chat", "ask", rest);
+    }
     let mut out = crate::output::Stdout;
     if target == "remote" {
         let prompt = read_prompt(prompt, prompt_file.as_deref())?;
@@ -623,6 +628,10 @@ pub fn run_models(rest: &[String]) -> Result<()> {
             other => positional.push(other),
         }
         i += 1;
+    }
+    #[cfg(not(feature = "remote"))]
+    if matches!(positional.as_slice(), ["remote"]) {
+        return super::forward_command("mukade-chat", "models", rest);
     }
     let mut out = crate::output::Stdout;
     if matches!(positional.as_slice(), ["remote"]) {

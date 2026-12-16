@@ -8,6 +8,7 @@ mod cli;
 mod commands;
 mod error;
 mod state;
+mod vago;
 
 use imago_shell::{DARK_GROUND, LIGHT_GROUND, Material, Options, on_run_event, open_main, plugin};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
@@ -38,7 +39,10 @@ fn run_event(app: &AppHandle, event: RunEvent) {
 }
 
 fn main() {
-    let state = state::AppState::new(cli::Cli::beside_this_program());
+    let state = state::AppState::new(
+        cli::Cli::beside_this_program(),
+        cli::Cli::chat_beside_this_program(),
+    );
     tauri::Builder::default()
         .plugin(plugin())
         .plugin(tauri_plugin_dialog::init())
@@ -111,6 +115,10 @@ fn main() {
             commands::harness_inventory,
             commands::system_roots,
             commands::scan_folder,
+            commands::finder_startup,
+            commands::finder_list,
+            commands::finder_describe,
+            commands::finder_scan,
             commands::quit,
         ])
         .build(tauri::generate_context!())

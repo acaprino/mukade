@@ -50,42 +50,76 @@ pub struct Launcher {
     pub env: Vec<(OsString, OsString)>,
 }
 
-/// The file name of the command line.
-pub fn executable_name() -> &'static str {
-    if cfg!(windows) {
-        "mukade.exe"
-    } else {
-        "mukade"
-    }
+/// The file name of `program`, a command line of the release.
+fn file_name(program: &str) -> String {
+    format!("{program}{}", std::env::consts::EXE_SUFFIX)
 }
+
+/// The file name of the command line.
+#[cfg(test)]
+pub fn executable_name() -> String {
+    file_name("mukade")
+}
+
+/// The variable that names another `mukade-chat` for development, as [`VARIABLE`] names `mukade`.
+pub const CHAT_VARIABLE: &str = "MUKADE_CHAT_CLI";
 
 impl Launcher {
     /// `mukade serve`, `mukade` being the one `MUKADE_CLI` names, else the one beside this program.
     pub fn beside_this_program() -> CmdResult<Self> {
-        let named = std::env::var_os(VARIABLE).filter(|value| !value.is_empty());
-        let exe = std::env::current_exe()
-            .map_err(|error| CmdError::failed(format!("where is this program? {error}")))?;
-        Self::serve(named.map(PathBuf::from), &exe)
+        Self::serve(Self::named(VARIABLE), &Self::this_program()?)
+    }
+
+    /// `mukade-chat --serve`, the chat's command line, which answers the window's `chat_*`
+    /// requests: the one `MUKADE_CHAT_CLI` names, else the one beside this program.
+    pub fn chat_beside_this_program() -> CmdResult<Self> {
+        Self::chat(Self::named(CHAT_VARIABLE), &Self::this_program()?)
+    }
+
+    fn named(variable: &str) -> Option<PathBuf> {
+        std::env::var_os(variable)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    }
+
+    fn this_program() -> CmdResult<PathBuf> {
+        std::env::current_exe()
+            .map_err(|error| CmdError::failed(format!("where is this program? {error}")))
     }
 
     /// `mukade serve` with `named`, else the `mukade` beside `exe`; refused when it is not there.
     pub fn serve(named: Option<PathBuf>, exe: &Path) -> CmdResult<Self> {
+        Self::command_line(named, exe, "mukade", "serve", VARIABLE)
+    }
+
+    /// `mukade-chat --serve` with `named`, else the `mukade-chat` beside `exe`.
+    pub fn chat(named: Option<PathBuf>, exe: &Path) -> CmdResult<Self> {
+        Self::command_line(named, exe, "mukade-chat", "--serve", CHAT_VARIABLE)
+    }
+
+    fn command_line(
+        named: Option<PathBuf>,
+        exe: &Path,
+        name: &str,
+        serve: &str,
+        variable: &str,
+    ) -> CmdResult<Self> {
+        let file = file_name(name);
         let program = match named {
             Some(program) => program,
-            None => exe.with_file_name(executable_name()),
+            None => exe.with_file_name(&file),
         };
         if !program.is_file() {
             return Err(CmdError::not_found(format!(
-                "{} is missing: the window does all its work through the command line {}, which \
-                 the release puts beside it. Put the two programs of the release in one folder \
-                 again, or name a mukade built from the same sources with {VARIABLE}.",
+                "{} is missing: the window does all its work through the command line {file}, which \
+                 the release puts beside it. Put the programs of the release in one folder \
+                 again, or name a {name} built from the same sources with {variable}.",
                 program.display(),
-                executable_name(),
             )));
         }
         Ok(Self {
             program,
-            args: vec!["serve".into()],
+            args: vec![serve.into()],
             env: Vec::new(),
         })
     }
@@ -372,6 +406,12 @@ impl Cli {
         Self::new(Launcher::beside_this_program)
     }
 
+    /// The `mukade-chat` beside this program (or the one `MUKADE_CHAT_CLI` names). It is started
+    /// by the first chat request, not with the window.
+    pub fn chat_beside_this_program() -> Self {
+        Self::new(Launcher::chat_beside_this_program)
+    }
+
     pub fn new(launcher: impl Fn() -> CmdResult<Launcher> + Send + Sync + 'static) -> Self {
         Self {
             launcher: Box::new(launcher),
@@ -621,12 +661,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_chat_is_asked_of_its_own_command_line() {
+        let folder = std::env::temp_dir().join(format!("mukade-ui-chat-{}", std::process::id()));
+        let error = Launcher::chat(None, &folder.join("mukade-ui")).unwrap_err();
+        assert!(
+            error.message.contains(&file_name("mukade-chat")),
+            "{}",
+            error.message
+        );
+        assert!(error.message.contains(CHAT_VARIABLE), "{}", error.message);
+        // A named program is started with `--serve`: `mukade-chat serve` is the chat service.
+        let this = std::env::current_exe().unwrap();
+        let launcher = Launcher::chat(Some(this.clone()), Path::new("x")).unwrap();
+        assert_eq!(launcher.program, this);
+        assert_eq!(launcher.args, vec![OsString::from("--serve")]);
+    }
+
+    #[test]
     fn a_missing_command_line_is_refused_clearly() {
         let folder = std::env::temp_dir().join(format!("mukade-ui-alone-{}", std::process::id()));
         let error = Launcher::serve(None, &folder.join("mukade-ui")).unwrap_err();
         assert_eq!(error.kind, "not_found");
         assert!(
-            error.message.contains(executable_name()),
+            error.message.contains(&executable_name()),
             "{}",
             error.message
         );
