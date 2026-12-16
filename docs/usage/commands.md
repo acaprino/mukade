@@ -21,6 +21,7 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project' --ti
 |---|---|---|
 | [`mukade help`, `-h`, `--help`](getting-started.md#get-it) | the usage text | text |
 | [`mukade --identity`](getting-started.md#get-it) | `{"name","version","commit","target"}` | JSON |
+| [`mukade --version`, `-V`](getting-started.md#get-it) | `mukade <version>` | text |
 | [`mukade harnesses`](finding-sessions.md#mukade-harnesses) | inventory of the supported harnesses on this machine | text |
 | [`mukade harnesses [<harness>] --json`](finding-sessions.md#mukade-harnesses---json) | the executable, version and configuration folder of each harness, or of one, and what `ask` and `models` can do with it | JSON |
 | [`mukade scan <dir> [--depth <n>]`](finding-sessions.md#mukade-scan) | every installation below a folder | JSON |
@@ -114,7 +115,7 @@ how a store is found: [Stores and executables](configuration.md#stores-and-execu
 | `--json` | work, harnesses | print the work, or the harnesses, as one JSON object |
 | `--run` | handoff | run the command in the session's folder |
 | `--manifest <path>` | write, hop | also save the manifest there |
-| `--timing` | every command but ask, models, chat, serve and `--identity`, which refuse it | print where the time went, phase by phase, on stderr ([Speed](troubleshooting.md#speed)) |
+| `--timing` | every command but ask, models, chat, serve, `--identity` and `--version`, which refuse it | print where the time went, phase by phase, on stderr ([Speed](troubleshooting.md#speed)) |
 
 `--clip` and `--stream` read one session of the store by its ID: they cannot go together, nor with
 `--from-file`, `--children`, `--all-branches` or a compaction. `--children` cannot go with

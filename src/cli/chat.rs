@@ -1190,8 +1190,12 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
     client.close().await;
     let room_id = room_id?;
     let kit = adapter::Kit {
-        exe: std::env::current_exe()
-            .map_err(|_| failed("transport_failure", "the mukade executable cannot be found"))?,
+        exe: std::env::current_exe().map_err(|_| {
+            failed(
+                "transport_failure",
+                "this program's own path cannot be found",
+            )
+        })?,
         folder: paths
             .bus_dir
             .join("adapters")
@@ -1566,8 +1570,12 @@ fn run_trust(harness: crate::HarnessId, dry_run: bool) -> Result<Value, ChatErro
     use crate::chat::adapter;
     let adapter_of = crate::harnesses::get(harness);
     let kit = adapter::Kit {
-        exe: std::env::current_exe()
-            .map_err(|_| failed("transport_failure", "the mukade executable cannot be found"))?,
+        exe: std::env::current_exe().map_err(|_| {
+            failed(
+                "transport_failure",
+                "this program's own path cannot be found",
+            )
+        })?,
         folder: PathBuf::new(),
         project: PathBuf::new(),
         // Only the hooks matter here; the MCP entry is not part of what is trusted.

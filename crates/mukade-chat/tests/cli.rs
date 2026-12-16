@@ -169,3 +169,26 @@ fn a_service_the_window_stops_leaves_no_defunct_process() {
     assert!(left.is_empty(), "{left:?}");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn it_names_itself_and_tells_its_window_protocol_from_the_service() {
+    let folder = folder("named");
+    let identity = lines(&mukade_chat(&folder, &["--identity"], ""));
+    assert!(
+        identity[0].starts_with(r#"{"name":"mukade-chat","version":""#),
+        "{}",
+        identity[0]
+    );
+    for flag in ["--version", "-V"] {
+        let version = lines(&mukade_chat(&folder, &[flag], ""));
+        assert_eq!(
+            version,
+            [format!("mukade-chat {}", env!("CARGO_PKG_VERSION"))]
+        );
+    }
+    let help = lines(&mukade_chat(&folder, &["--help"], "")).join("\n");
+    assert!(help.starts_with("mukade-chat: "), "{help}");
+    assert!(help.contains("mukade-chat --serve"), "{help}");
+    assert!(help.contains("mukade chat start"), "{help}");
+    let _ = std::fs::remove_dir_all(&folder);
+}

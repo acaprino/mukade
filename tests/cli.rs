@@ -2923,7 +2923,7 @@ fn harnesses_json_resolves_mukade_only_vscode_override() {
     assert_eq!(row["version"], "1.99.0");
 }
 
-/// `--identity` is machine-readable and takes no arguments.
+/// `--identity` is machine-readable and takes no arguments; `--version` is its name and version.
 #[test]
 fn identity_prints_the_name_version_and_target() {
     let scratch = support::scratch(HarnessId::ClaudeCode, "cli-identity");
@@ -2941,6 +2941,11 @@ fn identity_prints_the_name_version_and_target() {
     let (code, _, stderr) = cli_code(&scratch, &["--identity", "extra"]);
     assert_ne!(code, Some(0));
     assert!(stderr.contains("takes no arguments"), "{stderr}");
+    for flag in ["--version", "-V"] {
+        let (code, stdout, stderr) = cli_code(&scratch, &[flag]);
+        assert_eq!(code, Some(0), "{stderr}");
+        assert_eq!(stdout, format!("mukade {}\n", env!("CARGO_PKG_VERSION")));
+    }
 }
 
 /// Every option states which commands it belongs to, and every value is checked before a store is
