@@ -33,6 +33,13 @@ pub const VARIABLE: &str = "MUKADE_CLI";
 /// How long the window waits, at its start, for the first line of `mukade serve`.
 pub const START_WAIT: Duration = Duration::from_secs(10);
 
+/// How long a request waits for its answer before the window says it got none. Every operation of
+/// `mukade serve` and `mukade-chat` ends well within it (the chat's own calls give up after 5 s);
+/// this is for one that never answers, a bug or a file system that does not return. The process
+/// is left running, and a late answer is passed over. A hop or an import waits without a limit:
+/// its outcome would be unknown, and the page keeps it until it is checked.
+pub const REPLY_WAIT: Duration = Duration::from_secs(5 * 60);
+
 /// How many of the last lines `mukade` wrote on its error stream are kept, to say why it ended.
 const STDERR_LINES: usize = 8;
 
@@ -351,7 +358,13 @@ impl Connection {
         Ok(())
     }
 
-    fn request(&self, op: &str, args: Value) -> Result<Value, RequestError> {
+    /// Send `op` and wait for its answer: `within`, when given, or until the process ends.
+    fn request(
+        &self,
+        op: &str,
+        args: Value,
+        within: Option<Duration>,
+    ) -> Result<Value, RequestError> {
         let id = self.sequence.fetch_add(1, Ordering::Relaxed);
         let (send, receive) = mpsc::channel();
         {
@@ -377,11 +390,28 @@ impl Connection {
                 "the command line did not take the request: {error}"
             )));
         }
-        receive.recv().unwrap_or_else(|_| {
-            Err(RequestError::Unknown(CmdError::failed(
-                "the command line stopped answering",
-            )))
-        })
+        let stopped =
+            || RequestError::Unknown(CmdError::failed("the command line stopped answering"));
+        let Some(within) = within else {
+            return receive.recv().unwrap_or_else(|_| Err(stopped()));
+        };
+        match receive.recv_timeout(within) {
+            Ok(answer) => answer,
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(stopped()),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // The answer may have come in meanwhile: take it rather than lose it.
+                if locked(&self.shared.waiting).senders.remove(&id).is_none()
+                    && let Ok(answer) = receive.try_recv()
+                {
+                    return answer;
+                }
+                Err(RequestError::Unknown(CmdError::failed(format!(
+                    "the command line did not answer {op} within {} s; it may still be at work \
+                     on it, so try again later",
+                    within.as_secs()
+                ))))
+            }
+        }
     }
 }
 
@@ -391,6 +421,8 @@ pub struct Cli {
     launcher: Box<dyn Fn() -> CmdResult<Launcher> + Send + Sync>,
     current: Mutex<Current>,
     inventory_request: Mutex<()>,
+    /// How long a request other than a write waits for its answer ([`REPLY_WAIT`]).
+    reply_wait: Duration,
 }
 
 #[derive(Default)]
@@ -417,6 +449,7 @@ impl Cli {
             launcher: Box::new(launcher),
             current: Mutex::new(Current::default()),
             inventory_request: Mutex::new(()),
+            reply_wait: REPLY_WAIT,
         }
     }
 
@@ -433,7 +466,7 @@ impl Cli {
         let connection = Arc::new((self.launcher)()?.spawn()?);
         connection.started(within)?;
         if restore_inventory && let Some(inventory) = &current.inventory {
-            connection.request("installations", inventory.clone())?;
+            connection.request("installations", inventory.clone(), Some(self.reply_wait))?;
         }
         current.connection = Some(connection.clone());
         Ok(connection)
@@ -446,17 +479,23 @@ impl Cli {
         Ok(())
     }
 
-    /// Ask for `op` with `args` and wait for the answer. It blocks: the commands call it off the
-    /// window's thread.
+    /// Ask for `op` with `args` and wait for the answer, at most [`REPLY_WAIT`]. It blocks: the
+    /// commands call it off the window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
-        self.exchange(op, args).map_err(CmdError::from)
+        self.send(op, args, Some(self.reply_wait))
+            .map_err(CmdError::from)
     }
 
-    /// Ask without collapsing a lost reply into a CLI refusal.
+    /// Ask for a write (a hop, an import), and wait for its answer however long it takes, without
+    /// collapsing a lost reply into a CLI refusal.
     pub fn exchange(&self, op: &str, args: Value) -> Result<Value, RequestError> {
+        self.send(op, args, None)
+    }
+
+    fn send(&self, op: &str, args: Value, within: Option<Duration>) -> Result<Value, RequestError> {
         if op != "installations" {
             let connection = self.connection(&mut locked(&self.current), START_WAIT, true)?;
-            return connection.request(op, args);
+            return connection.request(op, args, within);
         }
 
         // Keep consecutive scans ordered, while letting ordinary calls use an already-ready
@@ -471,10 +510,10 @@ impl Cli {
             .cloned()
         {
             drop(current);
-            return connection.request(op, args);
+            return connection.request(op, args, within);
         }
         let connection = self.connection(&mut current, START_WAIT, false)?;
-        connection.request(op, args)
+        connection.request(op, args, within)
     }
 }
 
@@ -505,7 +544,8 @@ pub(crate) mod tests {
     }
 
     /// Not a test: the stand-in. `echo` answers each request with its op and arguments, `fail`
-    /// with a refusal, `exit` ends the process; `old` speaks another protocol, `silent` none.
+    /// with a refusal, `hang` never, `exit` ends the process; `old` speaks another protocol,
+    /// `silent` none.
     #[test]
     fn fake_server() {
         let Ok(mode) = std::env::var("MUKADE_FAKE_SERVE") else {
@@ -539,6 +579,7 @@ pub(crate) mod tests {
                     json!({"id": id, "ok": true, "result": inventory})
                 }
                 "installed" => json!({"id": id, "ok": true, "result": inventory}),
+                "hang" => continue,
                 op => json!({"id": id, "ok": true, "result": {"op": op, "args": request["args"]}}),
             };
             writeln!(out, "{answer}").unwrap();
@@ -588,6 +629,34 @@ pub(crate) mod tests {
             gone.message
         );
         assert!(cli.request("echo", json!({})).is_ok(), "started again");
+    }
+
+    #[test]
+    fn a_request_never_answered_gives_up_and_leaves_the_process_running() {
+        let mut cli = fake("echo");
+        cli.reply_wait = Duration::from_millis(300);
+        let error = cli.request("hang", json!({})).unwrap_err();
+        assert_eq!(error.kind, "failed");
+        assert!(
+            error.message.contains("did not answer hang"),
+            "{}",
+            error.message
+        );
+        let first = locked(&cli.current).connection.clone().unwrap();
+        assert!(
+            locked(&first.shared.waiting).senders.is_empty(),
+            "nothing left waiting"
+        );
+        assert_eq!(
+            cli.request("echo", json!(1)).unwrap()["args"],
+            json!(1),
+            "the same process answers the next request"
+        );
+        let used = locked(&cli.current).connection.clone().unwrap();
+        assert!(
+            Arc::ptr_eq(&first, &used),
+            "the process was not started again"
+        );
     }
 
     #[test]
