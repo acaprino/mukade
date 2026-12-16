@@ -240,7 +240,9 @@ mukade looks for no other place:
   `mukade cannot determine its data directory: MUKADE_DATA_DIR must be absolute`: it writes its
   script nowhere else;
 - the hop registry is not updated: a warning on stderr and `manifest.registry.error`, never a failed
-  hop.
+  hop;
+- in the desktop app, a hop or an import ends with the warning `the manifest was not saved: …` in
+  its receipt (and the registry's, `the hop registry was not updated: …`), the session written.
 
 Set `MUKADE_DATA_DIR` to an absolute writable folder, or run the executable from a writable
 location.

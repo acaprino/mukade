@@ -334,18 +334,42 @@ fn data_dir() -> Option<PathBuf> {
     crate::portable::data_dir()
 }
 
-fn save_manifest(receipt: &crate::Receipt, dest: &Location) -> Option<String> {
-    let dir = data_dir()?.join("manifests");
-    std::fs::create_dir_all(&dir).ok()?;
+/// The manifest saved under `data/manifests`, or why it was not.
+fn save_manifest(
+    receipt: &crate::Receipt,
+    dest: &Location,
+    data: Option<&Path>,
+) -> Result<String, String> {
+    let dir = data
+        .ok_or("no mukade-data folder beside the executable")?
+        .join("manifests");
     let name = format!("{}-{}.json", dest.harness.as_str(), receipt.dest_id);
     let path = dir.join(name.replace(['/', '\\'], "_"));
-    std::fs::write(&path, serde_json::to_vec_pretty(&receipt.manifest).ok()?).ok()?;
-    Some(path.display().to_string())
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| error.to_string())
+        .and_then(|()| {
+            crate::portable::atomic_replace(&path, |file| {
+                Ok(serde_json::to_writer_pretty(file, &receipt.manifest)?)
+            })
+            .map_err(|error| format!("{error:#}"))
+        })
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(path.display().to_string())
 }
 
 /// A written session's receipt, or the error; a write that happened before something else broke
 /// is still a receipt, with that as its warning.
 fn deliver(result: Result<crate::Receipt, HopError>, dest: &Location) -> CmdResult<ReceiptView> {
+    deliver_in(result, dest, data_dir().as_deref())
+}
+
+/// [`deliver`] with the data folder stated. What was written but not kept (the manifest, the
+/// registry's record) is a warning of the receipt too: the window shows nothing else of it.
+fn deliver_in(
+    result: Result<crate::Receipt, HopError>,
+    dest: &Location,
+    data: Option<&Path>,
+) -> CmdResult<ReceiptView> {
     let (receipt, warning) = match result {
         Ok(receipt) => (receipt, None),
         Err(HopError::ResumeFailed { reason, receipt }) => (
@@ -368,7 +392,14 @@ fn deliver(result: Result<crate::Receipt, HopError>, dest: &Location) -> CmdResu
         ),
         Err(error) => return Err(error.into()),
     };
-    let manifest = save_manifest(&receipt, dest);
+    let mut warnings: Vec<String> = warning.into_iter().collect();
+    let manifest = save_manifest(&receipt, dest, data)
+        .map_err(|why| warnings.push(format!("the manifest was not saved: {why}")))
+        .ok();
+    if let Some(error) = receipt.manifest["registry"]["error"].as_str() {
+        warnings.push(format!("the hop registry was not updated: {error}"));
+    }
+    let warning = (!warnings.is_empty()).then(|| warnings.join("; "));
     Ok(receipt::receipt(
         &receipt,
         &dest.key(),
@@ -938,6 +969,36 @@ mod tests {
 
     /// agy cannot be pointed at a store other than its own: a session written there is not
     /// resumed, by the receipt or from the list, with a command that would look elsewhere.
+    /// What was written but not kept is said in the receipt: a manifest that could not be saved,
+    /// a registry record that could not be written.
+    #[test]
+    fn a_manifest_or_registry_that_was_not_kept_is_a_warning_of_the_receipt() {
+        let scratch = Scratch::new("deliver-warnings");
+        let location = locations::standard_locations(&StoreRoots::default()).remove(0);
+        let written = crate::Receipt {
+            dest_id: "d1".into(),
+            location: "d1.jsonl".into(),
+            resume_command: Vec::new(),
+            manifest: serde_json::json!({"registry": {"error": "cannot read r.json"}}),
+            resume_output: None,
+        };
+        // A file where the data folder should be: no manifest can be saved in it.
+        let data = scratch.join("data");
+        std::fs::write(&data, "not a folder").unwrap();
+        let view = deliver_in(Ok(written.clone()), &location, Some(&data)).unwrap();
+        let warning = view.warning.expect("a warning");
+        assert!(warning.contains("the manifest was not saved"), "{warning}");
+        assert!(warning.contains("cannot read r.json"), "{warning}");
+        assert!(view.manifest_path.is_none());
+        let folder = scratch.join("folder");
+        let view = deliver_in(Ok(written), &location, Some(&folder)).unwrap();
+        assert!(
+            view.manifest_path
+                .is_some_and(|path| Path::new(&path).is_file())
+        );
+        assert!(view.warning.is_some_and(|w| !w.contains("manifest")));
+    }
+
     #[test]
     fn a_session_in_a_store_its_harness_cannot_reach_is_not_resumed() {
         let scratch = Scratch::new("agy-elsewhere");
