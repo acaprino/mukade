@@ -442,6 +442,9 @@ fn attach_latest_versions(platform: &str, list: &mut InstallationList) {
     }
 
     for record in &mut list.installations {
+        if record.status == "not_found" {
+            continue;
+        }
         if let Some(latest) = latest_by_harness.get(&record.harness) {
             record.latest_version = latest.clone();
         }
