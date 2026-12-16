@@ -33,6 +33,17 @@ pub const VARIABLE: &str = "MUKADE_CLI";
 /// How long the window waits, at its start, for the first line of `mukade serve`.
 pub const START_WAIT: Duration = Duration::from_secs(10);
 
+/// How long a request waits for its answer before the window says it got none. The operations it
+/// bounds end well within it (the chat's own calls give up after 5 s); this is for one that never
+/// answers, a bug or a file system that does not return. The process is left running, and a late
+/// answer is passed over. A hop or an import waits without a limit: its outcome would be unknown,
+/// and the page keeps it until it is checked. So does a scan ([`WALKS`]).
+pub const REPLY_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// The operations that walk folders. Their bound is a number of folders, not a time: a large
+/// tree on a slow disk may take longer than [`REPLY_WAIT`] and still finish, so they wait for it.
+const WALKS: [&str; 2] = ["installations", "scan_folder"];
+
 /// How many of the last lines `mukade` wrote on its error stream are kept, to say why it ended.
 const STDERR_LINES: usize = 8;
 
@@ -159,7 +170,7 @@ impl Launcher {
         };
         let stderr = connection.shared.clone();
         std::thread::spawn(move || {
-            for line in BufReader::new(errors).lines().map_while(Result::ok) {
+            for line in lossy_lines(errors) {
                 let mut tail = locked(&stderr.stderr);
                 if tail.len() == STDERR_LINES {
                     tail.pop_front();
@@ -173,6 +184,24 @@ impl Launcher {
         std::thread::spawn(move || read_answers(output, child, &shared, &program));
         Ok(connection)
     }
+}
+
+/// The lines of `pipe` until it ends or fails, each read as UTF-8 with any byte that is not
+/// replaced: a line of another encoding is passed over, and the pipe is still read to its end, so
+/// the process never finds it closed.
+fn lossy_lines(pipe: impl std::io::Read) -> impl Iterator<Item = String> {
+    let mut reader = BufReader::new(pipe);
+    let mut line = Vec::new();
+    std::iter::from_fn(move || {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => {
+                let text = String::from_utf8_lossy(&line);
+                Some(text.trim_end_matches(['\n', '\r']).to_string())
+            }
+        }
+    })
 }
 
 /// What the reader of answers and the requests share.
@@ -226,8 +255,7 @@ fn read_answers(
     shared: &Shared,
     program: &Path,
 ) {
-    for line in BufReader::new(output).lines() {
-        let Ok(line) = line else { break };
+    for line in lossy_lines(output) {
         // Only JSON objects are answers; any other line is not the protocol's and is passed over.
         let Ok(Value::Object(frame)) = serde_json::from_str::<Value>(&line) else {
             continue;
@@ -351,7 +379,13 @@ impl Connection {
         Ok(())
     }
 
-    fn request(&self, op: &str, args: Value) -> Result<Value, RequestError> {
+    /// Send `op` and wait for its answer: `within`, when given, or until the process ends.
+    fn request(
+        &self,
+        op: &str,
+        args: Value,
+        within: Option<Duration>,
+    ) -> Result<Value, RequestError> {
         let id = self.sequence.fetch_add(1, Ordering::Relaxed);
         let (send, receive) = mpsc::channel();
         {
@@ -377,11 +411,26 @@ impl Connection {
                 "the command line did not take the request: {error}"
             )));
         }
-        receive.recv().unwrap_or_else(|_| {
-            Err(RequestError::Unknown(CmdError::failed(
-                "the command line stopped answering",
-            )))
-        })
+        let stopped =
+            || RequestError::Unknown(CmdError::failed("the command line stopped answering"));
+        let Some(within) = within else {
+            return receive.recv().unwrap_or_else(|_| Err(stopped()));
+        };
+        match receive.recv_timeout(within) {
+            Ok(answer) => answer,
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(stopped()),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // The reader has taken the waiter: its answer is on the way (or the process ended).
+                if locked(&self.shared.waiting).senders.remove(&id).is_none() {
+                    return receive.recv().unwrap_or_else(|_| Err(stopped()));
+                }
+                Err(RequestError::Unknown(CmdError::failed(format!(
+                    "the command line did not answer {op} within {} s; it may still be at work \
+                     on it, so try again later",
+                    within.as_secs()
+                ))))
+            }
+        }
     }
 }
 
@@ -391,6 +440,8 @@ pub struct Cli {
     launcher: Box<dyn Fn() -> CmdResult<Launcher> + Send + Sync>,
     current: Mutex<Current>,
     inventory_request: Mutex<()>,
+    /// How long a request other than a write waits for its answer ([`REPLY_WAIT`]).
+    reply_wait: Duration,
 }
 
 #[derive(Default)]
@@ -417,6 +468,7 @@ impl Cli {
             launcher: Box::new(launcher),
             current: Mutex::new(Current::default()),
             inventory_request: Mutex::new(()),
+            reply_wait: REPLY_WAIT,
         }
     }
 
@@ -433,7 +485,7 @@ impl Cli {
         let connection = Arc::new((self.launcher)()?.spawn()?);
         connection.started(within)?;
         if restore_inventory && let Some(inventory) = &current.inventory {
-            connection.request("installations", inventory.clone())?;
+            connection.request("installations", inventory.clone(), None)?;
         }
         current.connection = Some(connection.clone());
         Ok(connection)
@@ -446,17 +498,23 @@ impl Cli {
         Ok(())
     }
 
-    /// Ask for `op` with `args` and wait for the answer. It blocks: the commands call it off the
-    /// window's thread.
+    /// Ask for `op` with `args` and wait for the answer, at most [`REPLY_WAIT`] (a scan, as long
+    /// as it takes). It blocks: the commands call it off the window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
-        self.exchange(op, args).map_err(CmdError::from)
+        let within = (!WALKS.contains(&op)).then_some(self.reply_wait);
+        self.send(op, args, within).map_err(CmdError::from)
     }
 
-    /// Ask without collapsing a lost reply into a CLI refusal.
+    /// Ask for a write (a hop, an import), and wait for its answer however long it takes, without
+    /// collapsing a lost reply into a CLI refusal.
     pub fn exchange(&self, op: &str, args: Value) -> Result<Value, RequestError> {
+        self.send(op, args, None)
+    }
+
+    fn send(&self, op: &str, args: Value, within: Option<Duration>) -> Result<Value, RequestError> {
         if op != "installations" {
             let connection = self.connection(&mut locked(&self.current), START_WAIT, true)?;
-            return connection.request(op, args);
+            return connection.request(op, args, within);
         }
 
         // Keep consecutive scans ordered, while letting ordinary calls use an already-ready
@@ -471,10 +529,10 @@ impl Cli {
             .cloned()
         {
             drop(current);
-            return connection.request(op, args);
+            return connection.request(op, args, within);
         }
         let connection = self.connection(&mut current, START_WAIT, false)?;
-        connection.request(op, args)
+        connection.request(op, args, within)
     }
 }
 
@@ -505,7 +563,9 @@ pub(crate) mod tests {
     }
 
     /// Not a test: the stand-in. `echo` answers each request with its op and arguments, `fail`
-    /// with a refusal, `exit` ends the process; `old` speaks another protocol, `silent` none.
+    /// with a refusal, `hang` never, `scan_folder` after 600 ms, `latin1` after a line that is not UTF-8 on each pipe,
+    /// `complain` after a line on its error stream, `exit` ends the process; `old` speaks another
+    /// protocol, `silent` none.
     #[test]
     fn fake_server() {
         let Ok(mode) = std::env::var("MUKADE_FAKE_SERVE") else {
@@ -539,6 +599,23 @@ pub(crate) mod tests {
                     json!({"id": id, "ok": true, "result": inventory})
                 }
                 "installed" => json!({"id": id, "ok": true, "result": inventory}),
+                "hang" => continue,
+                "scan_folder" => {
+                    std::thread::sleep(Duration::from_millis(600));
+                    json!({"id": id, "ok": true, "result": "scanned"})
+                }
+                "latin1" => {
+                    // A line in another encoding on each pipe, then the answer.
+                    let mut err = std::io::stderr();
+                    err.write_all(b"caf\xe9 au lait\n").unwrap();
+                    err.flush().unwrap();
+                    out.write_all(b"caf\xe9\n").unwrap();
+                    json!({"id": id, "ok": true, "result": "after"})
+                }
+                "complain" => {
+                    eprintln!("still heard");
+                    json!({"id": id, "ok": true, "result": "said"})
+                }
                 op => json!({"id": id, "ok": true, "result": {"op": op, "args": request["args"]}}),
             };
             writeln!(out, "{answer}").unwrap();
@@ -588,6 +665,56 @@ pub(crate) mod tests {
             gone.message
         );
         assert!(cli.request("echo", json!({})).is_ok(), "started again");
+    }
+
+    #[test]
+    fn a_request_never_answered_gives_up_and_leaves_the_process_running() {
+        let mut cli = fake("echo");
+        cli.reply_wait = Duration::from_millis(300);
+        let error = cli.request("hang", json!({})).unwrap_err();
+        assert_eq!(error.kind, "failed");
+        assert!(
+            error.message.contains("did not answer hang"),
+            "{}",
+            error.message
+        );
+        let first = locked(&cli.current).connection.clone().unwrap();
+        assert!(
+            locked(&first.shared.waiting).senders.is_empty(),
+            "nothing left waiting"
+        );
+        assert_eq!(
+            cli.request("echo", json!(1)).unwrap()["args"],
+            json!(1),
+            "the same process answers the next request"
+        );
+        let used = locked(&cli.current).connection.clone().unwrap();
+        assert!(
+            Arc::ptr_eq(&first, &used),
+            "the process was not started again"
+        );
+        // A scan is bounded by its folders, not by the wait: it is answered however long it takes.
+        assert_eq!(
+            cli.request("scan_folder", json!({"dir": "x"})).unwrap(),
+            json!("scanned")
+        );
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_ends_neither_the_answers_nor_the_error_stream() {
+        let cli = fake("echo");
+        assert_eq!(cli.request("latin1", json!({})).unwrap(), json!("after"));
+        // The error stream is still read: the stand-in can write to it, and say why it ended.
+        assert_eq!(cli.request("complain", json!({})).unwrap(), json!("said"));
+        let Err(RequestError::Unknown(gone)) = cli.exchange("exit", json!({})) else {
+            panic!("the process ended");
+        };
+        assert!(
+            gone.message.contains("caf\u{fffd} au lait"),
+            "{}",
+            gone.message
+        );
+        assert!(gone.message.contains("still heard"), "{}", gone.message);
     }
 
     #[test]

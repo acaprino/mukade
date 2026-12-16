@@ -722,6 +722,49 @@ pub fn save_registry(path: &Path, registry: &PortablesRegistry) -> Result<(), Ma
     Ok(())
 }
 
+/// Read `portables.json`, change it with `change`, and write it back when it changed, holding an
+/// exclusive lock on `<file>.lock` beside it the whole time: two scans or forgets at once (the
+/// window's and the command line's) each see the other's entries instead of overwriting them.
+/// Readers need no lock: the file is replaced by a rename. The lock file stays, empty.
+///
+/// A change that changes nothing is seen first without the lock, and then nothing is written, the
+/// lock included: a scan that finds no new copy works where the registry's folder is read-only.
+/// So `change` may run twice, once on the file as read and once under the lock.
+pub fn update_registry<T>(
+    path: &Path,
+    mut change: impl FnMut(&mut PortablesRegistry) -> T,
+) -> Result<T, MarkerError> {
+    let mut registry = load_registry(path)?;
+    let before = registry.clone();
+    let result = change(&mut registry);
+    if registry == before {
+        return Ok(result);
+    }
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(MarkerError::InvalidField(format!(
+            "portables registry path has no parent directory: {}",
+            path.display()
+        )));
+    };
+    std::fs::create_dir_all(parent).map_err(MarkerError::Io)?;
+    let mut lock_name = name.to_os_string();
+    lock_name.push(".lock");
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(parent.join(lock_name))
+        .map_err(MarkerError::Io)?;
+    lock.lock().map_err(MarkerError::Io)?;
+    let mut registry = load_registry(path)?;
+    let before = registry.clone();
+    let result = change(&mut registry);
+    if registry != before {
+        save_registry(path, &registry)?;
+    }
+    Ok(result)
+}
+
 /// Merge discovered `copies` into `registry`, deduplicating by canonical path. Returns the number
 /// of newly added entries.
 pub fn merge_into_registry(
@@ -1188,6 +1231,55 @@ mod tests {
             err.to_string().contains(&*legacy.to_string_lossy()),
             "{err}"
         );
+    }
+
+    #[test]
+    fn concurrent_registry_updates_keep_every_entry() {
+        let dir = TempDir::new("reg-concurrent");
+        let reg_path = dir.0.join("Vago").join("portables.json");
+        std::thread::scope(|scope| {
+            for n in 0..16 {
+                let reg_path = &reg_path;
+                scope.spawn(move || {
+                    update_registry(reg_path, |reg| {
+                        let read = reg.portables.len();
+                        // Widen the window between the read and the write.
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        reg.portables.push(RegisteredPortable {
+                            folder: format!("/copies/{n}"),
+                            origin: None,
+                            harness: Some("claude_code".to_string()),
+                            name: None,
+                        });
+                        read
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        assert_eq!(load_registry(&reg_path).unwrap().portables.len(), 16);
+        // Nothing changed: the file is not written again.
+        let before = std::fs::metadata(&reg_path).unwrap().modified().unwrap();
+        assert_eq!(
+            update_registry(&reg_path, |reg| reg.portables.len()).unwrap(),
+            16
+        );
+        assert_eq!(
+            std::fs::metadata(&reg_path).unwrap().modified().unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn a_registry_update_that_changes_nothing_writes_nothing() {
+        let dir = TempDir::new("reg-unchanged");
+        let folder = dir.0.join("Vago");
+        let reg_path = folder.join("portables.json");
+        assert_eq!(
+            update_registry(&reg_path, |reg| reg.portables.len()).unwrap(),
+            0
+        );
+        assert!(!folder.exists(), "neither the folder nor its lock is made");
     }
 
     #[test]

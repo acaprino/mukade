@@ -174,7 +174,7 @@ export class Controller extends Store {
     this.state.defaultTurns = startup.turns;
     this.startupScan = [...startup.scan];
     const storage = typeof localStorage !== 'undefined' ? localStorage : null;
-    const { kept, warning } = migrateLegacyScanFolders(storage, SCAN_KEY, SANDBOX_MIGRATED_KEY, startup.migrated_scan);
+    const { kept, warning } = migrateLegacyScanFolders(storage, SCAN_KEY, SANDBOX_MIGRATED_KEY, startup.migrated_scan, startup.migration_warning);
     const seen = new Set<string>();
     const combined: string[] = [];
     for (const dir of [...startup.scan, ...kept]) {
@@ -186,8 +186,7 @@ export class Controller extends Store {
     }
     this.state.scan = combined;
     this.programVersion = startup.version;
-    const migrationNotice = startup.migration_warning ?? warning;
-    if (migrationNotice) this.report(migrationNotice, true);
+    if (warning) this.report(warning, true);
   }
 
   /** Whether the command line cannot be used: the page then says why once, in place of the view, and reads nothing. */

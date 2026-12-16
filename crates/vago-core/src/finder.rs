@@ -421,12 +421,12 @@ pub fn scan_and_register(ctx: &FinderContext, folders: &[PathBuf]) -> Result<Sca
     let copies = outcome.found;
     let registry_path = Some(reg_path.to_string_lossy().into_owned());
 
-    let mut reg = load_ctx_registry(ctx, reg_path)?;
-    let added = marker::merge_into_registry(&mut reg, &copies, &ctx.platform);
-    if added > 0 {
-        marker::save_registry(reg_path, &reg)
-            .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
-    }
+    // An earlier release's list is carried over first, once; the change is then made under the lock.
+    load_ctx_registry(ctx, reg_path)?;
+    let added = marker::update_registry(reg_path, |reg| {
+        marker::merge_into_registry(reg, &copies, &ctx.platform)
+    })
+    .map_err(|err| format!("failed to update {}: {err}", reg_path.display()))?;
 
     let found = copies
         .into_iter()
@@ -485,12 +485,11 @@ pub fn forget_registered(ctx: &FinderContext, folders: &[PathBuf]) -> Result<For
         .portables_path
         .as_ref()
         .ok_or_else(marker::no_registry_reason)?;
-    let mut reg = load_ctx_registry(ctx, reg_path)?;
-    let forgotten = marker::forget_in_registry(&mut reg, folders, &ctx.platform);
-    if !forgotten.is_empty() {
-        marker::save_registry(reg_path, &reg)
-            .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
-    }
+    load_ctx_registry(ctx, reg_path)?;
+    let forgotten = marker::update_registry(reg_path, |reg| {
+        marker::forget_in_registry(reg, folders, &ctx.platform)
+    })
+    .map_err(|err| format!("failed to update {}: {err}", reg_path.display()))?;
     Ok(ForgetReport {
         schema: FORGET_SCHEMA.to_string(),
         forgotten,

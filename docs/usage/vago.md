@@ -35,7 +35,8 @@ vago --identity                             # {"name":"vago","version":…,"targ
   `~/Library/Application Support/Vago/portables.json` on macOS, `$XDG_DATA_HOME/vago/portables.json` or
   `~/.local/share/vago/portables.json` elsewhere): while the data folder holds no `portables.json`, that old list is
   read and written into it, once; the old file is left where it is, and is not read again. `scan` and `forget` write
-  the list, and so does the first run that carries the old one over; nothing else is written. With no place for the
+  the list when they change it, one at a time (each holds the lock of the empty file `portables.json.lock` beside
+  it), and so does the first run that carries the old one over; nothing else is written. With no place for the
   list (a relative `MUKADE_DATA_DIR`), `scan` and `forget` refuse and say so, and `list` warns that it shows no
   portable copy.
 - Exit code 0 on success, 1 on any error, with the reason on stderr (`installation not found: <target>`, a usage
