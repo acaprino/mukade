@@ -33,12 +33,16 @@ pub const VARIABLE: &str = "MUKADE_CLI";
 /// How long the window waits, at its start, for the first line of `mukade serve`.
 pub const START_WAIT: Duration = Duration::from_secs(10);
 
-/// How long a request waits for its answer before the window says it got none. Every operation of
-/// `mukade serve` and `mukade-chat` ends well within it (the chat's own calls give up after 5 s);
-/// this is for one that never answers, a bug or a file system that does not return. The process
-/// is left running, and a late answer is passed over. A hop or an import waits without a limit:
-/// its outcome would be unknown, and the page keeps it until it is checked.
+/// How long a request waits for its answer before the window says it got none. The operations it
+/// bounds end well within it (the chat's own calls give up after 5 s); this is for one that never
+/// answers, a bug or a file system that does not return. The process is left running, and a late
+/// answer is passed over. A hop or an import waits without a limit: its outcome would be unknown,
+/// and the page keeps it until it is checked. So does a scan ([`WALKS`]).
 pub const REPLY_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// The operations that walk folders. Their bound is a number of folders, not a time: a large
+/// tree on a slow disk may take longer than [`REPLY_WAIT`] and still finish, so they wait for it.
+const WALKS: [&str; 2] = ["installations", "scan_folder"];
 
 /// How many of the last lines `mukade` wrote on its error stream are kept, to say why it ended.
 const STDERR_LINES: usize = 8;
@@ -416,11 +420,9 @@ impl Connection {
             Ok(answer) => answer,
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(stopped()),
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                // The answer may have come in meanwhile: take it rather than lose it.
-                if locked(&self.shared.waiting).senders.remove(&id).is_none()
-                    && let Ok(answer) = receive.try_recv()
-                {
-                    return answer;
+                // The reader has taken the waiter: its answer is on the way (or the process ended).
+                if locked(&self.shared.waiting).senders.remove(&id).is_none() {
+                    return receive.recv().unwrap_or_else(|_| Err(stopped()));
                 }
                 Err(RequestError::Unknown(CmdError::failed(format!(
                     "the command line did not answer {op} within {} s; it may still be at work \
@@ -483,7 +485,7 @@ impl Cli {
         let connection = Arc::new((self.launcher)()?.spawn()?);
         connection.started(within)?;
         if restore_inventory && let Some(inventory) = &current.inventory {
-            connection.request("installations", inventory.clone(), Some(self.reply_wait))?;
+            connection.request("installations", inventory.clone(), None)?;
         }
         current.connection = Some(connection.clone());
         Ok(connection)
@@ -496,11 +498,11 @@ impl Cli {
         Ok(())
     }
 
-    /// Ask for `op` with `args` and wait for the answer, at most [`REPLY_WAIT`]. It blocks: the
-    /// commands call it off the window's thread.
+    /// Ask for `op` with `args` and wait for the answer, at most [`REPLY_WAIT`] (a scan, as long
+    /// as it takes). It blocks: the commands call it off the window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
-        self.send(op, args, Some(self.reply_wait))
-            .map_err(CmdError::from)
+        let within = (!WALKS.contains(&op)).then_some(self.reply_wait);
+        self.send(op, args, within).map_err(CmdError::from)
     }
 
     /// Ask for a write (a hop, an import), and wait for its answer however long it takes, without
@@ -561,7 +563,7 @@ pub(crate) mod tests {
     }
 
     /// Not a test: the stand-in. `echo` answers each request with its op and arguments, `fail`
-    /// with a refusal, `hang` never, `latin1` after a line that is not UTF-8 on each pipe,
+    /// with a refusal, `hang` never, `scan_folder` after 600 ms, `latin1` after a line that is not UTF-8 on each pipe,
     /// `complain` after a line on its error stream, `exit` ends the process; `old` speaks another
     /// protocol, `silent` none.
     #[test]
@@ -598,6 +600,10 @@ pub(crate) mod tests {
                 }
                 "installed" => json!({"id": id, "ok": true, "result": inventory}),
                 "hang" => continue,
+                "scan_folder" => {
+                    std::thread::sleep(Duration::from_millis(600));
+                    json!({"id": id, "ok": true, "result": "scanned"})
+                }
                 "latin1" => {
                     // A line in another encoding on each pipe, then the answer.
                     let mut err = std::io::stderr();
@@ -686,6 +692,11 @@ pub(crate) mod tests {
         assert!(
             Arc::ptr_eq(&first, &used),
             "the process was not started again"
+        );
+        // A scan is bounded by its folders, not by the wait: it is answered however long it takes.
+        assert_eq!(
+            cli.request("scan_folder", json!({"dir": "x"})).unwrap(),
+            json!("scanned")
         );
     }
 
