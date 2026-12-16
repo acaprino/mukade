@@ -178,12 +178,9 @@ function HopForm({ options, choice, setChoice, formId, onSubmit }: {
               ))}
             </RadioGroup>
           </Group>
-          <Group label="Compaction">
-            <ToggleGroup aria-label="Compaction" value={choice.compaction} onValueChange={(compaction) => set({ compaction })}>
-              {compactions.map((name) => <ToggleGroupItem key={name} value={name}>{name}</ToggleGroupItem>)}
-            </ToggleGroup>
-            <Text variant="muted">{COMPACTION_HELP[choice.compaction] ?? ''}</Text>
-          </Group>
+          <FormField label="Compaction" help={COMPACTION_HELP[choice.compaction]}>
+            <Select options={compactions.map((name) => ({ value: name, label: name }))} value={choice.compaction} onValueChange={(compaction) => set({ compaction })} />
+          </FormField>
           {summary ? (
             <Cluster gap="md" align="start">
               <FormField label="Intent"><Select options={options.intents.map((name) => ({ value: name, label: name }))} value={choice.intent ?? options.intents[0] ?? ''} onValueChange={(intent) => set({ intent })} /></FormField>
