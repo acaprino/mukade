@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ancestors, arrange, branches, byUpdated, childrenText, flatten, folders, inFolder, kindText, mark, nest, openBranches, placed, foldedAfter, search, visible } from '../src/tree.ts';
+import { ancestors, arrange, branches, byUpdated, childrenText, flatten, folders, inFolder, kindText, mark, nest, openBranches, placed, plural, foldedAfter, search, visible } from '../src/tree.ts';
 import type { SessionRow } from '../src/types.ts';
 
 const row = (id: string, extra: Partial<SessionRow> = {}): SessionRow => ({ id, title: id, archived: false, path: `${id}.jsonl`, cwd: '/projects/a', ...extra });
@@ -95,4 +95,10 @@ test('folding: a branch the tree no longer lists as open is folded; one that is 
 test('a search keeps the parents of a match, nested under them, with no fold', () => {
   const nodes = nest(placed(listing, null, 'branch'));
   assert.deepEqual(nodes.map((node) => [node.place.row.id, node.children?.map((child) => child.place.row.id)]), [['main', ['branch']]]);
+});
+
+test('a count takes its noun in the singular for one', () => {
+  assert.equal(plural(1, 'member', 'members'), '1 member');
+  assert.equal(plural(0, 'member', 'members'), '0 members');
+  assert.equal(plural(3, 'event', 'events'), '3 events');
 });

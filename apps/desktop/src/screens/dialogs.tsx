@@ -9,10 +9,12 @@ import { ConfirmDialog, CopyButton, Dialog, DescriptionList, FormField, Note, Se
 import { Button, Cell, Cluster, Column, Icon, Input, Progress, Section, Select, Spacer, Switch, Text, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { api, errorText } from '../api.ts';
 import { HARNESSES, ROLES } from '../chatcontroller.ts';
-import { commandLine, roomNameRefusal, roomNamed } from '../chatmodel.ts';
+import { commandLine, roomNameRefusal, roomNamed, serviceError } from '../chatmodel.ts';
 import type { Controller, Dialog as DialogState } from '../controller.ts';
+import { plural } from '../tree.ts';
 import type { HandoffOptions, Resumed, SessionRow } from '../types.ts';
 import { WriteDialog } from './hop.tsx';
+import { HarnessMark } from './mark.tsx';
 import { useStore } from './hooks.ts';
 import { SearchDialog } from './search.tsx';
 
@@ -24,7 +26,7 @@ function Exported({ c, exported }: { c: Controller; exported: { path: string; me
       open
       onOpenChange={(open) => { if (!open) c.close(); }}
       title="Exported"
-      description={`${exported.messages} messages`}
+      description={plural(exported.messages, 'message', 'messages')}
       footer={(
         <>
           <Spacer />
@@ -241,14 +243,20 @@ function NewRoom({ c }: { c: Controller }) {
           {existing && existing.closed_at !== null ? (
             <Cluster gap="sm"><Text>{value} is closed.</Text><Button variant="outline" size="sm" onClick={() => { c.close(); chat.pickRoom(existing.room_id); void chat.reopen(existing); }}>Reopen it</Button></Cluster>
           ) : null}
-          {chat.writeError ? <Note tone="error" title={chat.writeError} /> : null}
+          {chat.writeText ? <Note tone="error" title={chat.writeText} /> : null}
         </Column>
       </form>
     </Dialog>
   );
 }
 
-/** Run an agent in the shown room, in a new terminal, with the command shown first. */
+/** What a harness needs once before a launch works. */
+const TRUST: Record<string, string> = {
+  codex: 'Codex runs the launch hooks only once they are trusted: mukade chat trust codex, once.',
+  hermes: 'Hermes joins through mukade’s plugin, installed once with mukade chat trust hermes.',
+};
+
+/** Run an agent in the shown room, in a new terminal in the folder chosen, with the command shown first. */
 function Launch({ c }: { c: Controller }) {
   const chat = c.chat;
   const room = chat.current();
@@ -261,16 +269,17 @@ function Launch({ c }: { c: Controller }) {
   if (!room) return null;
   const seconds = Number(listen);
   const valid = Number.isInteger(seconds) && seconds >= 0 && seconds <= 3600;
+  const where = folder.trim();
   const preview = commandLine(['mukade', 'chat', 'launch', harness, '--room', room.name, '--role', role, '--listen', String(valid ? seconds : 300)]);
   const run = async (): Promise<void> => {
-    if (!valid || running) return;
+    if (!valid || !where || running) return;
     setRunning(true);
     try {
-      await chat.launch(harness, role, seconds, folder.trim() || undefined);
+      await chat.launch(harness, role, seconds, where);
       c.close();
     } catch (error) {
       setRunning(false);
-      setProblem(errorText(error));
+      setProblem(serviceError(errorText(error)).text);
     }
   };
   return (
@@ -280,16 +289,13 @@ function Launch({ c }: { c: Controller }) {
       title="Launch an agent"
       description={`into ${room.name}`}
       width="lg"
-      footer={<><Spacer />{CANCEL(c)}<Button type="submit" form="launch" variant="default" disabled={!valid} loading={running} loadingText="Launching…"><Icon name="code" />Launch</Button></>}
+      footer={<><Spacer />{CANCEL(c)}<Button type="submit" form="launch" variant="default" disabled={!valid || !where} loading={running} loadingText="Launching…"><Icon name="code" />Launch</Button></>}
     >
       <form id="launch" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(); }}>
         <Column gap="md">
-          <Column gap="xs">
-            <Text variant="strong">Harness</Text>
-            <ToggleGroup aria-label="Harness" value={harness} onValueChange={setHarness}>
-              {HARNESSES.map(([key, label]) => <ToggleGroupItem key={key} value={key}>{label}</ToggleGroupItem>)}
-            </ToggleGroup>
-          </Column>
+          <FormField label="Harness">
+            <Select options={HARNESSES.map(([value, label]) => ({ value, label }))} value={harness} onValueChange={setHarness} renderMark={(option) => <HarnessMark harness={option.value} />} />
+          </FormField>
           <Column gap="xs">
             <Text variant="strong">Role</Text>
             <ToggleGroup aria-label="Role" value={role} onValueChange={setRole}>
@@ -301,14 +307,14 @@ function Launch({ c }: { c: Controller }) {
               <Input short="xs" type="number" min={0} max={3600} step={30} value={listen} onChange={(e) => setListen(e.target.value)} />
             </FormField>
             <Cell grow>
-              <FormField label="Folder">
-                <Input value={folder} placeholder="the folder the terminal opens in" autoComplete="off" spellCheck={false} onChange={(e) => setFolder(e.target.value)} />
+              <FormField label="Folder · where the agent works">
+                <Input value={folder} autoComplete="off" spellCheck={false} onChange={(e) => setFolder(e.target.value)} />
               </FormField>
             </Cell>
             <Cell align="end"><Button variant="outline" onClick={() => { void api.pick('folder').then((picked) => { if (picked) setFolder(picked); }, () => {}); }}>Choose…</Button></Cell>
           </Cluster>
-          <Column gap="xs"><Text variant="strong">It runs, in a new terminal</Text><Text as="div" mono pre>{preview}</Text></Column>
-          <Note tone="info" title={harness === 'codex' ? 'Codex runs the launch hooks only once they are trusted: mukade chat trust codex, once.' : 'The window does not join for the agent: its member appears when it joins.'} />
+          <Column gap="xs"><Text variant="strong">In a new terminal, it runs the same as</Text><Text as="div" mono pre>{preview}</Text></Column>
+          <Note tone="info" title={TRUST[harness] ?? 'The window does not join for the agent: its member appears when it joins.'} />
           {problem ? <Note tone="error" title={problem} /> : null}
         </Column>
       </form>

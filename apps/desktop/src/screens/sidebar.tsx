@@ -5,11 +5,16 @@ import type { SidebarState } from '@acaprino/imago';
 import { Badge, Button, Count, Icon } from '@acaprino/sigrid/primitives';
 import { NavItem, Sidebar, SidebarGroup, SidebarRow } from '@acaprino/sigrid/layout';
 import { currentInstallation } from '../state.ts';
-import { folders } from '../tree.ts';
+import { folders, plural } from '../tree.ts';
 import { shortTime } from '../time.ts';
 import type { Installation } from '../types.ts';
 import { HarnessMark } from './mark.tsx';
 import { useController, useStore } from './hooks.ts';
+
+/** What a count in the sidebar counts, read after its number, in the singular for one. */
+const SESSIONS = (n: number | string) => (n === 1 ? 'session' : 'sessions');
+const INSTALLATIONS = (n: number | string) => (n === 1 ? 'installation' : 'installations');
+const ROOMS = (n: number | string) => (n === 1 ? 'room' : 'rooms');
 
 export function folderKey(cwd: string | null): string {
   return cwd === null ? '*all' : cwd === '' ? '*unknown' : cwd;
@@ -21,7 +26,7 @@ function InstallationItem({ item, current, onPick }: { item: Installation; curre
       icon={<HarnessMark harness={item.harness} />}
       current={current}
       title={item.error ? `${item.label}: ${item.error}` : item.store}
-      end={item.error ? <Badge tone="danger">error</Badge> : <Count value={item.count} label="sessions" />}
+      end={item.error ? <Badge tone="danger">error</Badge> : <Count value={item.count} label={SESSIONS} />}
       description={item.scanned ? 'Found by scan' : undefined}
       onClick={onPick}
     >{item.label}</NavItem>
@@ -36,7 +41,7 @@ export function SessionsSidebar({ state }: { state: SidebarState }) {
   const standard = s.installations.filter((item) => !item.scanned);
   const scanned = s.installations.filter((item) => item.scanned);
   return (
-    <Sidebar aria-label="Installations and folders" header={<SidebarRow>Installations <Count value={s.installations.length} label="installations" /></SidebarRow>} {...state}>
+    <Sidebar aria-label="Installations and folders" header={<SidebarRow>Installations <Count value={s.installations.length} label={INSTALLATIONS} /></SidebarRow>} {...state}>
       <SidebarGroup>
         {standard.map((item) => <InstallationItem key={item.key} item={item} current={item.key === s.installation} onPick={() => void c.pickInstallation(item.key)} />)}
       </SidebarGroup>
@@ -52,7 +57,7 @@ export function SessionsSidebar({ state }: { state: SidebarState }) {
             icon={<Icon name="folder" />}
             current={folderKey(folder.cwd) === folderKey(s.folder)}
             title={folder.cwd || undefined}
-            end={<Count value={folder.count} label="sessions" />}
+            end={<Count value={folder.count} label={SESSIONS} />}
             onClick={() => c.pickFolder(folder.cwd)}
           >{folder.label}</NavItem>
         ))}
@@ -72,7 +77,7 @@ export function RoomsSidebar({ state }: { state: SidebarState }) {
       header={(
         <SidebarRow
           end={<Button variant="ghost" size="icon-sm" aria-label="New room" title="New room" onClick={() => c.open({ kind: 'new-room' })}><Icon name="plus" /></Button>}
-        >Rooms <Count value={chat.rooms.length} label="rooms" /></SidebarRow>
+        >Rooms <Count value={chat.rooms.length} label={ROOMS} /></SidebarRow>
       )}
       {...state}
     >
@@ -82,7 +87,7 @@ export function RoomsSidebar({ state }: { state: SidebarState }) {
             key={room.room_id}
             icon={<Icon name="threads" />}
             current={room.room_id === chat.room}
-            description={`${room.members} members · ${room.events} events · ${shortTime(room.last_activity ?? room.opened_at)}`}
+            description={`${plural(room.members, 'member', 'members')} · ${plural(room.events, 'event', 'events')} · ${shortTime(room.last_activity ?? room.opened_at)}`}
             end={room.closed_at ? <Badge>closed</Badge> : chat.mine[room.room_id] ? <Badge tone="info">joined</Badge> : undefined}
             onClick={() => chat.pickRoom(room.room_id)}
           >{room.name}</NavItem>

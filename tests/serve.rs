@@ -469,6 +469,47 @@ fn the_chat_status_says_what_the_service_is_doing() {
     );
 }
 
+/// The port the service used last, taken by another program: a start says so by its code, and a
+/// start on port 0 brings the service up on a free one.
+#[cfg(feature = "chat")]
+#[test]
+fn the_window_starts_the_chat_on_a_free_port_when_its_own_is_taken() {
+    use mukade::chat::{lifecycle, security};
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-chat-port");
+    // The chat's data folder must be outside any project, so not in the build folder.
+    let data = std::env::var_os("MUKADE_TEST_SCRATCH_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("mukade-tests-serve-port-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&data).unwrap();
+    let paths = lifecycle::Paths::resolve(&data, &mukade::roots::StoreRoots::default()).unwrap();
+    security::create_private_directory(&paths.bus_dir).unwrap();
+    let taken = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    security::atomic_write(
+        &paths.bus_dir.join("config.json"),
+        format!(r#"{{"port":{port}}}"#).as_bytes(),
+    )
+    .unwrap();
+    let (mut serve, _) = Serve::start_with(&scratch, &[("MUKADE_DATA_DIR", data.to_str().unwrap())]);
+    let refused = serve.refusal("chat_start", json!({}));
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("port_unavailable: "),
+        "{refused}"
+    );
+    let started = serve.ask("chat_start", json!({"port": 0}));
+    let endpoint = started["endpoint"].as_str().unwrap().to_string();
+    serve.ask("chat_stop", json!({}));
+    drop(serve);
+    drop(taken);
+    let _ = std::fs::remove_dir_all(&data);
+    assert!(endpoint.starts_with("http://127.0.0.1:"), "{started}");
+    assert!(!endpoint.contains(&format!(":{port}/")), "{started}");
+}
+
 #[cfg(not(feature = "chat"))]
 #[test]
 fn the_service_explicitly_refuses_chat_when_disabled() {

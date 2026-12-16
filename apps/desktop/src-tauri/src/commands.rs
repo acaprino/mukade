@@ -75,7 +75,8 @@ requests! {
     /// A write in a room, passed through to the service; `args` carry the window's own request
     /// id, so a repeated click or a lost answer cannot write twice.
     fn chat_write(operation: String, args: Value);
-    fn chat_start();
+    /// `port` 0: a free one, for a service whose port another program took.
+    fn chat_start(port: Option<u16>);
     fn chat_stop();
     fn chat_launch(harness: String, room: String, role: String, listen: u64, cwd: Option<String>);
     /// Every harness: its binary as the window would run it, its version, its standard store.

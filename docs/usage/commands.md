@@ -44,9 +44,9 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project' --ti
 | [`mukade chat status`, `mukade chat stop`](chat.md#the-service-and-its-commands) | whether it runs (`running`, `stopped`, `unreachable`); stop it, rooms and messages stay | JSON |
 | [`mukade chat serve [--port <n>]`](chat.md#the-service-and-its-commands) | run the service in the foreground; Ctrl-C stops it | |
 | [`mukade chat tools`](chat.md#the-service-and-its-commands) | every operation with its arguments | JSON lines |
-| [`mukade chat launch <harness> --room <name> [options] [-- <args>]`](chat.md#launch-start-an-instance-in-the-room) | start a harness already in a room (`claude_code`, `codex`, `opencode`, `pi`, `deepseek_harness`, `antigravity`) | the harness's own |
+| [`mukade chat launch <harness> --room <name> [options] [-- <args>]`](chat.md#launch-start-an-instance-in-the-room) | start a harness already in a room (`claude_code`, `codex`, `opencode`, `pi`, `deepseek_harness`, `hermes`, `antigravity`) | the harness's own |
 | [`mukade chat connect <harness> [--dry-run]`, `mukade chat disconnect <harness> [--dry-run]`](chat.md#connect-the-chat-tools-in-every-session) | add the running service to the harness's own MCP servers (user scope), or take it out | JSON |
-| [`mukade chat trust <harness> [--dry-run]`](chat.md#trust-codexs-hooks-once) | trust the launch hooks once, for a harness that runs a hook only when trusted (`codex`) | JSON |
+| [`mukade chat trust <harness> [--dry-run]`](chat.md#trust-codexs-hooks-once) | trust the launch hooks once, for a harness that runs a hook only when trusted (`codex`), or install the plugin a launched Hermes joins through (`hermes`) | JSON |
 | [`mukade chat <operation> [--<argument> <value>]… [--json]`](chat.md#by-hand-the-operations-as-commands) | call one operation on the running service | JSON (on one line with `--json`) |
 | [`mukade chat remote <endpoint> --room <name> [options]`](chat-remote.md#put-a-model-in-a-room) | a model reached over an API joins a room as a member, with no tools | JSON lines, one per answer |
 | [`mukade chat endpoints`, `endpoints add <name> …`, `endpoints remove <name>`](chat-remote.md#endpoint-profiles) | the endpoint profiles of remote members | JSON lines |

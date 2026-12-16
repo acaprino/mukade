@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { GROUPS, activeMentions, memberNameRefusal, type Group } from '../chatmodel.ts';
 import { CHAT_VIEWS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
+import { plural } from '../tree.ts';
 import type { Room } from '../types.ts';
 import { Feed, Graph } from './chatviews.tsx';
 import { useController, useStore } from './hooks.ts';
@@ -33,6 +34,15 @@ function Off({ chat }: { chat: ChatController }) {
           {status ? <Text as="p">Start it here, or in a terminal with <Text mono>mukade chat start</Text>.</Text> : null}
           {status?.message ? <Note tone="info" title={status.message} /> : null}
           {chat.error ? <Note tone="error" title={chat.error} /> : null}
+          {stopped && chat.portTaken ? (
+            <Note
+              tone="warning"
+              title="Another program uses the chat service’s port"
+              actions={<Button variant="outline" disabled={chat.busy !== null} onClick={() => void chat.startService(true)}>Start on a new port</Button>}
+            >
+              Stop that program and start again, or start the service on a new port. A harness connected with mukade chat connect then needs connecting again.
+            </Note>
+          ) : null}
         </Column>
       )}
       action={stopped ? <Button variant="default" loading={chat.busy !== null} loadingText="Starting…" onClick={() => void chat.startService()}><Icon name="play" />Start the service</Button> : undefined}
@@ -162,8 +172,8 @@ function Composer({ chat, room }: { chat: ChatController; room: Room }) {
         )}
       />
       <Cluster gap="sm">
-        {sending ? <Text id={feedback} variant="muted" role="status">Sending message…</Text> : chat.writeError
-          ? <Text id={feedback} tone="danger" role="alert">{stale ? `The window’s handle in ${room.name} no longer writes.` : chat.writeError}</Text>
+        {sending ? <Text id={feedback} variant="muted" role="status">Sending message…</Text> : chat.writeText
+          ? <Text id={feedback} tone="danger" role="alert">{stale ? `The window’s handle in ${room.name} no longer writes.` : chat.writeText}</Text>
           : mine.role === 'lead' && workers.length
             ? <Text id={feedback} tone="warning">An instruction to {workers.join(', ')}: {workers.length === 1 ? 'it answers' : 'each answers'} with done or blocked.</Text>
             : <Text id={feedback} variant="muted">to {everyone || !named.length ? 'everyone' : named.join(', ')}</Text>}
@@ -184,7 +194,7 @@ function Join({ chat, room }: { chat: ChatController; room: Room }) {
       <Column gap="sm">
         <Text variant="muted">To write here, the window joins the room as a member of its own; what it sends reaches the agents as yours.</Text>
         <Cluster gap="md" align="end">
-          <FormField label="Name" error={chat.writeError && !chat.mine[room.room_id] ? chat.writeError : refusal ?? undefined}>
+          <FormField label="Name" error={chat.writeText && !chat.mine[room.room_id] ? chat.writeText : refusal ?? undefined}>
             <Input value={chat.joinName} autoComplete="off" spellCheck={false} onChange={(event) => chat.setJoin(event.target.value)} />
           </FormField>
           <ToggleGroup aria-label="Role" value={chat.joinRole} onValueChange={(role) => chat.setJoin(chat.joinName, role as 'peer' | 'lead')}>
@@ -275,7 +285,7 @@ export function ChatScreen() {
   return (
     <Panel
       title={room.name}
-      subtitle={<>{chat.events.length} events{chat.filtered ? ` · ${shown.length} shown` : ''}{room.closed_at ? ' · closed' : ''}</>}
+      subtitle={<>{plural(chat.events.length, 'event', 'events')}{chat.filtered ? ` · ${shown.length} shown` : ''}{room.closed_at ? ' · closed' : ''}</>}
       actions={(
         <Cluster gap="sm">
           {room.closed_at ? <Badge>closed</Badge> : null}

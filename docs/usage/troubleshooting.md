@@ -65,8 +65,8 @@ print a refusal or a failure on stderr, and its first words tell the code:
 
 A `mukade chat` command that fails prints `<code>: <message>` on stderr
 (`key_missing: environment variable … is not set; …`). The codes `storage_failure`, `storage_low`,
-`not_implemented`, `server_stopping`, `transport_failure`, `protocol_failure` and
-`provider_failure` exit 4; every other code exits 2. A data folder refused before the command runs
+`not_implemented`, `server_stopping`, `transport_failure`, `port_unavailable`, `protocol_failure`
+and `provider_failure` exit 4; every other code exits 2. A data folder refused before the command runs
 is said the same way on every chat command that needs the folder, `endpoints` and `remote`
 included: `data_folder_refused: MUKADE_DATA_DIR must be absolute`,
 `data_folder_refused: Chat data directory is inside a project; …`, exit 2
@@ -135,6 +135,7 @@ that needs the folder.
 | `Chat data directory is inside a configured workspace or synchronized folder` | the data folder is under OneDrive, Dropbox, Google Drive, or a folder of `MUKADE_WORKSPACE_ROOTS` or `MUKADE_SYNC_ROOTS`. On Windows 11 the Desktop and Documents are often in OneDrive: use a folder such as `C:\mukade-data` | [The data folder](chat.md#the-data-folder) |
 | `Cannot safely access chat storage; select an owned local MUKADE_DATA_DIR …` | the data folder or its `bus` folder is a link or a junction, is not on a local drive, or cannot be read: pick a plain folder on a local drive | [The data folder](chat.md#the-data-folder) |
 | `transport_failure: Chat storage entry … is unknown, a link, or not private to this user …` (exit 4, from the command that starts the service) | the data folder is fine, but one entry inside its `bus` folder failed its check: a file or folder Mukade does not keep there, a link or junction, a file with more than one name, or one owned by another user. Mukade's own `adapters` (hook state, launch files) and `backups` folders are accepted at every depth. Remove the entry named, or give it back to your user | [The data folder](chat.md#the-data-folder) |
+| `port_unavailable: Chat loopback port is unavailable; …` (exit 4, from the command that starts the service) | another program listens on the port the service used last (kept in `bus/config.json`). Stop that program, or start the service on another port: `mukade chat start --port <n>`, or **Start on a new port** in the window's chat. A harness connected with `mukade chat connect` keeps the old address: connect it again | [The service and its commands](chat.md#the-service-and-its-commands) |
 | `storage_low: less than 1 GiB free on the disk of …` or `storage_low: The bus folder has less than 1 GiB free` (exit 4) | the disk of the data folder has less than 1 GiB free: free space there, or set `MUKADE_DATA_DIR` to a folder on another disk | [The data folder](chat.md#the-data-folder) |
 | `chat status` says `stopped` while another terminal started the service | the two use different data folders: different `MUKADE_DATA_DIR` values or, with the variable unset, two copies of the executable, each with its own `mukade-data` beside it. Compare the `data_dir` each `chat status` prints | [The service and its commands](chat.md#the-service-and-its-commands) |
 | A launched Codex never joins the room | Codex has not trusted mukade's hooks: run `mukade chat trust codex` once, and again after the executable moves | [Trust Codex's hooks once](chat.md#trust-codexs-hooks-once) |

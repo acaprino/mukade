@@ -1,6 +1,7 @@
 // What a session left in its folder: the git repositories there, the commits that exist on no
 // remote and the paths not committed. Pure lines, so tests/work.test.ts checks them; screens/work.tsx draws them.
 
+import { plural } from './tree.ts';
 import type { Branch, Repository, SessionRow, Work, Worktree } from './types.ts';
 
 /** Only a session whose conversation cannot be read, but whose folder is known, is started elsewhere:
@@ -48,8 +49,6 @@ export const workCache: WorkCache = makeWorkCache();
 export function leaf(path: string): string {
   return path.split(/[\\/]+/).filter(Boolean).pop() ?? path;
 }
-
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** The state of a branch checked out with `uncommitted` paths changed: what would be lost. */
 function state(branch: Branch | undefined, uncommitted: number): string {
