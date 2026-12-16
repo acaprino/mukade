@@ -243,6 +243,10 @@ fn list_describe_scan_and_versions_work_on_fixture_environment() {
     let (code, stdout, stderr) = run_isolated(&["list", "--json"]);
     assert_eq!(code, Some(0), "{stderr}");
     assert!(stdout.contains("claude-test"), "{stdout}");
+    assert!(
+        !stdout.contains("\"method\": \"vago_portable\""),
+        "a missing copy keeps its method: {stdout}"
+    );
     let box_str = portable_box.to_string_lossy().into_owned();
     let (code, stdout, stderr) = run_isolated(&["forget", &box_str, "--json"]);
     assert_eq!(code, Some(0), "{stderr}");

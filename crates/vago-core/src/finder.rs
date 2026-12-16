@@ -374,7 +374,7 @@ pub fn describe_target(
 
     let moved_recovery = if record.moved {
         Some(format!(
-            "Portable folder moved from {} to {}. Launching its native launcher will relocate internal paths automatically, or move it back to the original path.",
+            "Portable folder moved from {} to {}. Paths inside its home may still name the old place: move it back there, or make the copy again in its new place.",
             record.old_location.as_deref().unwrap_or("(unknown)"),
             record.folder.as_deref().unwrap_or("(unknown)"),
         ))
@@ -804,7 +804,7 @@ fn find_portable_copies(
                     display: display.clone(),
                     kind: "portable".to_string(),
                     bundled: false,
-                    method: "portable".to_string(),
+                    method: portable_method(reg_entry.origin.as_deref()).to_string(),
                     name: format!("{display} ({copy_name})"),
                     folder: Some(reg_entry.folder),
                     executable: None,
@@ -853,10 +853,7 @@ fn find_portable_copies(
                     display: display.clone(),
                     kind: "portable".to_string(),
                     bundled: false,
-                    method: reg_entry
-                        .origin
-                        .clone()
-                        .unwrap_or_else(|| "portable".to_string()),
+                    method: portable_method(reg_entry.origin.as_deref()).to_string(),
                     name: format!("{display} ({copy_name})"),
                     folder: Some(reg_entry.folder),
                     executable: None,
@@ -886,6 +883,15 @@ fn find_portable_copies(
                 });
             }
         }
+    }
+}
+
+/// The install method of a portable copy, the same whether its folder is there or not.
+fn portable_method(origin: Option<&str>) -> &'static str {
+    if origin == Some("mukade_sandbox") {
+        "mukade_sandbox"
+    } else {
+        "portable"
     }
 }
 
@@ -931,11 +937,7 @@ fn record_from_portable(
         "ok"
     };
     let folder_str = copy.folder.to_string_lossy().into_owned();
-    let method = if copy.origin == "mukade_sandbox" {
-        "mukade_sandbox"
-    } else {
-        "portable"
-    };
+    let method = portable_method(Some(copy.origin));
     InstallationRecord {
         target: folder_str.clone(),
         harness: copy.harness,
