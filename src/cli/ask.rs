@@ -537,16 +537,21 @@ fn write_ask_err(
     error: AskError,
 ) -> Result<()> {
     if as_json {
-        let _ = writeln!(
-            out,
-            "{}",
-            json!({
-                "schema": "mukade.ask/1",
-                "ok": false,
-                "harness": harness,
-                "error": error_json(&error),
-            })
-        );
+        let mut failure = json!({
+            "schema": "mukade.ask/1",
+            "ok": false,
+            "harness": harness,
+            "error": error_json(&error),
+        });
+        // A remote `--mcp` run says what it did before failing, in the fields of an answer.
+        if let (Some(object), Some(partial)) = (failure.as_object_mut(), &error.partial) {
+            object.extend(
+                partial
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone())),
+            );
+        }
+        let _ = writeln!(out, "{failure}");
     }
     Err(error.into())
 }

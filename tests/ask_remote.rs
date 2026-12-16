@@ -2048,12 +2048,24 @@ async fn ask_remote_mcp_http_tool_loop_multi_round_parallel_recovery_and_auth() 
     assert_eq!(calls[0]["name"], "lookup");
     assert_eq!(calls[0]["server"], "app");
     assert_eq!(calls[0]["is_error"], false);
+    assert!(
+        calls[0].get("error").is_none(),
+        "a call that worked keeps no output"
+    );
     assert_eq!(calls[1]["name"], "count_items");
     assert_eq!(calls[1]["is_error"], false);
     assert_eq!(calls[2]["name"], "lookup");
     assert_eq!(calls[2]["is_error"], true);
+    assert!(
+        calls[2]["error"]
+            .as_str()
+            .unwrap()
+            .contains("key 'boom' is forbidden"),
+        "{reply}"
+    );
     assert_eq!(calls[3]["name"], "ghost");
     assert_eq!(calls[3]["is_error"], true);
+    assert_eq!(calls[3]["error"], "Error: unknown tool 'ghost'");
 
     let mcp_calls = mock_mcp.calls();
     assert_eq!(mcp_calls.len(), 3);
@@ -2102,7 +2114,7 @@ async fn ask_remote_mcp_http_tool_loop_multi_round_parallel_recovery_and_auth() 
 }
 
 #[tokio::test]
-async fn ask_remote_mcp_tool_loop_with_strict_schema_on_responses_and_anthropic() {
+async fn ask_remote_mcp_tool_loop_with_strict_schema_on_all_three_protocols() {
     let (mock_llm, llm_base) = Mock::start().await;
     let (_mock_mcp, mcp_url) = MockMcp::start(None, None).await;
     let dir = scratch("cli-mcp-protocols");
@@ -2235,8 +2247,128 @@ async fn ask_remote_mcp_tool_loop_with_strict_schema_on_responses_and_anthropic(
     assert_eq!(ant_json["tool_rounds"], 1);
     assert_eq!(ant_json["usage"]["input_tokens"], 100);
 
+    // 3. OpenAI Chat Completions (the protocol of an OpenAI-compatible gateway) + `--mcp` +
+    // `--schema`.
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-m1",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-chat",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "call_chat_1",
+                        "type": "function",
+                        "function": { "name": "lookup", "arguments": r#"{"key":"delta"}"# }
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 30, "completion_tokens": 6, "total_tokens": 36}
+        }),
+    );
+    mock_llm.script(200, chat_answer(r#"{"value":"value:delta"}"#));
+    let chat_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-chat",
+            "--mcp",
+            &mcp_url,
+            "--schema",
+            schema,
+            "--json",
+            "Look up delta",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(chat_out.status.code(), Some(0), "{chat_out:?}");
+    let chat_json = json_out(&chat_out);
+    assert_eq!(chat_json["protocol"], "openai-chat");
+    assert_eq!(chat_json["text"], r#"{"value":"value:delta"}"#);
+    assert_eq!(chat_json["tool_rounds"], 1);
+    assert_eq!(chat_json["tool_calls"][0]["name"], "lookup");
+
+    // 4. The same, but the final answer breaks the schema: the failure keeps what the run did.
+    mock_llm.script(
+        200,
+        json!({
+            "id": "chatcmpl-m2",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-chat",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "call_chat_2",
+                        "type": "function",
+                        "function": { "name": "lookup", "arguments": r#"{"key":"epsilon"}"# }
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 30, "completion_tokens": 6, "total_tokens": 36}
+        }),
+    );
+    mock_llm.script(200, chat_answer(r#"{"other":1}"#));
+    let bad_out = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-chat",
+            "--mcp",
+            &mcp_url,
+            "--schema",
+            schema,
+            "--json",
+            "Look up epsilon",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(bad_out.status.code(), Some(4), "{bad_out:?}");
+    let bad_json = json_out(&bad_out);
+    assert_eq!(bad_json["ok"], false);
+    assert_eq!(bad_json["error"]["kind"], "answer", "{bad_json}");
+    assert_eq!(bad_json["tool_rounds"], 1, "{bad_json}");
+    assert_eq!(bad_json["tool_calls"][0]["name"], "lookup");
+    assert!(bad_json["usage"]["input_tokens"].is_u64(), "{bad_json}");
+
     let seen = mock_llm.seen();
-    assert_eq!(seen.len(), 4);
+    assert_eq!(seen.len(), 8);
+    assert_eq!(seen[4].body["response_format"]["type"], "json_schema");
+    assert_eq!(
+        seen[4].body["response_format"]["json_schema"]["strict"],
+        true
+    );
+    assert!(seen[4].body["tools"].is_array());
+    let chat_round2 = seen[5].body["messages"].as_array().unwrap();
+    assert!(
+        chat_round2.iter().any(|m| m["role"] == "tool"
+            && m["tool_call_id"] == "call_chat_1"
+            && m["content"] == "value:delta"),
+        "{chat_round2:?}"
+    );
+    assert_eq!(seen[5].body["response_format"]["type"], "json_schema");
     assert_eq!(seen[0].body["text"]["format"]["strict"], true);
     assert!(seen[0].body["tools"].is_array());
     assert!(
@@ -2377,7 +2509,7 @@ rl.on("line", (line) => {
 
     // 2. Exceeding `--max-tool-rounds 1` fails cleanly with exit 4 (`kind: answer`).
     mock_llm.script(200, tool_call_resp.clone());
-    mock_llm.script(200, tool_call_resp);
+    mock_llm.script(200, tool_call_resp.clone());
     let capped = run_cli(
         &data,
         &[
@@ -2408,6 +2540,45 @@ rl.on("line", (line) => {
             .contains("--max-tool-rounds"),
         "{capped_json}"
     );
+    // The failure still says what the run spent and called before it stopped.
+    assert_eq!(capped_json["ok"], false);
+    assert_eq!(capped_json["tool_rounds"], 1, "{capped_json}");
+    assert_eq!(capped_json["usage"]["input_tokens"], 40, "20 + 20");
+    assert_eq!(capped_json["usage"]["output_tokens"], 10, "5 + 5");
+    assert_eq!(capped_json["tool_calls"][0]["name"], "echo_env");
+    assert_eq!(capped_json["tool_calls"][0]["is_error"], false);
+    assert!(capped_json["duration_ms"].is_u64(), "{capped_json}");
+    assert!(capped_json.get("text").is_none(), "{capped_json}");
+
+    // A deadline that passes after a tool round fails as a timeout and keeps that round.
+    mock_llm.script(200, tool_call_resp);
+    mock_llm.slow(Duration::from_secs(5), "too late");
+    let timed = run_cli(
+        &data,
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--mcp",
+            &stdio_inline,
+            "--timeout",
+            "2",
+            "--json",
+            "Slow second round",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(timed.status.code(), Some(4), "{timed:?}");
+    let timed_json = json_out(&timed);
+    assert_eq!(timed_json["error"]["kind"], "timeout", "{timed_json}");
+    assert_eq!(timed_json["tool_rounds"], 1, "{timed_json}");
+    assert_eq!(timed_json["usage"]["input_tokens"], 20, "{timed_json}");
+    assert_eq!(timed_json["tool_calls"][0]["name"], "echo_env");
 
     // 3. Duplicate tool names across two `--mcp` servers are refused (exit 2, `invalid`).
     let dup = run_cli(

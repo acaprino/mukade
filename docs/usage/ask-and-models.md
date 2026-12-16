@@ -507,6 +507,12 @@ provider client as [Remote room members](chat-remote.md).
 - **JSON contracts**: `mukade ask remote --json` emits `mukade.ask/1` with `"harness": "remote"`,
   `"ephemeral": true`, `"session_id": null`, `"protocol"`, `"truncated"`, optional `"endpoint"`,
   and (when `--mcp` is used) `"tool_rounds"` and `"tool_calls"` (omitted when `--mcp` is not used).
+  Each entry of `"tool_calls"` holds `name`, `server`, `is_error`, `duration_ms` and, for a call
+  that failed, `error`: what the model was told, credentials masked, cut to 1 KiB. The output of a
+  call that worked is not kept.
+  A run with `--mcp` that fails (out of `--max-tool-rounds`, past `--timeout`, a server gone, an
+  answer that breaks `--schema`) keeps what it did in its failure object, beside `"error"`:
+  `"usage"`, `"tool_rounds"`, `"tool_calls"` and `"duration_ms"`, never a `"text"`.
   `mukade models remote --json` queries `GET <base_url>models` and emits `mukade.models/1` with
   `"harness": "remote"` and `"source": "endpoint"`.
 

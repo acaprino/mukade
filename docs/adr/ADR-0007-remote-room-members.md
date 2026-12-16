@@ -72,7 +72,8 @@ creates a native session in a harness, and the harness calls its own provider; t
 
 - The room treats every member alike: being local or remote must not change the room's protocol.
 - No second gateway inside mukade: no tool loop, no streaming, no reasoning replay, no price table,
-  no model catalog.
+  no model catalog. (A room member still has none. `mukade ask remote --mcp`, added later, runs a
+  bounded tool loop with the MCP servers its caller names; see `docs/usage/ask-and-models.md`.)
 - A key is never written to a file, a room, a log or a report.
 - What a remote member reads leaves the machine; whoever is in the room must be able to see that a
   remote member is there.

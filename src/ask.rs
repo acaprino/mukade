@@ -284,6 +284,9 @@ pub struct AskError {
     pub message: String,
     /// The command that removes what the failed run left in the harness's store.
     pub leftover: Option<String>,
+    /// What a remote run with `--mcp` did before it failed (`usage`, `tool_rounds`,
+    /// `tool_calls`, `duration_ms`), as fields of the `mukade.ask/1` failure object.
+    pub partial: Option<Box<serde_json::Map<String, Value>>>,
 }
 
 impl AskError {
@@ -292,6 +295,7 @@ impl AskError {
             kind,
             message: message.into(),
             leftover: None,
+            partial: None,
         }
     }
 
@@ -766,9 +770,8 @@ fn ask_in(
     let leftover = adapter.after_ask(&command, opts, roots, &stdout, began);
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let failed = |kind: ErrorKind, message: String| AskError {
-        kind,
-        message,
         leftover: leftover.clone(),
+        ..AskError::new(kind, message)
     };
     let answer = match (finished.status, parsed) {
         (None, _) if finished.stopped => {
@@ -1002,7 +1005,14 @@ pub struct RemoteToolCall {
     pub server: Option<String>,
     pub is_error: bool,
     pub duration_ms: u64,
+    /// What the tool or Mukade answered the model when the call failed (`is_error`), cut to
+    /// [`TOOL_ERROR_BYTES`], credentials masked. The output of a call that worked is not kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
+
+/// The longest `error` a [`RemoteToolCall`] carries, in bytes.
+pub const TOOL_ERROR_BYTES: usize = 1024;
 
 fn read_bounded_config_file(path: &Path, what: &str) -> Result<String, AskError> {
     let safe_path = || crate::bus::secrets::mask(&path.to_string_lossy());
@@ -1707,6 +1717,39 @@ fn provider_usage_to_ask(u: crate::chat::remote::Usage) -> Usage {
 }
 
 #[cfg(feature = "remote")]
+fn elapsed_ms(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// What a remote `--mcp` run has done so far: kept outside the loop so a run that fails (out of
+/// rounds, past its deadline, a tool's server gone) still reports what it spent and called.
+#[cfg(feature = "remote")]
+#[derive(Default)]
+struct LoopProgress {
+    usage: Usage,
+    rounds: u32,
+    calls: Vec<RemoteToolCall>,
+    reported_model: Option<String>,
+}
+
+#[cfg(feature = "remote")]
+impl LoopProgress {
+    /// The fields of the `mukade.ask/1` failure object that say what the run did.
+    fn partial(&self, duration_ms: u64) -> serde_json::Map<String, Value> {
+        let mut fields = serde_json::Map::new();
+        if !self.usage.is_empty() {
+            fields.insert("usage".into(), serde_json::json!(self.usage));
+        }
+        fields.insert("tool_rounds".into(), self.rounds.into());
+        if !self.calls.is_empty() {
+            fields.insert("tool_calls".into(), serde_json::json!(self.calls));
+        }
+        fields.insert("duration_ms".into(), duration_ms.into());
+        fields
+    }
+}
+
+#[cfg(feature = "remote")]
 async fn run_mcp_loop(
     model: &crate::chat::remote::Model,
     pool: &crate::chat::remote::mcp::McpPool,
@@ -1714,14 +1757,10 @@ async fn run_mcp_loop(
     max_rounds: u32,
     deadline: Option<tokio::time::Instant>,
     cancel: Option<&tokio_util::sync::CancellationToken>,
-) -> Result<(crate::chat::remote::Reply, Usage, u32, Vec<RemoteToolCall>), AskError> {
+    progress: &mut LoopProgress,
+) -> Result<crate::chat::remote::Reply, AskError> {
     use crate::chat::remote::TurnOutcome;
     use crate::chat::remote::mcp::with_deadline_or_cancel;
-
-    let mut total_usage = Usage::default();
-    let mut rounds_used: u32 = 0;
-    let mut tool_calls: Vec<RemoteToolCall> = Vec::new();
-    let mut last_reported_model: Option<String> = None;
 
     loop {
         let outcome =
@@ -1730,22 +1769,22 @@ async fn run_mcp_loop(
                 .map_err(map_provider_error)?;
         match outcome {
             TurnOutcome::Final(mut reply) => {
-                total_usage.add(&provider_usage_to_ask(reply.usage));
+                progress.usage.add(&provider_usage_to_ask(reply.usage));
                 if reply.reported_model.is_none() {
-                    reply.reported_model = last_reported_model;
+                    reply.reported_model = progress.reported_model.take();
                 }
-                return Ok((reply, total_usage, rounds_used, tool_calls));
+                return Ok(reply);
             }
             TurnOutcome::ToolCalls {
                 calls,
                 reported_model,
                 usage,
             } => {
-                total_usage.add(&provider_usage_to_ask(usage));
+                progress.usage.add(&provider_usage_to_ask(usage));
                 if reported_model.is_some() {
-                    last_reported_model = reported_model;
+                    progress.reported_model = reported_model;
                 }
-                if rounds_used >= max_rounds {
+                if progress.rounds >= max_rounds {
                     return Err(AskError::new(
                         ErrorKind::Answer,
                         format!(
@@ -1762,7 +1801,7 @@ async fn run_mcp_loop(
                         ),
                     ));
                 }
-                if tool_calls.len().saturating_add(calls.len()) > MAX_TOOL_CALLS_PER_RUN {
+                if progress.calls.len().saturating_add(calls.len()) > MAX_TOOL_CALLS_PER_RUN {
                     return Err(AskError::new(
                         ErrorKind::Answer,
                         format!(
@@ -1782,11 +1821,11 @@ async fn run_mcp_loop(
                         "the model attempted to pass a configured credential in a tool call and the run was withheld",
                     ));
                 }
-                rounds_used += 1;
+                progress.rounds += 1;
                 let mut results = Vec::with_capacity(calls.len());
                 for call in &calls {
                     let (result, record) = pool.call(call, deadline, cancel).await?;
-                    tool_calls.push(record);
+                    progress.calls.push(record);
                     results.push(result);
                 }
                 conversation.push_tool_results(results);
@@ -1934,7 +1973,7 @@ pub(crate) async fn ask_remote_cancellable(
     let deadline = (opts.timeout != Duration::MAX)
         .then(|| tokio::time::Instant::now().checked_add(opts.timeout))
         .flatten();
-    let (reply, usage, tool_rounds, tool_calls) = if opts.mcp_servers.is_empty() {
+    let (reply, usage, progress) = if opts.mcp_servers.is_empty() {
         let reply = mcp::with_deadline_or_cancel(
             deadline,
             cancel,
@@ -1949,7 +1988,7 @@ pub(crate) async fn ask_remote_cancellable(
         .await?
         .map_err(map_provider_error)?;
         let usage = provider_usage_to_ask(reply.usage);
-        (reply, usage, None, Vec::new())
+        (reply, usage, None)
     } else {
         let max_rounds = opts.max_tool_rounds.unwrap_or(DEFAULT_MAX_TOOL_ROUNDS);
         let pool = mcp::McpPool::connect(
@@ -1960,6 +1999,7 @@ pub(crate) async fn ask_remote_cancellable(
             cancel,
         )
         .await?;
+        let mut progress = LoopProgress::default();
         let outcome = match model
             .start_conversation(
                 &context,
@@ -1978,6 +2018,7 @@ pub(crate) async fn ask_remote_cancellable(
                     max_rounds,
                     deadline,
                     cancel,
+                    &mut progress,
                 )
                 .await
             }
@@ -1985,34 +2026,49 @@ pub(crate) async fn ask_remote_cancellable(
         };
         let leaked_mcp_secret = outcome
             .as_ref()
-            .is_ok_and(|(reply, _, _, _)| pool.contains_secret(&reply.text));
+            .is_ok_and(|reply| pool.contains_secret(&reply.text));
         pool.close().await;
-        let (reply, usage, rounds_used, calls) = outcome?;
+        let with_partial = |error: AskError| AskError {
+            partial: Some(Box::new(progress.partial(elapsed_ms(started)))),
+            ..error
+        };
+        let reply = outcome.map_err(with_partial)?;
         if leaked_mcp_secret && !reply.withheld {
-            return Err(AskError::new(
+            return Err(with_partial(AskError::new(
                 ErrorKind::Answer,
                 "the answer contained a configured MCP credential and was withheld",
-            ));
+            )));
         }
-        (reply, usage, Some(rounds_used), calls)
+        let usage = progress.usage.clone();
+        (reply, usage, Some(progress))
     };
-    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let duration_ms = elapsed_ms(started);
+    // A run with `--mcp` that fails after its loop still says what it spent and called.
+    let fail = |error: AskError| match &progress {
+        Some(progress) => AskError {
+            partial: Some(Box::new(progress.partial(duration_ms))),
+            ..error
+        },
+        None => error,
+    };
     if reply.withheld {
-        return Err(AskError::new(
+        return Err(fail(AskError::new(
             ErrorKind::Answer,
             "the answer contained the configured API key and was withheld",
-        ));
+        )));
     }
     let text = reply.text.trim().to_string();
     if text.is_empty() {
-        return Err(AskError::new(
+        return Err(fail(AskError::new(
             ErrorKind::Answer,
             "the provider returned no answer",
-        ));
+        )));
     }
     if let Some(schema) = &opts.schema {
-        validate_json_against_schema(&text, schema, reply.truncated)?;
+        validate_json_against_schema(&text, schema, reply.truncated).map_err(fail)?;
     }
+    let tool_rounds = progress.as_ref().map(|progress| progress.rounds);
+    let tool_calls = progress.map(|progress| progress.calls).unwrap_or_default();
     let protocol = resolved.protocol.as_str().to_string();
     let provider = Some(
         resolved

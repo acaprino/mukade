@@ -5,6 +5,8 @@ version the files hold is the release's notes on GitHub; the pull request into m
 
 ## 0.1.7
 
+- `mukade ask remote --mcp --json` that fails no longer loses what the run did: out of `--max-tool-rounds`, past `--timeout`, with a tool's server gone or with an answer that breaks `--schema`, the failure object carries `usage`, `tool_rounds`, `tool_calls` and `duration_ms` beside `error`, as an answer does.
+- Each entry of `tool_calls` in `mukade ask remote --mcp --json` now says why a call failed: `error` holds what the model was told (credentials masked, at most 1 KiB) when `is_error` is true.
 - Mukade is now three command lines beside one window. `mukade.exe` keeps the sessions (list, dump, hop, handoff,
   `serve`) and asks a harness (`ask`, `models`). It is built without the chat and the remote endpoints, so it is
   smaller. `mukade-chat.exe` is the chat and the remote endpoints (`mukade-chat status` is `mukade chat status`;
