@@ -8,3 +8,6 @@ repository = "https://github.com/acaprino/mukade"
 
 [dependencies]
 vago-core = { path = "../vago-core" }
+
+[build-dependencies]
+embed-resource = "3"

@@ -11,3 +11,6 @@ publish = false
 # only names the program. `mukade` itself is released without them.
 [dependencies]
 mukade = { path = "../..", features = ["chat", "remote"] }
+
+[build-dependencies]
+embed-resource = "3"
