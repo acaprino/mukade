@@ -113,11 +113,18 @@ test('a copy needs attention when it is broken, gone, moved, left locked, unread
 });
 
 test('the copy Mukade runs is the one whose program is its binary, on Windows whatever the case', () => {
-  assert.equal(isRunBy(record(), '/usr/local/bin/claude'), true);
-  assert.equal(isRunBy(record(), '/opt/claude'), false);
-  assert.equal(isRunBy(record(), undefined), false);
-  assert.equal(isRunBy(record({ executable: { path: 'C:\\Users\\Me\\npm\\claude.cmd' } }), 'c:\\users\\me\\npm\\claude.cmd'), true);
-  assert.equal(isRunBy(record({ executable: null }), '/usr/local/bin/claude'), false);
+  const on = (binary?: string, resolved_binary?: string) => ({ status: 'installed' as const, binary, resolved_binary });
+  assert.equal(isRunBy(record(), on('/usr/local/bin/claude')), true);
+  assert.equal(isRunBy(record(), on('/opt/claude')), false);
+  assert.equal(isRunBy(record(), on()), false);
+  assert.equal(isRunBy(record({ executable: { path: 'C:\\Users\\Me\\npm\\claude.cmd' } }), on('c:\\users\\me\\npm\\claude.cmd')), true);
+  assert.equal(isRunBy(record({ executable: null }), on('/usr/local/bin/claude')), false);
+  // A PATH entry that is a link: `vago` names the program it leads to, Mukade says both.
+  const linked = record({ executable: { path: '/home/me/.local/share/claude/versions/2.1.330' } });
+  assert.equal(isRunBy(linked, on('/home/me/.local/bin/claude', '/home/me/.local/share/claude/versions/2.1.330')), true);
+  assert.equal(isRunBy(linked, on('/home/me/.local/bin/claude')), false);
+  // A variable naming a file that is not there runs nothing.
+  assert.equal(isRunBy(record(), { status: 'unusable', binary: '/usr/local/bin/claude' }), false);
 });
 
 test('the update of a card is the binary Mukade runs against the latest version, not a bundled copy', () => {
@@ -187,7 +194,7 @@ test('the page reads what the real vago lists, describes and scans', () => {
   }
   const system = list.installations.find((one) => one.target === 'claude_code')!;
   assert.equal(isInstalled(system), true);
-  assert.equal(isRunBy(system, '/scratch/bin/claude'), true);
+  assert.equal(isRunBy(system, { status: 'installed', binary: '/scratch/bin/claude' }), true);
   assert.equal(list.installations.filter(isListed).length, 2, 'Claude Code and its portable copy; the harnesses not found have no home');
 
   const description = fixture('describe') as InstallationDescription;

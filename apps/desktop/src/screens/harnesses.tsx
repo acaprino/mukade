@@ -61,12 +61,12 @@ function copyTitle(record: InstallationRecord): string {
   return record.method === 'unknown' ? 'System copy (method unknown)' : `System copy (${record.method})`;
 }
 
-function copyFacts(record: InstallationRecord, binary: string | undefined): ItemFact[] {
+function copyFacts(record: InstallationRecord, harness: HarnessView | undefined): ItemFact[] {
   const facts: ItemFact[] = record.status === 'not_found'
     ? []
     : [record.version ? { text: `v${record.version}`, numeric: true, tone: 'strong' } : { text: 'Version unknown' }];
   if (hasUpdateAvailable(record) && record.latest_version) facts.push({ text: `latest ${record.latest_version}`, numeric: true, tone: 'accent' });
-  if (isRunBy(record, binary)) facts.push({ text: 'Mukade runs this', tone: 'accent' });
+  if (harness && isRunBy(record, harness)) facts.push({ text: 'Mukade runs this', tone: 'accent' });
   if (record.origin === 'mukade_sandbox') facts.push({ text: 'Mukade sandbox' });
   else if (record.kind === 'portable') facts.push({ text: 'Portable' });
   else if (record.bundled) facts.push({ text: 'Unmanaged' });
@@ -78,7 +78,7 @@ function copyFacts(record: InstallationRecord, binary: string | undefined): Item
 }
 
 /** Every copy of the harness's program the finder knows: a row opens its details in the inspector. */
-function Copies({ finder, copies, binary }: { finder: FinderController; copies: InstallationRecord[]; binary?: string }) {
+function Copies({ finder, copies, harness }: { finder: FinderController; copies: InstallationRecord[]; harness?: HarnessView }) {
   return (
     <Section title={`Copies on this computer · ${copies.length}`} level={4} icon={<Icon name="package" />}>
       <ItemList aria-label="Copies on this computer">
@@ -89,7 +89,7 @@ function Copies({ finder, copies, binary }: { finder: FinderController; copies: 
               key={record.target}
               title={copyTitle(record)}
               description={record.executable?.path ?? record.folder ?? record.home.path ?? undefined}
-              facts={copyFacts(record, binary)}
+              facts={copyFacts(record, harness)}
               meta={record.home.exists ? formatSize(record.home.size_bytes, record.home.size_approximate) : undefined}
               end={badge.tone ? <Badge tone={badge.tone}>{badge.label}</Badge> : <Badge variant="secondary">{badge.label}</Badge>}
               current={finder.detailsOpen && finder.selected === record.target}
@@ -154,7 +154,7 @@ function HarnessCard({ c, harness, copies }: { c: Controller; harness: HarnessVi
       {standard && standard.count > 0 ? (
         <Cluster><Button variant="outline" size="sm" onClick={() => { c.chooseView('sessions'); void c.pickInstallation(standard.key); }}><Icon name="history" />Show sessions</Button></Cluster>
       ) : null}
-      {copies.length ? <Copies finder={c.finder} copies={copies} binary={harness.status === 'unusable' ? undefined : harness.binary} /> : null}
+      {copies.length ? <Copies finder={c.finder} copies={copies} harness={harness} /> : null}
       {feedError ? <FeedError finder={c.finder} error={feedError} /> : null}
       {others.length ? <More c={c} others={others} /> : null}
     </Card>

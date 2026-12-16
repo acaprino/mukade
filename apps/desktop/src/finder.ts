@@ -2,6 +2,7 @@
 // `--json`, and what the Harnesses page reads from it. It came with Vago's window. No screen here.
 
 import { pathKey } from './state.ts';
+import type { HarnessView } from './types.ts';
 
 export interface CliIdentity {
   readonly name: string;
@@ -218,8 +219,10 @@ export function needsAttention(record: InstallationRecord): boolean {
     || Boolean(record.marker_error) || record.home.conflicts.length > 0;
 }
 
-/** Whether `record` is the copy Mukade runs: its program is the binary Mukade resolved for the harness. */
-export function isRunBy(record: InstallationRecord, binary: string | undefined): boolean {
+/** Whether `record` is the copy Mukade runs: its program is the binary Mukade resolved for the harness, with its links followed as
+ *  `vago` follows them (a PATH entry is often a link). A binary that is not there runs nothing. */
+export function isRunBy(record: InstallationRecord, harness: Pick<HarnessView, 'status' | 'binary' | 'resolved_binary'>): boolean {
+  const binary = harness.status === 'unusable' ? undefined : harness.resolved_binary ?? harness.binary;
   return Boolean(binary && record.executable && pathKey(record.executable.path) === pathKey(binary));
 }
 
