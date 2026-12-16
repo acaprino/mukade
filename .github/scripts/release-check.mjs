@@ -3,7 +3,7 @@
 // to the mukade-chat beside it. Every run has its own empty home and data, so no store of the machine is read or written.
 // Usage: node .github/scripts/release-check.mjs (RELEASE_DIR set)
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,6 +14,13 @@ const exe = (name) => join(dir, windows ? `${name}.exe` : name);
 const version = execFileSync(process.execPath, ['.github/scripts/release.mjs', 'current'], { encoding: 'utf8' }).trim();
 const target = windows ? 'x86_64-pc-windows-msvc' : 'other';
 const home = mkdtempSync(join(tmpdir(), 'mukade-release-check-'));
+// The same folder, however it is spelled: Rust's canonical form on Windows has the `\\?\` prefix, and a temp folder can be a short or a linked name.
+const samePlace = (a, b) => {
+  const plain = (p) => (windows ? p.replace(/^\\\\\?\\/, '').toLowerCase() : p);
+  if (plain(a) === plain(b)) return true;
+  const real = (p) => plain(realpathSync.native(p.replace(/^\\\\\?\\/, '')));
+  try { return real(a) === real(b); } catch { return false; }
+};
 const env = {
   ...process.env,
   HOME: home,
@@ -43,7 +50,7 @@ try {
   }
   // The small mukade has no chat of its own: an answer means it found mukade-chat beside it.
   const status = JSON.parse(run('mukade', ['chat', 'status']));
-  expect(status.status === 'stopped' && status.data_dir === env.MUKADE_DATA_DIR, 'mukade chat status reaches mukade-chat', status);
+  expect(status.status === 'stopped' && typeof status.data_dir === 'string' && samePlace(status.data_dir, env.MUKADE_DATA_DIR), 'mukade chat status reaches mukade-chat', status);
   run('mukade', ['endpoints', 'list']);
   expect(true, 'mukade endpoints list reaches mukade-chat');
   const list = JSON.parse(run('vago', ['list', '--json']));
