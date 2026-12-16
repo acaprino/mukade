@@ -3,15 +3,16 @@
 // filter, the replay of the room as a slider, and under it a composer through which the window writes as the room's host. The rooms are
 // the sidebar's and the members the inspector's (members.tsx). Without the service running the view says so, with the button that
 // starts it.
-import { Empty, Note, SearchField } from '@acaprino/sigrid/components';
-import { Panel, SplitPane } from '@acaprino/sigrid/layout';
+import { Disclosure, Empty, Note, SearchField } from '@acaprino/sigrid/components';
+import { Panel, SplitPane, useAppShell } from '@acaprino/sigrid/layout';
 import { PromptInput } from '@acaprino/sigrid/assemblies';
-import { Badge, Button, Cell, Checkbox, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
+import { Badge, Button, Cell, Cluster, Column, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
 import { useEffect, useId, useRef, useState } from 'react';
 import { GROUPS, activeMentions, memberNameRefusal, type Group } from '../chatmodel.ts';
 import { CHAT_VIEWS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
+import { plural } from '../tree.ts';
 import type { Room } from '../types.ts';
 import { Feed, Graph } from './chatviews.tsx';
 import { useController, useStore } from './hooks.ts';
@@ -33,6 +34,15 @@ function Off({ chat }: { chat: ChatController }) {
           {status ? <Text as="p">Start it here, or in a terminal with <Text mono>mukade chat start</Text>.</Text> : null}
           {status?.message ? <Note tone="info" title={status.message} /> : null}
           {chat.error ? <Note tone="error" title={chat.error} /> : null}
+          {stopped && chat.portTaken ? (
+            <Note
+              tone="warning"
+              title="Another program uses the chat service’s port"
+              actions={<Button variant="outline" disabled={chat.busy !== null} onClick={() => void chat.startService(true)}>Start on a new port</Button>}
+            >
+              Stop that program and start again, or start the service on a new port. A harness connected with mukade chat connect then needs connecting again.
+            </Note>
+          ) : null}
         </Column>
       )}
       action={stopped ? <Button variant="default" loading={chat.busy !== null} loadingText="Starting…" onClick={() => void chat.startService()}><Icon name="play" />Start the service</Button> : undefined}
@@ -40,15 +50,31 @@ function Off({ chat }: { chat: ChatController }) {
   );
 }
 
+/** A service started before an update keeps running, at its own version: it says so, with the way to stop it. */
+function OtherVersion({ chat }: { chat: ChatController }) {
+  const message = chat.status?.message;
+  if (!message) return null;
+  return (
+    <Note
+      tone="warning"
+      title="The chat service is another version"
+      actions={<Button variant="outline" size="sm" disabled={chat.busy !== null} onClick={() => chat.stopService()}>Stop the service…</Button>}
+    >
+      {message}
+    </Note>
+  );
+}
+
 /** The kinds of event and the members the filter keeps, and the text it asks the service for. */
-function Filters({ chat }: { chat: ChatController }) {
+function Filters({ chat, focusNow = false }: { chat: ChatController; focusNow?: boolean }) {
   const c = useController();
   const field = useRef<HTMLInputElement>(null);
   // Ctrl+F in the chat comes here: the shell's search of the view.
   useEffect(() => {
     c.focusChatFilter = () => field.current?.focus();
+    if (focusNow) field.current?.focus();
     return () => { c.focusChatFilter = () => {}; };
-  }, [c]);
+  }, [c, focusNow]);
   return (
     <Column gap="sm">
       <SearchField ref={field} aria-label="Filter the messages by text" placeholder="Filter messages" value={chat.textInput} onValueChange={(value) => chat.setText(value)} />
@@ -106,19 +132,6 @@ function Composer({ chat, room }: { chat: ChatController; room: Room }) {
   const sending = chat.busy === 'sending';
   return (
     <Column gap="sm">
-      <Cluster gap="md" role="group" aria-label="Recipients">
-        <Text variant="muted">To</Text>
-        <Checkbox label="From message" checked={to.length === 0} disabled={sending} onCheckedChange={() => chat.setRecipients([])} />
-        {others.map((member) => (
-          <Checkbox
-            key={member.member_id}
-            label={member.name}
-            checked={to.includes(member.name)}
-            disabled={sending}
-            onCheckedChange={(on) => chat.setRecipients(on === true ? [...to, member.name] : to.filter((name) => name !== member.name))}
-          />
-        ))}
-      </Cluster>
       <PromptInput
         label="Message"
         describedBy={feedback}
@@ -136,10 +149,31 @@ function Composer({ chat, room }: { chat: ChatController; room: Room }) {
           void chat.send(text);
         }}
         readOnly={sending}
+        tools={(
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" disabled={sending} title="Who the message goes to"><Icon name="contacts" />To: {to.length ? to.join(', ') : 'from the message'}</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuCheckboxItem checked={to.length === 0} closeOnSelect={false} onCheckedChange={() => chat.setRecipients([])}>From the message (@name)</DropdownMenuCheckboxItem>
+              <DropdownMenuSeparator />
+              {others.map((member) => (
+                <DropdownMenuCheckboxItem
+                  key={member.member_id}
+                  checked={to.includes(member.name)}
+                  closeOnSelect={false}
+                  onCheckedChange={(on) => chat.setRecipients(on ? [...to, member.name] : to.filter((name) => name !== member.name))}
+                >
+                  {member.name}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       />
       <Cluster gap="sm">
-        {sending ? <Text id={feedback} variant="muted" role="status">Sending message…</Text> : chat.writeError
-          ? <Text id={feedback} tone="danger" role="alert">{stale ? `The window’s handle in ${room.name} no longer writes.` : chat.writeError}</Text>
+        {sending ? <Text id={feedback} variant="muted" role="status">Sending message…</Text> : chat.writeText
+          ? <Text id={feedback} tone="danger" role="alert">{stale ? `The window’s handle in ${room.name} no longer writes.` : chat.writeText}</Text>
           : mine.role === 'lead' && workers.length
             ? <Text id={feedback} tone="warning">An instruction to {workers.join(', ')}: {workers.length === 1 ? 'it answers' : 'each answers'} with done or blocked.</Text>
             : <Text id={feedback} variant="muted">to {everyone || !named.length ? 'everyone' : named.join(', ')}</Text>}
@@ -160,7 +194,7 @@ function Join({ chat, room }: { chat: ChatController; room: Room }) {
       <Column gap="sm">
         <Text variant="muted">To write here, the window joins the room as a member of its own; what it sends reaches the agents as yours.</Text>
         <Cluster gap="md" align="end">
-          <FormField label="Name" error={chat.writeError && !chat.mine[room.room_id] ? chat.writeError : refusal ?? undefined}>
+          <FormField label="Name" error={chat.writeText && !chat.mine[room.room_id] ? chat.writeText : refusal ?? undefined}>
             <Input value={chat.joinName} autoComplete="off" spellCheck={false} onChange={(event) => chat.setJoin(event.target.value)} />
           </FormField>
           <ToggleGroup aria-label="Role" value={chat.joinRole} onValueChange={(role) => chat.setJoin(chat.joinName, role as 'peer' | 'lead')}>
@@ -216,10 +250,20 @@ export function ChatScreen() {
   useStore(chat);
   const [panes, setPanes] = useState<1 | 2>(2);
   const both = panes === 2;
+  // On a narrow frame the filters fold into one row, so that the events keep the room; Ctrl+F unfolds them.
+  const narrow = useAppShell().sidebar === 'drawer';
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterAsked, setFilterAsked] = useState(false);
+  useEffect(() => {
+    if (!narrow || filtersOpen) return;
+    c.focusChatFilter = () => { setFilterAsked(true); setFiltersOpen(true); };
+    return () => { c.focusChatFilter = () => {}; };
+  }, [c, narrow, filtersOpen]);
   if (!chat.running) return <Off chat={chat} />;
   const room = chat.current();
   if (!room) {
-    return <Empty fill title="No room yet" description="Open a room, and the agents you launch into it meet there." action={<Button variant="outline" onClick={() => c.open({ kind: 'new-room' })}><Icon name="plus" />New room</Button>} />;
+    const opening = 'Open a room, and the agents you launch into it meet there.';
+    return <Empty fill title="No room yet" description={chat.status?.message ? <Column gap="sm" align="center"><Text as="p">{opening}</Text><OtherVersion chat={chat} /></Column> : opening} action={<Button variant="outline" onClick={() => c.open({ kind: 'new-room' })}><Icon name="plus" />New room</Button>} />;
   }
   const shown = chat.shown();
   const body = chat.events.length ? (
@@ -241,7 +285,7 @@ export function ChatScreen() {
   return (
     <Panel
       title={room.name}
-      subtitle={<>{chat.events.length} events{chat.filtered ? ` · ${shown.length} shown` : ''}{room.closed_at ? ' · closed' : ''}</>}
+      subtitle={<>{plural(chat.events.length, 'event', 'events')}{chat.filtered ? ` · ${shown.length} shown` : ''}{room.closed_at ? ' · closed' : ''}</>}
       actions={(
         <Cluster gap="sm">
           {room.closed_at ? <Badge>closed</Badge> : null}
@@ -256,12 +300,25 @@ export function ChatScreen() {
         </Cluster>
       )}
       tools={(
-        <Column gap="sm">
-          <Filters chat={chat} />
-          {both || chat.view !== 'feed' ? <Replay chat={chat} /> : null}
-          {chat.error ? <Note tone="error" title={chat.error} /> : null}
-          {chat.busy && chat.busy !== 'sending' ? <Text variant="muted" role="status">{chat.busy}…</Text> : null}
-        </Column>
+        // One part that takes the row's whole width, as the foot's.
+        <Cell grow>
+          <Column gap="sm">
+            {narrow ? (
+              <Disclosure
+                label="Filter"
+                summary={chat.filtered ? `${shown.length} shown` : undefined}
+                open={filtersOpen}
+                onOpenChange={(open) => { setFiltersOpen(open); if (!open) setFilterAsked(false); }}
+              >
+                {filtersOpen ? <Filters chat={chat} focusNow={filterAsked} /> : null}
+              </Disclosure>
+            ) : <Filters chat={chat} />}
+            {both || chat.view !== 'feed' ? <Replay chat={chat} /> : null}
+            <OtherVersion chat={chat} />
+            {chat.error ? <Note tone="error" title={chat.error} /> : null}
+            {chat.busy && chat.busy !== 'sending' ? <Text variant="muted" role="status">{chat.busy}…</Text> : null}
+          </Column>
+        </Cell>
       )}
       footer={<Footer chat={chat} room={room} />}
     >

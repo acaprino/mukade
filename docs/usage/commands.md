@@ -21,6 +21,7 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project' --ti
 |---|---|---|
 | [`mukade help`, `-h`, `--help`](getting-started.md#get-it) | the usage text | text |
 | [`mukade --identity`](getting-started.md#get-it) | `{"name","version","commit","target"}` | JSON |
+| [`mukade --version`, `-V`](getting-started.md#get-it) | `mukade <version>` | text |
 | [`mukade harnesses`](finding-sessions.md#mukade-harnesses) | inventory of the supported harnesses on this machine | text |
 | [`mukade harnesses [<harness>] --json`](finding-sessions.md#mukade-harnesses---json) | the executable, version and configuration folder of each harness, or of one, and what `ask` and `models` can do with it | JSON |
 | [`mukade scan <dir> [--depth <n>]`](finding-sessions.md#mukade-scan) | every installation below a folder | JSON |
@@ -43,9 +44,9 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project' --ti
 | [`mukade chat status`, `mukade chat stop`](chat.md#the-service-and-its-commands) | whether it runs (`running`, `stopped`, `unreachable`); stop it, rooms and messages stay | JSON |
 | [`mukade chat serve [--port <n>]`](chat.md#the-service-and-its-commands) | run the service in the foreground; Ctrl-C stops it | |
 | [`mukade chat tools`](chat.md#the-service-and-its-commands) | every operation with its arguments | JSON lines |
-| [`mukade chat launch <harness> --room <name> [options] [-- <args>]`](chat.md#launch-start-an-instance-in-the-room) | start a harness already in a room (`claude_code`, `codex`, `opencode`, `pi`, `deepseek_harness`, `antigravity`) | the harness's own |
+| [`mukade chat launch <harness> --room <name> [options] [-- <args>]`](chat.md#launch-start-an-instance-in-the-room) | start a harness already in a room (`claude_code`, `codex`, `opencode`, `pi`, `deepseek_harness`, `hermes`, `antigravity`) | the harness's own |
 | [`mukade chat connect <harness> [--dry-run]`, `mukade chat disconnect <harness> [--dry-run]`](chat.md#connect-the-chat-tools-in-every-session) | add the running service to the harness's own MCP servers (user scope), or take it out | JSON |
-| [`mukade chat trust <harness> [--dry-run]`](chat.md#trust-codexs-hooks-once) | trust the launch hooks once, for a harness that runs a hook only when trusted (`codex`) | JSON |
+| [`mukade chat trust <harness> [--dry-run]`](chat.md#trust-codexs-hooks-once) | trust the launch hooks once, for a harness that runs a hook only when trusted (`codex`), or install the plugin a launched Hermes joins through (`hermes`) | JSON |
 | [`mukade chat <operation> [--<argument> <value>]… [--json]`](chat.md#by-hand-the-operations-as-commands) | call one operation on the running service | JSON (on one line with `--json`) |
 | [`mukade chat remote <endpoint> --room <name> [options]`](chat-remote.md#put-a-model-in-a-room) | a model reached over an API joins a room as a member, with no tools | JSON lines, one per answer |
 | [`mukade chat endpoints`, `endpoints add <name> …`, `endpoints remove <name>`](chat-remote.md#endpoint-profiles) | the endpoint profiles of remote members | JSON lines |
@@ -114,7 +115,7 @@ how a store is found: [Stores and executables](configuration.md#stores-and-execu
 | `--json` | work, harnesses | print the work, or the harnesses, as one JSON object |
 | `--run` | handoff | run the command in the session's folder |
 | `--manifest <path>` | write, hop | also save the manifest there |
-| `--timing` | every command but ask, models, chat, serve and `--identity`, which refuse it | print where the time went, phase by phase, on stderr ([Speed](troubleshooting.md#speed)) |
+| `--timing` | every command but ask, models, chat, serve, `--identity` and `--version`, which refuse it | print where the time went, phase by phase, on stderr ([Speed](troubleshooting.md#speed)) |
 
 `--clip` and `--stream` read one session of the store by its ID: they cannot go together, nor with
 `--from-file`, `--children`, `--all-branches` or a compaction. `--children` cannot go with

@@ -58,9 +58,15 @@ fn stores(scratch: &Path) -> Vec<(&'static str, PathBuf)> {
 
 impl Serve {
     fn start(scratch: &Path) -> (Self, Value) {
+        Self::start_with(scratch, &[])
+    }
+
+    /// [`Serve::start`], with `overrides` set after the scratch stores.
+    fn start_with(scratch: &Path, overrides: &[(&str, &str)]) -> (Self, Value) {
         let mut child = Command::new(support::BIN)
             .arg("serve")
             .envs(stores(scratch))
+            .envs(overrides.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -229,6 +235,27 @@ fn the_window_lists_reads_and_exports_through_serve() {
     );
 }
 
+/// The window reads the stores `mukade harnesses` reads: a relative `OPENCODE_DB` is OpenCode's
+/// own, under its data folder, not one beside the window's working folder.
+#[test]
+fn a_relative_opencode_db_is_read_where_opencode_keeps_it() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-relative-db");
+    let (mut serve, _) = Serve::start_with(&scratch, &[("OPENCODE_DB", "rel.db")]);
+    let harnesses = serve.ask("harness_inventory", json!({}));
+    let opencode = harnesses
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|view| view["id"] == "opencode")
+        .unwrap();
+    let store = Path::new(opencode["store"].as_str().unwrap());
+    assert!(store.is_absolute(), "{opencode}");
+    assert!(
+        store.ends_with(Path::new("opencode").join("rel.db")),
+        "{opencode}"
+    );
+}
+
 /// A real hop, fixture to fixture: the Claude Code fixture written into every other writable
 /// harness's store in scratch, each with a receipt, a new id and a saved manifest; the ones that
 /// need their own binary (none is installed here) refuse cleanly. Then a document imported into
@@ -252,6 +279,7 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
         json!({"source": "claude_code", "id": CLAUDE_FIXTURE}),
     );
     let mut written = Vec::new();
+    let mut into_pi = None;
     for dest in options["destinations"].as_array().unwrap() {
         let args = json!({
             "source": "claude_code", "id": CLAUDE_FIXTURE, "dest": dest["key"],
@@ -267,6 +295,10 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
             assert_eq!(receipt["dest_key"], dest["key"]);
             let manifest = receipt["manifest_path"].as_str().unwrap();
             assert!(Path::new(manifest).is_file(), "{manifest}");
+            assert!(receipt.get("earlier").is_none(), "a first copy: {receipt}");
+            if dest["key"] == "pi" {
+                into_pi = Some(receipt["dest_id"].clone());
+            }
             written.push(dest["label"].clone());
         } else {
             eprintln!("{} refused: {}", dest["label"], answer["error"]);
@@ -274,6 +306,16 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
         }
     }
     assert!(!written.is_empty(), "no destination took the hop");
+    // The same unchanged session again into Pi: the receipt names the copy written before.
+    let first = into_pi.expect("Pi took the hop");
+    let again = serve.ask(
+        "hop",
+        json!({"args": {"source": "claude_code", "id": CLAUDE_FIXTURE, "dest": "pi",
+            "compaction": "none", "dest_shell": "posix"}}),
+    );
+    assert_ne!(again["dest_id"], first);
+    assert_eq!(again["earlier"]["dest_id"], first, "{again}");
+    assert!(again.get("registry_error").is_none(), "{again}");
     // A summary stands for the branch the source resumes: it does not go with every branch.
     let refused = serve.refusal(
         "hop",
@@ -427,6 +469,48 @@ fn the_chat_status_says_what_the_service_is_doing() {
     );
 }
 
+/// The port the service used last, taken by another program: a start says so by its code, and a
+/// start on port 0 brings the service up on a free one.
+#[cfg(feature = "chat")]
+#[test]
+fn the_window_starts_the_chat_on_a_free_port_when_its_own_is_taken() {
+    use mukade::chat::{lifecycle, security};
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-chat-port");
+    // The chat's data folder must be outside any project, so not in the build folder.
+    let data = std::env::var_os("MUKADE_TEST_SCRATCH_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("mukade-tests-serve-port-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&data).unwrap();
+    let paths = lifecycle::Paths::resolve(&data, &mukade::roots::StoreRoots::default()).unwrap();
+    security::create_private_directory(&paths.bus_dir).unwrap();
+    let taken = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    security::atomic_write(
+        &paths.bus_dir.join("config.json"),
+        format!(r#"{{"port":{port}}}"#).as_bytes(),
+    )
+    .unwrap();
+    let (mut serve, _) =
+        Serve::start_with(&scratch, &[("MUKADE_DATA_DIR", data.to_str().unwrap())]);
+    let refused = serve.refusal("chat_start", json!({}));
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("port_unavailable: "),
+        "{refused}"
+    );
+    let started = serve.ask("chat_start", json!({"port": 0}));
+    let endpoint = started["endpoint"].as_str().unwrap().to_string();
+    serve.ask("chat_stop", json!({}));
+    drop(serve);
+    drop(taken);
+    let _ = std::fs::remove_dir_all(&data);
+    assert!(endpoint.starts_with("http://127.0.0.1:"), "{started}");
+    assert!(!endpoint.contains(&format!(":{port}/")), "{started}");
+}
+
 #[cfg(not(feature = "chat"))]
 #[test]
 fn the_service_explicitly_refuses_chat_when_disabled() {
@@ -506,6 +590,60 @@ fn serve_takes_no_arguments() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("serve takes no arguments"));
+}
+
+/// What the window states about the destination reaches the write: a folder (a full path, the
+/// session filed under it) and the destination's model, as the command line's `--cwd`, `--model`.
+#[test]
+fn an_import_and_a_hop_take_the_folder_and_model_the_window_states() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-stated");
+    let (mut serve, _) = Serve::start(&scratch);
+    serve.ask("installations", json!({}));
+    let document = scratch.join("import.json");
+    serve.ask(
+        "export",
+        json!({"installation": "claude_code", "id": CLAUDE_FIXTURE, "to": document}),
+    );
+    let refused = serve.refusal(
+        "import",
+        json!({"document": document, "into": "pi", "cwd": "relative/dir"}),
+    );
+    assert_eq!(refused["kind"], "refused", "{refused}");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("not a full path"),
+        "{refused}"
+    );
+    let imported_into = scratch.join("imported-here");
+    let imported = serve.ask(
+        "import",
+        json!({"document": document, "into": "pi", "cwd": imported_into,
+            "model": "stated-model", "model_provider": "stated-provider"}),
+    );
+    let hopped_into = scratch.join("hopped-here");
+    let hopped = serve.ask(
+        "hop",
+        json!({"args": {"source": "claude_code", "id": CLAUDE_FIXTURE, "dest": "pi",
+            "compaction": "none", "cwd": hopped_into}}),
+    );
+    serve.ask("installations", json!({}));
+    let rows = serve.ask("sessions", json!({"installation": "pi"}));
+    for (receipt, folder) in [(&imported, &imported_into), (&hopped, &hopped_into)] {
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == receipt["dest_id"])
+            .unwrap_or_else(|| panic!("{receipt} not in {rows}"));
+        assert_eq!(row["cwd"], json!(folder.display().to_string()), "{row}");
+    }
+    let written = std::fs::read_to_string(imported["location"].as_str().unwrap()).unwrap();
+    assert!(
+        written.contains("stated-model"),
+        "the stated model was not written"
+    );
 }
 
 #[cfg(feature = "plugins")]

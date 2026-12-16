@@ -26,6 +26,12 @@ impl CmdError {
         Self::new("failed", message, None)
     }
 
+    /// A write that may or may not have landed: the person checks the destination before writing
+    /// again. The command line's code for it is 5, as for [`HopError::WriteUncertain`].
+    pub fn outcome_unknown(message: impl Into<String>) -> Self {
+        Self::new("outcome_unknown", message, Some(5))
+    }
+
     pub fn unreachable(message: impl Into<String>) -> Self {
         Self::new("unreachable", message, None)
     }

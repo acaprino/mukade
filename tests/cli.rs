@@ -2495,6 +2495,21 @@ fn harness_inventory_probes_a_configured_binary_without_creating_probe_files() {
     );
 }
 
+/// A variable that names a binary that is not there does not make it configured: a spawn of it
+/// would fail.
+#[test]
+fn harness_inventory_says_a_configured_binary_that_is_not_there() {
+    let scratch = support::scratch(HarnessId::Codex, "cli-harnesses-named-absent");
+    let gone = scratch.join("gone").join("codex");
+    let (ok, stdout, stderr) =
+        harnesses_with(&scratch, &[("MUKADE_CODEX_EXE", gone.to_str().unwrap())]);
+    assert!(ok, "{stderr}");
+    let section = stdout.split("\ncodex (").nth(1).unwrap();
+    assert!(section.contains("- configured, no such file"), "{section}");
+    assert!(section.contains("[MUKADE_CODEX_EXE]"), "{section}");
+    assert!(section.contains("version:  unknown"), "{section}");
+}
+
 #[test]
 fn harness_inventory_uses_a_managed_pi_launcher_from_the_catalog() {
     let scratch = support::scratch(HarnessId::Pi, "cli-harnesses-managed-pi");
@@ -2923,7 +2938,7 @@ fn harnesses_json_resolves_mukade_only_vscode_override() {
     assert_eq!(row["version"], "1.99.0");
 }
 
-/// `--identity` is machine-readable and takes no arguments.
+/// `--identity` is machine-readable and takes no arguments; `--version` is its name and version.
 #[test]
 fn identity_prints_the_name_version_and_target() {
     let scratch = support::scratch(HarnessId::ClaudeCode, "cli-identity");
@@ -2941,6 +2956,11 @@ fn identity_prints_the_name_version_and_target() {
     let (code, _, stderr) = cli_code(&scratch, &["--identity", "extra"]);
     assert_ne!(code, Some(0));
     assert!(stderr.contains("takes no arguments"), "{stderr}");
+    for flag in ["--version", "-V"] {
+        let (code, stdout, stderr) = cli_code(&scratch, &[flag]);
+        assert_eq!(code, Some(0), "{stderr}");
+        assert_eq!(stdout, format!("mukade {}\n", env!("CARGO_PKG_VERSION")));
+    }
 }
 
 /// Every option states which commands it belongs to, and every value is checked before a store is
@@ -4051,11 +4071,27 @@ fn a_store_that_is_not_named_is_refused_alike_by_every_reading_command() {
     for (harness, variable, label) in STORE_VARIABLES {
         let (code, stdout, stderr) = cli_without(&scratch, variable, &["list", harness]);
         assert_eq!(code, Some(2), "list {harness}: {stderr}");
-        assert_eq!(
-            stderr.trim(),
-            format!("not found: {variable} is not set: no {label} store to list"),
-            "list {harness}"
+        // `list` assumes no default store; it names the one `mukade harnesses` reads, if any.
+        let refused = format!("not found: {variable} is not set: no {label} store to list");
+        let said = stderr.trim();
+        let default = said
+            .strip_prefix(&format!(
+                "{refused} (the default store, which `mukade harnesses` reads, is "
+            ))
+            .and_then(|rest| {
+                rest.strip_suffix(&format!(": set {variable} to it, or pass --root)"))
+            });
+        assert!(
+            said == refused || default.is_some(),
+            "list {harness}: {said}"
         );
+        if harness == "pi" {
+            assert_eq!(
+                default.map(Path::new),
+                Some(scratch.join("isolated").join(".pi").join("agent").as_path()),
+                "{said}"
+            );
+        }
         assert!(stdout.is_empty(), "list {harness}: {stdout}");
 
         let read = format!("not found: {variable} is not set: no {label} store to read");

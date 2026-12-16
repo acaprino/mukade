@@ -446,7 +446,7 @@ fn rows_and_records(
             .zip(&user_texts)
             .map(|(row, text)| NativeItem {
                 id: row["uuid"].as_str(),
-                json: *row,
+                json: row,
                 user_text: text.as_deref(),
             })
             .collect();

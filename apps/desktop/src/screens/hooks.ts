@@ -1,6 +1,6 @@
 // Small hooks of the screens that draw nothing: the controller as a store, the way a harness is marked and a wait that a quick answer
 // never shows.
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import type { Controller } from '../controller.ts';
 import type { Store } from '../store.ts';
 
@@ -17,6 +17,11 @@ export function useController(): Controller {
   if (controller === null) throw new Error('outside the window of Mukade');
   useStore(controller);
   return controller;
+}
+
+/** Tells the controller whether the inspector is docked beside the content, once drawn: never while a render runs. */
+export function useDocked(c: Controller, docked: boolean): void {
+  useLayoutEffect(() => { c.docked = docked; }, [c, docked]);
 }
 
 /** How long a wait is hidden before it is shown: an answer that comes at once never flashes a loading state. */

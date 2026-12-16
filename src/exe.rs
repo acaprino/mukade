@@ -54,6 +54,17 @@ pub fn resolve_source(harness: HarnessId, explicit: Option<&str>) -> (String, So
     )
 }
 
+/// Whether a binary a flag or a variable names (`--<harness>-exe`, `MUKADE_*_EXE`) is not there:
+/// no such file (nor the `.exe` Windows would add), and no such command on `PATH`. A spawn of it
+/// would fail, so it is not said to be configured.
+pub fn named_but_absent(binary: &str, source: Source) -> bool {
+    let path = Path::new(binary);
+    matches!(source, Source::Override | Source::Env)
+        && !path.is_file()
+        && !(cfg!(windows) && path.extension().is_none() && path.with_extension("exe").is_file())
+        && vago_core::exe::on_path(binary).is_none()
+}
+
 /// The version a harness binary reports, found as cheaply as it can be:
 ///
 /// 1. an npm launcher (`pi.cmd`, or a symlink into `node_modules`) names the package it starts:
@@ -608,6 +619,22 @@ mod tests {
         }
         // An empty override is not an override: it is the same as none at all.
         assert_eq!(pick(Some(""), None, None, None, "pi"), "pi");
+    }
+
+    /// A binary a variable names is absent only when it is neither a file nor a command on `PATH`;
+    /// one mukade found on its own is never.
+    #[test]
+    fn a_named_binary_that_is_not_there_is_told_apart() {
+        let dir = scratch("named-absent");
+        let here = dir.join("codex");
+        std::fs::write(&here, "").unwrap();
+        let gone = dir.join("gone").join("codex");
+        let gone = gone.to_str().unwrap();
+        assert!(named_but_absent(gone, Source::Env));
+        assert!(named_but_absent(gone, Source::Override));
+        assert!(!named_but_absent(here.to_str().unwrap(), Source::Env));
+        assert!(!named_but_absent(gone, Source::Path));
+        assert!(!named_but_absent(gone, Source::Name));
     }
 
     /// A program that is not there never started, and its error says so with the start's own kind

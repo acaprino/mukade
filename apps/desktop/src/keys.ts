@@ -8,8 +8,9 @@
 // shell's; light, dark and the system's look (the palette's); the arrows, Home, End, Page Up, Page
 // Down, Enter and Space, which belong to the focused list, tree or reader.
 
-/** Where a command is available: always, with a session selected, with the reader open, in the chat, or in an open room. */
-export type Place = 'always' | 'session' | 'reader' | 'chat' | 'room';
+/** Where a command is available: always, with a session selected, with the reader open, in the chat, in an open room, or on the
+ *  Harnesses page. */
+export type Place = 'always' | 'session' | 'reader' | 'chat' | 'room' | 'harnesses';
 
 export interface CommandSpec { id: string; title: string; keys?: string; view: Place }
 
@@ -20,7 +21,7 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'settings', title: 'Settings', keys: 'Ctrl+,', view: 'always' },
   { id: 'scan', title: 'Scan folder', keys: 'O', view: 'always' },
   { id: 'import', title: 'Import document', keys: 'I', view: 'always' },
-  { id: 'reload', title: 'Reload stores', keys: 'R', view: 'always' },
+  { id: 'reload', title: 'Reload', keys: 'R', view: 'always' },
   { id: 'hop', title: 'Hop to another installation', keys: 'H', view: 'session' },
   { id: 'export', title: 'Export session', keys: 'E', view: 'session' },
   { id: 'export-as', title: 'Export session as…', view: 'session' },
@@ -43,6 +44,8 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'members', title: 'Show or hide the members of the room', view: 'room' },
   { id: 'start-service', title: 'Start the chat service', view: 'chat' },
   { id: 'stop-service', title: 'Stop the chat service', view: 'chat' },
+  { id: 'check-updates', title: 'Check the harnesses for updates', keys: 'U', view: 'harnesses' },
+  { id: 'copy-details', title: 'Show or hide the details of the copy', keys: 'D', view: 'harnesses' },
   { id: 'back', title: 'Back: leave the field, close the reader, go back a column', keys: 'Escape', view: 'always' },
   { id: 'keys', title: 'Keyboard shortcuts', keys: 'Shift+?', view: 'always' },
 ];
@@ -55,5 +58,5 @@ export const FOOTER: Record<FooterPlace, string[]> = {
   reader: ['turns', 'reader-top', 'reader-bottom', 'hop'],
   chat: ['chat-feed', 'chat-graph', 'new-room', 'launch'],
   plugins: [],
-  harnesses: ['scan', 'reload', 'search-everything'],
+  harnesses: ['scan', 'reload', 'check-updates', 'copy-details'],
 };

@@ -4,11 +4,12 @@ import '@acaprino/sigrid/styles.css';
 import '@acaprino/sigrid/graph.css';
 import { defineApp, startApp } from '@acaprino/imago';
 import { Mukade } from './screens/mukade.tsx';
+import { LANG } from './time.ts';
 
 const MUKADE = defineApp({
   id: 'mukade',
   name: 'Mukade',
-  lang: 'en',
+  lang: LANG,
   // design-check-ignore-next-line color-value: the one colour an app gives, Mukade's hue (the table of the design file)
   accent: '#D0B2FF',
   words: { sigrid: { sidebar: { search: 'Filter the rooms' } } },

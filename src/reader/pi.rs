@@ -998,13 +998,13 @@ fn peek(file: &Path) -> SessionInfo {
             }
             titles.observe(&row);
             // Every Pi record carries its own ISO time; the newest one seen is the last activity.
-            if let Some(time) = str_at(&row, "/timestamp") {
-                if latest.as_deref().is_none_or(|known| time.as_str() > known) {
-                    latest = Some(time);
-                }
+            if let Some(time) = str_at(&row, "/timestamp")
+                && latest.as_deref().is_none_or(|known| time.as_str() > known)
+            {
+                latest = Some(time);
             }
         };
-        super::json::peek_ends(file, &mut into);
+        info.unreadable = super::json::peek_ends(file, &mut into);
     }
     info.title = titles.pick();
     info.updated = latest;

@@ -1,7 +1,9 @@
 //! Core library for Vago: program identity, embedded harness catalog, executable discovery,
-//! portable marker reader, multi-source home resolution, and installation finder.
+//! portable marker reader, multi-source home resolution, installation finder, and Mukade's data
+//! folder.
 
 pub mod catalog;
+pub mod data;
 pub mod exe;
 pub mod finder;
 pub mod home;

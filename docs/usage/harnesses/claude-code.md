@@ -117,7 +117,7 @@ The rules shared by every harness stay on their topic pages. What they say about
   ([Codex CLI](codex.md#threads-of-the-codex-desktop-app-0165)).
 - **Store and executable.** Resolution order, `--root`, `--dest-root`
   ([Stores and executables](../configuration.md#stores-and-executables)); the listing cache
-  `mukade-data/cache/claude-list-3-<hash>.json` ([Where its files go](../configuration.md#where-its-files-go)).
+  `mukade-data/cache/claude-list-4-<hash>.json` ([Where its files go](../configuration.md#where-its-files-go)).
 - **Speed.** The measured hops are of Claude Code sessions ([Speed](../troubleshooting.md#speed)).
 
 ## Not verified

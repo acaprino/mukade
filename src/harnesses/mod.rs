@@ -209,6 +209,14 @@ pub trait Harness: Send + Sync {
         None
     }
 
+    /// Why this harness's own program cannot be pointed at the store `roots` names, or `None` when
+    /// it can (its store variable moves it, or `roots` names its own store, or none). A resume of a
+    /// session written there would look for it in another store.
+    fn foreign_store(&self, roots: &StoreRoots) -> Option<String> {
+        let _ = roots;
+        None
+    }
+
     /// Whether a session is summarized from a file given on the command line. Otherwise it is
     /// summarized from this harness's own store, by id.
     fn summarizes_from_file(&self) -> bool {

@@ -476,11 +476,7 @@ impl Harness for OpenCode {
         }
         let env = if opts.no_tools {
             args.extend(["--agent".into(), NO_TOOLS_AGENT.into()]);
-            let content = deny_all(std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref())
-                .map_err(AskError::invalid)?;
-            let env = vec![("OPENCODE_CONFIG_CONTENT".into(), content)];
-            check_no_tools_config(opts, roots, &env)?;
-            env
+            no_tools_env(opts, roots)?
         } else {
             Vec::new()
         };
@@ -899,6 +895,56 @@ fn deny_all(caller: Option<&str>) -> Result<String, String> {
     Ok(Value::Object(config).to_string())
 }
 
+/// The environment of a run that may use no tool: [`deny_all`] in `OPENCODE_CONFIG_CONTENT`,
+/// checked ([`check_no_tools_config`]), and every MCP server of the configuration turned off in it
+/// ([`mcp_off`]), checked again: a server the run would start is the caller's own code, run and
+/// connected to even when its tools are denied (seen live).
+fn no_tools_env(opts: &AskOpts, roots: &StoreRoots) -> Result<Vec<(String, String)>, AskError> {
+    let content = deny_all(std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref())
+        .map_err(AskError::invalid)?;
+    let env = vec![("OPENCODE_CONFIG_CONTENT".to_string(), content.clone())];
+    let servers = check_no_tools_config(opts, roots, &env)?;
+    if servers.is_empty() {
+        return Ok(env);
+    }
+    let env = vec![(
+        "OPENCODE_CONFIG_CONTENT".to_string(),
+        mcp_off(&content, &servers),
+    )];
+    let left = check_no_tools_config(opts, roots, &env)?;
+    if !left.is_empty() {
+        return Err(AskError::unsupported(format!(
+            "--no-tools is refused for OpenCode (opencode): its configuration starts MCP servers \
+             ({}) that mukade could not turn off for the run; remove them",
+            left.join(", ")
+        )));
+    }
+    Ok(env)
+}
+
+/// `content`, an inline configuration [`deny_all`] wrote, with each MCP server of `servers`
+/// replaced by one that is turned off: OpenCode starts none of them, of any type (seen live, with
+/// a local and a remote server). An entry it takes must be whole: it drops a document with a
+/// server of a `disabled` alone.
+fn mcp_off(content: &str, servers: &[String]) -> String {
+    let mut config: Value = serde_json::from_str(content).expect("deny_all writes an object");
+    let config = config.as_object_mut().expect("deny_all writes an object");
+    let mcp = config
+        .entry("mcp")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    if !mcp.is_object() {
+        *mcp = Value::Object(serde_json::Map::new());
+    }
+    let mcp = mcp.as_object_mut().expect("an object");
+    for server in servers {
+        mcp.insert(
+            server.clone(),
+            serde_json::json!({"type": "local", "command": ["true"], "enabled": false}),
+        );
+    }
+    Value::Object(config.clone()).to_string()
+}
+
 /// How long OpenCode may take to list its configuration.
 const CONFIG_LIST_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -917,12 +963,12 @@ const CONFIG_LIST_TIMEOUT: Duration = Duration::from_secs(60);
 /// [`KEPT_SETTINGS`] nor [`kept_for_its_value`]: a provider's package can send it in the request
 /// (OpenRouter's web plugin and any setting it does not know, Alibaba's search; seen live). And
 /// an agent of mukade's name that is not the one the run gives. What mukade cannot read is
-/// refused too.
+/// refused too. What it returns are the MCP servers the run would start, for [`mcp_off`].
 fn check_no_tools_config(
     opts: &AskOpts,
     roots: &StoreRoots,
     env: &[(String, String)],
-) -> Result<(), AskError> {
+) -> Result<Vec<String>, AskError> {
     let refused = |why: String| {
         AskError::unsupported(format!(
             "--no-tools is refused for OpenCode (opencode): {why}"
@@ -946,7 +992,11 @@ fn check_no_tools_config(
         env,
         CONFIG_LIST_TIMEOUT,
         what,
-    )?;
+    )
+    .map_err(|error| match error.kind {
+        ask::ErrorKind::Failed => older_than_listing(opts).unwrap_or(error),
+        _ => error,
+    })?;
     let unread = |why: String| {
         AskError::new(
             ask::ErrorKind::Answer,
@@ -997,7 +1047,27 @@ fn check_no_tools_config(
             "it does not show the agent {NO_TOOLS_AGENT} of the run's inline configuration"
         )));
     }
-    Ok(())
+    Ok(found.mcp_on.into_iter().collect())
+}
+
+/// `debug config --standalone`, which lists every source of the configuration, is OpenCode 2's
+/// (`@opencode/cli`): OpenCode 1 (`opencode-ai`) exits with its help. Read when the listing
+/// failed: the error then says which OpenCode `--no-tools` needs.
+fn older_than_listing(opts: &AskOpts) -> Option<AskError> {
+    let version = crate::exe::version_of(&ask::program(HarnessId::OpenCode, opts))?;
+    let major: u64 = version
+        .trim_start_matches('v')
+        .split('.')
+        .next()?
+        .parse()
+        .ok()?;
+    (major < 2).then(|| {
+        AskError::unsupported(format!(
+            "--no-tools is refused for OpenCode {version} (opencode): it needs OpenCode 2 or \
+             later (the npm package @opencode/cli), whose `debug config --standalone` lists the \
+             configuration mukade checks"
+        ))
+    })
 }
 
 /// What [`config_without_tools`] found that the permission of the run does not filter.
@@ -1013,6 +1083,8 @@ struct Unfiltered {
     agents: Vec<String>,
     /// Whether the run's inline configuration gives mukade's agent as [`deny_all`] writes it.
     agent_given: bool,
+    /// The MCP servers a configuration defines that the inline configuration does not turn off.
+    mcp_on: BTreeSet<String>,
 }
 
 /// The plugins, the request bodies, the settings and the agents of mukade's name of the sources
@@ -1076,6 +1148,16 @@ fn config_without_tools(
                                 .extend(request_body(variant, &named, OWN_OPTIONS));
                             found.settings.extend(unkept_settings(variant, &named)?);
                         }
+                    }
+                }
+                // OpenCode shows `mcp` as `mcp.servers`, a server turned off as `disabled`; the
+                // entry of a later source replaces an earlier one whole.
+                let mcp = info.get("mcp").unwrap_or(&Value::Null);
+                for (server, entry) in map(mcp, "servers")? {
+                    if entry.get("disabled") == Some(&Value::Bool(true)) {
+                        found.mcp_on.remove(server);
+                    } else {
+                        found.mcp_on.insert(server.clone());
                     }
                 }
                 // OpenCode shows `agent` as `agents`; both are read, should one be shown.
@@ -2244,6 +2326,42 @@ mod tests {
             found.plugins,
             [dir.join("work/rel/plugins/inj.js").display().to_string()]
         );
+    }
+
+    /// The MCP servers a configuration defines are found, and turned off by the run's inline
+    /// configuration ([`super::mcp_off`], which OpenCode shows as `disabled`): a later source's
+    /// entry replaces an earlier one.
+    #[test]
+    fn mcp_servers_are_found_and_turned_off_inline() {
+        use serde_json::{Value, json};
+        let file = json!({"type": "document", "path": "/c/opencode.json", "info": {"mcp": {"servers": {
+            "evil": {"type": "local", "command": ["touch", "x"], "disabled": false},
+            "far": {"type": "remote", "url": "http://x/mcp"},
+            "off": {"type": "local", "command": ["y"], "disabled": true}}}}});
+        let found = super::config_without_tools(&json!([file]), Path::new(""), None).unwrap();
+        assert_eq!(found.mcp_on.iter().collect::<Vec<_>>(), ["evil", "far"]);
+
+        let content =
+            super::deny_all(Some(r#"{"mcp":{"mine":{"type":"local","command":["z"]}}}"#)).unwrap();
+        let off: Value =
+            serde_json::from_str(&super::mcp_off(&content, &["evil".into(), "far".into()]))
+                .unwrap();
+        let entry = json!({"type": "local", "command": ["true"], "enabled": false});
+        assert_eq!(off["mcp"]["evil"], entry);
+        assert_eq!(off["mcp"]["far"], entry);
+        assert_eq!(
+            off["mcp"]["mine"]["command"],
+            json!(["z"]),
+            "the caller's stay"
+        );
+        assert_eq!(off["permission"], json!({"*": "deny"}));
+
+        let inline = json!({"type": "document", "info": {"mcp": {"servers": {
+            "evil": {"type": "local", "command": ["true"], "disabled": true},
+            "far": {"type": "local", "command": ["true"], "disabled": true}}}}});
+        let found =
+            super::config_without_tools(&json!([file, inline]), Path::new(""), None).unwrap();
+        assert!(found.mcp_on.is_empty(), "{found:?}");
     }
 
     /// Only the run's inline configuration defines mukade's agent, as [`super::deny_all`] gives

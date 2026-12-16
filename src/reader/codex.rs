@@ -1353,6 +1353,7 @@ fn list_in(
                 updated: super::json::modified_rfc3339(&file),
                 archived,
                 path: file.to_string_lossy().into_owned(),
+                unreadable: super::json::first_line_damage(&file),
                 ..Default::default()
             };
             (id, info)

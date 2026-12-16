@@ -1,4 +1,5 @@
-// The three desktop frontends on Imago and Sigrid. Hold one backend request open and operate the window.
+// The desktop frontends on Imago and Sigrid: Mukade's sessions, Mukade's Harnesses page (Vago's window before it
+// came into Mukade) and Muro. Hold one backend request open and operate the window.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -16,8 +17,14 @@ let browser;
 const results = [];
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
-  for (const app of ['vago', 'mukade', 'muro']) {
-    const directory = resolve(workspace, app);
+  // `harnesses` is Mukade's Harnesses page, whose list of copies comes from vago beside the window.
+  const views = {
+    harnesses: { repo: 'mukade', page: 'Harnesses', action: 'Check for updates', method: 'finderList', other: 'Sessions' },
+    mukade: { repo: 'mukade', page: null, action: 'Reload', method: 'installations', other: 'Harnesses' },
+  };
+  for (const app of ['harnesses', 'mukade', 'muro']) {
+    const view = views[app];
+    const directory = resolve(workspace, view?.repo ?? app);
     const require = createRequire(join(directory, 'package.json'));
     const { createServer } = await import(require.resolve('vite'));
     const server = await createServer({
@@ -65,11 +72,12 @@ try {
       await page.goto(url);
       const button = (name) => page.getByRole('button', { name, exact: true }).first();
       if (app !== 'muro') {
-        const action = app === 'vago' ? 'Check updates' : 'Reload';
-        await button(action).waitFor();
-        await page.evaluate(async (app) => {
+        const { action, method } = view;
+        if (view.page) await button(view.page).click();
+        // The page's own first read ends before the next one is held.
+        await page.getByRole('button', { name: action, exact: true, disabled: false }).first().waitFor();
+        await page.evaluate(async (method) => {
           const { api } = await import('/src/api.ts');
-          const method = app === 'vago' ? 'listInstallations' : 'installations';
           const real = api[method];
           let first = true;
           window.completedReads = 0;
@@ -84,7 +92,7 @@ try {
             window.completedReads++;
             return result;
           };
-        }, app);
+        }, method);
         await button(action).click();
       }
       await page.waitForFunction(() => typeof window.releaseRequest === 'function');
@@ -95,7 +103,7 @@ try {
       assert.equal(await input.inputValue(), 'settings');
       await page.keyboard.press('Escape');
       if (app !== 'muro') {
-        const other = app === 'vago' ? 'History' : 'Harnesses';
+        const { other } = view;
         await button(other).click();
         await page.getByRole('heading', { name: other, exact: true }).first().waitFor();
       }
@@ -109,10 +117,10 @@ try {
         await button('Projects').click();
         await button('New project…').waitFor();
       } else {
-        await button(app === 'vago' ? 'Harnesses' : 'Sessions').click();
+        await button(view.page ?? 'Sessions').click();
         await page.waitForFunction(() => window.completedReads >= 1);
         const before = await page.evaluate(() => window.completedReads);
-        await button(app === 'vago' ? 'Check updates' : 'Reload').click();
+        await button(view.action).click();
         await page.waitForFunction((previous) => window.completedReads > previous, before);
       }
       results.push(app + ' passed');

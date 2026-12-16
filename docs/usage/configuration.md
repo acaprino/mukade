@@ -67,7 +67,9 @@ The executable variables for Antigravity IDE and VS Code Copilot control which v
 Antigravity IDE and VS Code Copilot require an explicit root, even for standard installations (an
 empty variable is no root). Without one the command is refused
 (exit 2) and names the variable: `not found: CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`
-(`list`), `… store to read` (`overview`, `work`, `handoff`, `dump`, a hop's source),
+(`list`, which then names the default store `mukade harnesses` reads, if the catalog has one:
+``… (the default store, which `mukade harnesses` reads, is <path>: set CLAUDE_CONFIG_DIR to it, or pass --root)``),
+`… store to read` (`overview`, `work`, `handoff`, `dump`, a hop's source),
 `not found: CLAUDE_CONFIG_DIR is not set: nowhere to write the Claude Code session` (a hop's or a
 write's destination).
 
@@ -198,9 +200,9 @@ refuses any data folder (`data_folder_refused: MUKADE_DATA_DIR must be absolute`
 |---|---|
 | `intent-prompts/*.md` | the editable summary prompts: `generic.md` is the default, every other file stem is an `--intent` name ([`mukade intents`](what-travels.md#mukade-intents)); copied on first start and never overwritten. A host may set an absolute `MUKADE_INTENT_DIR` to keep them elsewhere |
 | `handoff-prompts/continue.md` | the editable template of the [handoff](work-and-handoff.md#mukade-handoff) note: written beside the executable the first time a handoff needs it, from the built-in default, and never overwritten |
-| `mukade-data/handoffs/<harness>-<id>.md` | the note a [handoff](work-and-handoff.md#mukade-handoff) wrote for that session, replaced by the next one for it |
+| `mukade-data/handoffs/<harness>-<id>-<time>-<tag>.md` | the note a [handoff](work-and-handoff.md#mukade-handoff) wrote for that session, one file for each handoff |
 | `mukade-data/cache/probes.json` | versions and OpenCode project IDs learned from harness binaries, keyed by the binary's path, size and modification time, so the next hop does not ask again; past 256 entries it starts over |
-| `mukade-data/cache/claude-list-3-<hash>.json` | what `list claude_code` read from each session file (ID, title, cwd, time), keyed by path, size and modification time, so only changed files are read next time; one per Claude Code `projects/` folder, rewritten whole; a file modified in the last 2 seconds is never kept in it. `list claude_code --children` keeps the same for the subagent transcripts (`claude-subagents-3-<hash>.json`) and their `meta.json` files (`claude-subagent-meta-1-<hash>.json`); `list deepseek_harness` keeps its own (`dsh-list-<hash>.json`) |
+| `mukade-data/cache/claude-list-4-<hash>.json` | what `list claude_code` read from each session file (ID, title, cwd, time, why a read would refuse it), keyed by path, size and modification time, so only changed files are read next time; one per Claude Code `projects/` folder, rewritten whole; a file modified in the last 2 seconds is never kept in it. `list claude_code --children` keeps the same for the subagent transcripts (`claude-subagents-4-<hash>.json`) and their `meta.json` files (`claude-subagent-meta-1-<hash>.json`); `list deepseek_harness` keeps its own (`dsh-list-<hash>.json`) |
 | `mukade-data/registry/<harness>/source-<hash>.json` | the [hop registry](moving-sessions.md#the-hop-registry): each session written from that source session, where, and a fingerprint and the record ids of each block; at most 32 per source session; a `.lock` file of the same name beside it; `MUKADE_REGISTRY=off` keeps nothing |
 | `mukade-data/tmp/mukade-import-*.json` | the document `opencode session import` needs as a file; private, and removed when the import ends, even when it fails |
 | `mukade-data/tmp/mukade-hermes-*.jsonl` | the session `hermes sessions import` reads, as a file; private, and removed when the import ends, even when it fails |
@@ -212,13 +214,15 @@ refuses any data folder (`data_folder_refused: MUKADE_DATA_DIR must be absolute`
 | `mukade-data/endpoints.json` | the [endpoint profiles](chat-remote.md#endpoint-profiles) of `mukade chat endpoints add`: protocol, base URL, model, the *name* of the key's variable, window and output limit; private, written whole. No key |
 | `mukade-data/manifests/<harness>-<id>.json` | the manifest of each hop the [desktop app](../desktop.md) makes through [`mukade serve`](automation.md#mukade-serve) |
 | `mukade-data/exports/<harness>-<id>.json` | a session's interchange document, when the desktop app exports one through `mukade serve` without naming a file |
+| `mukade-data/portables.json` | the portable copies [`vago scan`](vago.md) registered (and the desktop app's **Scan folder**), until `vago forget` takes them out; `VAGO_PORTABLES_FILE` names another file. The list an earlier `vago` kept in the user profile is carried over into it once, and left in place |
 
 Legacy `mukade-data/sandboxes.json` entries from earlier releases are no longer created or edited by
 mukade; the desktop app migrates their existing folders once into its kept scan folders so they stay
 listed until Vago adopts them (`vago scan <mukade-data>`).
 
 - Nothing of mukade's own is written to the user profile, the application-data folders, the
-  Windows registry or the system's temporary folder.
+  Windows registry or the system's temporary folder. `vago` only reads the list of portable copies an
+  earlier release kept there, once, to carry it over.
 - A temporary file a **killed** run left behind is removed by a later run once it is an hour old; a
   summary or ask folder, once it is an hour old and its process is gone.
 - Yours stay yours: the sessions written into the harnesses' stores, what `--output` and
@@ -240,7 +244,9 @@ mukade looks for no other place:
   `mukade cannot determine its data directory: MUKADE_DATA_DIR must be absolute`: it writes its
   script nowhere else;
 - the hop registry is not updated: a warning on stderr and `manifest.registry.error`, never a failed
-  hop.
+  hop;
+- in the desktop app, a hop or an import ends with the warning `the manifest was not saved: …` in
+  its receipt (and the registry's, `the hop registry was not updated: …`), the session written.
 
 Set `MUKADE_DATA_DIR` to an absolute writable folder, or run the executable from a writable
 location.

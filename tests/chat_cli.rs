@@ -193,6 +193,34 @@ fn a_service_that_fails_to_start_reports_its_own_reason() {
     );
 }
 
+/// A port the service used last that another program took is said by its own code, so the window
+/// can offer a new one.
+#[test]
+fn a_taken_port_is_said_by_its_code() {
+    let root = scratch().join("data");
+    let paths = lifecycle::Paths::resolve(&root, &StoreRoots::default()).unwrap();
+    security::create_private_directory(&paths.bus_dir).unwrap();
+    let taken = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    security::atomic_write(
+        &paths.bus_dir.join("config.json"),
+        format!(r#"{{"port":{port}}}"#).as_bytes(),
+    )
+    .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
+        .args(["chat", "start"])
+        .env("MUKADE_DATA_DIR", &root)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(4), "{stderr}");
+    assert!(stderr.contains("port_unavailable: "), "{stderr}");
+    assert!(
+        !lifecycle::owner_active(&paths).unwrap(),
+        "no service left running"
+    );
+}
+
 /// A hook of an instance that was not launched into a room does nothing at all: no output, no
 /// file, exit 0, so installing the hooks can never disturb a harness.
 #[test]
@@ -429,6 +457,22 @@ fn trust_is_answered_without_a_service_for_a_harness_that_needs_none() {
     );
     assert!(String::from_utf8_lossy(&out.stderr).contains("no chat adapter"));
     assert!(!root.join("bus").join("instance.json").exists());
+
+    // A Codex that cannot be started is named, with the reason.
+    let missing = scratch().join("no-codex");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_mukade"))
+        .args(["chat", "trust", "codex", "--dry-run"])
+        .env("MUKADE_DATA_DIR", &root)
+        .env("MUKADE_CODEX_EXE", &missing)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_ne!(out.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("the harness server could not be started: ")
+            && said.contains(missing.to_str().unwrap()),
+        "{said}"
+    );
 
     for bad in [
         vec!["chat", "trust"],
