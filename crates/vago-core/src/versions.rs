@@ -74,7 +74,9 @@ pub fn source_for(harness: &str, platform: &str) -> Option<VersionSource> {
         "hermes" => Some(VersionSource {
             harness: "hermes",
             kind: FeedKind::GithubTags,
-            url: "https://api.github.com/repos/NousResearch/hermes-agent/tags?per_page=30"
+            // Every tag starting with `v`: `/tags` gives one page in no useful order, and Hermes's
+            // hundreds of rc, canary and date tags hid the releases from it.
+            url: "https://api.github.com/repos/NousResearch/hermes-agent/git/matching-refs/tags/v?per_page=100"
                 .to_string(),
             verified_version: Some("0.23.5"),
         }),
@@ -165,8 +167,9 @@ fn semver_sort_key(ver: &str) -> (u64, u64, u64, bool, String) {
     )
 }
 
-/// Parse a GitHub `/tags` JSON array, filtering semver tags `v<major>.<minor>.<patch>` and
-/// ignoring date tags such as `v2026.9.24`.
+/// Parse a GitHub `/tags` (`name`) or `git/matching-refs` (`ref`) JSON array, filtering semver tags
+/// `v<major>.<minor>.<patch>`, ignoring date tags such as `v2026.9.24`, newest first. A feed with no
+/// such tag is an error: an empty answer must not read as "up to date".
 pub fn parse_github_semver_tags(
     json: &str,
     max_versions: usize,
@@ -176,7 +179,15 @@ pub fn parse_github_semver_tags(
     let mut unique = BTreeSet::new();
     let mut versions = Vec::new();
     for item in items {
-        let Some(name) = item.get("name").and_then(serde_json::Value::as_str) else {
+        let name = item
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| {
+                item.get("ref")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|r| r.strip_prefix("refs/tags/"))
+            });
+        let Some(name) = name else {
             continue;
         };
         if let Some(ver) = strip_semver_tag(name)
@@ -185,6 +196,10 @@ pub fn parse_github_semver_tags(
             versions.push(ver);
         }
     }
+    if versions.is_empty() {
+        return Err("the feed holds no release tag (v<major>.<minor>.<patch>)".to_string());
+    }
+    versions.sort_by(|a, b| compare_versions_desc(a, b, None));
     versions.truncate(max_versions);
     let latest = versions.first().cloned();
     Ok((latest, versions))
@@ -267,6 +282,13 @@ mod tests {
         let (latest, list) = parse_github_semver_tags(gh, 10).unwrap();
         assert_eq!(latest.as_deref(), Some("0.23.5"));
         assert_eq!(list, vec!["0.23.5", "0.23.4"]);
+
+        // matching-refs, in name order: the newest release is found, not the first one listed.
+        let refs = r#"[{"ref":"refs/tags/v0.10.0"},{"ref":"refs/tags/v0.9.0"},{"ref":"refs/tags/v1.0.4"},{"ref":"refs/tags/v2026.9.7"}]"#;
+        let (latest, list) = parse_github_semver_tags(refs, 2).unwrap();
+        assert_eq!(latest.as_deref(), Some("1.0.4"));
+        assert_eq!(list, vec!["1.0.4", "0.10.0"]);
+        assert!(parse_github_semver_tags(r#"[{"ref":"refs/tags/v2026.9.7"}]"#, 10).is_err());
 
         let agy = r#"{"version":"1.5.26","url":"https://example.invalid/agy.exe"}"#;
         let (latest, list) = parse_antigravity_manifest(agy).unwrap();
