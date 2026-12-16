@@ -110,7 +110,7 @@ export function newPlugin(id: string, form: PluginForm, targets: readonly Target
 }
 
 /** What a changed source leaves behind: the resolved source, version and revision of the old one, and when it was checked. */
-const UPSTREAM = ['resolved_source', 'source_error', 'upstream_revision', 'upstream_version', 'last_checked'] as const;
+const UPSTREAM = ['resolved_source', 'source_error', 'upstream_revision', 'upstream_version', 'last_checked', 'pin_lock', 'selection'] as const;
 
 export function editedPlugin(latest: Plugin, base: PluginForm, form: PluginForm, targets: readonly Target[]): Plugin {
   const next: Plugin = { ...latest };

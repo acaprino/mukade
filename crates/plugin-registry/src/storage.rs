@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub fn read(path: &Path) -> Result<Value> {
@@ -55,11 +55,15 @@ pub fn str_field<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
     v[k].as_str().with_context(|| format!("Missing string {k}"))
 }
 pub fn tree_hash(path: &Path) -> Result<String> {
+    tree_hash_except(path, &[])
+}
+
+pub fn tree_hash_except(path: &Path, excluded: &[PathBuf]) -> Result<String> {
     let mut digest = Sha256::new();
-    walk_hash(path, path, &mut digest)?;
+    walk_hash(path, path, &mut digest, excluded)?;
     Ok(format!("{:x}", digest.finalize()))
 }
-fn walk_hash(root: &Path, path: &Path, digest: &mut Sha256) -> Result<()> {
+fn walk_hash(root: &Path, path: &Path, digest: &mut Sha256, excluded: &[PathBuf]) -> Result<()> {
     let md = fs::symlink_metadata(path)?;
     ensure!(
         !md.file_type().is_symlink(),
@@ -76,10 +80,10 @@ fn walk_hash(root: &Path, path: &Path, digest: &mut Sha256) -> Result<()> {
         let mut entries = fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
-            if e.file_name() == ".git" {
+            if e.file_name() == ".git" || excluded.contains(&e.path()) {
                 continue;
             }
-            walk_hash(root, &e.path(), digest)?;
+            walk_hash(root, &e.path(), digest, excluded)?;
         }
     } else {
         ensure!(md.is_file(), "Unsupported file type");
@@ -97,17 +101,32 @@ fn walk_hash(root: &Path, path: &Path, digest: &mut Sha256) -> Result<()> {
         digest.update(b"F");
         digest.update((name.len() as u64).to_be_bytes());
         digest.update(name.as_bytes());
+        // Preserve the digest of ordinary files while distinguishing a
+        // script that a Unix harness can execute from one it cannot.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let executable = md.permissions().mode() & 0o111;
+            if executable != 0 {
+                digest.update(b"X");
+                digest.update(executable.to_be_bytes());
+            }
+        }
         digest.update(md.len().to_be_bytes());
         digest.update(file_digest.finalize());
     }
     Ok(())
 }
 pub fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    copy_tree_except(from, to, &[])
+}
+
+pub fn copy_tree_except(from: &Path, to: &Path, excluded: &[PathBuf]) -> Result<()> {
     ensure!(!from.is_symlink(), "Refusing linked artifact");
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)? {
         let e = e?;
-        if e.file_name() == ".git" {
+        if e.file_name() == ".git" || excluded.contains(&e.path()) {
             continue;
         }
         let ty = e.file_type()?;
@@ -117,7 +136,7 @@ pub fn copy_tree(from: &Path, to: &Path) -> Result<()> {
             e.path().display()
         );
         if ty.is_dir() {
-            copy_tree(&e.path(), &to.join(e.file_name()))?;
+            copy_tree_except(&e.path(), &to.join(e.file_name()), excluded)?;
         } else {
             ensure!(ty.is_file(), "Unsupported file type");
             fs::copy(e.path(), to.join(e.file_name()))?;

@@ -215,7 +215,7 @@ export function harnessWarnings(snapshot: Snapshot): { target: Target; message: 
 }
 /** Whether two plans ask for the same operations on the same builds, in any order. */
 export function sameOperations(a: Plan | null, b: Plan | null): boolean {
-  if (!a || !b || a.operations.length !== b.operations.length) return false;
+  if (!a || !b || a.revision !== b.revision || a.operations.length !== b.operations.length) return false;
   const key = (o: Operation) =>
       JSON.stringify([
         o.target_id,
@@ -225,6 +225,7 @@ export function sameOperations(a: Plan | null, b: Plan | null): boolean {
         o.from_version,
         o.to_version,
         o.artifact?.digest,
+        o.artifact?.native_id,
         o.previous_id,
         o.replaces_existing === true,
       ]),
@@ -264,6 +265,12 @@ export function applyPayload(plan: Plan, choice: 'confirm' | 'skip'): Record<str
 export const appliedNotice = (applied: number, skipped = 0): string =>
   `${plural(applied, 'change')} applied.${skipped ? ` ${plural(skipped, 'removal')} left out.` : ''}`;
 export function mustReview(shown: Plan | null, fresh: Plan, cell?: CellStatus): boolean {
+  if (!shown || shown.revision !== fresh.revision) return true;
+  for (const { target_id } of fresh.operations) {
+    const before = shown.profiles?.[target_id];
+    const after = fresh.profiles?.[target_id];
+    if (before?.root !== after?.root || before?.harness !== after?.harness || before?.name !== after?.name) return true;
+  }
   if (fresh.blockers.length || !fresh.operations.length || fresh.operations.some(o => o.kind === 'remove' || o.replaces_existing))
     return true;
   const newDuplicate = fresh.overlaps?.some(
@@ -287,8 +294,8 @@ export function mustReview(shown: Plan | null, fresh: Plan, cell?: CellStatus): 
     (op.to_version || '') !== (cell.to || '')
   )
     return true;
-  const digest = shown?.operations.find(o => o.plugin_id === op.plugin_id && o.target_id === op.target_id)?.artifact?.digest;
-  return digest !== undefined && op.artifact?.digest !== digest;
+  const operations = shown.operations.filter(o => o.plugin_id === op.plugin_id && o.target_id === op.target_id);
+  return !sameOperations({ ...shown, operations }, fresh);
 }
 /** The current plan places the replacement action next to the desired plugin. */
 export const replacementFor = (plan: Plan | null, targetId: string, nativeId: string): Operation | undefined =>

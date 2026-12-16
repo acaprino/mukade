@@ -1139,7 +1139,7 @@ pub fn install(
                 {
                     bail!("Replacement source already configured: {id}");
                 }
-                if h == "pi" && list[index].is_object() {
+                if list[index].is_object() {
                     list[index]["source"] = json!(id);
                 } else {
                     list[index] = json!(id);

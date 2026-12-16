@@ -72,3 +72,18 @@ test('outdated plans are hidden and a change to reviewed files or ownership need
   assert.deepEqual(applyPayload(replace, 'skip'), { plan_id: 'review', skip_replacements: true });
   assert.deepEqual(applyPayload(replace, 'confirm'), { plan_id: 'review', confirm_replacements: 1 });
 });
+
+test('both quick actions require review after a profile or revision changes', () => {
+  const before = { ...plan, profiles: { pi } };
+  const cell = cellState(plugin, pi, snapshot, before);
+  assert.equal(mustReview(before, before, cell), false);
+  for (const after of [
+    { ...before, revision: before.revision + 1 },
+    { ...before, profiles: { pi: { ...pi, root: '/elsewhere' } } },
+    { ...before, profiles: { pi: { ...pi, harness: 'opencode' } } },
+  ]) {
+    assert.equal(mustReview(before, after), true);
+    assert.equal(mustReview(before, after, cell), true);
+  }
+  assert.equal(mustReview(null, before, cell), true);
+});

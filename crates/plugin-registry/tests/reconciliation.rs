@@ -1,0 +1,378 @@
+//! Exercise the same public request path as desktop and CLI, with real profile files.
+use mukade_plugin_registry::request;
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn write(path: &Path, value: Value) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, value.to_string()).unwrap();
+}
+fn read(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+fn package(dir: &Path, name: &str, version: &str) {
+    write(
+        &dir.join("package.json"),
+        json!({"name":name,"version":version,"pi":{}}),
+    );
+}
+
+struct List {
+    _tmp: tempfile::TempDir,
+    data: PathBuf,
+    source: PathBuf,
+    profile: PathBuf,
+}
+impl List {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("registry");
+        let source = tmp.path().join("source");
+        let profile = tmp.path().join("profile");
+        fs::create_dir(&profile).unwrap();
+        let list = Self {
+            _tmp: tmp,
+            data,
+            source,
+            profile,
+        };
+        list.edit("settings", json!({"auto_sync":true}));
+        list
+    }
+    fn call(&self, action: &str, args: Value) -> Value {
+        request(&self.data, action, args).unwrap()
+    }
+    fn edit(&self, action: &str, mut args: Value) -> Value {
+        args["revision"] = self.call("registry", json!({}))["revision"].clone();
+        self.call(action, args)
+    }
+    fn target(&self, id: &str, kind: &str, path: &Path) -> Value {
+        self.edit("save_target",json!({"target":{"id":id,"name":id,"harness":kind,"root":path,"enabled":true,"executable":""}}))
+    }
+    fn add(&self, extra: Value, adopt: Value) {
+        let mut plugin = json!({"id":"row","name":"Row","policy":"head","source":self.source,"targets":["a"],"distributions":[]});
+        plugin
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        self.edit("save_plugin", json!({"plugin":plugin,"adopt":adopt}));
+    }
+    fn sync(&self) -> Value {
+        self.call("sync_now", json!({"automatic":true}))
+    }
+    fn pi(&self) {
+        self.target("a", "pi", &self.profile);
+    }
+    fn installed(&self) -> PathBuf {
+        PathBuf::from(
+            read(&self.profile.join("settings.json"))["packages"][0]
+                .as_str()
+                .unwrap(),
+        )
+    }
+}
+
+#[test]
+fn nested_listing_cannot_supply_a_variant_or_files_to_its_parent() {
+    let list = List::new();
+    list.pi();
+    write(
+        &list.source.join(".claude-plugin/marketplace.json"),
+        json!({"plugins":[
+            {"name":"alpha","source":"./"},{"name":"beta","source":"./beta"}
+        ]}),
+    );
+    write(
+        &list.source.join(".claude-plugin/plugin.json"),
+        json!({"name":"alpha","version":"1"}),
+    );
+    package(&list.source.join("beta/adapters/pi"), "beta", "1");
+    list.add(json!({"store_plugin":"alpha"}), Value::Null);
+    let first = list.sync();
+    assert_eq!(
+        first["registry"]["plugins"][0]["distributions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(!list.profile.join("settings.json").exists());
+    package(&list.source, "alpha", "1");
+    assert_eq!(list.sync()["applied"], 1);
+    assert!(!list.installed().join("beta").exists());
+    assert_eq!(
+        read(&list.installed().join("package.json"))["name"],
+        "alpha"
+    );
+}
+
+#[test]
+fn direct_plugin_stays_direct_when_a_catalog_appears() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "alpha", "1");
+    list.add(json!({}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    package(&list.source.join("beta"), "beta", "2");
+    write(
+        &list.source.join(".claude-plugin/marketplace.json"),
+        json!({"plugins":[{"name":"beta","source":"./beta"}]}),
+    );
+    package(&list.source, "alpha", "3");
+    let next = list.sync();
+    let row = &next["registry"]["plugins"][0];
+    assert_eq!(row["selection"], "direct");
+    assert!(row["store_plugin"].is_null());
+    let manifest = read(&list.installed().join("package.json"));
+    assert_eq!(manifest["name"], "alpha");
+    assert_eq!(manifest["version"], "3");
+    package(&list.source, "unexpected", "4");
+    let refused = list.sync();
+    assert!(refused["registry"]["plugins"][0]["source_error"].is_string());
+    assert_eq!(read(&list.installed().join("package.json")), manifest);
+}
+
+#[test]
+fn full_and_scoped_plans_protect_the_same_unowned_installation() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "alpha", "1");
+    list.add(json!({}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    list.edit("remove_plugin", json!({"id":"row"}));
+    list.add(json!({"id":"different"}), Value::Null);
+    let full = list.call("check", json!({}));
+    let single = list.call("plan", json!({"plugin_id":"different","target_id":"a"}));
+    assert_eq!(full["plan"]["operations"], json!([]));
+    assert_eq!(single["blockers"], full["plan"]["blockers"]);
+    assert!(!single["blockers"].as_array().unwrap().is_empty());
+    assert_eq!(list.sync()["inventory"][0]["plugins"][0]["managed"], false);
+}
+
+#[test]
+fn unowned_disabled_bundle_is_never_passed_to_the_native_installer() {
+    let list = List::new();
+    list.target("a", "deepseek", &list.profile);
+    let profile = list.profile.join("profiles/tui");
+    write(
+        &profile.join("package.json"),
+        json!({"dependencies":{"demo":"1"},"dsh":{"profile":{"bundles":[]}}}),
+    );
+    for (dir, version) in [
+        (profile.join("node_modules/demo"), "1"),
+        (list.source.clone(), "2"),
+    ] {
+        write(
+            &dir.join("package.json"),
+            json!({"name":"demo","version":version,"dsh":{"bundle":{"patch":"./layer.yml"}}}),
+        );
+    }
+    list.add(json!({}), Value::Null);
+    let answer = list.sync();
+    assert_eq!(answer["sync"]["plan"]["operations"], json!([]));
+    assert_eq!(answer["sync"]["plan"]["blocked"][0]["plugin_id"], "row");
+    assert!(answer["failures"].is_null());
+}
+
+#[test]
+fn editing_the_profile_root_does_not_transfer_an_adoption() {
+    let list = List::new();
+    let second = list.profile.with_file_name("second");
+    for (p, name) in [(&list.profile, "alpha"), (&second, "unrelated")] {
+        write(&p.join("settings.json"), json!({"packages":["./local"]}));
+        package(&p.join("local"), name, "1");
+    }
+    list.pi();
+    let local = list.profile.join("local");
+    list.add(
+        json!({"source":local}),
+        json!({"target_id":"a","native_id":"./local"}),
+    );
+    package(&local, "alpha", "2");
+    let next = list.target("a", "pi", &second);
+    assert_eq!(next["inventory"][0]["plugins"][0]["managed"], false);
+    list.sync();
+    assert_eq!(
+        read(&second.join("settings.json"))["packages"][0],
+        "./local"
+    );
+    assert_eq!(
+        read(&second.join("local/package.json"))["name"],
+        "unrelated"
+    );
+}
+
+#[test]
+fn changed_files_are_detected_and_repaired_without_touching_other_profiles() {
+    let list = List::new();
+    list.pi();
+    let second = list.profile.with_file_name("second");
+    fs::create_dir(&second).unwrap();
+    list.target("b", "pi", &second);
+    package(&list.source, "alpha", "1");
+    fs::write(list.source.join("tool.js"), "original").unwrap();
+    list.add(json!({"targets":["a","b"]}), Value::Null);
+    assert_eq!(list.sync()["applied"], 2);
+    let old = list.installed();
+    let other = PathBuf::from(
+        read(&second.join("settings.json"))["packages"][0]
+            .as_str()
+            .unwrap(),
+    );
+    assert_ne!(old, other);
+    fs::write(old.join("tool.js"), "changed").unwrap();
+    assert_eq!(
+        fs::read_to_string(other.join("tool.js")).unwrap(),
+        "original"
+    );
+    let plan = list.call("check", json!({}))["plan"].clone();
+    assert_eq!(plan["operations"].as_array().unwrap().len(), 1);
+    assert_eq!(plan["operations"][0]["target_id"], "a");
+    assert_eq!(plan["operations"][0]["kind"], "update");
+    // Even the repair copy can be rebuilt from a verified source.
+    let cached = Path::new(plan["operations"][0]["artifact"]["path"].as_str().unwrap());
+    fs::write(cached.join("runtime.json"), "{}").unwrap();
+    let repair = list.call(
+        "plan",
+        json!({"plugin_id":"row","target_id":"a","reinstall":"row"}),
+    );
+    assert_eq!(repair["operations"][0]["kind"], "reinstall", "{repair}");
+    assert_eq!(
+        list.call("apply", json!({"plan_id":repair["id"]}))["applied"],
+        1
+    );
+    assert_eq!(
+        fs::read_to_string(list.installed().join("tool.js")).unwrap(),
+        "original"
+    );
+    assert!(!list.installed().join("runtime.json").exists());
+    assert_eq!(
+        list.call("check", json!({}))["plan"]["operations"],
+        json!([])
+    );
+}
+
+#[test]
+fn opencode_updates_preserve_options_without_copying_private_configuration() {
+    let list = List::new();
+    list.target("a", "opencode", &list.profile);
+    let config = list.profile.join("opencode.json");
+    write(
+        &config,
+        json!({"plugins":[{"source":"./local","options":{"color":"cyan"}}],"provider":{"token":"private-marker"}}),
+    );
+    write(
+        &list.profile.join("local/package.json"),
+        json!({"name":"alpha","version":"1","opencode":{}}),
+    );
+    write(
+        &list.source.join("package.json"),
+        json!({"name":"alpha","version":"2","opencode":{}}),
+    );
+    list.add(json!({}), json!({"target_id":"a","native_id":"./local"}));
+    assert_eq!(list.sync()["applied"], 1);
+    let cfg = read(&config);
+    assert_eq!(cfg["plugins"][0]["options"]["color"], "cyan");
+    assert!(
+        cfg["plugins"][0]["source"]
+            .as_str()
+            .unwrap()
+            .starts_with("file:")
+    );
+    assert_eq!(cfg["provider"]["token"], "private-marker");
+    assert!(!list.data.join("recovery").exists());
+}
+
+#[test]
+fn an_offline_profile_does_not_prevent_registering_a_different_one() {
+    let list = List::new();
+    list.pi();
+    let second = list.profile.with_file_name("new");
+    fs::rename(&list.profile, &second).unwrap();
+    assert_eq!(
+        list.target("b", "pi", &second)["registry"]["targets"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn unrelated_symlinks_are_ignored_and_executable_changes_are_applied() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let list = List::new();
+    list.pi();
+    let selected = list.source.join("alpha");
+    package(&selected, "alpha", "1");
+    package(&list.source.join("beta"), "beta", "1");
+    write(
+        &list.source.join(".claude-plugin/marketplace.json"),
+        json!({"plugins":[{"name":"alpha","source":"./alpha"},{"name":"beta","source":"./beta"}]}),
+    );
+    symlink("package.json", list.source.join("beta/link")).unwrap();
+    let script = selected.join("hook");
+    fs::write(&script, "hook").unwrap();
+    list.add(json!({"store_plugin":"alpha"}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(list.sync()["applied"], 1);
+    assert_eq!(
+        fs::metadata(list.installed().join("hook"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o111,
+        0o111
+    );
+    symlink("hook", selected.join("link")).unwrap();
+    assert!(list.sync()["registry"]["plugins"][0]["source_error"].is_string());
+}
+
+#[test]
+fn legacy_pi_profile_moves_off_the_shared_cache_on_the_next_sync() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "alpha", "1");
+    list.add(json!({}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    let path = list.data.join("receipts.json");
+    let mut receipts = read(&path);
+    let receipt = receipts
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .next()
+        .unwrap();
+    let cache = receipt["path"].clone();
+    receipt["native_id"] = cache.clone();
+    receipt.as_object_mut().unwrap().remove("profile");
+    write(&path, receipts);
+    write(
+        &list.profile.join("settings.json"),
+        json!({"packages":[cache]}),
+    );
+    assert_eq!(list.sync()["applied"], 1);
+    assert!(list.installed().starts_with(list.data.join("installed")));
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+}
+
+#[test]
+fn legacy_relative_local_source_keeps_its_resolved_folder() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "alpha", "1");
+    list.add(json!({}), Value::Null);
+    let mut registry = list.sync()["registry"].clone();
+    registry["plugins"][0]["source"] = json!("account/plugin");
+    write(&list.data.join("registry.json"), registry);
+    package(&list.source, "alpha", "2");
+    let updated = list.sync();
+    assert_eq!(updated["applied"], 1);
+    assert_eq!(
+        updated["registry"]["plugins"][0]["source"],
+        json!(list.source.canonicalize().unwrap())
+    );
+}

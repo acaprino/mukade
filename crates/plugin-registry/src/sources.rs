@@ -150,32 +150,46 @@ fn expand_home(source: &str, home: Option<&Path>) -> PathBuf {
         _ => PathBuf::from(source),
     }
 }
-fn checkout(root: &Path, plugin: &Value) -> Result<(PathBuf, String, String)> {
-    checkout_in(root, plugin, home_dir().as_deref())
+/// Resolve shorthand by syntax, never by the launch directory. Relative local
+/// folders must be explicit, and become absolute on save.
+pub(crate) fn normalized_source(input: &str) -> Result<String> {
+    let source = input.trim();
+    ensure!(!source.is_empty(), "Source is required");
+    if is_local_path(source)
+        || source.starts_with("./")
+        || source.starts_with(".\\")
+        || source.starts_with("../")
+        || source.starts_with("..\\")
+        || !source.contains(['/', '\\'])
+    {
+        let path = expand_home(source, home_dir().as_deref());
+        ensure!(!path.starts_with("~"), "Cannot locate the home folder");
+        let absolute = std::path::absolute(path)?;
+        return Ok(absolute.to_string_lossy().into_owned());
+    }
+    let (mut url, _) = source_url(source)?;
+    // Preserve the original URL encoding (including literal percent signs).
+    url.set_fragment(source.split_once('#').map(|(_, f)| f));
+    Ok(url.into())
 }
 
-fn checkout_in(
+fn checkout(
     root: &Path,
     plugin: &Value,
-    home: Option<&Path>,
+    source: &str,
+    locked: Option<&str>,
 ) -> Result<(PathBuf, String, String)> {
-    let source = str_field(plugin, "source")?;
-    let path = expand_home(source, home);
-    if path.exists() {
-        ensure!(path.is_dir(), "Choose a plugin or store folder");
+    let path = Path::new(source);
+    if path.is_absolute() {
+        ensure!(path.is_dir(), "Source folder not found: {source}");
         let selected = path.canonicalize()?;
         ensure!(
             !root.canonicalize()?.starts_with(&selected),
             "Source cannot contain the plugin registry"
         );
-        let revision = tree_hash(&selected)?;
-        return Ok((selected, revision, "local".into()));
+        // A store may contain unrelated projects. Hash only selected builds below.
+        return Ok((selected, String::new(), "local".into()));
     }
-    let local_name = is_local_path(source)
-        || !source.contains(['/', '\\'])
-        || source.starts_with("./")
-        || source.starts_with(".\\");
-    ensure!(!local_name, "Source folder not found: {source}");
     let (url, sub) = source_url(source)?;
     let source_key = hash(&json!(url.as_str()));
     let repos = root.join("sources");
@@ -201,15 +215,38 @@ fn checkout_in(
         !reference.is_empty() && !reference.starts_with('-') && !reference.contains(['\n', '\r']),
         "Invalid source reference"
     );
+    let commit = locked.unwrap_or(&reference);
+    ensure!(locked.is_none_or(valid_commit), "Invalid locked revision");
     let revision = git(
-        &["rev-parse", "--verify", &format!("{reference}^{{commit}}")],
+        &["rev-parse", "--verify", &format!("{commit}^{{commit}}")],
         Some(&repo),
     )?;
-    ensure!(
-        revision.len() == 40 && revision.chars().all(|c| c.is_ascii_hexdigit()),
-        "Expected immutable Git commit"
-    );
-    let destination = repos.join(&source_key).join(&revision);
+    ensure!(valid_commit(&revision), "Expected immutable Git commit");
+    // A cached checkout might have been edited, even in an ignored file.
+    // Leave it intact for existing readers and publish a fresh checkout beside it.
+    let parent = repo.parent().unwrap();
+    let mut destination = parent.join(&revision);
+    let mut generation = 0;
+    while destination.try_exists()? {
+        if !destination.is_symlink()
+            && destination.join(".git").is_dir()
+            && git(&["rev-parse", "HEAD"], Some(&destination)).is_ok_and(|head| head == revision)
+            && git(
+                &[
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=all",
+                    "--ignored",
+                ],
+                Some(&destination),
+            )
+            .is_ok_and(|changes| changes.is_empty())
+        {
+            break;
+        }
+        generation += 1;
+        destination = parent.join(format!("{revision}-{generation}"));
+    }
     if !destination.exists() {
         let temp = tempfile::tempdir_in(repo.parent().unwrap())?;
         let staged = temp.path().join("checkout");
@@ -317,9 +354,10 @@ fn github_entry(source: &Value) -> Result<Option<Value>> {
     ))
 }
 
-fn variant(h: &str, base: &Path) -> Result<Option<PathBuf>> {
-    if let Some(adapter) =
-        inside(base, &format!("adapters/{h}")).filter(|dir| native::identity(h, dir).is_ok())
+fn variant(h: &str, base: &Path, excluded: &[&Path]) -> Result<Option<PathBuf>> {
+    let allowed = |dir: &Path| !excluded.iter().any(|other| dir.starts_with(other));
+    if let Some(adapter) = inside(base, &format!("adapters/{h}"))
+        .filter(|dir| allowed(dir) && native::identity(h, dir).is_ok())
     {
         return Ok(Some(adapter));
     }
@@ -336,7 +374,7 @@ fn variant(h: &str, base: &Path) -> Result<Option<PathBuf>> {
             continue;
         }
         if let Some(dir) = inside(base, &format!("{name}/adapters/{h}"))
-            .filter(|dir| native::identity(h, dir).is_ok())
+            .filter(|dir| allowed(dir) && native::identity(h, dir).is_ok())
         {
             ensure!(
                 found.is_none(),
@@ -348,8 +386,58 @@ fn variant(h: &str, base: &Path) -> Result<Option<PathBuf>> {
     Ok(found)
 }
 
+/// Before the lock was recorded separately, distribution paths still
+/// identified their checkout under sources/<repository key>/<commit>/...
+/// Recover that pin without ever guessing a new upstream head.
+fn previous_commit(address: &str, plugin: &Value) -> Result<String> {
+    let (url, _) = source_url(address)?;
+    let key = hash(&json!(url.as_str()));
+    std::iter::once(&plugin["resolved_source"])
+        .chain(
+            plugin["distributions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|d| &d["path"]),
+        )
+        .filter_map(Value::as_str)
+        .find_map(|path| {
+            Path::new(path).ancestors().find_map(|dir| {
+                let parent = dir.parent()?;
+                if parent.file_name()?.to_str()? != key || !parent.parent()?.ends_with("sources") {
+                    return None;
+                }
+                let revision = dir.file_name()?.to_str()?.split('-').next()?;
+                valid_commit(revision).then(|| revision.to_owned())
+            })
+        })
+        .context("The existing pin could not be verified. Select a new pin.")
+}
+
+fn valid_commit(revision: &str) -> bool {
+    revision.len() == 40 && revision.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
 fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
-    let (source, revision, version) = checkout(root, plugin)?;
+    let address = normalized_source(str_field(plugin, "source")?)?;
+    let pinned = plugin["policy"] == "pinned";
+    let lock = &plugin["pin_lock"];
+    let locked = pinned
+        && lock["source"] == address
+        && lock["version"] == plugin["pinned_version"]
+        && lock["selection"] == plugin["store_plugin"];
+    let legacy_pin = pinned
+        && lock.is_null()
+        && plugin["upstream_revision"].is_string()
+        && plugin["upstream_version"] == plugin["pinned_version"];
+    let parent = if locked {
+        lock["commit"].as_str().map(str::to_owned)
+    } else if legacy_pin && !Path::new(&address).is_absolute() {
+        Some(previous_commit(&address, plugin)?)
+    } else {
+        None
+    };
+    let (source, revision, version) = checkout(root, plugin, &address, parent.as_deref())?;
     let source = source.canonicalize()?;
     let mut entries = catalog(&source)?;
     let names: BTreeSet<_> = entries.iter().map(|e| e.name.clone()).collect();
@@ -361,6 +449,8 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
             );
             Some(name)
         }
+        // Earlier registries already recorded a successful direct resolution.
+        None if plugin["selection"] == "direct" || plugin["resolved_source"].is_string() => None,
         None if names.len() > 1 => {
             ensure!(
                 preview,
@@ -372,24 +462,38 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
         None => names.first().map(String::as_str),
     };
 
-    let mut external = vec![];
+    let mut external = std::collections::BTreeMap::new();
     if let Some(name) = selected {
         for entry in entries
             .iter_mut()
             .filter(|e| e.name == name && e.folder.is_none())
         {
             if let Some(upstream) = github_entry(&entry.metadata["source"])? {
-                let (folder, commit, _) = checkout(root, &upstream)?;
+                let url = str_field(&upstream, "source")?;
+                let key = format!("{}:{url}", entry.harness);
+                let child = if locked {
+                    Some(
+                        lock["external"][&key]
+                            .as_str()
+                            .context("Pinned plugin source changed. Select a new pin.")?
+                            .to_owned(),
+                    )
+                } else if legacy_pin {
+                    Some(previous_commit(url, plugin)?)
+                } else {
+                    None
+                };
+                let (folder, commit, _) = checkout(root, &upstream, url, child.as_deref())?;
                 entry.folder = Some(folder.canonicalize()?);
-                external.push(commit);
+                external.insert(key, commit);
             }
         }
     }
-    let revision = if external.is_empty() {
-        revision
-    } else {
-        hash(&json!([revision, external]))
-    };
+    let mut pin_lock = json!({"source":address, "version":plugin["pinned_version"],
+        "selection":selected, "external":external});
+    if version != "local" {
+        pin_lock["commit"] = json!(revision);
+    }
     let mut roots = BTreeSet::new();
     if let Some(name) = selected {
         for entry in entries.iter().filter(|e| e.name == name) {
@@ -411,7 +515,16 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
     } else {
         roots.insert(&source);
     }
+    // A listing can own a parent folder of another listing. Never borrow a
+    // nested package from the latter, even if it is the only adapter found.
+    let excluded: Vec<&Path> = entries
+        .iter()
+        .filter(|entry| Some(entry.name.as_str()) != selected)
+        .filter_map(|entry| entry.folder.as_deref())
+        .filter(|other| !roots.iter().any(|base| base.starts_with(other)))
+        .collect();
     let mut builds = vec![];
+    let mut nested_package = None;
     for h in native::HARNESSES {
         if let Some(manual) = plugin["distributions"]
             .as_array()
@@ -432,14 +545,14 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
         );
         let dir = if let Some(e) = entry {
             let Some(folder) = &e.folder else { continue };
-            variant(h, folder)?.or_else(|| {
+            variant(h, folder, &excluded)?.or_else(|| {
                 (h == "claude-code" && !folder.join(".claude-plugin/plugin.json").exists())
                     .then(|| folder.clone())
             })
         } else {
             let mut candidates = BTreeSet::new();
             for folder in &roots {
-                if let Some(dir) = variant(h, folder)? {
+                if let Some(dir) = variant(h, folder, &excluded)? {
                     candidates.insert(dir);
                 }
             }
@@ -456,7 +569,8 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
                     .into_iter()
                     .flatten()
                     .find(|dir| {
-                        (dir != &source.as_path() || is_native_root(h, dir).unwrap_or(false))
+                        !excluded.iter().any(|other| dir.starts_with(other))
+                            && (dir != &source.as_path() || is_native_root(h, dir).unwrap_or(false))
                             && native::identity(h, dir)
                                 .is_ok_and(|(name, _)| Some(name.as_str()) == selected)
                     })
@@ -466,18 +580,97 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
             }
         };
         let Some(dir) = dir else { continue };
-        let (name, version) = identity_in(h, &dir, entry.map(|e| &e.metadata), &revision)?;
-        builds.push(json!({"harness":h,"path":dir,"name":name,"version":version,
-            "origin":"native","source_revision":revision}));
+        // The same boundary applies to the actual files installed from a
+        // parent package, including when a sibling contains unsupported links.
+        let mut omitted: BTreeSet<PathBuf> = excluded
+            .iter()
+            .filter(|path| path.starts_with(&dir))
+            .map(|path| path.to_path_buf())
+            .collect();
+        if dir == source {
+            for harness in ["claude-code", "codex"] {
+                omitted.insert(source.join(native::marketplace(harness).unwrap()));
+            }
+        }
+        let omitted: Vec<_> = omitted.into_iter().collect();
+        let digest = tree_hash_except(&dir, &omitted)?;
+        let (name, build_version) = identity_in(
+            h,
+            &dir,
+            entry.map(|e| &e.metadata),
+            if version == "local" {
+                &digest
+            } else {
+                &revision
+            },
+        )?;
+        ensure!(
+            !names.contains(&name)
+                || selected == Some(name.as_str())
+                || (selected.is_none() && dir == source),
+            "The {h} build belongs to another listed plugin, {name}"
+        );
+        if let Some(previous) = plugin["distributions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|d| d["origin"] == "native" && d["harness"] == h)
+        {
+            ensure!(
+                previous["name"].as_str().is_none_or(|old| old == name),
+                "The {h} build changed identity to {name}. Choose the plugin again."
+            );
+        }
+        if selected.is_none() {
+            // Different package names can be valid variants under one adapter
+            // folder. Two different package folders require an explicit choice.
+            let package = dir
+                .parent()
+                .filter(|p| p.ends_with("adapters"))
+                .and_then(Path::parent)
+                .filter(|p| p.starts_with(&source))
+                .unwrap_or(&dir);
+            ensure!(
+                nested_package
+                    .as_deref()
+                    .is_none_or(|old: &Path| old == package),
+                "Multiple plugin folders. Choose one plugin folder or append #folder to the repository URL."
+            );
+            nested_package = Some(package.to_owned());
+        }
+        builds.push(
+            json!({"harness":h,"path":dir,"name":name,"version":build_version,
+            "origin":"native","source_digest":digest,"excluded":omitted}),
+        );
     }
     ensure!(
         !builds.is_empty(),
         "No supported plugin manifest found in this source."
     );
+    let revision = if version == "local" {
+        hash(&json!([selected, builds, external]))
+    } else if external.is_empty() {
+        revision
+    } else {
+        hash(&json!([revision, external]))
+    };
+    for build in &mut builds {
+        if build["origin"] == "native" {
+            build["source_revision"] = json!(revision);
+        }
+    }
     let mut metadata = json!({
         "resolved_source":source, "upstream_revision":revision, "upstream_version":version,
         "last_checked":event("resolve", "complete", "")["time"], "distributions":builds
     });
+    metadata["selection"] = json!(if selected.is_some() {
+        "store"
+    } else {
+        "direct"
+    });
+    if pinned {
+        metadata["pin_lock"] = pin_lock;
+    }
     if let Some(name) = selected {
         metadata["store_plugin"] = json!(name);
     }
@@ -486,6 +679,12 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
         return Ok(json!({"plugins":names,"harnesses":harnesses,"resolved":metadata}));
     }
     let mut next = plugin.clone();
+    next["source"] = json!(address);
+    if !pinned {
+        next.as_object_mut()
+            .context("Expected plugin")?
+            .remove("pin_lock");
+    }
     next.as_object_mut()
         .context("Expected plugin")?
         .extend(metadata.as_object().unwrap().clone());

@@ -44,7 +44,7 @@ const NO_TARGETS: readonly Target[] = [];
 interface SourceBuilds {
   harnesses: string[];
   plugins: string[];
-  resolved?: Pick<Plugin, 'distributions' | 'resolved_source' | 'upstream_revision' | 'upstream_version' | 'last_checked' | 'store_plugin'>;
+  resolved?: Pick<Plugin, 'distributions' | 'resolved_source' | 'upstream_revision' | 'upstream_version' | 'last_checked' | 'store_plugin' | 'selection' | 'pin_lock'>;
 }
 
 function addedNotice(plugin: Plugin): string {

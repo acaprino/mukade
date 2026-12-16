@@ -55,7 +55,7 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
         return display_snapshot(data_dir);
     }
     let (_lock, mut registry) = locked_registry(data_dir)?;
-    let mut receipts = optional(&data_dir.join("receipts.json"))?;
+    let mut receipts = load_receipts(data_dir, &registry)?;
     match action {
         "registry" => Ok(registry),
         "scan" => {
@@ -81,18 +81,33 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
             revision(&registry, &payload)?;
             // The receipt written for an adopted installation, until the registry is saved.
             let mut adopted = None;
-            let mut removed_target = None;
+            let mut retired_target = None;
             let mut cleared_receipts = false;
             match action {
                 "save_plugin" => {
                     let mut p = payload["plugin"].clone();
                     validate_plugin(&p, &registry)?;
+                    p["source"] = json!(sources::normalized_source(str_field(&p, "source")?)?);
                     if let Some(old) = registry["plugins"]
                         .as_array()
                         .and_then(|all| all.iter().find(|old| old["id"] == p["id"]))
                     {
-                        if old["source"] != p["source"] || old["store_plugin"] != p["store_plugin"]
+                        if sources::normalized_source(str_field(old, "source")?)
+                            .as_deref()
+                            .ok()
+                            != p["source"].as_str()
+                            || old["store_plugin"] != p["store_plugin"]
                         {
+                            if let Some(fields) = p.as_object_mut() {
+                                fields.remove("selection");
+                                fields.remove("pin_lock");
+                                if old["store_plugin"].is_string()
+                                    && fields.get("store_plugin").is_none_or(Value::is_null)
+                                    && fields.get("source") == old.get("source")
+                                {
+                                    fields.insert("selection".to_owned(), json!("direct"));
+                                }
+                            }
                             ensure!(
                                 p["distributions"].as_array().is_some_and(|d| d.is_empty()),
                                 "Changing source requires clearing previous distributions"
@@ -109,12 +124,19 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                                 "Changing source requires clearing resolved upstream metadata"
                             );
                         } else {
+                            // Edits from older clients may omit the source binding.
+                            for field in ["selection", "pin_lock"] {
+                                if let Some(value) = old.get(field) {
+                                    p[field] = value.clone();
+                                }
+                            }
                             if let Some(reason) = old.get("source_error") {
                                 p["source_error"] = reason.clone();
                             }
                             if old["policy"] != p["policy"]
                                 || old["pinned_version"] != p["pinned_version"]
                             {
+                                p.as_object_mut().unwrap().remove("pin_lock");
                                 p["source_error"] =
                                     json!("Check for updates to use the new policy.");
                             }
@@ -165,8 +187,18 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                         .push(json!(tid));
                 }
                 "save_target" => {
-                    let t = payload["target"].clone();
-                    validate_target(&t, &registry)?;
+                    let mut t = payload["target"].clone();
+                    let canonical = validate_target(&t, &registry)?;
+                    t["root"] = json!(canonical);
+                    let tid = str_field(&payload["target"], "id")?;
+                    let previous = registry["targets"]
+                        .as_array()
+                        .context("targets")?
+                        .iter()
+                        .find(|old| old["id"] == tid);
+                    if previous.is_some_and(|old| profile_identity(old) != profile_identity(&t)) {
+                        retired_target = Some(tid);
+                    }
                     upsert(&mut registry["targets"], t)?;
                 }
                 "remove_plugin" => {
@@ -201,7 +233,7 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                         .as_array_mut()
                         .context("targets")?
                         .retain(|t| t["id"] != key);
-                    removed_target = Some(key);
+                    retired_target = Some(key);
                 }
                 "settings" => {
                     registry["settings"]["auto_sync"] = json!(
@@ -211,6 +243,16 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                     );
                 }
                 _ => unreachable!(),
+            }
+            if let Some(tid) = retired_target {
+                let all = receipts.as_object_mut().context("receipts")?;
+                let before = all.len();
+                all.retain(|_, r| r["target_id"] != tid);
+                if all.len() != before {
+                    // Retire ownership first. A crash must never assign the previous
+                    // folder's installations to the new profile.
+                    write(&data_dir.join("receipts.json"), &receipts)?;
+                }
             }
             let from = registry["revision"].as_u64().context("revision")?;
             if let Err(error) = save_registry(data_dir, &mut registry) {
@@ -226,8 +268,9 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
             if cleared_receipts {
                 write(&data_dir.join("receipts.json"), &receipts)?;
             }
-            if let Some(key) = removed_target {
+            if let Some(key) = retired_target {
                 sync_status::forget_target(data_dir, key)?;
+                holds::forget_target(data_dir, key)?;
                 forget_inventories(data_dir, [key])?;
             }
             if action == "settings" {
@@ -421,7 +464,7 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
 fn load_registry(root: &Path) -> Result<Value> {
     let path = root.join("registry.json");
     let v = if path.exists() {
-        let v = read(&path)?;
+        let mut v = read(&path)?;
         ensure!(
             v["schema"] == 1
                 && v["revision"].is_u64()
@@ -430,6 +473,20 @@ fn load_registry(root: &Path) -> Result<Value> {
                 && v["settings"].is_object(),
             "Unsupported or corrupt registry schema"
         );
+        // Older versions accepted relative local paths such as owner/repo.
+        // Preserve a previously resolved folder when upgrading those rows.
+        for plugin in v["plugins"].as_array_mut().context("plugins")? {
+            if plugin["upstream_version"] == "local"
+                && plugin["source"]
+                    .as_str()
+                    .is_some_and(|s| !Path::new(s).is_absolute())
+                && plugin["resolved_source"]
+                    .as_str()
+                    .is_some_and(|s| Path::new(s).is_absolute())
+            {
+                plugin["source"] = plugin["resolved_source"].clone();
+            }
+        }
         v
     } else {
         json!({"schema":1,"revision":0,"plugins":[],"targets":[],"settings":{"auto_sync":false}})
@@ -462,6 +519,30 @@ fn revision(reg: &Value, payload: &Value) -> Result<()> {
     );
     Ok(())
 }
+fn profile_identity(target: &Value) -> String {
+    hash(&json!([target["id"], target["harness"], target["root"]]))
+}
+
+fn load_receipts(root: &Path, registry: &Value) -> Result<Value> {
+    let mut receipts = optional(&root.join("receipts.json"))?;
+    let profiles: BTreeMap<_, _> = registry["targets"]
+        .as_array()
+        .context("targets")?
+        .iter()
+        .map(|target| Ok((str_field(target, "id")?, profile_identity(target))))
+        .collect::<Result<_>>()?;
+    receipts
+        .as_object_mut()
+        .context("receipts")?
+        .retain(|_, r| {
+            r["target_id"]
+                .as_str()
+                .and_then(|id| profiles.get(id))
+                .is_some_and(|identity| r["profile"].is_null() || r["profile"] == *identity)
+        });
+    Ok(receipts)
+}
+
 fn receipt_key(target_id: &str, plugin_id: &str) -> String {
     serde_json::to_string(&[target_id, plugin_id]).expect("Two IDs serialize to JSON")
 }
@@ -556,7 +637,8 @@ fn adopt_installation(
         entry["present"] != false,
         "{native_id} has no files on {name}; reinstall it there or remove it"
     );
-    let receipt = adopted_receipt(target_id, plugin, entry)?;
+    let mut receipt = adopted_receipt(target_id, plugin, entry)?;
+    receipt["profile"] = json!(profile_identity(target));
     let key = receipt_key(target_id, plugin_id);
     let all = receipts.as_object_mut().context("receipts")?;
     // A legacy delimiter key for this pair goes, as at an install.
@@ -649,7 +731,7 @@ fn validate_plugin(p: &Value, reg: &Value) -> Result<()> {
     }
     Ok(())
 }
-fn validate_target(t: &Value, reg: &Value) -> Result<()> {
+fn validate_target(t: &Value, reg: &Value) -> Result<std::path::PathBuf> {
     id(str_field(t, "id")?)?;
     for k in ["name", "harness", "executable"] {
         str_field(t, k)?;
@@ -677,13 +759,20 @@ fn validate_target(t: &Value, reg: &Value) -> Result<()> {
         if other["id"] == t["id"] {
             continue;
         }
-        let p = Path::new(str_field(other, "root")?).canonicalize()?;
+        // Saved roots are canonical. Keep checking overlap against the last
+        // known location even when another profile is temporarily offline.
+        let saved = Path::new(str_field(other, "root")?);
+        let p = match saved.canonicalize() {
+            Ok(path) => path,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => saved.to_owned(),
+            Err(error) => return Err(error.into()),
+        };
         ensure!(
             !(canonical.starts_with(&p) || p.starts_with(&canonical)),
             "Target configuration directories overlap"
         );
     }
-    Ok(())
+    Ok(canonical)
 }
 /// Native commands read different profiles. Keep the number of child processes bounded
 /// and the result in registry order, since the plan fingerprints this array.
@@ -790,7 +879,7 @@ fn inventories(root: &Path, reg: &Value, receipts: &Value, fresh: bool) -> Resul
 fn display_snapshot(root: &Path) -> Result<Value> {
     match locked_registry(root) {
         Ok((_lock, registry)) => {
-            let receipts = optional(&root.join("receipts.json"))?;
+            let receipts = load_receipts(root, &registry)?;
             snapshot(root, &registry, &receipts, false)
         }
         Err(error)
@@ -899,6 +988,15 @@ fn log(root: &Path, action: &str, status: &str, message: &str) -> Result<()> {
     }
     write(&path, &events)
 }
+fn excluded_paths(build: &Value) -> Result<Vec<std::path::PathBuf>> {
+    build
+        .get("excluded")
+        .map(|paths| serde_json::from_value(paths.clone()))
+        .transpose()
+        .map(Option::unwrap_or_default)
+        .context("Invalid distribution exclusions")
+}
+
 fn prepare(root: &Path, plugin: &Value, h: &str) -> Result<Value> {
     let ds = plugin["distributions"]
         .as_array()
@@ -934,66 +1032,107 @@ fn prepare(root: &Path, plugin: &Value, h: &str) -> Result<Value> {
             );
         }
     }
-    let digest = tree_hash(source)?;
-    cache_artifact(
-        root,
-        source,
-        h,
-        str_field(plugin, "id")?,
-        &name,
-        &version,
-        &digest,
+    let excluded = excluded_paths(d)?;
+    let digest = tree_hash_except(source, &excluded)?;
+    if d["origin"] == "native" && d["source_digest"].is_string() {
+        ensure!(
+            d["source_digest"] == digest,
+            "The resolved build changed. Check its source again."
+        );
+    }
+    let artifact = verified_slot(&root.join("artifacts").join(&digest), &digest)?;
+    publish_copy(source, &artifact, &digest, &excluded)?;
+    let native_id = native::native_id(h, str_field(plugin, "id")?, &name, &artifact)?;
+    Ok(
+        json!({"source":source,"path":artifact,"digest":digest,"name":name,
+        "version":version,"native_id":native_id,"excluded":excluded}),
     )
 }
 
-fn cache_artifact(
-    root: &Path,
-    source: &Path,
-    h: &str,
-    plugin_id: &str,
-    name: &str,
-    version: &str,
-    digest: &str,
-) -> Result<Value> {
-    let artifact = root.join("artifacts").join(digest).join("plugin");
-    if artifact.exists() {
-        ensure!(
-            tree_hash(&artifact)? == digest,
-            "Cached artifact is corrupt: {}",
-            artifact.display()
-        );
-    } else {
-        let parent = artifact.parent().context("artifact parent")?;
-        fs::create_dir_all(parent)?;
-        let tmp = tempfile::tempdir_in(parent)?;
-        copy_tree(source, tmp.path())?;
-        ensure!(
-            tree_hash(tmp.path())? == digest,
-            "Source changed during preparation"
-        );
-        fs::rename(tmp.path(), &artifact)?;
+/// Never patch a live directory during planning. A damaged copy stays in
+/// place for its current readers until a new path is applied and verified.
+fn verified_slot(parent: &Path, digest: &str) -> Result<std::path::PathBuf> {
+    ensure!(!parent.is_symlink(), "Linked plugin directory");
+    let mut slot = parent.join("plugin");
+    let mut generation = 0;
+    while fs::symlink_metadata(&slot).is_ok() {
+        if tree_hash(&slot).is_ok_and(|actual| actual == digest) {
+            break;
+        }
+        generation += 1;
+        slot = parent.join(format!("plugin-{generation}"));
     }
-    let native_id = native::native_id(h, plugin_id, name, &artifact)?;
-    Ok(
-        json!({"source":source,"path":artifact,"digest":digest,"name":name,"version":version,"native_id":native_id}),
-    )
+    Ok(slot)
+}
+
+fn publish_copy(
+    source: &Path,
+    destination: &Path,
+    digest: &str,
+    excluded: &[std::path::PathBuf],
+) -> Result<()> {
+    if destination.try_exists()? {
+        ensure!(
+            tree_hash(destination)? == digest,
+            "Prepared plugin changed. Check again."
+        );
+        return Ok(());
+    }
+    let parent = destination.parent().context("Plugin directory missing")?;
+    fs::create_dir_all(parent)?;
+    ensure!(
+        !parent.is_symlink() && !destination.is_symlink(),
+        "Linked plugin directory"
+    );
+    let staging = tempfile::tempdir_in(parent)?;
+    copy_tree_except(source, staging.path(), excluded)?;
+    ensure!(
+        tree_hash(staging.path())? == digest,
+        "Source changed during preparation"
+    );
+    fs::rename(staging.path(), destination)?;
+    Ok(())
 }
 
 fn install_artifacts(
     root: &Path,
     plugin: &Value,
-    h: &str,
+    target: &Value,
     receipts: &Value,
-    tid: &str,
     reinstall: bool,
 ) -> Result<Vec<Value>> {
+    let h = str_field(target, "harness")?;
+    let tid = str_field(target, "id")?;
     let pid = str_field(plugin, "id")?;
-    if let Some(main) = receipt_for(receipts, tid, pid, None)
+    let mut artifact = if let Some(main) = receipt_for(receipts, tid, pid, None)
         .filter(|r| reinstall && r["adopted"] != true && r["unverified"] != true)
     {
-        return Ok(vec![retained_artifact(root, main, h)?]);
+        retained_artifact(root, main, h).or_else(|error| {
+            // Rebuild a lost cache only from the exact bytes that were installed.
+            let restored = prepare(root, plugin, h)?;
+            if restored["digest"] != main["digest"] {
+                return Err(error);
+            }
+            Ok(restored)
+        })?
+    } else {
+        prepare(root, plugin, h)?
+    };
+    if matches!(h, "pi" | "opencode") {
+        // These harnesses run the configured directory directly. Keep each
+        // profile's mutable files separate from the verified repair copy.
+        let digest = str_field(&artifact, "digest")?;
+        let parent = root
+            .join("installed")
+            .join(profile_identity(target))
+            .join(digest);
+        let destination = verified_slot(&parent, digest)?;
+        let name = str_field(&artifact, "name")?;
+        let id = native::native_id(h, pid, name, &destination)?;
+        artifact["native_id"] = json!(id);
+        artifact["destination"] = json!(destination);
     }
-    Ok(vec![prepare(root, plugin, h)?])
+    Ok(vec![artifact])
 }
 
 fn installed_files_match(entry: &Value, artifact: &Value) -> bool {
@@ -1718,6 +1857,15 @@ fn plan(
     observed: Option<Value>,
 ) -> Result<Value> {
     let targets = planned_targets(reg, only_target)?;
+    let targets_for_review: BTreeMap<_, _> = targets
+        .iter()
+        .map(|t| {
+            Ok((
+                str_field(t, "id")?,
+                json!({"name":t["name"],"root":t["root"],"harness":t["harness"]}),
+            ))
+        })
+        .collect::<Result<_>>()?;
     let invs = match observed {
         Some(observed) => observed,
         None => scan_inventories(root, &targets, receipts)?,
@@ -1795,7 +1943,7 @@ fn plan(
                 if let Some(reason) = plugin["source_error"].as_str().filter(|_| !repairing) {
                     Err(anyhow::anyhow!("{reason}"))
                 } else {
-                    install_artifacts(root, plugin, h, receipts, tid, repairing)
+                    install_artifacts(root, plugin, target, receipts, repairing)
                 };
             let artifacts = match prepared {
                 Ok(artifacts) => artifacts,
@@ -1818,10 +1966,6 @@ fn plan(
                     continue;
                 }
             };
-            let hermes_pair = h == "hermes"
-                && artifacts
-                    .iter()
-                    .any(|a| a["component"] == native::HERMES_MCP);
             for artifact in &artifacts {
                 let native_id = str_field(artifact, "native_id")?;
                 let key = native::id_key(h, native_id);
@@ -1836,13 +1980,9 @@ fn plan(
                 };
                 if replacement.is_none()
                     && installed.iter().any(|i| {
-                        (selected_plugin == Some(pid)
-                            || h == "antigravity"
-                            || (h == "hermes"
-                                && (hermes_pair || i["component"] == native::HERMES_MCP)))
-                            && i["id"]
-                                .as_str()
-                                .is_some_and(|id| native::id_key(h, id) == key)
+                        i["id"]
+                            .as_str()
+                            .is_some_and(|id| native::id_key(h, id) == key)
                             && (i["registry_id"] != pid || i["component"] != artifact["component"])
                     })
                 {
@@ -2042,6 +2182,7 @@ fn plan(
         "warnings": warnings,
         "overlaps": overlaps,
         "surface_warnings": surface_warnings,
+        "profiles": targets_for_review,
         "inventory_scope": only_target,
         "inventory_hash": hash(&invs),
         "inventory_hashes": inventory_hashes,
@@ -2086,6 +2227,19 @@ fn install_operation(
         || previous.is_some_and(|p| p["version"] != artifact["version"])
     {
         Some("update")
+    } else if artifact["destination"].is_string()
+        && receipt["adopted"] != true
+        && previous.is_some_and(|p| p["id"] != artifact["native_id"])
+    {
+        // Migrate old Pi/OpenCode entries that still run the shared cache.
+        reason = "Move the installed copy to this profile";
+        Some("update")
+    } else if files_missing {
+        reason = "Files missing";
+        Some("update")
+    } else if previous.is_some_and(|p| !installed_files_match(p, artifact)) {
+        reason = "Installed files differ from the selected build";
+        Some("update")
     } else if previous.is_some_and(|p| p["enabled"] == false)
         && (h == "claude-code" || artifact["component"] == native::HERMES_MCP)
         && !receipt.is_null()
@@ -2097,9 +2251,6 @@ fn install_operation(
         } else {
             Some("activate")
         }
-    } else if files_missing {
-        reason = "Files missing";
-        Some("update")
     } else if market_broken {
         reason = "Its marketplace cannot be loaded";
         Some("reinstall")
@@ -2467,7 +2618,7 @@ fn reconcile_interrupted_install(
         }
     };
     let mut next = receipts.clone();
-    put_install_receipt(&mut next, op, native_id, &name)?;
+    put_install_receipt(&mut next, target, op, native_id, &name)?;
     write(&root.join("receipts.json"), &next)?;
     *receipts = next;
     Ok(Some(text(&target["name"])))
@@ -2482,7 +2633,7 @@ fn verify_operation_inputs(op: &Value) -> Result<()> {
         .as_str()
         .unwrap_or(str_field(a, "digest")?);
     ensure!(
-        tree_hash(Path::new(str_field(a, "source")?))? == base_digest
+        tree_hash_except(Path::new(str_field(a, "source")?), &excluded_paths(a)?)? == base_digest
             && tree_hash(Path::new(str_field(a, "path")?))? == a["digest"],
         "Artifact changed since plan; prepare again"
     );
@@ -2512,16 +2663,32 @@ fn execute_operation(root: &Path, target: &Value, receipts: &mut Value, op: &Val
             };
             let target_id = str_field(op, "target_id")?;
             let plugin_id = str_field(op, "plugin_id")?;
+            let install_path = if let Some(destination) = artifact["destination"].as_str() {
+                let destination = Path::new(destination);
+                let digest = str_field(artifact, "digest")?;
+                let parent = root
+                    .join("installed")
+                    .join(profile_identity(target))
+                    .join(digest);
+                ensure!(
+                    destination == verified_slot(&parent, digest)?,
+                    "Installation changed. Check again."
+                );
+                publish_copy(path, destination, digest, &[])?;
+                destination
+            } else {
+                path
+            };
             let native_id = native::install(
                 target,
                 plugin_id,
-                path,
+                install_path,
                 (&name, str_field(artifact, "version")?),
                 op["previous_id"].as_str(),
                 kind,
             )?;
             let component = artifact["component"].as_str();
-            let key = put_install_receipt(&mut next, op, &native_id, &name)?;
+            let key = put_install_receipt(&mut next, target, op, &native_id, &name)?;
             if receipt_for(receipts, target_id, plugin_id, component).is_none() {
                 install = Some(key);
             }
@@ -2561,6 +2728,7 @@ fn execute_operation(root: &Path, target: &Value, receipts: &mut Value, op: &Val
 
 fn put_install_receipt(
     receipts: &mut Value,
+    target: &Value,
     op: &Value,
     native_id: &str,
     name: &str,
@@ -2582,7 +2750,7 @@ fn put_install_receipt(
                 || receipt["plugin_id"] != plugin_id
                 || receipt["component"].as_str() != component
         });
-    let mut record = json!({"target_id":target_id,"plugin_id":plugin_id,"native_id":native_id,
+    let mut record = json!({"profile":profile_identity(target),"target_id":target_id,"plugin_id":plugin_id,"native_id":native_id,
         "name":name,"version":op["to_version"],"digest":artifact["digest"],"path":artifact["path"]});
     if let Some(part) = component {
         record["component"] = json!(part);
@@ -2823,17 +2991,8 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
             for op in operations {
                 verify_operation_inputs(op)?;
             }
-            if let Ok(config) = native::config(target)
-                && config.exists()
-            {
-                write(
-                    &root
-                        .join("recovery")
-                        .join(pid)
-                        .join(format!("{target_id}.json")),
-                    &json!({"path":config,"contents":read(&config)?}),
-                )?;
-            }
+            // The JSON adapters atomically replace a single file. They never
+            // restore a full profile, so keep no portable copy of its secrets.
             Ok(())
         })();
         if let Err(error) = checked {

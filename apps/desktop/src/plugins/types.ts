@@ -4,6 +4,8 @@ export interface Distribution {
   version: string;
   origin?: 'native' | 'manual';
   source_revision?: string;
+  source_digest?: string;
+  name?: string;
 }
 export interface Plugin {
   id: string;
@@ -15,6 +17,8 @@ export interface Plugin {
   distributions: Distribution[];
   resolved_source?: string;
   store_plugin?: string;
+  selection?: 'direct' | 'store';
+  pin_lock?: { source: string; version: string; selection: string | null; commit?: string; external: Record<string, string> };
   source_error?: string;
   upstream_revision?: string;
   upstream_version?: string;
@@ -131,7 +135,7 @@ export interface Operation {
   native_id?: string;
   previous_id?: string | null;
   replaces_existing?: boolean;
-  artifact?: { digest: string };
+  artifact?: { digest: string; native_id?: string };
 }
 export interface Blocked {
   target_id: string;
@@ -142,6 +146,7 @@ export interface Plan {
   id: string;
   revision: number;
   operations: Operation[];
+  profiles?: Record<string, Pick<Target, 'name' | 'root' | 'harness'>>;
   blockers: string[];
   blocked?: Blocked[];
   warnings?: string[];

@@ -74,6 +74,18 @@ pub fn release(root: &Path, op: &Value) -> Result<()> {
     Ok(())
 }
 
+pub fn forget_target(root: &Path, id: &str) -> Result<()> {
+    let mut holds = read(root)?;
+    if let Some(entries) = holds.as_object_mut() {
+        let before = entries.len();
+        entries.retain(|_, hold| hold["target_id"] != id);
+        if before != entries.len() {
+            write(&root.join(FILE), &holds)?;
+        }
+    }
+    Ok(())
+}
+
 /// Holds expire even if a candidate session remains open. If all named candidates closed
 /// already, an explicit plan can retry immediately.
 pub fn live(holds: &Value, target_id: &str) -> Vec<(String, String)> {

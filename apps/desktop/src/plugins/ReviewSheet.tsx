@@ -39,14 +39,15 @@ export function ReviewSheet() {
   const replacements = replacementCount(plan);
   const needsConfirmation = gone.total + replacements;
   const targets = snapshot?.registry.targets ?? [];
-  const scope = review.target_id ? targets.find(t => t.id === review.target_id)?.name ?? 'this harness' : null;
+  const profile = (id: string) => plan.profiles?.[id] ?? targets.find(t => t.id === id);
+  const scope = review.target_id ? profile(review.target_id)?.name ?? 'this harness' : null;
   const plugin = review.plugin_id ? snapshot?.registry.plugins.find(p => p.id === review.plugin_id)?.name ?? review.plugin_id : null;
   // The operations harness by harness, in the order the plan holds them.
   const groups: { id: string; name: string; ops: Operation[] }[] = [];
   for (const o of ops) {
     let group = groups.find(g => g.id === o.target_id);
     if (!group) {
-      group = { id: o.target_id, name: targets.find(t => t.id === o.target_id)?.name ?? o.target_id, ops: [] };
+      group = { id: o.target_id, name: profile(o.target_id)?.name ?? o.target_id, ops: [] };
       groups.push(group);
     }
     group.ops.push(o);
@@ -107,6 +108,7 @@ export function ReviewSheet() {
         {groups.map((g, i) => (
           <Column key={g.id} as="section" aria-labelledby={`${uid}-group-${i}`}>
             <Heading size="small" id={`${uid}-group-${i}`}>{g.name}</Heading>
+            <Text variant="note" mono pre>{profile(g.id)?.root}</Text>
             <Column as="ul" gap="md">
               {g.ops.map((o, k) => (
                 <Cluster key={`${o.plugin_id}-${o.kind}-${k}`} as="li" data-operation={o.kind} gap="md" align="start" wrap={false}>
