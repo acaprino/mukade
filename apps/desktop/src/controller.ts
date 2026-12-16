@@ -13,6 +13,7 @@ import { HarnessController } from './harnesscontroller.ts';
 import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
 import { toTranscript } from './transcript.ts';
+import { clockTime } from './time.ts';
 import { ancestors } from './tree.ts';
 import type { Exported, Installation, Resumed, SessionRow, Startup, Work } from './types.ts';
 import { canStartIn, workCache } from './work.ts';
@@ -487,7 +488,7 @@ export class Controller extends Store {
         const transcript = toTranscript(await api.transcript(mine.key, mine.id, mine.turns, true), mine.transcript?.title ?? mine.id);
         if (this.state.reader !== mine) return;
         mine.transcript = transcript;
-        this.summary(`Live: read again at ${new Date().toLocaleTimeString()}, ${transcript.total_turns} turns`);
+        this.summary(`Live: read again at ${clockTime(new Date().toISOString())}, ${transcript.total_turns} turns`);
       } catch {
         // The next look tries again.
       } finally {
