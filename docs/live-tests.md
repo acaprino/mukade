@@ -208,10 +208,11 @@ the Python scripts with `uv run --no-project --with pywinpty python …`. Set `T
 uv run --no-project --with pywinpty python tests/live/lifecycle.py --latest --sigrid ..\sigrid `
   --mukade <Mukade>\mukade.exe --vago <Mukade>\vago.exe --muroctl <Muro>\tools\muroctl.exe --report <file.json>
 # Each packaged app in its WebView2 window: responsiveness while a request is held, error and retry, timeout,
-# cancel, close, and every process the test started gone (Muro also with --opencode <opencode.exe>)
+# cancel, close, and every process the test started gone (Muro also with --opencode <opencode.exe>). For Mukade the
+# Harnesses page's finder too, the flows of Vago's former window: a broken vago.exe (VAGO_CLI) said and Retry, an
+# update check held by the network that times out at curl's 10 s with vago and curl ended, the next check with the
+# network back (it reads the real feeds), and a close during a held check
 python tests/live/processes.py node tests/live/desktop.mjs --app mukade --release <Mukade folder> --report <file.json>
-# `--app vago` drives Vago's former window (vago-ui.exe, Vago 0.1.0): its flows (a held scan, a broken command line
-# and Retry, a held update check that times out, a close during it) are not yet ported to mukade-ui.exe's Harnesses page
 # A harness launched into a room: receive, send, listen, wake, Ctrl+C (Hermes: chat trust first)
 uv run --no-project --with pywinpty python tests/live/chat_member.py --harness hermes `
   --mukade <Mukade>\mukade.exe --bin <folder of hermes.exe> --report <file.json>
