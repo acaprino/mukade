@@ -79,7 +79,7 @@ begin
     StopService('mukade.exe', 'chat stop');
 end;
 
-// A failed stop does not stop the setup: Restart Manager (CloseApplications) still finds what holds the files.
+// A failed stop does not stop the setup: Restart Manager (CloseApplications) then tries to close what holds the files.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopServices();
