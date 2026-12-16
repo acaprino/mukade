@@ -724,7 +724,7 @@ pub fn run(args: &[String]) -> Result<()> {
             } else {
                 reader.list(&roots)
             }
-            .map_err(refused_listing)?;
+            .map_err(|error| refused_listing(error, harness))?;
             for info in sessions
                 .into_iter()
                 .filter(|info| with_archived || !info.archived)
@@ -1149,24 +1149,6 @@ struct HarnessStoreInfo {
     forks: String,
 }
 
-/// The stores the inventory looks at: the harness's own variable when this process sets a
-/// non-empty one, else the catalog's default location for this platform. Read-only: the library's
-/// explicit store contract is unchanged, and no other command reads these defaults.
-fn inventory_roots() -> StoreRoots {
-    use std::path::PathBuf;
-    let vars = crate::catalog::Vars::from_env();
-    let mut roots = StoreRoots::default();
-    for harness in crate::harnesses::all() {
-        let id = harness.id();
-        *harness.store_root_mut(&mut roots) = std::env::var_os(crate::catalog::store_env(id))
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| crate::catalog::store_default_with(id, &vars))
-            .map(|path| harness.resolve_store_path(path, &vars));
-    }
-    roots
-}
-
 fn store_path(harness: HarnessId, roots: &StoreRoots) -> Option<&std::path::Path> {
     crate::harnesses::get(harness).store_root(roots)
 }
@@ -1315,7 +1297,7 @@ fn holds_no_file(path: &std::path::Path) -> bool {
 
 fn print_harnesses() -> Result<()> {
     use crate::exe::Source;
-    let roots = inventory_roots();
+    let roots = StoreRoots::standard();
     outln!(
         "mukade harnesses - local inventory; store reads are read-only (catalog {}, {} supported)",
         crate::catalog::catalog().schema,
@@ -1707,20 +1689,28 @@ pub fn exit_code(error: &anyhow::Error) -> i32 {
 }
 
 /// A listing refused because no store is configured (its variable is not set): `not found:`, exit
-/// 2, as `overview`, `dump` and a hop's source refuse it. Any other failure to list is returned as
-/// it is.
-fn refused_listing(error: anyhow::Error) -> anyhow::Error {
+/// 2, as `overview`, `dump` and a hop's source refuse it, naming the default store `mukade
+/// harnesses` reads, which `list` does not assume. Any other failure to list is returned as it is.
+fn refused_listing(error: anyhow::Error, harness: HarnessId) -> anyhow::Error {
     let refused = error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<crate::reader::Lookup>(),
             Some(crate::reader::Lookup::NoStore(_))
         )
     });
-    if refused {
-        anyhow::Error::new(HopError::NotFound(format!("{error:#}")))
-    } else {
-        error
+    if !refused {
+        return error;
     }
+    let mut message = format!("{error:#}");
+    if let Some(default) = store_path(harness, &StoreRoots::standard()) {
+        message.push_str(&format!(
+            " (the default store, which `mukade harnesses` reads, is {}: set {} to it, or pass \
+             --root)",
+            default.display(),
+            store_env_name(harness)
+        ));
+    }
+    anyhow::Error::new(HopError::NotFound(message))
 }
 
 /// The value of the flag at `i`. A value that is itself an option means the flag was given none.

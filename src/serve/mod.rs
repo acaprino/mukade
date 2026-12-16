@@ -88,7 +88,7 @@ pub fn hello() -> Value {
 /// output is found closed nobody can read an answer: a request read after that is not started,
 /// and `serve` ends quietly ([`crate::output`]).
 pub fn run() -> anyhow::Result<()> {
-    let state = AppState::new(locations::standard_roots());
+    let state = AppState::new(crate::roots::StoreRoots::standard());
     let output = Arc::new(ResponseOutput::default());
     if !output.emit(&hello()) {
         return output.result();

@@ -202,7 +202,7 @@ pub struct PortableCopy {
     pub services: Vec<ServiceSpec>,
 }
 
-/// One persisted entry in `%LOCALAPPDATA%\Vago\portables.json`.
+/// One persisted entry in `portables.json`, in Mukade's data folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegisteredPortable {
     pub folder: String,
@@ -479,23 +479,28 @@ impl ScanState {
     }
 
     fn inspect_dir(&mut self, dir: &Path, platform: &str) -> bool {
-        match inspect_any_portable(dir, platform) {
-            Some(Ok(copy)) => {
+        // A copy of a harness outside vago's catalog is refused here, not by `parse_marker`:
+        // Mukade reads the same markers for the harnesses of its own catalog.
+        let err = match inspect_any_portable(dir, platform) {
+            Some(Ok(copy)) if catalog::entry(&copy.harness).is_some() => {
                 if self.seen.insert(normalized_key(&copy.folder, platform)) {
                     self.found.push(copy);
                 }
-                true
+                return true;
             }
-            Some(Err(err)) => {
-                let clean = canonicalize_clean(dir);
-                if self.warned.insert(normalized_key(&clean, platform)) {
-                    self.warnings
-                        .push(format!("{}: {err}", clean.join(MARKER_FILE).display()));
-                }
-                true
-            }
-            None => false,
+            Some(Ok(copy)) => format!(
+                "portable marker names a harness vago does not know: {:?}",
+                copy.harness
+            ),
+            Some(Err(err)) => err.to_string(),
+            None => return false,
+        };
+        let clean = canonicalize_clean(dir);
+        if self.warned.insert(normalized_key(&clean, platform)) {
+            self.warnings
+                .push(format!("{}: {err}", clean.join(MARKER_FILE).display()));
         }
+        true
     }
 }
 
@@ -554,11 +559,12 @@ fn walk_scan(dir: &Path, depth: usize, max_depth: usize, platform: &str, state: 
             if !file_type.is_dir() || file_type.is_symlink() {
                 return None;
             }
+            // Package, repository and build trees hold no portable copy. A folder named like a
+            // copy's own (`versions`, `cache`, `tmp`) may: a copy's inside is never entered anyway.
             let name = entry.file_name();
-            let name_str = name.to_string_lossy();
             if matches!(
-                name_str.as_ref(),
-                "node_modules" | ".git" | "target" | "versions" | "cache" | "tmp"
+                name.to_string_lossy().as_ref(),
+                "node_modules" | ".git" | "target"
             ) {
                 return None;
             }
@@ -591,24 +597,50 @@ pub fn read_any_portable(dir: &Path, platform: &str) -> Option<PortableCopy> {
     inspect_any_portable(dir, platform).and_then(Result::ok)
 }
 
-/// Per-user path of `portables.json`, honouring `VAGO_PORTABLES_FILE` if set.
+/// Where `portables.json` is kept, and where an earlier release kept it: `VAGO_PORTABLES_FILE` if
+/// set (nothing is carried over into it), else in Mukade's data folder ([`crate::data::data_dir`]),
+/// with the old place in the user profile ([`legacy_portables_path`]).
 #[must_use]
-pub fn default_portables_path(platform: &str, vars: &catalog::Vars) -> Option<PathBuf> {
+pub fn portables_paths(platform: &str, vars: &catalog::Vars) -> (Option<PathBuf>, Option<PathBuf>) {
     if let Some(explicit) = std::env::var_os("VAGO_PORTABLES_FILE").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(explicit));
+        return (Some(PathBuf::from(explicit)), None);
     }
-    default_portables_path_without_env(platform, vars)
+    (
+        crate::data::data_dir().map(|dir| dir.join(PORTABLES_FILE)),
+        legacy_portables_path(platform, vars),
+    )
 }
 
-/// Deterministic per-user path of `portables.json` reading no process environment.
+/// Why [`portables_paths`] gave no registry: `vago scan` and `vago forget` refuse with it, and
+/// `vago list` warns with it, rather than keeping no list without a word.
 #[must_use]
-pub fn default_portables_path_without_env(platform: &str, vars: &catalog::Vars) -> Option<PathBuf> {
+pub fn no_registry_reason() -> String {
+    let what = match std::env::var_os("MUKADE_DATA_DIR") {
+        Some(value) => format!(
+            "MUKADE_DATA_DIR is not an absolute path ({:?})",
+            value.to_string_lossy()
+        ),
+        None => "the folder of the vago program is unknown".to_string(),
+    };
+    format!(
+        "{what}: there is no {PORTABLES_FILE} to keep portable copies in. Set MUKADE_DATA_DIR to \
+         an absolute folder, or VAGO_PORTABLES_FILE to a file"
+    )
+}
+
+/// The registry's name in Mukade's data folder.
+pub const PORTABLES_FILE: &str = "portables.json";
+
+/// Where Vago kept `portables.json` before it was part of Mukade, in the user profile. A registry
+/// found there is carried over once ([`load_registry_carried_over`]) and never deleted.
+#[must_use]
+pub fn legacy_portables_path(platform: &str, vars: &catalog::Vars) -> Option<PathBuf> {
     match platform {
         "windows" => Some(
             vars.local_app_data
                 .as_deref()?
                 .join("Vago")
-                .join("portables.json"),
+                .join(PORTABLES_FILE),
         ),
         "macos" => Some(
             vars.home
@@ -616,14 +648,14 @@ pub fn default_portables_path_without_env(platform: &str, vars: &catalog::Vars) 
                 .join("Library")
                 .join("Application Support")
                 .join("Vago")
-                .join("portables.json"),
+                .join(PORTABLES_FILE),
         ),
         _ => {
             let base = match vars.xdg_data_home.as_deref() {
                 Some(dir) => dir.to_path_buf(),
                 None => vars.home.as_deref()?.join(".local").join("share"),
             };
-            Some(base.join("vago").join("portables.json"))
+            Some(base.join("vago").join(PORTABLES_FILE))
         }
     }
 }
@@ -635,6 +667,31 @@ pub fn load_registry(path: &Path) -> Result<PortablesRegistry, MarkerError> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(PortablesRegistry::default()),
         Err(err) => Err(MarkerError::Io(err)),
     }
+}
+
+/// Read the registry at `path`. While there is none, the one an earlier release kept at `legacy`
+/// is read instead and written at `path`, so it is carried over once; the old file stays where it
+/// is. A legacy registry that cannot be read is an error that names it.
+pub fn load_registry_carried_over(
+    path: &Path,
+    legacy: Option<&Path>,
+) -> Result<PortablesRegistry, MarkerError> {
+    match std::fs::metadata(path) {
+        Ok(_) => return load_registry(path),
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(MarkerError::Io(err)),
+        Err(_) => {}
+    }
+    let Some(legacy) = legacy.filter(|legacy| *legacy != path) else {
+        return Ok(PortablesRegistry::default());
+    };
+    let registry = load_registry(legacy)
+        .map_err(|err| MarkerError::InvalidField(format!("{}: {err}", legacy.display())))?;
+    if !registry.portables.is_empty() {
+        // A folder that cannot be written keeps nothing: the list read is still used, and the
+        // next run tries again (a scan that adds a copy reports the failed write).
+        let _ = save_registry(path, &registry);
+    }
+    Ok(registry)
 }
 
 /// Atomically write `portables.json` through a temporary file in the same directory and rename.
@@ -1090,6 +1147,50 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_registry_is_carried_over_once_and_left_in_place() {
+        let dir = TempDir::new("carry");
+        let legacy = dir.0.join("Vago").join(PORTABLES_FILE);
+        let current = dir.0.join("mukade-data").join(PORTABLES_FILE);
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        let text = r#"{"schema":"vago.portables/1","portables":[{"folder":"/x/box","harness":"pi","name":"box"}]}"#;
+        std::fs::write(&legacy, text).unwrap();
+
+        let reg = load_registry_carried_over(&current, Some(&legacy)).unwrap();
+        assert_eq!(reg.portables.len(), 1);
+        assert_eq!(
+            load_registry(&current).unwrap(),
+            reg,
+            "written at the new place"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&legacy).unwrap(),
+            text,
+            "the old file stays"
+        );
+
+        // The new registry, once there, is the only one read.
+        save_registry(&current, &PortablesRegistry::default()).unwrap();
+        let reg = load_registry_carried_over(&current, Some(&legacy)).unwrap();
+        assert!(reg.portables.is_empty());
+
+        // No legacy file: nothing is written. A corrupt one is an error that names it.
+        let fresh = dir.0.join("fresh").join(PORTABLES_FILE);
+        assert!(
+            load_registry_carried_over(&fresh, Some(&dir.0.join("none.json")))
+                .unwrap()
+                .portables
+                .is_empty()
+        );
+        assert!(!fresh.exists());
+        std::fs::write(&legacy, "{").unwrap();
+        let err = load_registry_carried_over(&fresh, Some(&legacy)).unwrap_err();
+        assert!(
+            err.to_string().contains(&*legacy.to_string_lossy()),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn rejects_traversal_and_absolute_paths_in_portable_marker() {
         for bad_home in [
             "../victim",
@@ -1163,9 +1264,33 @@ mod tests {
         std::fs::create_dir_all(&corrupt_box).unwrap();
         std::fs::write(corrupt_box.join(MARKER_FILE), "{ not valid json").unwrap();
 
+        let marker_of = |harness: &str| {
+            format!(
+                r#"{{ "schema": "vago.portable/1", "harness": "{harness}", "name": "w",
+                      "home": "home", "program": {{ "source": "npm", "current": "1.0.0" }} }}"#
+            )
+        };
+        let unknown_box = root.0.join("unknown-portable");
+        std::fs::create_dir_all(&unknown_box).unwrap();
+        std::fs::write(unknown_box.join(MARKER_FILE), marker_of("nonesuch")).unwrap();
+
+        // A copy kept under a folder named `cache` is found; one inside a package tree is not.
+        for parent in ["cache", "node_modules"] {
+            let copy = root.0.join(parent).join("claude-work");
+            std::fs::create_dir_all(copy.join("home")).unwrap();
+            std::fs::write(copy.join(MARKER_FILE), marker_of("claude_code")).unwrap();
+        }
+
         let outcome = scan_folders_with_warnings(std::slice::from_ref(&root.0), "linux");
-        assert!(outcome.found.is_empty());
-        assert_eq!(outcome.warnings.len(), 2);
+        assert_eq!(outcome.found.len(), 1, "{:?}", outcome.found);
+        assert!(outcome.found[0].folder.ends_with("cache/claude-work"));
+        assert_eq!(outcome.warnings.len(), 3, "{:?}", outcome.warnings);
+        assert!(
+            outcome
+                .warnings
+                .iter()
+                .any(|w| w.contains("unknown-portable") && w.contains("vago does not know"))
+        );
         assert!(
             outcome
                 .warnings

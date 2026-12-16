@@ -4725,6 +4725,7 @@ dependencies = [
 name = "vago"
 version = "0.1.7"
 dependencies = [
+ "serde_json",
  "vago-core",
 ]
 

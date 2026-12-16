@@ -4051,11 +4051,27 @@ fn a_store_that_is_not_named_is_refused_alike_by_every_reading_command() {
     for (harness, variable, label) in STORE_VARIABLES {
         let (code, stdout, stderr) = cli_without(&scratch, variable, &["list", harness]);
         assert_eq!(code, Some(2), "list {harness}: {stderr}");
-        assert_eq!(
-            stderr.trim(),
-            format!("not found: {variable} is not set: no {label} store to list"),
-            "list {harness}"
+        // `list` assumes no default store; it names the one `mukade harnesses` reads, if any.
+        let refused = format!("not found: {variable} is not set: no {label} store to list");
+        let said = stderr.trim();
+        let default = said
+            .strip_prefix(&format!(
+                "{refused} (the default store, which `mukade harnesses` reads, is "
+            ))
+            .and_then(|rest| {
+                rest.strip_suffix(&format!(": set {variable} to it, or pass --root)"))
+            });
+        assert!(
+            said == refused || default.is_some(),
+            "list {harness}: {said}"
         );
+        if harness == "pi" {
+            assert_eq!(
+                default.map(Path::new),
+                Some(scratch.join("isolated").join(".pi").join("agent").as_path()),
+                "{said}"
+            );
+        }
         assert!(stdout.is_empty(), "list {harness}: {stdout}");
 
         let read = format!("not found: {variable} is not set: no {label} store to read");

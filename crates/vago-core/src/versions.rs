@@ -16,6 +16,8 @@ pub const VERSIONS_SCHEMA: &str = "vago.versions/1";
 #[serde(rename_all = "snake_case")]
 pub enum FeedKind {
     NpmRegistry,
+    /// npm's `dist-tags` of a package: its latest version only, in a few bytes.
+    NpmDistTags,
     GithubTags,
     AntigravityManifest,
 }
@@ -99,6 +101,20 @@ pub fn source_for(harness: &str, platform: &str) -> Option<VersionSource> {
     }
 }
 
+/// The feed that answers the latest version of `harness`, for `vago list --check-updates`: npm's
+/// `dist-tags` (kilobytes, where a whole package document, Codex's, is megabytes), else the same
+/// feed as [`source_for`].
+#[must_use]
+pub fn latest_source_for(harness: &str, platform: &str) -> Option<VersionSource> {
+    let mut source = source_for(harness, platform)?;
+    if source.kind == FeedKind::NpmRegistry {
+        let pkg = catalog::entry(harness)?.npm_package.as_deref()?;
+        source.kind = FeedKind::NpmDistTags;
+        source.url = format!("https://registry.npmjs.org/-/package/{pkg}/dist-tags");
+    }
+    Some(source)
+}
+
 fn static_harness_id(id: &str) -> Option<&'static str> {
     catalog::HARNESS_IDS
         .iter()
@@ -122,7 +138,12 @@ pub fn parse_npm_registry(
     let mut versions: Vec<String> = doc
         .get("versions")
         .and_then(serde_json::Value::as_object)
-        .map(|map| map.keys().cloned().collect())
+        .map(|map| {
+            map.keys()
+                .filter(|ver| !is_platform_build(ver))
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default();
     if versions.is_empty()
         && let Some(ref l) = latest
@@ -147,7 +168,14 @@ fn compare_versions_desc(a: &str, b: &str, latest: Option<&str>) -> std::cmp::Or
     kb.cmp(&ka).then_with(|| b.cmp(a))
 }
 
-fn semver_sort_key(ver: &str) -> (u64, u64, u64, bool, String) {
+/// A pre-release identifier, ordered as semver orders them: numbers by value, below words.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum PreId {
+    Num(u64),
+    Text(String),
+}
+
+fn semver_sort_key(ver: &str) -> (u64, u64, u64, bool, Vec<PreId>) {
     let trimmed = ver.strip_prefix('v').unwrap_or(ver);
     let (core, pre) = match trimmed.split_once('-') {
         Some((c, p)) => (c, Some(p)),
@@ -157,14 +185,41 @@ fn semver_sort_key(ver: &str) -> (u64, u64, u64, bool, String) {
     let major = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let minor = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let patch = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let pre_ids = pre
+        .unwrap_or("")
+        .split('.')
+        .filter(|id| !id.is_empty())
+        .map(|id| {
+            id.parse()
+                .map_or_else(|_| PreId::Text(id.to_string()), PreId::Num)
+        })
+        .collect();
     // Stable releases (`pre.is_none()`) sort above pre-releases of the same core version.
-    (
-        major,
-        minor,
-        patch,
-        pre.is_none(),
-        pre.unwrap_or("").to_string(),
-    )
+    (major, minor, patch, pre.is_none(), pre_ids)
+}
+
+/// A build of one platform published as a version of the package (`0.180.0-alpha.2-win32-x64`,
+/// Codex's): not a release of its own.
+fn is_platform_build(ver: &str) -> bool {
+    const SYSTEMS: [&str; 3] = ["win32", "linux", "darwin"];
+    const ARCHES: [&str; 2] = ["x64", "arm64"];
+    let mut tail = ver.rsplit('-');
+    let (Some(arch), Some(system)) = (tail.next(), tail.next()) else {
+        return false;
+    };
+    ARCHES.contains(&arch) && SYSTEMS.contains(&system) && tail.next().is_some()
+}
+
+/// Parse npm's `dist-tags` document (`{"latest": "…", …}`) into its latest version.
+pub fn parse_npm_dist_tags(json: &str) -> Result<(Option<String>, Vec<String>), String> {
+    let doc: serde_json::Value =
+        serde_json::from_str(json).map_err(|err| format!("invalid npm dist-tags JSON: {err}"))?;
+    let latest = doc
+        .get("latest")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let versions = latest.iter().cloned().collect();
+    Ok((latest, versions))
 }
 
 /// Parse a GitHub `/tags` (`name`) or `git/matching-refs` (`ref`) JSON array, filtering semver tags
@@ -227,6 +282,7 @@ pub fn parse_feed(
 ) -> Result<(Option<String>, Vec<String>), String> {
     match kind {
         FeedKind::NpmRegistry => parse_npm_registry(json, max_versions),
+        FeedKind::NpmDistTags => parse_npm_dist_tags(json),
         FeedKind::GithubTags => parse_github_semver_tags(json, max_versions),
         FeedKind::AntigravityManifest => parse_antigravity_manifest(json),
     }
@@ -276,6 +332,29 @@ mod tests {
         let (latest, list) = parse_npm_registry(npm, 3).unwrap();
         assert_eq!(latest.as_deref(), Some("2.1.10"));
         assert_eq!(list, vec!["2.1.10", "2.1.10-rc.1", "2.1.9"]);
+
+        // Pre-release numbers compare by value; platform builds are not versions of their own.
+        let npm = r#"{"dist-tags":{"latest":"0.9.0"},"versions":{"1.0.0-rc.9":{},"1.0.0-rc.10":{},"1.0.0-rc.10-win32-x64":{},"1.0.0-rc.10-linux-arm64":{},"1.0.0-rc.beta":{}}}"#;
+        let (_, list) = parse_npm_registry(npm, 10).unwrap();
+        assert_eq!(list, vec!["1.0.0-rc.beta", "1.0.0-rc.10", "1.0.0-rc.9"]);
+        let (latest, list) = parse_feed(
+            FeedKind::NpmDistTags,
+            r#"{"latest":"2.1.348","next":"2.1.349"}"#,
+            1,
+        )
+        .unwrap();
+        assert_eq!(latest.as_deref(), Some("2.1.348"));
+        assert_eq!(list, vec!["2.1.348"]);
+        let latest_feed = latest_source_for("codex", "linux").unwrap();
+        assert_eq!(latest_feed.kind, FeedKind::NpmDistTags);
+        assert_eq!(
+            latest_feed.url,
+            "https://registry.npmjs.org/-/package/@openai/codex/dist-tags"
+        );
+        assert_eq!(
+            latest_source_for("hermes", "linux"),
+            source_for("hermes", "linux")
+        );
 
         let gh =
             r#"[{"name":"v2026.9.24"},{"name":"v0.23.5"},{"name":"v0.23.4"},{"name":"notes"}]"#;

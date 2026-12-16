@@ -35,6 +35,8 @@ pub struct FinderContext {
     pub env: EnvSnapshot,
     pub pids: PidTable,
     pub portables_path: Option<PathBuf>,
+    /// Where an earlier release kept `portables.json`, carried over while `portables_path` has none.
+    pub legacy_portables_path: Option<PathBuf>,
     pub vago_data_dir: Option<PathBuf>,
     pub probe_versions: bool,
     pub version_timeout: Duration,
@@ -50,7 +52,7 @@ impl FinderContext {
         let vars = catalog::Vars::from_env();
         let env = EnvSnapshot::from_host(&platform);
         let pids = PidTable::capture(&platform);
-        let portables_path = marker::default_portables_path(&platform, &vars);
+        let (portables_path, legacy_portables_path) = marker::portables_paths(&platform, &vars);
         let vago_data_dir = portables_path
             .as_deref()
             .and_then(Path::parent)
@@ -62,6 +64,7 @@ impl FinderContext {
             env,
             pids,
             portables_path,
+            legacy_portables_path,
             vago_data_dir,
             probe_versions: true,
             version_timeout: Duration::from_secs(15),
@@ -75,7 +78,7 @@ impl FinderContext {
     pub fn for_scan() -> Self {
         let platform = catalog::platform().to_string();
         let vars = catalog::Vars::from_env();
-        let portables_path = marker::default_portables_path(&platform, &vars);
+        let (portables_path, legacy_portables_path) = marker::portables_paths(&platform, &vars);
         let vago_data_dir = portables_path
             .as_deref()
             .and_then(Path::parent)
@@ -87,6 +90,7 @@ impl FinderContext {
             env: EnvSnapshot::default(),
             pids: PidTable::from_pids([]),
             portables_path,
+            legacy_portables_path,
             vago_data_dir,
             probe_versions: false,
             version_timeout: Duration::from_secs(15),
@@ -370,7 +374,7 @@ pub fn describe_target(
 
     let moved_recovery = if record.moved {
         Some(format!(
-            "Portable folder moved from {} to {}. Launching its native launcher will relocate internal paths automatically, or move it back to the original path.",
+            "Portable folder moved from {} to {}. Paths inside its home may still name the old place: move it back there, or make the copy again in its new place.",
             record.old_location.as_deref().unwrap_or("(unknown)"),
             record.folder.as_deref().unwrap_or("(unknown)"),
         ))
@@ -407,24 +411,21 @@ pub fn describe_target(
 }
 
 /// Scan `folders` for portable copies and Mukade sandboxes, persisting newly found entries in
-/// `portables.json` when `ctx.portables_path` is available.
+/// `portables.json`. Without a place for `portables.json` nothing is scanned: the error says why.
 pub fn scan_and_register(ctx: &FinderContext, folders: &[PathBuf]) -> Result<ScanReport, String> {
-    let outcome = marker::scan_folders_with_warnings(folders, &ctx.platform);
-    let copies = outcome.found;
-    let mut added = 0usize;
-    let registry_path = ctx
+    let reg_path = ctx
         .portables_path
         .as_ref()
-        .map(|p| p.to_string_lossy().into_owned());
+        .ok_or_else(marker::no_registry_reason)?;
+    let outcome = marker::scan_folders_with_warnings(folders, &ctx.platform);
+    let copies = outcome.found;
+    let registry_path = Some(reg_path.to_string_lossy().into_owned());
 
-    if let Some(reg_path) = &ctx.portables_path {
-        let mut reg = marker::load_registry(reg_path)
-            .map_err(|err| format!("failed to read {}: {err}", reg_path.display()))?;
-        added = marker::merge_into_registry(&mut reg, &copies, &ctx.platform);
-        if added > 0 {
-            marker::save_registry(reg_path, &reg)
-                .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
-        }
+    let mut reg = load_ctx_registry(ctx, reg_path)?;
+    let added = marker::merge_into_registry(&mut reg, &copies, &ctx.platform);
+    if added > 0 {
+        marker::save_registry(reg_path, &reg)
+            .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
     }
 
     let found = copies
@@ -453,6 +454,15 @@ pub fn scan_and_register(ctx: &FinderContext, folders: &[PathBuf]) -> Result<Sca
     })
 }
 
+/// The registry at `reg_path`, carrying over the one at `ctx.legacy_portables_path` once.
+fn load_ctx_registry(
+    ctx: &FinderContext,
+    reg_path: &Path,
+) -> Result<marker::PortablesRegistry, String> {
+    marker::load_registry_carried_over(reg_path, ctx.legacy_portables_path.as_deref())
+        .map_err(|err| format!("failed to read {}: {err}", reg_path.display()))
+}
+
 /// What `vago forget` took out of `portables.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForgetReport {
@@ -469,25 +479,22 @@ impl ForgetReport {
 }
 
 /// Take `folders` out of the registry of portable copies. A folder the registry does not hold is
-/// not an error: it is simply not among the `forgotten`.
+/// not an error: it is simply not among the `forgotten`. Without a registry it is an error.
 pub fn forget_registered(ctx: &FinderContext, folders: &[PathBuf]) -> Result<ForgetReport, String> {
-    let mut forgotten = Vec::new();
-    if let Some(reg_path) = &ctx.portables_path {
-        let mut reg = marker::load_registry(reg_path)
-            .map_err(|err| format!("failed to read {}: {err}", reg_path.display()))?;
-        forgotten = marker::forget_in_registry(&mut reg, folders, &ctx.platform);
-        if !forgotten.is_empty() {
-            marker::save_registry(reg_path, &reg)
-                .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
-        }
+    let reg_path = ctx
+        .portables_path
+        .as_ref()
+        .ok_or_else(marker::no_registry_reason)?;
+    let mut reg = load_ctx_registry(ctx, reg_path)?;
+    let forgotten = marker::forget_in_registry(&mut reg, folders, &ctx.platform);
+    if !forgotten.is_empty() {
+        marker::save_registry(reg_path, &reg)
+            .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
     }
     Ok(ForgetReport {
         schema: FORGET_SCHEMA.to_string(),
         forgotten,
-        registry_path: ctx
-            .portables_path
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned()),
+        registry_path: Some(reg_path.to_string_lossy().into_owned()),
     })
 }
 
@@ -745,12 +752,13 @@ fn find_portable_copies(
     warnings: &mut Vec<String>,
 ) {
     let Some(reg_path) = &ctx.portables_path else {
+        warnings.push(marker::no_registry_reason());
         return;
     };
-    let registry = match marker::load_registry(reg_path) {
+    let registry = match load_ctx_registry(ctx, reg_path) {
         Ok(reg) => reg,
         Err(err) => {
-            warnings.push(format!("Could not read {}: {err}", reg_path.display()));
+            warnings.push(err);
             return;
         }
     };
@@ -793,7 +801,7 @@ fn find_portable_copies(
                     display: display.clone(),
                     kind: "portable".to_string(),
                     bundled: false,
-                    method: "portable".to_string(),
+                    method: portable_method(reg_entry.origin.as_deref()).to_string(),
                     name: format!("{display} ({copy_name})"),
                     folder: Some(reg_entry.folder),
                     executable: None,
@@ -842,10 +850,7 @@ fn find_portable_copies(
                     display: display.clone(),
                     kind: "portable".to_string(),
                     bundled: false,
-                    method: reg_entry
-                        .origin
-                        .clone()
-                        .unwrap_or_else(|| "portable".to_string()),
+                    method: portable_method(reg_entry.origin.as_deref()).to_string(),
                     name: format!("{display} ({copy_name})"),
                     folder: Some(reg_entry.folder),
                     executable: None,
@@ -875,6 +880,15 @@ fn find_portable_copies(
                 });
             }
         }
+    }
+}
+
+/// The install method of a portable copy, the same whether its folder is there or not.
+fn portable_method(origin: Option<&str>) -> &'static str {
+    if origin == Some("mukade_sandbox") {
+        "mukade_sandbox"
+    } else {
+        "portable"
     }
 }
 
@@ -920,11 +934,7 @@ fn record_from_portable(
         "ok"
     };
     let folder_str = copy.folder.to_string_lossy().into_owned();
-    let method = if copy.origin == "mukade_sandbox" {
-        "mukade_sandbox"
-    } else {
-        "portable"
-    };
+    let method = portable_method(Some(copy.origin));
     InstallationRecord {
         target: folder_str.clone(),
         harness: copy.harness,
@@ -1355,6 +1365,7 @@ mod tests {
             env: EnvSnapshot::default(),
             pids: PidTable::from_pids([]),
             portables_path: Some(root.join("vago-data").join("portables.json")),
+            legacy_portables_path: None,
             vago_data_dir: Some(root.join("vago-data")),
             probe_versions: false,
             version_timeout: Duration::from_secs(2),

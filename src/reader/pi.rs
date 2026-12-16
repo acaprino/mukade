@@ -1004,7 +1004,7 @@ fn peek(file: &Path) -> SessionInfo {
                 }
             }
         };
-        super::json::peek_ends(file, &mut into);
+        info.unreadable = super::json::peek_ends(file, &mut into);
     }
     info.title = titles.pick();
     info.updated = latest;
