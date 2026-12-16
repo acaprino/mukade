@@ -56,6 +56,7 @@ fn file_name(program: &str) -> String {
 }
 
 /// The file name of the command line.
+#[cfg(test)]
 pub fn executable_name() -> String {
     file_name("mukade")
 }

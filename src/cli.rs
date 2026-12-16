@@ -299,10 +299,16 @@ fn forward(program: &str, args: &[String]) -> Result<()> {
     let sibling = std::env::current_exe()
         .context("could not find this program's own path")?
         .with_file_name(format!("{program}{}", std::env::consts::EXE_SUFFIX));
+    // `ask` and `models` are forwarded only for their remote target: the message names it.
+    let asked = match args {
+        [command, target, ..] if matches!(command.as_str(), "ask" | "models") => {
+            format!("{command} {target}")
+        }
+        _ => args.first().cloned().unwrap_or_default(),
+    };
     anyhow::ensure!(
         sibling.is_file(),
-        "`mukade {}` is run by {program}, which is not beside mukade: {} is missing",
-        args[0],
+        "`mukade {asked}` is run by {program}, which is not beside mukade: {} is missing",
         sibling.display()
     );
     let mut command = std::process::Command::new(&sibling);

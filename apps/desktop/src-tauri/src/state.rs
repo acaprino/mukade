@@ -208,6 +208,26 @@ mod tests {
     }
 
     #[test]
+    fn the_chat_requests_go_to_the_chat_command_line_and_the_rest_to_mukade() {
+        let refusing = |name: &'static str| {
+            Cli::new(move || -> CmdResult<Launcher> { Err(CmdError::failed(name)) })
+        };
+        let state = AppState::new(refusing("mukade"), refusing("mukade-chat"));
+        let asked = |op: &str| state.ask(op, serde_json::json!({})).unwrap_err().message;
+        assert_eq!(asked("chat_status"), "mukade-chat");
+        assert_eq!(asked("chat_write"), "mukade-chat");
+        assert_eq!(asked("sessions"), "mukade");
+        // `harness_inventory` names no chat: it is Mukade's, though both programs could answer it.
+        assert_eq!(asked("harness_inventory"), "mukade");
+        let Err(RequestError::BeforeSend(error)) =
+            state.ask_for_write("hop", serde_json::json!({}))
+        else {
+            panic!("a write that could not start is refused before it is sent");
+        };
+        assert_eq!(error.message, "mukade");
+    }
+
+    #[test]
     fn a_reconnected_renderer_attaches_until_the_result_is_dismissed() {
         let state = state();
         let write = state.start_write(WriteKind::Import, None, |_| {}).unwrap();
