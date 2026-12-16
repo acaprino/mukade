@@ -187,6 +187,18 @@ pub fn launch_command(
     ])
 }
 
+/// The folder a launch runs in: none given (or an empty one), the terminal's own; one given that
+/// is not a folder is refused, so a mistyped one never starts the agent somewhere else.
+fn launch_folder(cwd: Option<&str>) -> CmdResult<Option<&Path>> {
+    match cwd.filter(|cwd| !cwd.is_empty()).map(Path::new) {
+        Some(cwd) if !cwd.is_dir() => Err(CmdError::refused(format!(
+            "{} is not a folder",
+            cwd.display()
+        ))),
+        cwd => Ok(cwd),
+    }
+}
+
 /// Run an agent in a room, in a new terminal in `cwd`; returns the command it runs. The window
 /// does not join for it: the agent's member appears at a poll.
 pub fn launch(
@@ -197,7 +209,7 @@ pub fn launch(
     cwd: Option<&str>,
 ) -> CmdResult<Vec<String>> {
     let argv = launch_command(&command_line()?, harness, room, role, listen)?;
-    let cwd = cwd.map(Path::new).filter(|cwd| cwd.is_dir());
+    let cwd = launch_folder(cwd)?;
     // The launched command line must find this window's data folder, so its service.
     let env: Vec<(OsString, Option<OsString>)> = std::env::var_os("MUKADE_DATA_DIR")
         .map(|dir| (OsString::from("MUKADE_DATA_DIR"), Some(dir)))
@@ -258,6 +270,29 @@ mod tests {
         assert!(launch_command(cli, "codex", "design", "host", 0).is_err());
         assert!(launch_command(cli, "codex", "design", "peer", 3601).is_err());
         assert!(launch_command(cli, "codex", "", "peer", 0).is_err());
+    }
+
+    /// A launch runs in the folder given; one that is not a folder is refused, not dropped.
+    #[test]
+    fn a_launch_refuses_a_folder_that_is_not_one() {
+        let here = std::env::temp_dir();
+        let folder = here.to_str().unwrap();
+        assert_eq!(launch_folder(Some(folder)).unwrap(), Some(here.as_path()));
+        assert_eq!(launch_folder(None).unwrap(), None);
+        assert_eq!(launch_folder(Some("")).unwrap(), None);
+        let missing = here.join("mukade-no-such-folder-3f1c");
+        let refused = launch_folder(missing.to_str()).unwrap_err();
+        assert_eq!(refused.kind, "refused");
+        assert!(
+            refused.message.ends_with("is not a folder"),
+            "{}",
+            refused.message
+        );
+        let file = here.join(format!("mukade-launch-file-{}", std::process::id()));
+        std::fs::write(&file, b"").unwrap();
+        let refused = launch_folder(file.to_str());
+        std::fs::remove_file(&file).unwrap();
+        assert!(refused.is_err());
     }
 
     /// The window offers every harness the command line launches, and no other.

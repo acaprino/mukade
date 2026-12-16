@@ -240,7 +240,7 @@ const TRUST: Record<string, string> = {
   hermes: 'Hermes joins through mukade’s plugin, installed once with mukade chat trust hermes.',
 };
 
-/** Run an agent in the shown room, in a new terminal, with the command shown first. */
+/** Run an agent in the shown room, in a new terminal in the folder chosen, with the command shown first. */
 function Launch({ c }: { c: Controller }) {
   const chat = c.chat;
   const room = chat.current();
@@ -253,12 +253,13 @@ function Launch({ c }: { c: Controller }) {
   if (!room) return null;
   const seconds = Number(listen);
   const valid = Number.isInteger(seconds) && seconds >= 0 && seconds <= 3600;
+  const where = folder.trim();
   const preview = commandLine(['mukade', 'chat', 'launch', harness, '--room', room.name, '--role', role, '--listen', String(valid ? seconds : 300)]);
   const run = async (): Promise<void> => {
-    if (!valid || running) return;
+    if (!valid || !where || running) return;
     setRunning(true);
     try {
-      await chat.launch(harness, role, seconds, folder.trim() || undefined);
+      await chat.launch(harness, role, seconds, where);
       c.close();
     } catch (error) {
       setRunning(false);
@@ -272,7 +273,7 @@ function Launch({ c }: { c: Controller }) {
       title="Launch an agent"
       description={`into ${room.name}`}
       width="lg"
-      footer={<><Spacer />{CANCEL(c)}<Button type="submit" form="launch" variant="default" disabled={!valid} loading={running} loadingText="Launching…"><Icon name="code" />Launch</Button></>}
+      footer={<><Spacer />{CANCEL(c)}<Button type="submit" form="launch" variant="default" disabled={!valid || !where} loading={running} loadingText="Launching…"><Icon name="code" />Launch</Button></>}
     >
       <form id="launch" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(); }}>
         <Column gap="md">
@@ -290,13 +291,13 @@ function Launch({ c }: { c: Controller }) {
               <Input short="xs" type="number" min={0} max={3600} step={30} value={listen} onChange={(e) => setListen(e.target.value)} />
             </FormField>
             <Cell grow>
-              <FormField label="Folder">
-                <Input value={folder} placeholder="the folder the terminal opens in" autoComplete="off" spellCheck={false} onChange={(e) => setFolder(e.target.value)} />
+              <FormField label="Folder · where the agent works">
+                <Input value={folder} autoComplete="off" spellCheck={false} onChange={(e) => setFolder(e.target.value)} />
               </FormField>
             </Cell>
             <Cell align="end"><Button variant="outline" onClick={() => { void api.pick('folder').then((picked) => { if (picked) setFolder(picked); }, () => {}); }}>Choose…</Button></Cell>
           </Cluster>
-          <Column gap="xs"><Text variant="strong">It runs, in a new terminal</Text><Text as="div" mono pre>{preview}</Text></Column>
+          <Column gap="xs"><Text variant="strong">In a new terminal, it runs the same as</Text><Text as="div" mono pre>{preview}</Text></Column>
           <Note tone="info" title={TRUST[harness] ?? 'The window does not join for the agent: its member appears when it joins.'} />
           {problem ? <Note tone="error" title={problem} /> : null}
         </Column>
