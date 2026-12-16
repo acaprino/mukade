@@ -16,7 +16,7 @@
         "npx tsc --noEmit",
         "npm test",
         "cargo test --locked -p mukade --no-default-features --test forward",
-        "cargo build --locked -p mukade --bin mukade",
+        "cargo build --locked -p mukade --bin mukade -p vago --bin vago",
         "cargo test --locked -p mukade-desktop",
         "cargo test --locked --no-fail-fast -p mukade",
         "cargo test --locked -p vago-core -p vago -p mukade-chat"

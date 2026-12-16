@@ -1,0 +1,171 @@
+{
+  "schema": "vago.description/1",
+  "installation": {
+    "target": "/scratch/box/lab",
+    "harness": "claude_code",
+    "display": "Claude Code",
+    "kind": "portable",
+    "bundled": false,
+    "method": "portable",
+    "name": "Claude Code (lab)",
+    "folder": "/scratch/box/lab",
+    "executable": null,
+    "version": "2.1.200",
+    "home": {
+      "path": "/scratch/box/lab/home",
+      "source": "portable_marker",
+      "conflicts": [],
+      "exists": true,
+      "size_bytes": 0,
+      "login_present": false
+    },
+    "config": {
+      "path": "/scratch/box/lab/home",
+      "source": "portable_marker",
+      "default": false
+    },
+    "active": false,
+    "status": "broken",
+    "origin": "vago_portable",
+    "moved": false
+  },
+  "inspection": {
+    "parts": [
+      {
+        "path": "/scratch/box/lab/home/.credentials.json",
+        "kind": "login",
+        "disposable": false,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/settings.json",
+        "kind": "config",
+        "disposable": false,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/projects",
+        "kind": "sessions",
+        "disposable": false,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/plugins",
+        "kind": "plugins",
+        "disposable": false,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/local",
+        "kind": "program",
+        "disposable": false,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/debug",
+        "kind": "log",
+        "disposable": true,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/shell-snapshots",
+        "kind": "cache",
+        "disposable": true,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/child-logs",
+        "kind": "log",
+        "disposable": true,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/logs",
+        "kind": "log",
+        "disposable": true,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/image-cache",
+        "kind": "cache",
+        "disposable": true,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/plans",
+        "kind": "history",
+        "disposable": true,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/todos",
+        "kind": "history",
+        "disposable": true,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/backups",
+        "kind": "history",
+        "disposable": true,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      },
+      {
+        "path": "/scratch/box/lab/home/downloads",
+        "kind": "history",
+        "disposable": true,
+        "verified": true,
+        "exists": false,
+        "size_bytes": 0
+      }
+    ],
+    "credential_overrides": [],
+    "co_tenants": [
+      {
+        "name": "VS Code Claude Code extension",
+        "present": false,
+        "impact": "Shares ~/.claude configuration, login and sessions"
+      },
+      {
+        "name": "Claude Desktop / JetBrains plugin",
+        "present": false,
+        "impact": "Recreates ~/.claude and shares user settings when installed"
+      }
+    ],
+    "services": [
+      {
+        "name": "claude --bg sessions / claude remote-control",
+        "running": false
+      }
+    ],
+    "outside_writes": [
+      "~/.claude/child-logs/ (remote-control logs stay in default ~/.claude)",
+      "~/.config/anthropic or %APPDATA%\\Anthropic (keyless Console sign-ins)"
+    ]
+  }
+}

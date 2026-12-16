@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   feedErrorsOfCopies, formatBytes, formatSize, groupCopies, hasUpdateAvailable, isInstalled, isListed, isRunBy, keepLatestVersions,
   matchesFilter, mergeInspectorRecord, needsAttention, registeredText, scanNotice, shortPartName, updateOf,
-  type InstallationDescription, type InstallationRecord,
+  type CopyList, type InstallationDescription, type InstallationRecord, type ScanReport,
 } from '../src/finder.ts';
 import { portableFolders } from '../src/state.ts';
 
@@ -154,4 +155,58 @@ test('the portable folders a scan found are registered once each', () => {
     { harness: 'pi', store: 'D:\\x\\home\\.pi', folder: 'D:\\X' },
     { harness: 'pi', store: 'D:\\x\\home2\\.pi', folder: 'd:\\x' },
   ]), ['/a/tmp/cp', 'D:\\X']);
+});
+
+// What the real `vago` answers (apps/desktop/tests/fixtures, kept equal to it by the window's Rust test
+// `the_real_vago_answers_with_the_fields_the_page_reads`), read as the page reads it.
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/vago-${name}.json`, import.meta.url), 'utf8'));
+
+/** The fields of a record the page reads, with the type of each (`?` when it may be null). */
+const RECORD: Record<string, string> = {
+  target: 'string', harness: 'string', display: 'string', kind: 'string', bundled: 'boolean', method: 'string', name: 'string',
+  folder: 'string?', executable: 'object?', version: 'string?', home: 'object', config: 'object?', active: 'boolean', status: 'string',
+  origin: 'string', moved: 'boolean',
+};
+const HOME: Record<string, string> = { path: 'string?', source: 'string', conflicts: 'array', exists: 'boolean', size_bytes: 'number', login_present: 'boolean' };
+
+function assertShape(value: Record<string, unknown>, shape: Record<string, string>, what: string): void {
+  for (const [key, type] of Object.entries(shape)) {
+    const field = value[key];
+    const kind = Array.isArray(field) ? 'array' : field === null ? 'null' : typeof field;
+    assert.ok(kind === type.replace('?', '') || (type.endsWith('?') && kind === 'null'), `${what}.${key}: ${kind}, not ${type}`);
+  }
+}
+
+test('the page reads what the real vago lists, describes and scans', () => {
+  const list = fixture('list') as CopyList;
+  assert.equal(list.schema, 'vago.installations/1');
+  for (const one of list.installations) {
+    assertShape(one as unknown as Record<string, unknown>, RECORD, one.target);
+    assertShape(one.home as unknown as Record<string, unknown>, HOME, `${one.target}.home`);
+    if (one.executable) assert.equal(typeof one.executable.path, 'string');
+  }
+  const system = list.installations.find((one) => one.target === 'claude_code')!;
+  assert.equal(isInstalled(system), true);
+  assert.equal(isRunBy(system, '/scratch/bin/claude'), true);
+  assert.equal(list.installations.filter(isListed).length, 2, 'Claude Code and its portable copy; the harnesses not found have no home');
+
+  const description = fixture('describe') as InstallationDescription;
+  assert.equal(description.schema, 'vago.description/1');
+  assertShape(description.installation as unknown as Record<string, unknown>, RECORD, 'describe');
+  for (const key of ['parts', 'credential_overrides', 'co_tenants', 'services', 'outside_writes'] as const) {
+    assert.ok(Array.isArray(description.inspection[key]), key);
+  }
+  for (const part of description.inspection.parts) assertShape(part as unknown as Record<string, unknown>, { path: 'string', kind: 'string', disposable: 'boolean', verified: 'boolean', exists: 'boolean', size_bytes: 'number' }, 'part');
+  const lab = keepLatestVersions(list.installations, [{ ...system, latest_version: '2.1.340' }]).find((one) => one.target === description.installation.target)!;
+  const merged = mergeInspectorRecord(lab, description)!;
+  assert.equal(merged.latest_version, '2.1.340', 'the details keep the latest version of the list');
+  assert.equal(merged.home.path, description.installation.home.path);
+  assert.equal(shortPartName(description.inspection.parts[0]!.path, merged.home.path), '.credentials.json');
+
+  const scan = fixture('scan') as ScanReport;
+  assert.equal(scan.schema, 'vago.scan/1');
+  assert.deepEqual(scanNotice(scan, '/scratch/box'), {
+    text: 'Registered 1 portable copy in /scratch/box. Skipped 1 unreadable or incompatible portable marker: /scratch/box/bad/vago-portable.json: missing field `name` at line 1 column 113',
+    error: true,
+  });
 });

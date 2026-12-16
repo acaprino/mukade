@@ -778,4 +778,131 @@ mod tests {
             mismatch.message
         );
     }
+
+    /// The `vago` the workspace built (`cargo build -p vago`, which Verify runs before these tests),
+    /// in the profile folder above this test.
+    #[cfg(unix)]
+    fn built_vago() -> PathBuf {
+        let exe = std::env::current_exe().unwrap();
+        exe.ancestors()
+            .skip(1)
+            .take(5)
+            .map(|folder| folder.join(executable_name()))
+            .find(|cli| cli.is_file())
+            .unwrap_or_else(|| {
+                panic!(
+                    "no vago above {}: run `cargo build -p vago --bin vago` first",
+                    exe.display()
+                )
+            })
+    }
+
+    /// Every path of keys in `value` (`installations[].home.path`), the elements of an array
+    /// merged: the shape the page reads, without the values.
+    #[cfg(unix)]
+    fn key_paths(value: &Value, prefix: &str, paths: &mut std::collections::BTreeSet<String>) {
+        match value {
+            Value::Object(map) => {
+                for (key, inner) in map {
+                    let path = format!("{prefix}.{key}");
+                    key_paths(inner, &path, paths);
+                    paths.insert(path);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    key_paths(item, &format!("{prefix}[]"), paths);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The window and the real `vago` agree on what `list`, `describe` and `scan` say: run over a
+    /// scratch home with a Claude Code on `PATH`, a portable copy and a damaged marker, each answer
+    /// has the keys of the fixture apps/desktop/tests/finder.test.ts reads as the page does. A
+    /// field `vago` renames, adds or drops fails here; the fixture is then written again from the
+    /// real answer, and the page's types follow it.
+    #[cfg(unix)]
+    #[test]
+    fn the_real_vago_answers_with_the_fields_the_page_reads() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join("claude"),
+            "#!/bin/sh\necho \"2.1.300 (Claude Code)\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        std::fs::create_dir_all(root.join("home/.claude")).unwrap();
+        std::fs::write(root.join("home/.claude/settings.json"), "{}\n").unwrap();
+        std::fs::create_dir_all(root.join("box/lab/home")).unwrap();
+        std::fs::create_dir_all(root.join("box/bad")).unwrap();
+        let program = r#""program":{"source":"npm","current":"2.1.200"}"#;
+        std::fs::write(
+            root.join("box/lab/vago-portable.json"),
+            format!(
+                r#"{{"schema":"vago.portable/1","harness":"claude_code","name":"lab","home":"home",{program}}}"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("box/bad/vago-portable.json"),
+            format!(
+                r#"{{"schema":"vago.portable/1","harness":"claude_code","home":"home",{program}}}"#
+            ),
+        )
+        .unwrap();
+        // Nothing of this process's environment reaches it: only the scratch home and PATH.
+        let vago = built_vago();
+        let env: Vec<OsString> = vec![
+            "-i".into(),
+            format!("PATH={}", bin.display()).into(),
+            format!("HOME={}", root.join("home").display()).into(),
+            format!(
+                "VAGO_PORTABLES_FILE={}",
+                root.join("portables.json").display()
+            )
+            .into(),
+            vago.into_os_string(),
+        ];
+        let cli = Cli::with_launcher(
+            move |args| {
+                Ok(Launcher {
+                    program: PathBuf::from("env"),
+                    args: env.iter().cloned().chain(args).collect(),
+                    env: Vec::new(),
+                })
+            },
+            READ_TIMEOUT,
+        );
+        let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures"));
+        let lab = root.join("box/lab").display().to_string();
+        let answers = [
+            (
+                "scan",
+                cli.scan_folders(&[root.join("box").display().to_string()])
+                    .unwrap(),
+            ),
+            ("list", cli.list_installations(None, false).unwrap()),
+            ("describe", cli.describe_installation(&lab).unwrap()),
+        ];
+        for (command, answer) in answers {
+            let fixture: Value = serde_json::from_str(
+                &std::fs::read_to_string(fixtures.join(format!("vago-{command}.json"))).unwrap(),
+            )
+            .unwrap();
+            let (mut live, mut kept) = (Default::default(), Default::default());
+            key_paths(&answer, "", &mut live);
+            key_paths(&fixture, "", &mut kept);
+            assert_eq!(
+                live, kept,
+                "`vago {command}` and apps/desktop/tests/fixtures/vago-{command}.json differ"
+            );
+        }
+    }
 }
