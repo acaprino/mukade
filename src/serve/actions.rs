@@ -967,8 +967,6 @@ mod tests {
         );
     }
 
-    /// agy cannot be pointed at a store other than its own: a session written there is not
-    /// resumed, by the receipt or from the list, with a command that would look elsewhere.
     /// What was written but not kept is said in the receipt: a manifest that could not be saved,
     /// a registry record that could not be written.
     #[test]
@@ -999,6 +997,8 @@ mod tests {
         assert!(view.warning.is_some_and(|w| !w.contains("manifest")));
     }
 
+    /// agy cannot be pointed at a store other than its own: a session written there is not
+    /// resumed, by the receipt or from the list, with a command that would look elsewhere.
     #[test]
     fn a_session_in_a_store_its_harness_cannot_reach_is_not_resumed() {
         let scratch = Scratch::new("agy-elsewhere");
