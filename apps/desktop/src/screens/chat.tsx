@@ -139,8 +139,8 @@ function Composer({ chat, room }: { chat: ChatController; room: Room }) {
         readOnly={sending}
       />
       <Cluster gap="sm">
-        {sending ? <Text id={feedback} variant="muted" role="status">Sending message…</Text> : chat.writeError
-          ? <Text id={feedback} tone="danger" role="alert">{stale ? `The window’s handle in ${room.name} no longer writes.` : chat.writeError}</Text>
+        {sending ? <Text id={feedback} variant="muted" role="status">Sending message…</Text> : chat.writeText
+          ? <Text id={feedback} tone="danger" role="alert">{stale ? `The window’s handle in ${room.name} no longer writes.` : chat.writeText}</Text>
           : mine.role === 'lead' && workers.length
             ? <Text id={feedback} tone="warning">An instruction to {workers.join(', ')}: {workers.length === 1 ? 'it answers' : 'each answers'} with done or blocked.</Text>
             : <Text id={feedback} variant="muted">to {everyone || !named.length ? 'everyone' : named.join(', ')}</Text>}
@@ -161,7 +161,7 @@ function Join({ chat, room }: { chat: ChatController; room: Room }) {
       <Column gap="sm">
         <Text variant="muted">To write here, the window joins the room as a member of its own; what it sends reaches the agents as yours.</Text>
         <Cluster gap="md" align="end">
-          <FormField label="Name" error={chat.writeError && !chat.mine[room.room_id] ? chat.writeError : refusal ?? undefined}>
+          <FormField label="Name" error={chat.writeText && !chat.mine[room.room_id] ? chat.writeText : refusal ?? undefined}>
             <Input value={chat.joinName} autoComplete="off" spellCheck={false} onChange={(event) => chat.setJoin(event.target.value)} />
           </FormField>
           <ToggleGroup aria-label="Role" value={chat.joinRole} onValueChange={(role) => chat.setJoin(chat.joinName, role as 'peer' | 'lead')}>

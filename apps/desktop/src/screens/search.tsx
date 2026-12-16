@@ -6,7 +6,7 @@ import { Dialog, ItemList, ItemRow, SearchField } from '@acaprino/sigrid/compone
 import { Button, Column, Heading, Progress, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { api, errorText } from '../api.ts';
 import { chatIndex } from '../chatindex.ts';
-import { matches } from '../chatmodel.ts';
+import { matches, serviceError } from '../chatmodel.ts';
 import type { Controller } from '../controller.ts';
 import { shortTime } from '../tree.ts';
 import type { SessionRow } from '../types.ts';
@@ -71,7 +71,7 @@ export function SearchDialog({ c }: { c: Controller }) {
           }
         }
       } catch (error) {
-        errors.push(`chat: ${errorText(error)}`);
+        errors.push(`chat: ${serviceError(errorText(error)).text}`);
       }
       if (wants('sessions')) {
         if (!listings.current) {

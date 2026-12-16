@@ -9,7 +9,7 @@ import { ConfirmDialog, CopyButton, Dialog, DescriptionList, FormField, Note, Se
 import { Button, Cell, Cluster, Column, Icon, Input, Progress, Section, Select, Spacer, Switch, Text, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { api, errorText } from '../api.ts';
 import { HARNESSES, ROLES } from '../chatcontroller.ts';
-import { commandLine, roomNameRefusal, roomNamed } from '../chatmodel.ts';
+import { commandLine, roomNameRefusal, roomNamed, serviceError } from '../chatmodel.ts';
 import type { Controller, Dialog as DialogState } from '../controller.ts';
 import type { HandoffOptions, Resumed, SessionRow } from '../types.ts';
 import { WriteDialog } from './hop.tsx';
@@ -227,7 +227,7 @@ function NewRoom({ c }: { c: Controller }) {
           {existing && existing.closed_at !== null ? (
             <Cluster gap="sm"><Text>{value} is closed.</Text><Button variant="outline" size="sm" onClick={() => { c.close(); chat.pickRoom(existing.room_id); void chat.reopen(existing); }}>Reopen it</Button></Cluster>
           ) : null}
-          {chat.writeError ? <Note tone="error" title={chat.writeError} /> : null}
+          {chat.writeText ? <Note tone="error" title={chat.writeText} /> : null}
         </Column>
       </form>
     </Dialog>
@@ -263,7 +263,7 @@ function Launch({ c }: { c: Controller }) {
       c.close();
     } catch (error) {
       setRunning(false);
-      setProblem(errorText(error));
+      setProblem(serviceError(errorText(error)).text);
     }
   };
   return (
