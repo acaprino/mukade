@@ -119,6 +119,7 @@ fn main() {
             commands::finder_list,
             commands::finder_describe,
             commands::finder_scan,
+            commands::finder_forget,
             commands::quit,
         ])
         .build(tauri::generate_context!())

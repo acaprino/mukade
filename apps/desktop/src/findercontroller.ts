@@ -128,6 +128,25 @@ export class FinderController extends Store {
     this.changed();
   }
 
+  /** Takes a missing portable copy out of the list (`vago forget`); scanning its folder lists it again if it comes back. */
+  async forget(record: InstallationRecord): Promise<boolean> {
+    if (!record.folder) return false;
+    try {
+      await api.finderForget(record.folder);
+    } catch (error) {
+      this.app.report(`${record.name} could not be forgotten: ${errorText(error)}`, true);
+      return false;
+    }
+    if (this.selected === record.target) {
+      this.selected = null;
+      this.description = null;
+      this.detailsOpen = false;
+    }
+    this.app.report(`${record.name} is no longer listed. Scan its folder again if it comes back.`);
+    await this.refresh();
+    return true;
+  }
+
   /** A folder was scanned for stores: the portable copies it holds are registered with `vago` too, so they stay listed. */
   async register(folder: string): Promise<void> {
     try {

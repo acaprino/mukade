@@ -693,6 +693,29 @@ pub fn merge_into_registry(
     added
 }
 
+/// Take out of `registry` the entries of `folders` (a folder deleted or moved stays listed as
+/// missing until it is forgotten). Returns the entries taken out.
+pub fn forget_in_registry(
+    registry: &mut PortablesRegistry,
+    folders: &[PathBuf],
+    platform: &str,
+) -> Vec<RegisteredPortable> {
+    let keys: HashSet<String> = folders
+        .iter()
+        .map(|folder| normalized_key(&canonicalize_clean(folder), platform))
+        .collect();
+    let (forgotten, kept) = std::mem::take(&mut registry.portables)
+        .into_iter()
+        .partition(|entry| {
+            keys.contains(&normalized_key(
+                &canonicalize_clean(Path::new(&entry.folder)),
+                platform,
+            ))
+        });
+    registry.portables = kept;
+    forgotten
+}
+
 /// Canonicalize `path` (or its longest existing ancestor + remaining components), stripping the
 /// Windows `\\?\` verbatim prefix for clean comparisons and user-facing display.
 #[must_use]

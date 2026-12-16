@@ -115,6 +115,13 @@ pub async fn finder_scan(state: State<'_, AppState>, folder: String) -> CmdResul
     blocking(move || finder.scan_folder(&folder)).await
 }
 
+/// A registered portable folder, taken out of the list (`vago forget`, `vago.forget/1`).
+#[tauri::command]
+pub async fn finder_forget(state: State<'_, AppState>, folder: String) -> CmdResult<Value> {
+    let finder = state.finder();
+    blocking(move || finder.forget_folder(&folder)).await
+}
+
 /// What the command line asked for: `--turns N` and each `--scan <dir>`; any legacy sandbox
 /// folders migrated from `mukade-data/sandboxes.json`; and, when `mukade serve` cannot be used
 /// (missing, of another release, ended at once), why: the page says it once.

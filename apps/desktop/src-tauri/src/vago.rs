@@ -39,6 +39,7 @@ const DRAIN_AFTER_EXIT: Duration = Duration::from_secs(1);
 const INSTALLATIONS_SCHEMA: &str = "vago.installations/1";
 const DESCRIPTION_SCHEMA: &str = "vago.description/1";
 const SCAN_SCHEMA: &str = "vago.scan/1";
+const FORGET_SCHEMA: &str = "vago.forget/1";
 
 /// Machine-readable identity returned by `vago --identity`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -384,6 +385,24 @@ impl Cli {
         let stdout = launcher.run(self.read_timeout)?;
         parse_schema_json(&stdout, &launcher.program, "scan", SCAN_SCHEMA)
     }
+
+    /// Take a registered portable folder out of the list (`vago forget`): a copy deleted or moved
+    /// otherwise stays listed as missing.
+    pub fn forget_folder(&self, folder: &str) -> CmdResult<Value> {
+        let trimmed = strip_outer_quotes(folder.trim());
+        if trimmed.is_empty() {
+            return Err(CmdError::refused("Name the folder to forget."));
+        }
+        let args = vec![
+            OsString::from("forget"),
+            OsString::from("--json"),
+            OsString::from("--"),
+            OsString::from(trimmed),
+        ];
+        let launcher = (self.launcher)(args)?;
+        let stdout = launcher.run(self.read_timeout)?;
+        parse_schema_json(&stdout, &launcher.program, "forget", FORGET_SCHEMA)
+    }
 }
 
 fn strip_outer_quotes(input: &str) -> &str {
@@ -481,6 +500,7 @@ mod tests {
             "scan_ok" => {
                 r#"printf '%s\n' '{"schema":"vago.scan/1","scanned_folders":[],"found":[],"added":0}'"#
             }
+            "forget_ok" => r#"printf '%s\n' '{"schema":"vago.forget/1","forgotten":[]}'"#,
             "wrong_schema" => r#"printf '%s\n' '{"schema":"vago.other/99"}'"#,
             "bad_json" => "printf 'not-json\\n'",
             "fail" => "printf 'simulated refusal\\n' >&2; exit 2",
@@ -556,6 +576,7 @@ mod tests {
             "scan_ok" => {
                 r#"echo {"schema":"vago.scan/1","scanned_folders":[],"found":[],"added":0}"#
             }
+            "forget_ok" => r#"echo {"schema":"vago.forget/1","forgotten":[]}"#,
             "wrong_schema" => r#"echo {"schema":"vago.other/99"}"#,
             "bad_json" => "echo not-json",
             "fail" => "echo simulated refusal 1>&2 & exit /b 2",
@@ -706,6 +727,20 @@ mod tests {
                 OsString::from("D:\\Portables"),
             ]]
         );
+
+        let (forget_cli, forget_seen) = fake_cli("forget_ok", PROBE_TIMEOUT);
+        let forgotten = forget_cli.forget_folder(" \"D:\\Gone\" ").unwrap();
+        assert_eq!(forgotten["schema"], FORGET_SCHEMA);
+        assert_eq!(
+            forget_seen.lock().unwrap().as_slice(),
+            &[vec![
+                OsString::from("forget"),
+                OsString::from("--json"),
+                OsString::from("--"),
+                OsString::from("D:\\Gone"),
+            ]]
+        );
+        assert_eq!(forget_cli.forget_folder("  ").unwrap_err().kind, "refused");
     }
 
     #[test]

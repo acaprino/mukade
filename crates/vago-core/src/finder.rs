@@ -24,6 +24,7 @@ pub const DESCRIPTION_SCHEMA: &str = "vago.description/1";
 
 /// Schema identifier of `vago scan --json`.
 pub const SCAN_SCHEMA: &str = "vago.scan/1";
+pub const FORGET_SCHEMA: &str = "vago.forget/1";
 
 /// Explicit environment and filesystem context for deterministic discovery and testing.
 #[derive(Debug, Clone)]
@@ -449,6 +450,44 @@ pub fn scan_and_register(ctx: &FinderContext, folders: &[PathBuf]) -> Result<Sca
         added,
         registry_path,
         warnings: outcome.warnings,
+    })
+}
+
+/// What `vago forget` took out of `portables.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgetReport {
+    pub schema: String,
+    pub forgotten: Vec<marker::RegisteredPortable>,
+    pub registry_path: Option<String>,
+}
+
+impl ForgetReport {
+    /// Serialize this report as pretty JSON.
+    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+}
+
+/// Take `folders` out of the registry of portable copies. A folder the registry does not hold is
+/// not an error: it is simply not among the `forgotten`.
+pub fn forget_registered(ctx: &FinderContext, folders: &[PathBuf]) -> Result<ForgetReport, String> {
+    let mut forgotten = Vec::new();
+    if let Some(reg_path) = &ctx.portables_path {
+        let mut reg = marker::load_registry(reg_path)
+            .map_err(|err| format!("failed to read {}: {err}", reg_path.display()))?;
+        forgotten = marker::forget_in_registry(&mut reg, folders, &ctx.platform);
+        if !forgotten.is_empty() {
+            marker::save_registry(reg_path, &reg)
+                .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
+        }
+    }
+    Ok(ForgetReport {
+        schema: FORGET_SCHEMA.to_string(),
+        forgotten,
+        registry_path: ctx
+            .portables_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned()),
     })
 }
 

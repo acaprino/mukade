@@ -122,6 +122,12 @@ export interface ScannedPortable {
   readonly moved: boolean;
 }
 
+export interface ForgetReport {
+  readonly schema: string;
+  readonly forgotten: readonly { readonly folder: string; readonly name?: string | null }[];
+  readonly registry_path?: string | null;
+}
+
 export interface ScanReport {
   readonly schema: string;
   readonly scanned_folders: readonly string[];

@@ -18,6 +18,7 @@ Usage:
   vago list [<harness>] [--check-updates] [--json]
   vago describe <target> [--json]
   vago scan <folder>... [--json]
+  vago forget <folder>... [--json]
   vago versions <harness> [--offline] [--json]
   vago --identity
   vago --version
@@ -97,6 +98,7 @@ pub(crate) fn run<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliErr
         "list" => cmd_list(rest, out),
         "describe" => cmd_describe(rest, out),
         "scan" => cmd_scan(rest, out),
+        "forget" => cmd_forget(rest, out),
         "versions" => cmd_versions(rest, out),
         other => Err(CliError::UnknownCommand(other.to_owned())),
     }
@@ -249,6 +251,59 @@ fn cmd_scan<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError> {
         write_stdout(out, format_args!("{serialized}\n"))
     } else {
         write_stdout(out, format_args!("{}", format_scan_text(&report)))
+    }
+}
+
+/// Take registered portable folders out of `portables.json`, whether they still exist or not.
+fn cmd_forget<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError> {
+    let ctx = FinderContext::for_scan();
+    let home = ctx.vars.home.as_deref();
+    let mut folders: Vec<PathBuf> = Vec::new();
+    let mut json = false;
+    let mut end_of_options = false;
+    for raw in args {
+        if !end_of_options && let Some(arg) = raw.to_str() {
+            if arg == "--" {
+                end_of_options = true;
+                continue;
+            }
+            if arg == "--json" {
+                json = true;
+                continue;
+            }
+            if arg.starts_with('-') {
+                return Err(CliError::InvalidUsage(format!(
+                    "unknown option for forget: {arg}"
+                )));
+            }
+        }
+        folders.push(expand_tilde(raw, home));
+    }
+    if folders.is_empty() {
+        return Err(CliError::InvalidUsage(
+            "Usage: vago forget <folder>... [--json]".to_string(),
+        ));
+    }
+    let report = finder::forget_registered(&ctx, &folders).map_err(CliError::Failed)?;
+    if json {
+        let serialized = report
+            .to_json_pretty()
+            .map_err(|err| CliError::Failed(format!("JSON serialization failed: {err}")))?;
+        write_stdout(out, format_args!("{serialized}\n"))
+    } else {
+        let mut text = format!(
+            "Forgot {} portable cop{}.\n",
+            report.forgotten.len(),
+            if report.forgotten.len() == 1 {
+                "y"
+            } else {
+                "ies"
+            }
+        );
+        for entry in &report.forgotten {
+            text.push_str(&format!("  {}\n", entry.folder));
+        }
+        write_stdout(out, format_args!("{text}"))
     }
 }
 

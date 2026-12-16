@@ -238,5 +238,25 @@ fn list_describe_scan_and_versions_work_on_fixture_environment() {
     assert!(stdout.contains("\"added\": 1"), "{stdout}");
     assert!(stdout.contains("codex-tilde"), "{stdout}");
 
+    // 8. A deleted folder stays listed as missing until `forget` takes it out of the registry.
+    std::fs::remove_dir_all(&portable_box).unwrap();
+    let (code, stdout, stderr) = run_isolated(&["list", "--json"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("claude-test"), "{stdout}");
+    let box_str = portable_box.to_string_lossy().into_owned();
+    let (code, stdout, stderr) = run_isolated(&["forget", &box_str, "--json"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("\"schema\": \"vago.forget/1\""), "{stdout}");
+    assert!(stdout.contains("claude-test"), "{stdout}");
+    let (_, stdout, _) = run_isolated(&["list", "--json"]);
+    assert!(!stdout.contains("claude-test"), "{stdout}");
+    assert!(
+        stdout.contains("codex-tilde"),
+        "the other copies stay: {stdout}"
+    );
+    let (code, _, stderr) = run_isolated(&["forget"]);
+    assert_ne!(code, Some(0));
+    assert!(stderr.contains("Usage: vago forget"), "{stderr}");
+
     let _ = std::fs::remove_dir_all(&root);
 }

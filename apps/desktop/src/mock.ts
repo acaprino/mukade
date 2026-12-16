@@ -326,8 +326,17 @@ function finderRecords(checkUpdates: boolean): InstallationRecord[] {
     home: { path: 'D:\\boxes\\claude-lab\\home', source: 'marker', conflicts: [], exists: true, size_bytes: 4_800_000, login_present: true },
     config: null, active: false, status: 'ok', origin: 'vago_portable', moved: false,
   };
-  return [...system, portable];
+  // A portable copy whose folder was deleted: listed as missing until it is forgotten.
+  const gone: InstallationRecord = {
+    target: 'D:\\boxes\\codex-old', harness: 'codex', display: 'Codex CLI', kind: 'portable', bundled: false, method: 'npm', name: 'codex-old',
+    folder: 'D:\\boxes\\codex-old', executable: null, version: null, latest_version: null,
+    home: { path: 'D:\\boxes\\codex-old\\home', source: 'marker', conflicts: [], exists: false, size_bytes: 0, login_present: false },
+    config: null, active: false, status: 'missing', origin: 'vago_portable', moved: false,
+  };
+  return [...system, portable, ...(forgotten.has(gone.folder ?? '') ? [] : [gone])];
 }
+
+const forgotten = new Set<string>();
 
 export async function answer(command: string, args: Record<string, unknown> = {}): Promise<unknown> {
   const key = String(args.installation ?? args.source ?? 'claude_code');
@@ -446,6 +455,7 @@ export async function answer(command: string, args: Record<string, unknown> = {}
         versions_kept: record.kind === 'portable' ? ['2.1.330', '2.1.332'] : [],
       }, 300);
     }
+    case 'finder_forget': forgotten.add(String(args.folder)); return delay({ schema: 'vago.forget/1', forgotten: [{ folder: String(args.folder) }], registry_path: null }, 200);
     case 'finder_scan': return delay({ schema: 'vago.scan/1', scanned_folders: [String(args.folder)], found: [], added: 0, registry_path: null }, 300);
     case 'quit': return undefined;
     default: throw { kind: 'failed', message: `no mock for ${command}` };

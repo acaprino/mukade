@@ -4,7 +4,7 @@
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
-import type { CopyList, FinderStartup, InstallationDescription, ScanReport } from './finder.ts';
+import type { CopyList, FinderStartup, ForgetReport, InstallationDescription, ScanReport } from './finder.ts';
 import type {
   ChatEvent, ChatStatus, CmdError, Exported, FolderScan, HandedOff, HandoffOptions, HarnessView, HopArgs, HopOptions, InstallationList,
   Member, Page, RawPage, WriteOperation, Resumed, Room, SessionRow, Startup, TranscriptView, Work,
@@ -81,6 +81,8 @@ export const api = {
   finderDescribe: (target: string) => invoke<InstallationDescription>('finder_describe', { target }),
   /** Registers the portable copies under `folder` (`vago scan`). */
   finderScan: (folder: string) => invoke<ScanReport>('finder_scan', { folder }),
+  /** Takes a registered portable folder out of the list (`vago forget`): a deleted or moved copy is otherwise listed as missing. */
+  finderForget: (folder: string) => invoke<ForgetReport>('finder_forget', { folder }),
   quit: () => invoke<void>('quit'),
 };
 
