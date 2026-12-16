@@ -61,7 +61,7 @@ print a refusal or a failure on stderr, and its first words tell the code:
 |---|---|
 | 2 | `not found:`, `unsupported:`, `source changed:` |
 | 4 | `write failed:`, `the plan would be refused by a provider:`, `summary failed:` |
-| 5 | `could not read the source:`, `write outcome unknown for session <id>`, `resume failed:`, `a subagent session was not written:`, `the session was written (<location>), but its manifest could not be saved` |
+| 5 | `could not read the source:`, `write outcome unknown for session <id>`, `resume failed:`, `a subagent session was not written:`, `a subagent session may be written, check the destination:`, `the session was written (<location>), but its manifest could not be saved` |
 
 A `mukade chat` command that fails prints `<code>: <message>` on stderr
 (`key_missing: environment variable … is not set; …`). The codes `storage_failure`, `storage_low`,

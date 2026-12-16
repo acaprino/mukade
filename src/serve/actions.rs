@@ -352,11 +352,19 @@ fn deliver(result: Result<crate::Receipt, HopError>, dest: &Location) -> CmdResu
             *receipt,
             Some(format!("the resume prompt failed: {reason}")),
         ),
-        Err(HopError::ChildWriteFailed { reason, receipt }) => (
+        Err(HopError::ChildWriteFailed {
+            reason,
+            receipt,
+            uncertain,
+        }) => (
             *receipt,
-            Some(format!(
-                "the session was written; a subagent session was not: {reason}"
-            )),
+            Some(if uncertain {
+                format!(
+                    "the session was written; a subagent session may be too, check the destination for it: {reason}"
+                )
+            } else {
+                format!("the session was written; a subagent session was not: {reason}")
+            }),
         ),
         Err(error) => return Err(error.into()),
     };
