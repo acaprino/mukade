@@ -166,7 +166,7 @@ impl Launcher {
         };
         let stderr = connection.shared.clone();
         std::thread::spawn(move || {
-            for line in BufReader::new(errors).lines().map_while(Result::ok) {
+            for line in lossy_lines(errors) {
                 let mut tail = locked(&stderr.stderr);
                 if tail.len() == STDERR_LINES {
                     tail.pop_front();
@@ -180,6 +180,24 @@ impl Launcher {
         std::thread::spawn(move || read_answers(output, child, &shared, &program));
         Ok(connection)
     }
+}
+
+/// The lines of `pipe` until it ends or fails, each read as UTF-8 with any byte that is not
+/// replaced: a line of another encoding is passed over, and the pipe is still read to its end, so
+/// the process never finds it closed.
+fn lossy_lines(pipe: impl std::io::Read) -> impl Iterator<Item = String> {
+    let mut reader = BufReader::new(pipe);
+    let mut line = Vec::new();
+    std::iter::from_fn(move || {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => {
+                let text = String::from_utf8_lossy(&line);
+                Some(text.trim_end_matches(['\n', '\r']).to_string())
+            }
+        }
+    })
 }
 
 /// What the reader of answers and the requests share.
@@ -233,8 +251,7 @@ fn read_answers(
     shared: &Shared,
     program: &Path,
 ) {
-    for line in BufReader::new(output).lines() {
-        let Ok(line) = line else { break };
+    for line in lossy_lines(output) {
         // Only JSON objects are answers; any other line is not the protocol's and is passed over.
         let Ok(Value::Object(frame)) = serde_json::from_str::<Value>(&line) else {
             continue;
@@ -544,8 +561,9 @@ pub(crate) mod tests {
     }
 
     /// Not a test: the stand-in. `echo` answers each request with its op and arguments, `fail`
-    /// with a refusal, `hang` never, `exit` ends the process; `old` speaks another protocol,
-    /// `silent` none.
+    /// with a refusal, `hang` never, `latin1` after a line that is not UTF-8 on each pipe,
+    /// `complain` after a line on its error stream, `exit` ends the process; `old` speaks another
+    /// protocol, `silent` none.
     #[test]
     fn fake_server() {
         let Ok(mode) = std::env::var("MUKADE_FAKE_SERVE") else {
@@ -580,6 +598,18 @@ pub(crate) mod tests {
                 }
                 "installed" => json!({"id": id, "ok": true, "result": inventory}),
                 "hang" => continue,
+                "latin1" => {
+                    // A line in another encoding on each pipe, then the answer.
+                    let mut err = std::io::stderr();
+                    err.write_all(b"caf\xe9 au lait\n").unwrap();
+                    err.flush().unwrap();
+                    out.write_all(b"caf\xe9\n").unwrap();
+                    json!({"id": id, "ok": true, "result": "after"})
+                }
+                "complain" => {
+                    eprintln!("still heard");
+                    json!({"id": id, "ok": true, "result": "said"})
+                }
                 op => json!({"id": id, "ok": true, "result": {"op": op, "args": request["args"]}}),
             };
             writeln!(out, "{answer}").unwrap();
@@ -657,6 +687,23 @@ pub(crate) mod tests {
             Arc::ptr_eq(&first, &used),
             "the process was not started again"
         );
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_ends_neither_the_answers_nor_the_error_stream() {
+        let cli = fake("echo");
+        assert_eq!(cli.request("latin1", json!({})).unwrap(), json!("after"));
+        // The error stream is still read: the stand-in can write to it, and say why it ended.
+        assert_eq!(cli.request("complain", json!({})).unwrap(), json!("said"));
+        let Err(RequestError::Unknown(gone)) = cli.exchange("exit", json!({})) else {
+            panic!("the process ended");
+        };
+        assert!(
+            gone.message.contains("caf\u{fffd} au lait"),
+            "{}",
+            gone.message
+        );
+        assert!(gone.message.contains("still heard"), "{}", gone.message);
     }
 
     #[test]
