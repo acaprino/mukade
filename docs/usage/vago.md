@@ -23,8 +23,8 @@ vago --identity                             # {"name":"vago","version":…,"targ
 - `--check-updates` and `versions` (without `--offline`) reach the network; the other commands do not.
 - The portable copies `scan` registers are kept in `portables.json`, until `forget` takes them out: `%LOCALAPPDATA%\Vago\portables.json` on Windows,
   `~/Library/Application Support/Vago/portables.json` on macOS, `$XDG_DATA_HOME/vago/portables.json` (or
-  `~/.local/share/vago/portables.json`) elsewhere. `VAGO_PORTABLES_FILE` names another file. `scan` and `forget` write it, one at a time
-  (each holds the lock of the empty file `portables.json.lock` beside it); nothing else is written.
+  `~/.local/share/vago/portables.json`) elsewhere. `VAGO_PORTABLES_FILE` names another file. `scan` and `forget` write it when they change it,
+  one at a time (each holds the lock of the empty file `portables.json.lock` beside it); nothing else is written.
 - Exit code 0 on success, 1 on any error, with the reason on stderr (`installation not found: <target>`, a usage
   error, a feed that could not be read).
 

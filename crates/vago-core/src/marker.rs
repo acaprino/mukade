@@ -669,10 +669,20 @@ pub fn save_registry(path: &Path, registry: &PortablesRegistry) -> Result<(), Ma
 /// exclusive lock on `<file>.lock` beside it the whole time: two scans or forgets at once (the
 /// window's and the command line's) each see the other's entries instead of overwriting them.
 /// Readers need no lock: the file is replaced by a rename. The lock file stays, empty.
+///
+/// A change that changes nothing is seen first without the lock, and then nothing is written, the
+/// lock included: a scan that finds no new copy works where the registry's folder is read-only.
+/// So `change` may run twice, once on the file as read and once under the lock.
 pub fn update_registry<T>(
     path: &Path,
-    change: impl FnOnce(&mut PortablesRegistry) -> T,
+    mut change: impl FnMut(&mut PortablesRegistry) -> T,
 ) -> Result<T, MarkerError> {
+    let mut registry = load_registry(path)?;
+    let before = registry.clone();
+    let result = change(&mut registry);
+    if registry == before {
+        return Ok(result);
+    }
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(MarkerError::InvalidField(format!(
             "portables registry path has no parent directory: {}",
@@ -1157,6 +1167,18 @@ mod tests {
             std::fs::metadata(&reg_path).unwrap().modified().unwrap(),
             before
         );
+    }
+
+    #[test]
+    fn a_registry_update_that_changes_nothing_writes_nothing() {
+        let dir = TempDir::new("reg-unchanged");
+        let folder = dir.0.join("Vago");
+        let reg_path = folder.join("portables.json");
+        assert_eq!(
+            update_registry(&reg_path, |reg| reg.portables.len()).unwrap(),
+            0
+        );
+        assert!(!folder.exists(), "neither the folder nor its lock is made");
     }
 
     #[test]
