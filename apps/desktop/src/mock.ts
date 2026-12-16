@@ -306,7 +306,8 @@ function startWrite(kind: WriteOperation['kind'], args: Pick<HopArgs, 'dest'>, d
   return operation;
 }
 
-/** What `vago list` would answer: a system copy of each harness that is found, and one portable copy of Claude Code. */
+/** What `vago list` would answer: a system copy of each harness that is found, portable copies of Claude Code and Hermes, one whose
+ *  folder is gone and one whose marker names no harness. */
 function finderRecords(checkUpdates: boolean): InstallationRecord[] {
   const found = installations.filter((item) => !item.scanned && item.destination);
   const system = found.map((item, i): InstallationRecord => {
@@ -316,7 +317,8 @@ function finderRecords(checkUpdates: boolean): InstallationRecord[] {
       target: item.harness, harness: item.harness, display: item.label, kind: 'system', bundled: false, method: missing ? 'unknown' : i === 0 ? 'native' : 'npm',
       name: item.label, folder: null, executable: missing ? null : { path: `C:\\Users\\me\\AppData\\Roaming\\npm\\${item.harness}.cmd` },
       version, latest_version: checkUpdates && version ? (i === 1 ? '1.2.0' : version) : null,
-      home: { path: `C:\\Users\\me\\.${item.harness}`, source: 'default', conflicts: [], exists: !missing, size_bytes: 18_432_000 + i * 1_000_000, login_present: !missing },
+      // The program of the fifth is gone, its home left behind.
+      home: { path: `C:\\Users\\me\\.${item.harness}`, source: 'default', conflicts: [], exists: true, size_bytes: 18_432_000 + i * 1_000_000, login_present: !missing },
       config: null, active: !missing, status: missing ? 'not_found' : 'ok', origin: 'system', moved: false,
     };
   });
@@ -333,7 +335,21 @@ function finderRecords(checkUpdates: boolean): InstallationRecord[] {
     home: { path: 'D:\\boxes\\codex-old\\home', source: 'marker', conflicts: [], exists: false, size_bytes: 0, login_present: false },
     config: null, active: false, status: 'missing', origin: 'vago_portable', moved: false,
   };
-  return [...system, portable, ...(forgotten.has(gone.folder ?? '') ? [] : [gone])];
+  // A portable copy of the harness Mukade finds no binary for: the card says Mukade runs none of its copies.
+  const hermesBox: InstallationRecord = {
+    target: 'D:\\boxes\\hermes-box', harness: 'hermes', display: 'Hermes', kind: 'portable', bundled: false, method: 'pip', name: 'hermes-box',
+    folder: 'D:\\boxes\\hermes-box', executable: { path: 'D:\\boxes\\hermes-box\\hermes.exe' }, version: '0.9.1', latest_version: null,
+    home: { path: 'D:\\boxes\\hermes-box\\home', source: 'marker', conflicts: [], exists: true, size_bytes: 2_200_000, login_present: true },
+    config: null, active: false, status: 'ok', origin: 'vago_portable', moved: false,
+  };
+  // A registered folder whose marker no longer says which harness it holds: no card of its own.
+  const unknown: InstallationRecord = {
+    target: 'D:\\boxes\\agent-x', harness: 'unknown', display: 'unknown', kind: 'portable', bundled: false, method: 'unknown', name: 'agent-x',
+    folder: 'D:\\boxes\\agent-x', executable: null, version: null, latest_version: null,
+    home: { path: null, source: 'marker', conflicts: [], exists: false, size_bytes: 0, login_present: false },
+    config: null, active: false, status: 'broken', origin: 'vago_portable', moved: false, marker_error: 'unsupported schema vago.portable/2',
+  };
+  return [...system, portable, hermesBox, ...(forgotten.has(gone.folder ?? '') ? [] : [gone]), unknown];
 }
 
 const forgotten = new Set<string>();
@@ -437,7 +453,11 @@ export async function answer(command: string, args: Record<string, unknown> = {}
     case 'scan_folder': return delay({ dir: String(args.dir), visited: 120, truncated: false,
       found: String(args.dir) === 'D:\\apps' ? [{ harness: 'opencode', store: JANURA.store, engine: JANURA.engine }] : [] }, 400);
     case 'finder_startup': return delay({ cli_path: 'C:\\work\\mukade\\vago.exe', identity: { name: 'vago', version: '0.1.0', target: 'preview' } }, 60);
-    case 'finder_list': return delay({ schema: 'vago.installations/1', installations: finderRecords(Boolean(args.checkUpdates)), warnings: [] }, 350);
+    case 'finder_list': return delay({
+      schema: 'vago.installations/1', installations: finderRecords(Boolean(args.checkUpdates)), warnings: [],
+      // Pi's feed cannot be reached: its card says so, what curl answered behind a disclosure.
+      ...(args.checkUpdates ? { update_errors: { pi: 'request to https://registry.npmjs.org/@mariozechner/pi-coding-agent failed: curl: (6) Could not resolve host: registry.npmjs.org' } } : {}),
+    }, 350);
     case 'finder_describe': {
       const record = finderRecords(false).find((one) => one.target === args.target);
       if (!record) throw { kind: 'failed', message: `no installation matches ${String(args.target)}` };
@@ -456,7 +476,12 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       }, 300);
     }
     case 'finder_forget': forgotten.add(String(args.folder)); return delay({ schema: 'vago.forget/1', forgotten: [{ folder: String(args.folder) }], registry_path: null }, 200);
-    case 'finder_scan': return delay({ schema: 'vago.scan/1', scanned_folders: [String(args.folder)], found: [], added: 0, registry_path: null }, 300);
+    case 'finder_scan': {
+      const folders = (args.folders as string[]).map(String);
+      // D:\apps holds a portable copy whose marker is damaged: the scan says it skipped it.
+      const warnings = folders.includes('D:\\apps') ? ['D:\\apps\\claude-old\\vago-portable.json: missing field `name` at line 1 column 53'] : [];
+      return delay({ schema: 'vago.scan/1', scanned_folders: folders, found: [], added: 0, registry_path: null, warnings }, 300);
+    }
     case 'quit': return undefined;
     default: throw { kind: 'failed', message: `no mock for ${command}` };
   }

@@ -13,11 +13,15 @@ use std::path::{Path, PathBuf};
 pub struct HarnessView {
     pub id: &'static str,
     pub display: String,
-    /// `configured` (a variable or a flag names it), `installed` (on PATH or at the catalog's
-    /// location) or `missing`.
+    /// `configured` (a variable or a flag names it), `unusable` (a variable or a flag names a file
+    /// that is not there), `installed` (on PATH or at the catalog's location) or `missing`.
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binary: Option<String>,
+    /// `binary` with its links followed, as the finder names a copy's program (`vago list`), when
+    /// that is another path: a PATH entry is often a link (Claude's installer, npm, Homebrew).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolved_binary: Option<String>,
     /// Where the binary came from: `PATH`, the catalog's location, the variable or flag naming it.
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -44,16 +48,13 @@ pub fn inventory(standard: &StoreRoots) -> Vec<HarnessView> {
             let entry = catalog::entry(harness);
             let adapter = crate::harnesses::get(harness);
             let (binary, source) = exe::resolve_source(harness, None);
-            let found = source != Source::Name;
+            let absent = exe::named_but_absent(&binary, source);
+            let found = source != Source::Name && !absent;
             let store = standard.root(harness).map(Path::to_path_buf);
             HarnessView {
                 id: harness.as_str(),
                 display: entry.display.clone(),
-                status: match source {
-                    Source::Override | Source::Env => "configured",
-                    Source::Path | Source::WellKnown => "installed",
-                    Source::Name => "missing",
-                },
+                status: status(source, absent),
                 version: if found {
                     exe::version_of_in(&binary, cache.as_deref())
                 } else {
@@ -66,7 +67,8 @@ pub fn inventory(standard: &StoreRoots) -> Vec<HarnessView> {
                     Source::WellKnown => "the catalog's location".to_string(),
                     Source::Name => String::new(),
                 },
-                binary: found.then_some(binary),
+                resolved_binary: found.then(|| resolved(&binary)).flatten(),
+                binary: (found || absent).then_some(binary),
                 store_exists: store.as_ref().is_some_and(|path| path.exists()),
                 store: store.map(|path| path.display().to_string()),
                 binary_env: entry.binary.env.clone(),
@@ -75,6 +77,26 @@ pub fn inventory(standard: &StoreRoots) -> Vec<HarnessView> {
             }
         })
         .collect()
+}
+
+/// `binary` with its links followed, the way `vago` writes a copy's program; `None` when it is the
+/// same path.
+fn resolved(binary: &str) -> Option<String> {
+    let real = vago_core::marker::canonicalize_clean(Path::new(binary))
+        .to_string_lossy()
+        .into_owned();
+    (real != binary).then_some(real)
+}
+
+/// What the card says of a binary found by `source`; `absent` when a flag or a variable names a
+/// file that is not there.
+fn status(source: Source, absent: bool) -> &'static str {
+    match source {
+        _ if absent => "unusable",
+        Source::Override | Source::Env => "configured",
+        Source::Path | Source::WellKnown => "installed",
+        Source::Name => "missing",
+    }
 }
 
 /// Folders a system scan does not read: the system's own, and the recycle bin.
@@ -187,6 +209,33 @@ mod tests {
             assert!(!view.store_env.is_empty());
             assert_eq!(view.binary.is_some(), view.status != "missing");
         }
+    }
+
+    #[test]
+    fn a_named_binary_that_is_not_there_is_unusable_not_configured() {
+        assert_eq!(status(Source::Env, true), "unusable");
+        assert_eq!(status(Source::Override, true), "unusable");
+        assert_eq!(status(Source::Env, false), "configured");
+        assert_eq!(status(Source::Path, false), "installed");
+        assert_eq!(status(Source::WellKnown, false), "installed");
+        assert_eq!(status(Source::Name, false), "missing");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_binary_on_path_through_a_link_is_named_as_the_finder_names_it() {
+        let scratch = crate::scratch::Scratch::new("resolved-binary");
+        let real = scratch.join("versions").join("claude");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::write(&real, "").unwrap();
+        let link = scratch.join("bin").join("claude");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let canonical = vago_core::marker::canonicalize_clean(&real)
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(resolved(&link.to_string_lossy()), Some(canonical.clone()));
+        assert_eq!(resolved(&canonical), None);
     }
 
     #[test]

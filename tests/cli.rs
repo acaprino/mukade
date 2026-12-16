@@ -2495,6 +2495,21 @@ fn harness_inventory_probes_a_configured_binary_without_creating_probe_files() {
     );
 }
 
+/// A variable that names a binary that is not there does not make it configured: a spawn of it
+/// would fail.
+#[test]
+fn harness_inventory_says_a_configured_binary_that_is_not_there() {
+    let scratch = support::scratch(HarnessId::Codex, "cli-harnesses-named-absent");
+    let gone = scratch.join("gone").join("codex");
+    let (ok, stdout, stderr) =
+        harnesses_with(&scratch, &[("MUKADE_CODEX_EXE", gone.to_str().unwrap())]);
+    assert!(ok, "{stderr}");
+    let section = stdout.split("\ncodex (").nth(1).unwrap();
+    assert!(section.contains("- configured, no such file"), "{section}");
+    assert!(section.contains("[MUKADE_CODEX_EXE]"), "{section}");
+    assert!(section.contains("version:  unknown"), "{section}");
+}
+
 #[test]
 fn harness_inventory_uses_a_managed_pi_launcher_from_the_catalog() {
     let scratch = support::scratch(HarnessId::Pi, "cli-harnesses-managed-pi");

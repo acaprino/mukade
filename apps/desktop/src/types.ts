@@ -101,7 +101,9 @@ export interface ChatEvent {
 }
 /** A harness as the harnesses page shows it. */
 export interface HarnessView {
-  id: string; display: string; status: 'installed' | 'configured' | 'missing'; binary?: string; source: string; version?: string;
+  id: string; display: string; status: 'installed' | 'configured' | 'unusable' | 'missing'; binary?: string;
+  /** `binary` with its links followed, as `vago` names a copy's program, when that is another path. */
+  resolved_binary?: string; source: string; version?: string;
   store?: string; store_exists: boolean; binary_env: string; store_env: string; destination: boolean;
 }
 export interface Found { harness: string; store: string; folder?: string; engine?: string }

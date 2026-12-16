@@ -15,6 +15,7 @@ function back(c: Controller): void {
   // An inspector that is a drawer closes with Escape from anywhere, as the shell's own does with the focus in it.
   if (!c.docked && s.view === 'chat' && c.chat.membersOpen === true) { c.chat.setMembersOpen(null); return; }
   if (!c.docked && s.view === 'sessions' && s.detailOpen === true) { c.setDetailOpen(null); return; }
+  if (!c.docked && s.view === 'harnesses' && c.finder.detailsOpen) { c.finder.setDetailsOpen(false); return; }
   const reader = s.reader;
   if (s.view === 'sessions' && reader) {
     if (reader.tab === 'raw') c.setTab('conversation'); else c.closeReader(true);
@@ -31,7 +32,7 @@ function runners(c: Controller): Record<string, () => void> {
     settings: () => c.open({ kind: 'settings' }),
     scan: () => { void c.scanFolder(); },
     import: () => c.importDocument(),
-    reload: () => { void c.loadInventory(); },
+    reload: () => c.reload(),
     hop: () => c.startHop(),
     export: () => { void c.exportSelected(false); },
     'export-as': () => { void c.exportSelected(true); },
@@ -56,6 +57,8 @@ function runners(c: Controller): Record<string, () => void> {
     'stop-service': () => chat.stopService(),
     back: () => back(c),
     keys: () => c.open({ kind: 'keys' }),
+    'check-updates': () => { void c.finder.refresh(true); },
+    'copy-details': () => c.finder.setDetailsOpen(!c.finder.detailsOpen),
   };
 }
 
@@ -69,6 +72,7 @@ export function useMukadeCommands(c: Controller): void {
     reader: s.view === 'sessions' && s.reader !== null && s.reader.tab === 'conversation',
     chat: s.view === 'chat',
     room: s.view === 'chat' && chat.running && chat.hasRoom,
+    harnesses: s.view === 'harnesses',
   };
   const run = runners(c);
   // Some commands need more than a place: a service that runs, a session that can be read, a room that is open.
@@ -87,13 +91,14 @@ export function useMukadeCommands(c: Controller): void {
     resume: !selectedRow(s)?.unreadable,
     'open-reader': !selectedRow(s)?.unreadable,
     'start-in': Boolean(selectedRow(s) && selectedRow(s)!.unreadable && selectedRow(s)!.cwd),
+    'check-updates': !c.finder.checkingUpdates,
   };
   for (const spec of COMMANDS) {
     // eslint-disable-next-line react-hooks/rules-of-hooks -- the table is a constant: the hooks are always called in the same order
     useCommand({
       id: spec.id,
       label: spec.title,
-      group: spec.view === 'always' ? 'Mukade' : spec.view === 'session' || spec.view === 'reader' ? 'Session' : 'Chat',
+      group: spec.view === 'always' ? 'Mukade' : spec.view === 'session' || spec.view === 'reader' ? 'Session' : spec.view === 'harnesses' ? 'Harnesses' : 'Chat',
       keys: spec.keys,
       when: places[spec.view] && (extra[spec.id] ?? true) && c.dialog === null,
       run: run[spec.id] ?? (() => {}),

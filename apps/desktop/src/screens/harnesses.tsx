@@ -1,19 +1,26 @@
 // The harnesses page: a card for every harness with its binary, version and standard store; under it every copy of the program the
-// finder (`vago`) knows on this computer, system and portable, each opening its details in the inspector; then the other installations
-// found for it (custom stores); a scan of the whole computer, one folder at a time. It has no sidebar: the page is the cards.
-import { Empty, DescriptionList, ItemList, ItemRow, Note, type ItemFact } from '@acaprino/sigrid/components';
+// finder (`vago`) knows on this computer, system and portable, each opening its details in the inspector, the one Mukade runs marked;
+// then the other installations found for it (custom stores); a card for the copies of a harness with no card of its own; a filter
+// over them all; a scan of the whole computer, one folder at a time. It has no sidebar: the page is the cards. The copies are drawn
+// even when Mukade's own command line cannot say which binaries it runs: the finder is a program of its own.
+import { useEffect, useRef } from 'react';
+import { Disclosure, Empty, DescriptionList, ItemList, ItemRow, Note, SearchField, type ItemFact } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
 import {
   Badge, Button, Card, Cluster, Column, Grid, Heading, Icon, Progress, Section, Split, Text, type BadgeTone,
 } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
-import { formatSize, hasUpdateAvailable, type InstallationRecord } from '../finder.ts';
+import {
+  formatSize, hasUpdateAvailable, isInstalled, isRunBy, matchesFilter, needsAttention, updateOf, type CopyGroup, type InstallationRecord,
+} from '../finder.ts';
 import type { FinderController } from '../findercontroller.ts';
 import type { HarnessView, Installation } from '../types.ts';
 import { useController, useStore } from './hooks.ts';
 import { HarnessMark } from './mark.tsx';
 
-const STATUS_TEXT: Record<HarnessView['status'], string> = { installed: 'installed', configured: 'configured', missing: 'not found' };
+const STATUS_TEXT: Record<HarnessView['status'], string> = {
+  installed: 'installed', configured: 'configured', unusable: 'no such file', missing: 'not found',
+};
 
 /** The installations of a harness besides the standard one: the ones a scan found (including Vago portable copies). */
 function More({ c, others }: { c: Controller; others: Installation[] }) {
@@ -42,6 +49,7 @@ function copyBadge(record: InstallationRecord): { label: string; tone?: BadgeTon
     case 'shadowed': return { label: 'Shadowed', tone: 'warning' };
     case 'broken': return { label: 'Broken', tone: 'danger' };
     case 'missing': return { label: 'Missing', tone: 'danger' };
+    case 'not_found': return { label: 'Home only' };
     default: return { label: record.status };
   }
 }
@@ -49,12 +57,16 @@ function copyBadge(record: InstallationRecord): { label: string; tone?: BadgeTon
 function copyTitle(record: InstallationRecord): string {
   if (record.bundled) return 'Bundled copy (VS Code)';
   if (record.kind === 'portable') return record.name;
+  if (record.status === 'not_found') return 'Home folder (program not found)';
   return record.method === 'unknown' ? 'System copy (method unknown)' : `System copy (${record.method})`;
 }
 
-function copyFacts(record: InstallationRecord): ItemFact[] {
-  const facts: ItemFact[] = [record.version ? { text: `v${record.version}`, numeric: true, tone: 'strong' } : { text: 'Version unknown' }];
+function copyFacts(record: InstallationRecord, harness: HarnessView | undefined): ItemFact[] {
+  const facts: ItemFact[] = record.status === 'not_found'
+    ? []
+    : [record.version ? { text: `v${record.version}`, numeric: true, tone: 'strong' } : { text: 'Version unknown' }];
   if (hasUpdateAvailable(record) && record.latest_version) facts.push({ text: `latest ${record.latest_version}`, numeric: true, tone: 'accent' });
+  if (harness && isRunBy(record, harness)) facts.push({ text: 'Mukade runs this', tone: 'accent' });
   if (record.origin === 'mukade_sandbox') facts.push({ text: 'Mukade sandbox' });
   else if (record.kind === 'portable') facts.push({ text: 'Portable' });
   else if (record.bundled) facts.push({ text: 'Unmanaged' });
@@ -66,7 +78,7 @@ function copyFacts(record: InstallationRecord): ItemFact[] {
 }
 
 /** Every copy of the harness's program the finder knows: a row opens its details in the inspector. */
-function Copies({ finder, copies }: { finder: FinderController; copies: InstallationRecord[] }) {
+function Copies({ finder, copies, harness }: { finder: FinderController; copies: InstallationRecord[]; harness?: HarnessView }) {
   return (
     <Section title={`Copies on this computer · ${copies.length}`} level={4} icon={<Icon name="package" />}>
       <ItemList aria-label="Copies on this computer">
@@ -77,7 +89,7 @@ function Copies({ finder, copies }: { finder: FinderController; copies: Installa
               key={record.target}
               title={copyTitle(record)}
               description={record.executable?.path ?? record.folder ?? record.home.path ?? undefined}
-              facts={copyFacts(record)}
+              facts={copyFacts(record, harness)}
               meta={record.home.exists ? formatSize(record.home.size_bytes, record.home.size_approximate) : undefined}
               end={badge.tone ? <Badge tone={badge.tone}>{badge.label}</Badge> : <Badge variant="secondary">{badge.label}</Badge>}
               current={finder.detailsOpen && finder.selected === record.target}
@@ -90,26 +102,49 @@ function Copies({ finder, copies }: { finder: FinderController; copies: Installa
   );
 }
 
-function HarnessCard({ c, harness }: { c: Controller; harness: HarnessView }) {
+/** Why the last check could not read a harness's feed: said in words, what the feed answered kept behind a disclosure. */
+function FeedError({ finder, error }: { finder: FinderController; error: string }) {
+  const at = finder.checkedAt?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return (
+    <Column gap="xs">
+      <Text variant="muted">Updates not checked{at ? ` at ${at}` : ''}: the release feed could not be reached.</Text>
+      <Disclosure label="What the feed answered"><Text mono variant="muted">{error}</Text></Disclosure>
+    </Column>
+  );
+}
+
+/** A harness's own card. `copies` are those the filter keeps. */
+function HarnessCard({ c, harness, copies }: { c: Controller; harness: HarnessView; copies: InstallationRecord[] }) {
   const installations = c.state.installations;
   const standard = installations.find((item) => item.key === harness.id);
   const others = installations.filter((item) => item.harness === harness.id && item.scanned);
-  const copies = c.finder.copiesOf(harness.id);
-  const update = copies.find(hasUpdateAvailable);
+  const all = c.finder.copiesOf(harness.id);
+  const installed = all.filter(isInstalled).length;
+  // The update is the binary Mukade runs, against the latest version the last check read for the harness.
+  const update = updateOf(harness.version, c.finder.records.filter((record) => record.harness === harness.id));
   const feedError = c.finder.updateErrors[harness.id];
+  const elsewhere = harness.status === 'missing' && installed > 0;
+  const binary = harness.binary
+    ? (harness.status === 'unusable' ? <>{harness.binary}<Text tone="danger"> · no such file: Mukade cannot run it</Text></> : harness.binary)
+    : elsewhere
+      ? `not on PATH and not at its usual place: Mukade runs none of the copies below; name one with ${harness.binary_env}`
+      : `not on PATH and not at its usual place; name one with ${harness.binary_env}`;
   return (
     <Card as="section" aria-label={harness.display}>
       <Cluster gap="sm">
         <HarnessMark harness={harness.id} size="md" />
         <Heading size="card" level={3}>{harness.display}</Heading>
-        <Badge tone={harness.status === 'missing' ? 'danger' : 'success'}>{STATUS_TEXT[harness.status]}</Badge>
+        {elsewhere
+          ? <Badge tone="warning">not on PATH</Badge>
+          : <Badge tone={harness.status === 'missing' || harness.status === 'unusable' ? 'danger' : 'success'}>{STATUS_TEXT[harness.status]}</Badge>}
         {harness.version ? <Text mono variant="muted">{harness.version}</Text> : null}
-        {update ? <Badge tone="spot">Update {update.latest_version}</Badge> : null}
+        {update ? <Badge tone="spot">Update {update}</Badge> : null}
+        {all.some(needsAttention) ? <Badge tone="warning">Attention</Badge> : null}
       </Cluster>
       <DescriptionList
         aria-label={`${harness.display}: binary and store`}
         items={[
-          { name: 'Binary', value: harness.binary ?? `not on PATH and not at its usual place; name one with ${harness.binary_env}`, code: Boolean(harness.binary) },
+          { name: 'Binary', value: binary, code: Boolean(harness.binary) },
           harness.binary ? { name: 'Found by', value: harness.source } : null,
           { name: 'Store', value: <>{harness.store ?? 'none known'}{harness.store && !harness.store_exists ? <Text variant="muted"> · not there yet</Text> : null}</>, code: Boolean(harness.store) },
           { name: 'Sessions', value: standard?.error ? <Text tone="danger">{standard.error}</Text> : String(standard?.count ?? 0) },
@@ -119,11 +154,34 @@ function HarnessCard({ c, harness }: { c: Controller; harness: HarnessView }) {
       {standard && standard.count > 0 ? (
         <Cluster><Button variant="outline" size="sm" onClick={() => { c.chooseView('sessions'); void c.pickInstallation(standard.key); }}><Icon name="history" />Show sessions</Button></Cluster>
       ) : null}
-      {copies.length ? <Copies finder={c.finder} copies={copies} /> : null}
-      {feedError ? <Text variant="muted">Updates could not be checked: {feedError}</Text> : null}
+      {copies.length ? <Copies finder={c.finder} copies={copies} harness={harness} /> : null}
+      {feedError ? <FeedError finder={c.finder} error={feedError} /> : null}
       {others.length ? <More c={c} others={others} /> : null}
     </Card>
   );
+}
+
+/** The copies of a harness that has no card of its own: one Mukade does not know, a copy whose marker names none, or every harness
+ *  while Mukade's own list is not there. */
+function CopiesCard({ finder, group }: { finder: FinderController; group: CopyGroup }) {
+  const feedError = finder.updateErrors[group.harness];
+  return (
+    <Card as="section" aria-label={group.display}>
+      <Cluster gap="sm">
+        <HarnessMark harness={group.harness} size="md" />
+        <Heading size="card" level={3}>{group.display}</Heading>
+        {group.records.some(needsAttention) ? <Badge tone="warning">Attention</Badge> : null}
+      </Cluster>
+      <Copies finder={finder} copies={group.records} />
+      {feedError ? <FeedError finder={finder} error={feedError} /> : null}
+    </Card>
+  );
+}
+
+/** Whether the filter names the harness itself (then all its copies stay). */
+function namesHarness(harness: HarnessView, query: string): boolean {
+  const words = query.trim().toLowerCase();
+  return !words || [harness.display, harness.id, harness.binary, harness.store].some((field) => field?.toLowerCase().includes(words));
 }
 
 export function HarnessesScreen() {
@@ -132,17 +190,49 @@ export function HarnessesScreen() {
   const finder = c.finder;
   useStore(h);
   useStore(finder);
+  const filter = useRef<HTMLInputElement>(null);
+  // Ctrl+F on this page comes here: the shell's search of the view.
+  useEffect(() => {
+    c.focusHarnessFilter = () => filter.current?.focus();
+    return () => { c.focusHarnessFilter = () => {}; };
+  }, [c]);
   const found = c.state.installations.filter((item) => item.scanned).length;
   const scan = h.scan;
   const folders = c.state.scan;
+  const query = finder.query;
+  const keep = (records: InstallationRecord[]) => records.filter((record) => matchesFilter(record, query));
+  // Without Mukade's list (its command line is not there, or the binaries could not be checked) the finder's copies still are.
+  const problem = c.state.commandLine
+    ? (
+      <Note
+        tone="error"
+        title="Mukade's command line is not available"
+        actions={<Button variant="outline" onAction={() => c.retryCommandLine()}><Icon name="refresh" />Retry</Button>}
+      >
+        {c.state.commandLine}
+      </Note>
+    )
+    : h.error
+      ? <Note tone="error" title="The harnesses could not be checked" actions={<Button variant="outline" onClick={() => void h.refresh()}>Check again</Button>}>{h.error}</Note>
+      : null;
+  const inventory = problem ? null : h.inventory;
+  const cards = inventory?.flatMap((harness) => {
+    const copies = c.finder.copiesOf(harness.id);
+    if (namesHarness(harness, query)) return [<HarnessCard key={harness.id} c={c} harness={harness} copies={copies} />];
+    const kept = keep(copies);
+    return kept.length ? [<HarnessCard key={harness.id} c={c} harness={harness} copies={kept} />] : [];
+  }) ?? [];
+  const groups = finder.groupsOutside(new Set(inventory?.map((harness) => harness.id) ?? []))
+    .map((group) => ({ ...group, records: keep(group.records) }))
+    .filter((group) => group.records.length > 0);
+  const nothing = cards.length === 0 && groups.length === 0;
   let body;
-  if (h.error) {
-    body = <Empty fill title="The harnesses could not be checked" description={<Note tone="error" title={h.error} actions={<Button variant="outline" onClick={() => void h.refresh()}>Check again</Button>} />} />;
-  } else if (!h.inventory) {
+  if (!problem && !inventory) {
     body = <Empty fill title="Looking for the harnesses" action={<Progress inline aria-label="Looking for the harnesses" value={null} />} />;
   } else {
     body = (
       <Column gap="lg" pad="lg">
+        {problem}
         {finder.status === 'error' ? (
           <Note
             tone="error"
@@ -153,9 +243,18 @@ export function HarnessesScreen() {
           </Note>
         ) : null}
         {finder.warnings.length ? <Note tone="warning" announce={false} title="The finder left something out" items={[...finder.warnings]} /> : null}
-        <Grid min="lg" gap="lg">
-          {h.inventory.map((harness) => <HarnessCard key={harness.id} c={c} harness={harness} />)}
-        </Grid>
+        {nothing && query.trim() ? (
+          <Empty
+            title="No harness matches"
+            description={`Nothing here holds «${query.trim()}».`}
+            action={<Button variant="outline" onClick={() => finder.setQuery('')}>Show all harnesses</Button>}
+          />
+        ) : (
+          <Grid min="lg" gap="lg">
+            {cards}
+            {groups.map((group) => <CopiesCard key={group.harness} finder={finder} group={group} />)}
+          </Grid>
+        )}
         <Section title={`Folders and stores scanned · ${folders.length}`} level={3} icon={<Icon name="folder" />}>
           {folders.length ? (
             <Column gap="xs">
@@ -171,22 +270,31 @@ export function HarnessesScreen() {
       </Column>
     );
   }
+  // Found: a binary Mukade runs, or a copy the finder knows that runs.
+  const present = inventory?.filter((one) => one.status === 'installed' || one.status === 'configured' || finder.copiesOf(one.id).some(isInstalled)).length;
   return (
     <Panel
       title="Harnesses"
-      subtitle={h.inventory ? `${h.inventory.filter((one) => one.status !== 'missing').length} of ${h.inventory.length} found · ${found} more installation${found === 1 ? '' : 's'}${finder.status === 'loading' && finder.records.length === 0 ? ' · reading the copies…' : ''}` : h.reading ? 'looking…' : undefined}
+      subtitle={inventory ? `${present} of ${inventory.length} found · ${found} more installation${found === 1 ? '' : 's'}${finder.status === 'loading' && finder.records.length === 0 ? ' · reading the copies…' : ''}` : h.reading ? 'looking…' : undefined}
       tools={(
         <Column gap="sm">
         <Cluster gap="sm">
+          <SearchField
+            ref={filter}
+            aria-label="Filter the harnesses and their copies"
+            placeholder="Filter by harness, method or path"
+            value={query}
+            onValueChange={(value) => finder.setQuery(value)}
+          />
           {scan
             ? <Button variant="outline" size="sm" onClick={() => h.stopScan()}>Stop the scan</Button>
-            : <Button variant="default" size="sm" title="Look in your home and in every folder of every drive" onClick={() => void h.scanComputer()}><Icon name="search" />Scan this computer</Button>}
+            : <Button variant="default" size="sm" disabled={Boolean(c.state.commandLine)} title="Look in your home and in every folder of every drive" onClick={() => void h.scanComputer()}><Icon name="search" />Scan this computer</Button>}
           <Button variant="outline" size="sm" onClick={() => void c.scanFolder()}><Icon name="folder" />Scan folder…</Button>
           <Button variant="outline" size="sm" disabled={h.reading} onClick={() => { void h.refresh(); void finder.refresh(); }}><Icon name="refresh" />Check again</Button>
           <Button
             variant="outline"
             size="sm"
-            title="Ask each harness's release feed for its latest version"
+            title="Ask each harness's release feed for its latest version (U)"
             disabled={finder.status === 'loading' && !finder.checkingUpdates}
             loading={finder.checkingUpdates}
             loadingText="Checking…"

@@ -61,7 +61,7 @@ codex (Codex CLI) - installed
 
 | line | says |
 |---|---|
-| `<harness> (<name>) - <status>` | the executable is `configured` (`MUKADE_*_EXE`), `installed` (`PATH` or the catalog location) or `not found` |
+| `<harness> (<name>) - <status>` | the executable is `configured` (`MUKADE_*_EXE`), `configured, no such file` (the variable names a file that is not there, nor a command on `PATH`), `installed` (`PATH` or the catalog location) or `not found` |
 | `binary:` | the **one** resolved executable, not every copy on disk, and in brackets where it came from: the `MUKADE_*_EXE` variable, `PATH`, `catalog location`, or `not on PATH, no catalog location` (then only the plain command name is shown) |
 | `version:` | the version it reports: the version of the npm package a launcher starts, else the first `x.y.z` of its answer to `--version`; `unknown` otherwise |
 | `store:` | the store path, its variable, and `environment` (the variable is set) or `default` |

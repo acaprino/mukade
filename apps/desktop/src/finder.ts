@@ -1,6 +1,9 @@
 // The harness finder (`vago`, the command line beside the window): what `vago list`, `vago describe` and `vago scan` answer with
 // `--json`, and what the Harnesses page reads from it. It came with Vago's window. No screen here.
 
+import { pathKey } from './state.ts';
+import type { HarnessView } from './types.ts';
+
 export interface CliIdentity {
   readonly name: string;
   readonly version: string;
@@ -198,6 +201,77 @@ export function feedErrorsOfCopies(
 ): Record<string, string> {
   const withCopy = new Set(records.filter((record) => record.status !== 'not_found').map((record) => record.harness));
   return Object.fromEntries(Object.entries(errors).filter(([harness]) => withCopy.has(harness)));
+}
+
+/** Whether a record is drawn: a copy of the program, or the home a program left behind (Vago's «Home only»). */
+export function isListed(record: InstallationRecord): boolean {
+  return record.status !== 'not_found' || record.home.exists || record.home.conflicts.length > 0;
+}
+
+/** A copy that runs: installed, running or shadowed by another on PATH. */
+export function isInstalled(record: InstallationRecord): boolean {
+  return record.status === 'ok' || record.status === 'running' || record.status === 'shadowed';
+}
+
+/** A copy that needs the person: broken or missing, moved, left locked, with an unreadable marker or homes that disagree. */
+export function needsAttention(record: InstallationRecord): boolean {
+  return record.status === 'broken' || record.status === 'missing' || record.moved || Boolean(record.interrupted_operation)
+    || Boolean(record.marker_error) || record.home.conflicts.length > 0;
+}
+
+/** Whether `record` is the copy Mukade runs: its program is the binary Mukade resolved for the harness, with its links followed as
+ *  `vago` follows them (a PATH entry is often a link). A binary that is not there runs nothing. */
+export function isRunBy(record: InstallationRecord, harness: Pick<HarnessView, 'status' | 'binary' | 'resolved_binary'>): boolean {
+  const binary = harness.status === 'unusable' ? undefined : harness.resolved_binary ?? harness.binary;
+  return Boolean(binary && record.executable && pathKey(record.executable.path) === pathKey(binary));
+}
+
+/** The latest version upstream, when the last check found one newer than `version` (the binary Mukade runs); else null. */
+export function updateOf(version: string | undefined, records: readonly InstallationRecord[]): string | null {
+  const latest = records.find((record) => record.latest_version)?.latest_version;
+  return version && latest && compareVersions(version, latest) < 0 ? latest : null;
+}
+
+export interface CopyGroup {
+  readonly harness: string;
+  readonly display: string;
+  readonly records: InstallationRecord[];
+}
+
+/** The listed records of every harness outside `known`, one group per harness in the order `vago list` gives them; a copy whose
+ *  harness the finder could not tell (a marker unread, a folder gone) is in «Other portable copies». */
+export function groupCopies(records: readonly InstallationRecord[], known: ReadonlySet<string>): CopyGroup[] {
+  const groups = new Map<string, CopyGroup>();
+  for (const record of records) {
+    if (known.has(record.harness) || !isListed(record)) continue;
+    let group = groups.get(record.harness);
+    if (!group) {
+      group = { harness: record.harness, display: record.harness === 'unknown' ? 'Other portable copies' : record.display, records: [] };
+      groups.set(record.harness, group);
+    }
+    group.records.push(record);
+  }
+  return [...groups.values()];
+}
+
+/** Whether a copy matches the filter of the page: its harness, name, target, method, status, origin, version, folder, program or home. */
+export function matchesFilter(record: InstallationRecord, query: string): boolean {
+  const words = query.trim().toLowerCase();
+  if (!words) return true;
+  return [
+    record.display, record.harness, record.name, record.target, record.method, record.status, record.origin, record.version,
+    record.folder, record.executable?.path, record.home.path,
+  ].some((field) => field?.toLowerCase().includes(words));
+}
+
+/** What a scan of `place` says: what it registered, and the markers it skipped (an error, so it stays); nothing when it found
+ *  neither. */
+export function scanNotice(report: Pick<ScanReport, 'found' | 'added' | 'warnings'>, place: string): { text: string; error: boolean } | null {
+  const said = registeredText(report.found.length, report.added, place);
+  const warnings = report.warnings ?? [];
+  if (warnings.length === 0) return said ? { text: said, error: false } : null;
+  const skipped = `Skipped ${warnings.length} unreadable or incompatible portable marker${warnings.length === 1 ? '' : 's'}: ${warnings.join('; ')}`;
+  return { text: said ? `${said}. ${skipped}` : skipped, error: true };
 }
 
 /** What a folder scan registered, in words; nothing when the folder holds no portable copy. */

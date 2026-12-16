@@ -111,11 +111,11 @@ pub async fn finder_describe(state: State<'_, AppState>, target: String) -> CmdR
     blocking(move || finder.describe_installation(&target)).await
 }
 
-/// The portable copies under `folder`, registered (`vago scan`, `vago.scan/1`).
+/// The portable copies under each of `folders`, registered (`vago scan`, `vago.scan/1`).
 #[tauri::command]
-pub async fn finder_scan(state: State<'_, AppState>, folder: String) -> CmdResult<Value> {
+pub async fn finder_scan(state: State<'_, AppState>, folders: Vec<String>) -> CmdResult<Value> {
     let finder = state.finder();
-    blocking(move || finder.scan_folder(&folder)).await
+    blocking(move || finder.scan_folders(&folders)).await
 }
 
 /// A registered portable folder, taken out of the list (`vago forget`, `vago.forget/1`).

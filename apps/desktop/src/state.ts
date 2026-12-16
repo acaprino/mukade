@@ -149,6 +149,13 @@ export function migrateLegacyScanFolders(
   return { kept: merged, warning };
 }
 
+/** The portable folders (a Vago marker, or a legacy Mukade sandbox) among what a scan found, once each. */
+export function portableFolders(found: readonly Found[]): string[] {
+  const folders = new Map<string, string>();
+  for (const one of found) if (one.folder && !folders.has(pathKey(one.folder))) folders.set(pathKey(one.folder), one.folder);
+  return [...folders.values()];
+}
+
 /** Deduplicates scan results outside standard stores, keeping a portable copy's folder root over its inner store. */
 export function collectScannedTargets(
   found: readonly Found[],
