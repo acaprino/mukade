@@ -84,6 +84,8 @@ export class FinderController extends Store {
   async refresh(checkUpdates = false): Promise<void> {
     const run = ++this.listRun;
     this.status = 'loading';
+    // A check this reading takes the place of is no longer running: its job goes, or its finally, dropped as stale, would leave it.
+    if (this.checkingUpdates && !checkUpdates) this.app.setJob(null);
     this.checkingUpdates = checkUpdates;
     if (checkUpdates) this.app.setJob('Asking the release feeds for the latest versions…');
     this.changed();

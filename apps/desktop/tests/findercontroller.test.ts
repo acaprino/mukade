@@ -134,6 +134,19 @@ test('a check of the feeds names the job while it runs, then says what it found'
   assert.deepEqual(controller.updateErrors, { codex: 'timeout' }, 'only a check asks the feeds');
 });
 
+test('a check that a plain reading takes the place of leaves no job behind', async () => {
+  const { controller, said, jobs } = finder();
+  const check = later<CopyList>();
+  api.finderList = (checkUpdates) => (checkUpdates ? check.promise : Promise.resolve(list([record()])));
+  const checking = controller.refresh(true);
+  await controller.refresh();
+  check.resolve(list([record({ latest_version: '2.1.340' })]));
+  await checking;
+  assert.deepEqual(jobs, ['Asking the release feeds for the latest versions…', null]);
+  assert.equal(controller.checkingUpdates, false);
+  assert.equal(said.length, 0, 'the check that was dropped says nothing');
+});
+
 test('a list that fails is said when it was a check, and the finder answers About once', async () => {
   const { controller, said } = finder();
   api.finderList = async () => { throw { kind: 'not_found', message: 'vago is missing' }; };
