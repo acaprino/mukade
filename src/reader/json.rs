@@ -114,16 +114,19 @@ impl PendingDigest {
 /// Read a JSON Lines file. Its digest is computed on a second thread, starting while the lines are
 /// decoded and finishing while the caller builds its entries: the fingerprint costs no wall time.
 pub fn read_jsonl(path: &std::path::Path) -> Result<Jsonl> {
-    let text = {
+    let (text, cut) = {
         let _span = crate::timing::span("read file");
-        std::sync::Arc::new(
-            std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?,
-        )
+        let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        decode_cut_tail(bytes).with_context(|| format!("read {}", path.display()))?
     };
+    let text = std::sync::Arc::new(text);
     let hashed = std::sync::Arc::clone(&text);
     let sha256 = PendingDigest(std::thread::spawn(move || {
         let _span = crate::timing::span("fingerprint (parallel)");
-        crate::sha256::sha256_hex(hashed.as_bytes())
+        match cut {
+            Some(bytes) => crate::sha256::sha256_hex(&bytes),
+            None => crate::sha256::sha256_hex(hashed.as_bytes()),
+        }
     }));
     let (rows, unfinished) = rows_from_lines(&text, &path.display().to_string())?;
     Ok(Jsonl {
@@ -132,6 +135,26 @@ pub fn read_jsonl(path: &std::path::Path) -> Result<Jsonl> {
         unfinished,
         sha256,
     })
+}
+
+/// A session file as text. A hard kill can cut the last line inside a character: the complete lines
+/// must be UTF-8, and only the last one is decoded as best it can, so that it becomes the unfinished
+/// entry rather than make the whole session unreadable. The file's own bytes are returned with it
+/// then, for its digest.
+fn decode_cut_tail(bytes: Vec<u8>) -> Result<(String, Option<Vec<u8>>)> {
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok((text, None)),
+        Err(error) => {
+            let bytes = error.into_bytes();
+            let start = bytes
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map_or(0, |at| at + 1);
+            let head = std::str::from_utf8(&bytes[..start])?;
+            let text = format!("{head}{}", String::from_utf8_lossy(&bytes[start..]));
+            Ok((text, Some(bytes)))
+        }
+    }
 }
 
 /// Keep a cut-off last line at the end of a session, as text.
@@ -394,6 +417,27 @@ mod tests {
         assert_eq!(tail.as_deref(), Some("{\"b\":"));
         let error = rows_from_lines("{\"a\":1}\n{bad\n{\"c\":3}\n", "t.jsonl").unwrap_err();
         assert!(format!("{error:#}").contains("t.jsonl:2"), "{error:#}");
+    }
+
+    /// A hard kill that cuts the last line inside a character leaves the session readable: the
+    /// complete lines are rows, the cut one the unfinished line, and the digest is of the file.
+    #[test]
+    fn a_last_line_cut_inside_a_character_is_the_unfinished_line() {
+        let dir = crate::scratch::Scratch::new("json-cut-utf8");
+        let path = dir.join("session.jsonl");
+        let mut bytes = b"{\"a\":\"caf\xc3\xa9\"}\n{\"b\":\"caf".to_vec();
+        bytes.push(0xc3);
+        std::fs::write(&path, &bytes).unwrap();
+        let file = read_jsonl(&path).unwrap();
+        assert_eq!(file.rows, vec![serde_json::json!({"a": "café"})]);
+        assert_eq!(file.unfinished.as_deref(), Some("{\"b\":\"caf\u{fffd}"));
+        assert_eq!(file.sha256.wait(), crate::sha256::sha256_hex(&bytes));
+
+        std::fs::write(&path, b"{\"a\":\"\xff\"}\n{\"b\":1}\n").unwrap();
+        assert!(
+            read_jsonl(&path).is_err(),
+            "a bad byte in a complete line stays an error"
+        );
     }
 
     /// The capture fingerprints the bytes it parsed, not the file as it is later: a source that
