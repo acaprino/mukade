@@ -123,9 +123,9 @@ Every argument in these tables is required unless it is marked optional.
 | operation | arguments | answers |
 |---|---|---|
 | `hop_options` | `source`, `id` | the destinations, compactions, intents, subagents and forks of a hop, and whether the source can carry every branch (`all_branches_supported`) |
-| `hop` | `args`: `source`, `id`, `dest`, `compaction`, and the options of the hop dialog (optional): `children`, `all_branches`, `reasoning`, `dest_shell`, `prompt` (the resume prompt), `intent`, `summary_model`, `keep_turns`, `context_window` (required with `native`), `max_output_tokens`, `model`, `model_provider`, `without_tools`, `interrupted` | the receipt, with a `warning` when the session was written but its resume prompt or a subagent session failed; the manifest is saved under `mukade-data/manifests/` |
+| `hop` | `args`: `source`, `id`, `dest`, `compaction`, and the options of the hop dialog (optional): `children`, `all_branches`, `reasoning`, `dest_shell`, `prompt` (the resume prompt), `intent`, `summary_model`, `keep_turns`, `context_window` (required with `native`), `max_output_tokens`, `model`, `model_provider`, `dest_version`, `cwd` (a full path: the folder the session is written for, instead of the source's), `without_tools`, `interrupted` | the receipt, with a `warning` when the session was written but its resume prompt or a subagent session failed; the manifest is saved under `mukade-data/manifests/` |
 | `export` | `installation`, `id`, `to` (optional; none: `mukade-data/exports/`) | the path and the message count from a fresh read of the native store |
-| `import` | `document`, `into`, `prompt` (optional) | the receipt |
+| `import` | `document`, `into`, and optional: `prompt`, `cwd` (a full path, instead of the document's), `model`, `model_provider`, `dest_version` (the command line's `--cwd`, `--model`, `--model-provider`, `--dest-version`) | the receipt |
 | `resume` | `installation`, `id` | opens the interactive resume in a new terminal; with a refusal, the command that continues it instead |
 | `work` | `installation`, `id` | [`mukade work`](work-and-handoff.md#mukade-work) as JSON |
 | `handoff_options` | `installation`, `id` | the destinations and the composed note, or why not |

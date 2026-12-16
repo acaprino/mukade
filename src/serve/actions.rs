@@ -184,6 +184,12 @@ pub struct HopArgs {
     pub model: Option<String>,
     #[serde(default)]
     pub model_provider: Option<String>,
+    /// The destination's version, instead of the one its program reports.
+    #[serde(default)]
+    pub dest_version: Option<String>,
+    /// The folder the session is written for, a full path, instead of the source's.
+    #[serde(default)]
+    pub cwd: Option<String>,
     /// Write the conversation without its tool calls and results.
     #[serde(default)]
     pub without_tools: bool,
@@ -198,6 +204,36 @@ fn given(text: &Option<String>) -> Option<String> {
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map(str::to_string)
+}
+
+/// A folder given for the destination: a full path, since `serve` has no folder of its own to
+/// resolve another against.
+fn folder(text: &Option<String>) -> CmdResult<Option<String>> {
+    match given(text) {
+        Some(dir) if !Path::new(&dir).is_absolute() => Err(CmdError::refused(format!(
+            "the folder {dir} is not a full path"
+        ))),
+        dir => Ok(dir),
+    }
+}
+
+/// What the person states about the destination over what Mukade reads from it: its model, its
+/// provider and its version (the command line's `--model`, `--model-provider`, `--dest-version`).
+fn stated(
+    write: &mut WriteDetails,
+    model: &Option<String>,
+    provider: &Option<String>,
+    version: &Option<String>,
+) {
+    if let Some(model) = given(model) {
+        write.model = Some(model);
+    }
+    if let Some(provider) = given(provider) {
+        write.model_provider = Some(provider);
+    }
+    if let Some(version) = given(version) {
+        write.dest_version = Some(version);
+    }
 }
 
 fn compaction(args: &HopArgs) -> CmdResult<Compaction> {
@@ -350,9 +386,9 @@ pub fn hop(state: &AppState, args: &HopArgs) -> CmdResult<ReceiptView> {
     let interrupted = interrupted(args.interrupted.as_deref())?;
     let reasoning = reasoning(args.reasoning.as_deref())?;
     let reference = SessionRef::id(source.harness, info.id.clone());
-    // The destination's facts depend on the folder: the listing's, else the session's own, read
-    // only when the window holds no copy of it.
-    let cwd = match info.cwd.clone() {
+    // The destination's facts depend on the folder: the one stated, else the listing's, else the
+    // session's own, read only when the window holds no copy of it.
+    let cwd = match folder(&args.cwd)?.or_else(|| info.cwd.clone()) {
         Some(cwd) => Some(cwd),
         None => match state.cached_session(&args.source, &info.id) {
             Some(session) => session.meta.cwd.clone(),
@@ -371,12 +407,12 @@ pub fn hop(state: &AppState, args: &HopArgs) -> CmdResult<ReceiptView> {
             })?);
         }
     }
-    if let Some(model) = given(&args.model) {
-        write.model = Some(model);
-    }
-    if let Some(provider) = given(&args.model_provider) {
-        write.model_provider = Some(provider);
-    }
+    stated(
+        &mut write,
+        &args.model,
+        &args.model_provider,
+        &args.dest_version,
+    );
     write.without_tools = args.without_tools;
     write.interrupted = interrupted;
     let request = HopRequest {
@@ -461,16 +497,34 @@ pub fn export(state: &AppState, key: &str, id: &str, to: Option<&str>) -> CmdRes
     })
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportArgs {
+    /// The document file.
+    pub document: String,
+    /// The installation it becomes a session of.
+    pub into: String,
+    /// Run once in the destination after the write.
+    #[serde(default)]
+    pub prompt: Option<String>,
+    /// The folder the session is written for, a full path, instead of the document's.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// The destination's model, provider and version, instead of the ones Mukade reads from it.
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub model_provider: Option<String>,
+    #[serde(default)]
+    pub dest_version: Option<String>,
+}
+
 /// F8: a document file written into an installation as a new session.
-pub fn import(
-    state: &AppState,
-    document: &str,
-    into: &str,
-    prompt_text: Option<&str>,
-) -> CmdResult<ReceiptView> {
-    let dest = state.location(into)?;
+pub fn import(state: &AppState, args: &ImportArgs) -> CmdResult<ReceiptView> {
+    let dest = state.location(&args.into)?;
     crate::harnesses::destination(dest.harness)?;
-    let path = Path::new(document.trim().trim_matches('"'));
+    let cwd = folder(&args.cwd)?;
+    let path = Path::new(args.document.trim().trim_matches('"'));
     let text = std::fs::read_to_string(path)
         .map_err(|error| CmdError::not_found(format!("{}: {error}", path.display())))?;
     let doc: Value =
@@ -479,12 +533,20 @@ pub fn import(
         })?;
     crate::hop::validate_import_document(&doc)?;
     let session = crate::hop::read_document(&doc)?;
+    let cwd = cwd.or_else(|| session.meta.cwd.clone());
+    let mut write = write_details_for(&dest, cwd.as_deref());
+    stated(
+        &mut write,
+        &args.model,
+        &args.model_provider,
+        &args.dest_version,
+    );
     let opts = ImportOpts {
-        cwd: session.meta.cwd.clone(),
+        cwd,
         roots: dest.roots.clone(),
         reasoning: ReasoningPolicy::default(),
-        write: write_details_for(&dest, session.meta.cwd.as_deref()),
-        resume: prompt(prompt_text),
+        write,
+        resume: prompt(args.prompt.as_deref()),
         source_facts: SourceFacts::of(&session),
         compaction: "none".to_string(),
         summary: None,

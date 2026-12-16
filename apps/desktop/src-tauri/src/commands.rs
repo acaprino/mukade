@@ -45,7 +45,10 @@ macro_rules! requests {
         pub const REQUESTS: &[(&str, &[&str])] = &[
             $( (stringify!($name), &[$(stringify!($arg)),*]) ),*,
             ("hop", &["args"]),
-            ("import", &["document", "into", "prompt"]),
+            (
+                "import",
+                &["document", "into", "prompt", "cwd", "model", "model_provider", "dest_version"],
+            ),
             ("chat_status", &[]),
         ];
     };
@@ -336,19 +339,29 @@ pub fn hop(state: State<'_, AppState>, args: Value) -> CmdResult<WriteOperation>
     )
 }
 
+/// A document into an installation; `cwd`, the model, its provider and the destination's version
+/// are what the person states over what Mukade reads.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn import(
     state: State<'_, AppState>,
     document: String,
     into: String,
     prompt: Option<String>,
+    cwd: Option<String>,
+    model: Option<String>,
+    model_provider: Option<String>,
+    dest_version: Option<String>,
 ) -> CmdResult<WriteOperation> {
     start_write(
         &state,
         WriteKind::Import,
         Some(into.clone()),
         "import",
-        json!({ "document": document, "into": into, "prompt": prompt }),
+        json!({
+            "document": document, "into": into, "prompt": prompt, "cwd": cwd, "model": model,
+            "model_provider": model_provider, "dest_version": dest_version,
+        }),
     )
 }
 

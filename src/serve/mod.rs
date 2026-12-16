@@ -470,21 +470,8 @@ pub fn handle(state: &AppState, op: &str, args: Value) -> CmdResult<Value> {
             )?)
         }
         "import" => {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Args {
-                document: String,
-                into: String,
-                #[serde(default)]
-                prompt: Option<String>,
-            }
-            let args: Args = parse(op, args)?;
-            value(actions::import(
-                state,
-                &args.document,
-                &args.into,
-                args.prompt.as_deref(),
-            )?)
+            let args: actions::ImportArgs = parse(op, args)?;
+            value(actions::import(state, &args)?)
         }
         "resume" => {
             let args: One = parse(op, args)?;

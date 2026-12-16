@@ -10,7 +10,7 @@ import { api, errorText } from '../api.ts';
 import { commandLine } from '../chatmodel.ts';
 import type { Controller } from '../controller.ts';
 import { WriteWatch, type Terminal } from '../write-recovery.ts';
-import type { HopArgs, HopOptions, Installation, Receipt, WriteOperation } from '../types.ts';
+import type { HopArgs, HopOptions, Installation, Receipt, Stated, WriteOperation } from '../types.ts';
 
 const COMPACTION_HELP: Record<string, string> = {
   none: 'the whole history',
@@ -45,6 +45,32 @@ function holdEnter(event: React.KeyboardEvent<HTMLFormElement>): void {
 /** A whole number of at least 1, or nothing. */
 const count = (text: string): number | undefined => { const n = Number(text.trim()); return text.trim() && Number.isInteger(n) && n >= 1 ? n : undefined; };
 const text = (value?: string) => value?.trim() || undefined;
+
+/** The stated facts with every empty one left out. */
+const statedOf = (value: Stated): Stated => ({ cwd: text(value.cwd), model: text(value.model), model_provider: text(value.model_provider), dest_version: text(value.dest_version) });
+
+/** What the person states about the destination over what Mukade reads from it; each field names the command line's option, as a
+ *  refusal that asks for it does. */
+function StatedFields({ value, set, folder, model }: { value: Stated; set: (patch: Stated) => void; folder: string; model?: string }) {
+  return (
+    <Cluster gap="md" align="start">
+      <FormField label="Folder" help="--cwd · a full path"><Input mono value={value.cwd ?? ''} placeholder={folder} autoComplete="off" spellCheck={false} onChange={(e) => set({ cwd: e.target.value })} /></FormField>
+      <FormField label="Destination model" help="--model"><Input value={value.model ?? ''} placeholder={model ?? 'the destination’s own'} autoComplete="off" onChange={(e) => set({ model: e.target.value })} /></FormField>
+      <FormField label="Provider" help="--model-provider"><Input value={value.model_provider ?? ''} placeholder="the destination’s own" autoComplete="off" onChange={(e) => set({ model_provider: e.target.value })} /></FormField>
+      <FormField label="Destination version" help="--dest-version"><Input short="sm" value={value.dest_version ?? ''} placeholder="its program’s" autoComplete="off" onChange={(e) => set({ dest_version: e.target.value })} /></FormField>
+    </Cluster>
+  );
+}
+
+/** The plan's lines for what was stated. */
+function statedPlan(value: Stated): React.ReactNode[] {
+  const stated = statedOf(value);
+  return [
+    stated.cwd ? <Text key="folder"><Text variant="strong">folder</Text> {stated.cwd}</Text> : null,
+    stated.model || stated.model_provider ? <Text key="model"><Text variant="strong">model</Text> {[stated.model_provider, stated.model].filter(Boolean).join(' · ')}</Text> : null,
+    stated.dest_version ? <Text key="version"><Text variant="strong">version</Text> {stated.dest_version}</Text> : null,
+  ];
+}
 
 function Group({ label, children }: { label: string; children: React.ReactNode }) {
   return <Column gap="xs"><Text variant="strong">{label}</Text>{children}</Column>;
@@ -154,7 +180,7 @@ function HopForm({ options, choice, setChoice, formId, onSubmit }: {
     choice.all_branches ? <Text key="branches"><Text variant="strong">branches</Text> every branch the source keeps</Text> : null,
     <Text key="reasoning"><Text variant="strong">reasoning</Text> {choice.reasoning}</Text>,
     <Text key="shell"><Text variant="strong">shell</Text> {choice.dest_shell === 'default' ? `tool calls for ${dest.default_shell ?? 'the destination’s own shell'}` : choice.dest_shell === 'none' ? 'commands left as written' : `tool calls for ${choice.dest_shell}`}</Text>,
-    choice.model?.trim() || choice.model_provider?.trim() ? <Text key="model"><Text variant="strong">model</Text> {[choice.model_provider?.trim(), choice.model?.trim()].filter(Boolean).join(' · ')}</Text> : null,
+    ...statedPlan(choice),
     choice.without_tools ? <Text key="tools"><Text variant="strong">tools</Text> left out: the conversation alone</Text> : null,
     choice.interrupted === 'drop' ? <Text key="interrupted"><Text variant="strong">interrupted</Text> the work of unfinished turns is left out</Text> : null,
     choice.prompt?.trim() ? <Text key="then"><Text variant="strong">then</Text> run the destination once: “{choice.prompt.trim()}”</Text> : null,
@@ -223,10 +249,7 @@ function HopForm({ options, choice, setChoice, formId, onSubmit }: {
           </FormField>
           <Disclosure label="More options" open={more} onOpenChange={(open) => { moreOpen = open; setMore(open); }}>
             <Column gap="md">
-              <Cluster gap="md" align="start">
-                <FormField label="Destination model"><Input value={choice.model ?? ''} placeholder={dest.model ?? 'the destination’s own'} autoComplete="off" onChange={(e) => set({ model: e.target.value })} /></FormField>
-                <FormField label="Provider"><Input value={choice.model_provider ?? ''} placeholder="the destination’s own" autoComplete="off" onChange={(e) => set({ model_provider: e.target.value })} /></FormField>
-              </Cluster>
+              <StatedFields value={choice} set={set} folder="the session’s own" model={dest.model} />
               <Group label="Unfinished turns">
                 <ToggleGroup aria-label="Unfinished turns" value={choice.interrupted ?? 'keep'} onValueChange={(value) => set({ interrupted: value as 'keep' | 'drop' })}>
                   <ToggleGroupItem value="keep">keep</ToggleGroupItem>
@@ -248,11 +271,13 @@ function HopForm({ options, choice, setChoice, formId, onSubmit }: {
   );
 }
 
-/** The import's form: a document, the installation it goes into, and a prompt to run once. */
-function ImportForm({ writable, document, setDocument, into, setInto, prompt, setPrompt, formId, onSubmit, pick }: {
+/** The import's form: a document, the installation it goes into, a prompt to run once, and what the person states about the
+ *  destination. */
+function ImportForm({ writable, document, setDocument, into, setInto, prompt, setPrompt, stated, setStated, formId, onSubmit, pick }: {
   writable: Installation[]; document: string; setDocument: (value: string) => void; into: string; setInto: (value: string) => void;
-  prompt: string; setPrompt: (value: string) => void; formId: string; onSubmit: () => void; pick: () => void;
+  prompt: string; setPrompt: (value: string) => void; stated: Stated; setStated: (value: Stated) => void; formId: string; onSubmit: () => void; pick: () => void;
 }) {
+  const [more, setMore] = useState(moreOpen);
   return (
     <form id={formId} onKeyDownCapture={holdEnter} onSubmit={(event: FormEvent) => { event.preventDefault(); onSubmit(); }}>
       <Column gap="md">
@@ -262,6 +287,9 @@ function ImportForm({ writable, document, setDocument, into, setInto, prompt, se
         <Cluster><Button variant="outline" size="sm" onClick={pick}><Icon name="folder" />Choose…</Button></Cluster>
         <FormField label="Into"><Select options={writable.map((item) => ({ value: item.key, label: item.label }))} value={into} onValueChange={setInto} /></FormField>
         <FormField label="Prompt · optional, runs the destination once"><Textarea rows={2} placeholder="continue" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></FormField>
+        <Disclosure label="More options" open={more} onOpenChange={(open) => { moreOpen = open; setMore(open); }}>
+          <StatedFields value={stated} set={(patch) => setStated({ ...stated, ...patch })} folder="the document’s own" />
+        </Disclosure>
         <Note tone="info" title="The document becomes a new session of the installation, with its own id; the source is not touched." />
       </Column>
     </form>
@@ -284,6 +312,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
   const [document, setDocument] = useState(importing?.document ?? '');
   const [into, setInto] = useState(importing?.into && writable.some((item) => item.key === importing.into) ? importing.into : writable[0]?.key ?? '');
   const [prompt, setPrompt] = useState('');
+  const [stated, setStated] = useState<Stated>({});
   const [recovered, setRecovered] = useState<'hop' | 'import' | null>(null);
 
   // The result is dismissed (acknowledged) when the dialog goes, whatever way it goes.
@@ -353,7 +382,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
     setPhase({ kind: 'running', label: `Hopping to ${dest.label}…` });
     c.setJob(`Hopping → ${dest.label}…`);
     void follow(() => api.hop({
-      ...choice, prompt: text(choice.prompt), model: text(choice.model), model_provider: text(choice.model_provider),
+      ...choice, ...statedOf(choice), prompt: text(choice.prompt),
       intent: summary ? (choice.intent ?? options.intents[0]) : undefined, summary_model: summary ? text(choice.summary_model) : undefined, keep_turns: summary ? choice.keep_turns : undefined,
       context_window: native ? choice.context_window : undefined, max_output_tokens: native ? choice.max_output_tokens : undefined,
     }), options.source_label, 'hop');
@@ -364,7 +393,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
     const target = writable.find((item) => item.key === into);
     setPhase({ kind: 'running', label: `Importing into ${target?.label}…` });
     c.setJob(`Importing → ${target?.label}…`);
-    void follow(() => api.import(document.trim(), into, prompt.trim() || undefined), 'document', 'import');
+    void follow(() => api.import(document.trim(), into, prompt.trim() || undefined, statedOf(stated)), 'document', 'import');
   };
 
   const running = phase.kind === 'running';
@@ -426,7 +455,8 @@ export function WriteDialog({ c, kind, hop, importing }: {
   } else if (kind === 'import') {
     body = (
       <ImportForm
-        writable={writable} document={document} setDocument={setDocument} into={into} setInto={setInto} prompt={prompt} setPrompt={setPrompt} formId={formId} onSubmit={runImport}
+        writable={writable} document={document} setDocument={setDocument} into={into} setInto={setInto} prompt={prompt} setPrompt={setPrompt}
+        stated={stated} setStated={setStated} formId={formId} onSubmit={runImport}
         pick={() => { void api.pick('open').then((path) => { if (path) setDocument(path); }, (error) => c.report(errorText(error), true)); }}
       />
     );

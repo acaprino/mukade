@@ -507,3 +507,57 @@ fn serve_takes_no_arguments() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("serve takes no arguments"));
 }
+
+/// What the window states about the destination reaches the write: a folder (a full path, the
+/// session filed under it) and the destination's model, as the command line's `--cwd`, `--model`.
+#[test]
+fn an_import_and_a_hop_take_the_folder_and_model_the_window_states() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-stated");
+    let (mut serve, _) = Serve::start(&scratch);
+    serve.ask("installations", json!({}));
+    let document = scratch.join("import.json");
+    serve.ask(
+        "export",
+        json!({"installation": "claude_code", "id": CLAUDE_FIXTURE, "to": document}),
+    );
+    let refused = serve.refusal(
+        "import",
+        json!({"document": document, "into": "pi", "cwd": "relative/dir"}),
+    );
+    assert_eq!(refused["kind"], "refused", "{refused}");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("not a full path"),
+        "{refused}"
+    );
+    let imported_into = scratch.join("imported-here");
+    let imported = serve.ask(
+        "import",
+        json!({"document": document, "into": "pi", "cwd": imported_into,
+            "model": "stated-model", "model_provider": "stated-provider"}),
+    );
+    let hopped_into = scratch.join("hopped-here");
+    let hopped = serve.ask(
+        "hop",
+        json!({"args": {"source": "claude_code", "id": CLAUDE_FIXTURE, "dest": "pi",
+            "compaction": "none", "cwd": hopped_into}}),
+    );
+    serve.ask("installations", json!({}));
+    let rows = serve.ask("sessions", json!({"installation": "pi"}));
+    for (receipt, folder) in [(&imported, &imported_into), (&hopped, &hopped_into)] {
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == receipt["dest_id"])
+            .unwrap_or_else(|| panic!("{receipt} not in {rows}"));
+        assert_eq!(row["cwd"], json!(folder.display().to_string()), "{row}");
+    }
+    let written = std::fs::read_to_string(imported["location"].as_str().unwrap()).unwrap();
+    assert!(
+        written.contains("stated-model"),
+        "the stated model was not written"
+    );
+}
