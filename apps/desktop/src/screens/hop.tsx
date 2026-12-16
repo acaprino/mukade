@@ -324,15 +324,19 @@ export function WriteDialog({ c, kind, hop, importing }: {
       const result: Terminal = await watch.observe(start);
       if (result.status === 'failed') throw result.error;
       if (result.status === 'unknown') {
+        c.writeUnknown = true;
         setPhase({ kind: 'unknown', operation: result });
         return;
       }
       const receipt = result.receipt;
-      c.report(receipt.warning ? `${result.kind} written, with a warning: ${receipt.warning}` : `${result.kind} done → ${receipt.dest_label} · ${receipt.dest_id}`, Boolean(receipt.warning));
+      // The dialog shows the result: the status row keeps it after the dialog, and no notice covers the dialog's buttons.
+      c.summary(receipt.warning ? `${result.kind} written, with a warning: ${receipt.warning}` : `${result.kind} done → ${receipt.dest_label} · ${receipt.dest_id}`, Boolean(receipt.warning));
+      // The new session counts in the sidebar, the status row and Harnesses, whichever button closes the receipt.
+      void c.loadInventory(true);
       setPhase({ kind: 'done', receipt, what: result.kind, source: source ?? (result.kind === 'import' ? 'Document' : 'Source session') });
     } catch (error) {
       const reason = errorText(error);
-      c.report(`${what === 'import' ? 'Import' : 'Hop'} failed: ${reason}`, true);
+      c.summary(`${what === 'import' ? 'Import' : 'Hop'} failed: ${reason}`, true);
       setPhase({ kind: 'failed', reason, what });
     } finally {
       c.setJob(null);
@@ -342,6 +346,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
   async function confirmDestinationChecked(id: number): Promise<void> {
     try {
       await api.acknowledgeWrite(id, true);
+      c.writeUnknown = false;
       c.close();
     } catch (error) {
       c.report(errorText(error), true);
@@ -387,7 +392,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
   let footer;
   if (phase.kind === 'running') {
     body = <Column gap="md"><Text>{phase.label}</Text><Progress aria-label={phase.label} value={null} /></Column>;
-    footer = <Text variant="muted">A hop cannot be stopped once it starts.</Text>;
+    footer = <Text variant="muted">{what === 'import' ? 'An import' : 'A hop'} cannot be stopped once it starts.</Text>;
   } else if (phase.kind === 'done') {
     const receipt = phase.receipt;
     body = <ReceiptView receipt={receipt} source={phase.what === 'hop' ? phase.source : undefined} />;
@@ -424,7 +429,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
       <>
         <Spacer />
         <Button variant="outline" onClick={() => c.close()}>Close</Button>
-        {phase.what === 'import' && kind === 'import' ? <Button variant="default" onClick={() => { void watch.acknowledge(); setPhase({ kind: 'form' }); }}>Try again</Button> : null}
+        {phase.what === kind ? <Button variant="default" onClick={() => { void watch.acknowledge(); setPhase({ kind: 'form' }); }}>Try again</Button> : null}
       </>
     );
   } else if (kind === 'import') {
