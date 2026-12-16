@@ -101,12 +101,16 @@ export interface FolderStorage {
   setItem(key: string, value: string): void;
 }
 
-/** Reads kept scan folders and migrates legacy `sandboxes.json` roots once, returning any persistence warning. */
+/**
+ * Reads kept scan folders and migrates legacy `sandboxes.json` roots once, returning any warning to show: the window's own
+ * (`migrationWarning`, a file it could not read) is said once too, as the migration it ends, else a persistence warning.
+ */
 export function migrateLegacyScanFolders(
   storage: FolderStorage | null,
   scanKey: string,
   migratedKey: string,
   migratedScan: readonly string[] | undefined,
+  migrationWarning?: string,
 ): { kept: string[]; warning: string | null } {
   let kept: string[] = [];
   if (storage) {
@@ -117,7 +121,7 @@ export function migrateLegacyScanFolders(
       kept = [];
     }
   }
-  if (!migratedScan?.length) return { kept, warning: null };
+  if (!migratedScan?.length && !migrationWarning) return { kept, warning: null };
   let shouldMigrate = true;
   if (storage) {
     try { shouldMigrate = storage.getItem(migratedKey) !== '1'; } catch { shouldMigrate = true; }
@@ -125,21 +129,21 @@ export function migrateLegacyScanFolders(
   if (!shouldMigrate) return { kept, warning: null };
   const merged = [...kept];
   const seen = new Set(merged.map(pathKey));
-  for (const dir of migratedScan) {
+  for (const dir of migratedScan ?? []) {
     const key = pathKey(dir);
     if (!seen.has(key)) {
       seen.add(key);
       merged.push(dir);
     }
   }
-  let warning: string | null = null;
+  let warning = migrationWarning ?? null;
   if (storage) {
     try {
       storage.setItem(scanKey, JSON.stringify(merged));
       storage.setItem(migratedKey, '1');
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      warning = `Legacy sandbox folders were loaded for this session but could not be saved: ${detail}`;
+      warning ??= `Legacy sandbox folders were loaded for this session but could not be saved: ${detail}`;
     }
   }
   return { kept: merged, warning };

@@ -51,6 +51,19 @@ test('migrateLegacyScanFolders surfaces storage write errors instead of swallowi
   assert.match(result.warning ?? '', /could not be saved.*QuotaExceededError/);
 });
 
+test('migrateLegacyScanFolders says an unreadable sandboxes.json once, not at every start', () => {
+  const { storage, map } = memoryStorage({ 'mukade.scan': JSON.stringify(['D:\\kept']) });
+  const unreadable = 'Legacy sandboxes could not be migrated (D:\\mukade-data\\sandboxes.json: expected a JSON array). Use Scan folder to add them.';
+  const first = migrateLegacyScanFolders(storage, 'mukade.scan', 'mukade.sandboxes_migrated', [], unreadable);
+  assert.equal(first.warning, unreadable);
+  assert.deepEqual(first.kept, ['D:\\kept']);
+  assert.equal(map.get('mukade.sandboxes_migrated'), '1');
+
+  const next = migrateLegacyScanFolders(storage, 'mukade.scan', 'mukade.sandboxes_migrated', [], unreadable);
+  assert.equal(next.warning, null);
+  assert.deepEqual(next.kept, ['D:\\kept']);
+});
+
 test('collectScannedTargets keeps portable folder roots and deduplicates across casing', () => {
   const found: Found[] = [
     // Matches standard store with different casing and slash direction: excluded.
