@@ -52,7 +52,8 @@ pub fn status_from(value: &Value) -> ChatStatus {
             .get("data_dir")
             .and_then(Value::as_str)
             .map(str::to_string),
-        message: None,
+        // A service of another version than this program says so.
+        message: text("message"),
     }
 }
 
@@ -232,6 +233,8 @@ mod tests {
             ("stopped", None)
         );
         assert_eq!(status_from(&json!({})).state, "unreachable");
+        let older = status_from(&json!({"status": "running", "message": "version 0.0.1"}));
+        assert_eq!(older.message.as_deref(), Some("version 0.0.1"));
     }
 
     #[test]

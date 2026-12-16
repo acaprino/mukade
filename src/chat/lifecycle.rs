@@ -361,11 +361,32 @@ pub async fn status(paths: &Paths) -> Result<Value, ChatError> {
         Ok(c) => c.health().await.is_ok_and(|h| h.status == "running"),
         Err(_) => false,
     };
-    let mut v = state
-        .map(|s| serde_json::to_value(s).unwrap())
-        .unwrap_or_else(|| json!({"data_dir":paths.data_dir}));
-    v["status"] = json!(if running { "running" } else { "unreachable" });
+    let mut v = match state {
+        Some(state) if running => running_state(state),
+        Some(state) => serde_json::to_value(state).unwrap(),
+        None => json!({"data_dir":paths.data_dir}),
+    };
+    if !running {
+        v["status"] = json!("unreachable");
+    }
     Ok(v)
+}
+/// A running service as `status` and `start` say it: its instance, and a `message` when it is
+/// another version than this program (one started before an update keeps running until stopped).
+fn running_state(state: Instance) -> Value {
+    let message = (state.server_version != env!("CARGO_PKG_VERSION")).then(|| {
+        format!(
+            "The chat service running is version {}, this program is {}: stop the service and start it again to run this version",
+            state.server_version,
+            env!("CARGO_PKG_VERSION")
+        )
+    });
+    let mut v = serde_json::to_value(state).unwrap();
+    v["status"] = json!("running");
+    if let Some(message) = message {
+        v["message"] = json!(message);
+    }
+    v
 }
 fn check_port(state: &Instance, port: Option<u16>) -> Result<(), ChatError> {
     if let Some(p) = port {
@@ -407,9 +428,7 @@ pub async fn start_with_executable(
                     .await
                     && health.status == "running"
                 {
-                    let mut v = serde_json::to_value(state).unwrap();
-                    v["status"] = json!("running");
-                    return Ok(v);
+                    return Ok(running_state(state));
                 }
             }
             if Instant::now() >= deadline {
@@ -505,9 +524,7 @@ pub async fn start_with_executable(
                 // defunct process after each stop, and a stop that looks for the process with
                 // `ps` (no /proc) sees it gone.
                 std::thread::spawn(move || child.wait());
-                let mut v = serde_json::to_value(state).unwrap();
-                v["status"] = json!("running");
-                return Ok(v);
+                return Ok(running_state(state));
             }
             Err(e) => {
                 drop(child.stdin.take());
@@ -751,4 +768,31 @@ fn spawn_detached(command: &mut Command) -> std::io::Result<std::process::Child>
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(command, 0);
     command.spawn()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_service_of_another_version_is_said_to_be_one() {
+        let state = |version: &str| Instance {
+            data_dir: PathBuf::from("/d"),
+            endpoint: "http://127.0.0.1:4000/mcp".into(),
+            pid: 1,
+            service_id: "s".into(),
+            instance_id: "i".into(),
+            server_version: version.into(),
+        };
+        let same = running_state(state(env!("CARGO_PKG_VERSION")));
+        assert_eq!(same["status"], "running");
+        assert!(same.get("message").is_none(), "{same}");
+        let older = running_state(state("0.0.1"));
+        assert_eq!(older["status"], "running");
+        let said = older["message"].as_str().unwrap();
+        assert!(
+            said.contains("version 0.0.1") && said.contains("start it again"),
+            "{said}"
+        );
+    }
 }

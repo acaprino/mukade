@@ -39,7 +39,7 @@ A background service holds every room and its messages. These commands start, st
 | command | what it does |
 |---|---|
 | `mukade chat start [--port <n>]` | start the background service; prints its endpoint as JSON, with its `data_dir` and `service_id`. A command that needs the service starts it the same way. It is detached from the terminal (its own process group on Linux and macOS, no console on Windows): a Ctrl-C there, or closing it, does not stop it |
-| `mukade chat status` | `running`, `stopped` or `unreachable`, as JSON; writes no file |
+| `mukade chat status` | `running`, `stopped` or `unreachable`, as JSON; writes no file. A service started before an update keeps running at its version: `status` and `start` then add a `message` that says so, and `stop` then `start` runs the new one |
 | `mukade chat stop` | stop it; rooms and messages stay |
 | `mukade chat serve [--port <n>]` | run the service in the foreground instead; Ctrl-C stops it |
 | `mukade chat tools` | every operation with its argument schema, one JSON object per line |

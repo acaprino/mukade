@@ -40,6 +40,21 @@ function Off({ chat }: { chat: ChatController }) {
   );
 }
 
+/** A service started before an update keeps running, at its own version: it says so, with the way to stop it. */
+function OtherVersion({ chat }: { chat: ChatController }) {
+  const message = chat.status?.message;
+  if (!message) return null;
+  return (
+    <Note
+      tone="warning"
+      title="The chat service is another version"
+      actions={<Button variant="outline" size="sm" disabled={chat.busy !== null} onClick={() => chat.stopService()}>Stop the service…</Button>}
+    >
+      {message}
+    </Note>
+  );
+}
+
 /** The kinds of event and the members the filter keeps, and the text it asks the service for. */
 function Filters({ chat, focusNow = false }: { chat: ChatController; focusNow?: boolean }) {
   const c = useController();
@@ -229,7 +244,8 @@ export function ChatScreen() {
   if (!chat.running) return <Off chat={chat} />;
   const room = chat.current();
   if (!room) {
-    return <Empty fill title="No room yet" description="Open a room, and the agents you launch into it meet there." action={<Button variant="outline" onClick={() => c.open({ kind: 'new-room' })}><Icon name="plus" />New room</Button>} />;
+    const opening = 'Open a room, and the agents you launch into it meet there.';
+    return <Empty fill title="No room yet" description={chat.status?.message ? <Column gap="sm" align="center"><Text as="p">{opening}</Text><OtherVersion chat={chat} /></Column> : opening} action={<Button variant="outline" onClick={() => c.open({ kind: 'new-room' })}><Icon name="plus" />New room</Button>} />;
   }
   const shown = chat.shown();
   const body = chat.events.length ? (
@@ -278,6 +294,7 @@ export function ChatScreen() {
             </Disclosure>
           ) : <Filters chat={chat} />}
           {both || chat.view !== 'feed' ? <Replay chat={chat} /> : null}
+          <OtherVersion chat={chat} />
           {chat.error ? <Note tone="error" title={chat.error} /> : null}
           {chat.busy && chat.busy !== 'sending' ? <Text variant="muted" role="status">{chat.busy}…</Text> : null}
         </Column>
