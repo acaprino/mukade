@@ -1324,12 +1324,14 @@ fn print_harnesses() -> Result<()> {
     for harness in HarnessId::ALL {
         let entry = crate::catalog::entry(harness);
         let (binary, source) = crate::exe::resolve_source(harness, None);
+        let absent = crate::exe::named_but_absent(&binary, source);
         let status = match source {
+            _ if absent => "configured, no such file",
             Source::Override | Source::Env => "configured",
             Source::Path | Source::WellKnown => "installed",
             Source::Name => "not found",
         };
-        let version = if source == Source::Name {
+        let version = if source == Source::Name || absent {
             "unknown".to_string()
         } else {
             crate::exe::version_of_in(&binary, None).unwrap_or_else(|| "unknown".into())
