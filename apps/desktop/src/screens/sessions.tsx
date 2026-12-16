@@ -26,7 +26,7 @@ function nodeOf(item: Nested): TreeNode {
       {row.live ? <Badge tone="success">live</Badge> : null}
       {row.archived ? <Badge variant="secondary">archived</Badge> : null}
       {isHosted(row) ? <Badge variant="secondary" title={row.unreadable}>hosted</Badge> : row.unreadable ? <Badge tone="danger" title={row.unreadable}>unreadable</Badge> : null}
-      <Text variant="muted" title={row.updated ?? ''}>{shortTime(row.updated)}</Text>
+      <Text title={row.updated ?? ''}>{shortTime(row.updated)}</Text>
     </Cluster>
   );
   return {
