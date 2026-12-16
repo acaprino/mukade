@@ -34,6 +34,10 @@ class Loopback(Handler):
         trial = self.server.trial
         trial.requests.append(len(raw))
         if trial.step:
+            parts = json.loads(raw)["messages"][-1]
+            assert parts["role"] == "user"
+            urls = [p["image_url"]["url"] for p in parts["content"] if p["type"] == "image_url"]
+            assert urls == [f"data:{trial.mime};base64,{trial.data.decode()}"] * trial.count
             assert raw.count(trial.data) == trial.count
             content = {"role": "assistant", "content": "done"}
             reason = "stop"

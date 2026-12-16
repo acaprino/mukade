@@ -210,16 +210,7 @@ fn run_remote_ask(
     prompt: &str,
     opts: &RemoteAskOpts,
 ) -> std::result::Result<crate::ask::RemoteAskReply, AskError> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| {
-            AskError::new(
-                ErrorKind::Spawn,
-                format!("could not start runtime: {error}"),
-            )
-        })?;
-    runtime.block_on(async {
+    crate::ask::block_on_remote_ask(async {
         let mut stops = super::chat::Stops::listen();
         let cancel = tokio_util::sync::CancellationToken::new();
         let stop_token = cancel.clone();

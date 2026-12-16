@@ -32,6 +32,8 @@ futures-util = { version = "=0.3.34", optional = true }
 # src/chat/remote/provider.rs. Its own TLS (aws-lc, which needs NASM on Windows) stays off: the
 # `remote` feature turns on reqwest's native TLS instead.
 genai = { version = "=0.7.7", optional = true, default-features = false }
+# Scope the SDKs' payload tracing to a disabled dispatcher without changing host log levels.
+tracing = { version = "=0.1.44", optional = true, default-features = false, features = ["std"] }
 # Validate untrusted inline MCP images before handing them to the provider.
 base64 = { version = "=0.23.1", optional = true }
 png = { version = "=0.18.1", optional = true }
@@ -51,7 +53,7 @@ default = ["chat", "remote", "plugins"]
 plugins = ["dep:mukade-plugin-registry"]
 chat = ["dep:rmcp", "dep:tokio", "dep:tokio-util", "dep:axum", "dep:reqwest", "dep:subtle", "dep:futures-util"]
 # A room member that is a remote model (`mukade chat remote`). It needs the chat service.
-remote = ["chat", "dep:genai", "dep:base64", "dep:png", "dep:zune-jpeg", "reqwest/native-tls"]
+remote = ["chat", "dep:genai", "dep:tracing", "dep:base64", "dep:png", "dep:zune-jpeg", "reqwest/native-tls"]
 
 [target.'cfg(windows)'.dependencies]
 process-wrap = { version = "11.1", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }

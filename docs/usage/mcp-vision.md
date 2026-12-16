@@ -98,9 +98,20 @@ sensitive observations. Keep action semantics, masking and access controls in th
 | Run | Up to 128 MiB of cumulative file bytes. `--max-vision-bytes N` may reduce it to any positive integer. The tool round limit defaults to 20 and can reach 200. The existing deadline covers validation and provider calls. |
 
 Only inline MCP image blocks supply images. No file or URL is fetched, including resource links
-or blobs. The file is validated then forwarded unchanged. Metadata in the original file travels
-too. Text redaction cannot remove secrets in pixels. Masking recognized text patterns is best
-effort. Disable payload tracing in embedding applications, proxies and SDKs.
+or blobs. The decoder must consume one complete file. Concatenated files and trailing bytes are
+rejected. Valid files travel unchanged, including any embedded metadata. Text redaction cannot
+remove secrets in pixels.
+
+With or without Vision, Mukade checks MCP text, resource references and structured data for
+image data URIs and recognizable PNG/JPEG base64 before truncating them. It replaces affected
+text blocks or JSON values with `[image data withheld]` and keeps unrelated structured fields.
+It drops affected JSON keys and tool descriptions and refuses tool schemas containing image
+data. Return the actual image in an MCP image block and keep captions and metadata separate.
+
+The MCP SDK can trace raw events before validation. Mukade runs each pool's server connections
+on one dedicated thread with a disabled tracing dispatcher. Provider calls also suppress SDK
+tracing while running. The host can still trace its own events. Keep payload logging disabled
+in the application, server, proxy and endpoint.
 
 Incompatible flags or a budget outside the allowed range fail before connecting (exit 2).
 A bad image or exceeded image budget stops the run before the next provider request
@@ -108,7 +119,11 @@ A bad image or exceeded image budget stops the run before the next provider requ
 deserialization produce a generic transport or tool failure. An HTTP refusal returns the status
 without the response body. Failures after tool calls preserve progress. The server's
 `isError` describes the tool itself, so a valid tool execution can be followed by local validation
-failure. Actions already performed are not rolled back.
+failure. A batch with blank or duplicate call IDs is rejected before any action in that batch.
+Actions already performed are not rolled back. The failure report includes provider usage
+from an empty answer or a truncated tool call when the endpoint reported those counts.
+When an ask is interrupted or times out, the synchronous API can return while an in-memory
+decode or masking task finishes. That task cannot make another provider or tool call.
 
 The JSON contract remains `mukade.ask/1`. No screenshots, arguments, or new fields are added to
 `tool_calls`. An error containing an image gets a generic diagnostic. The server's error status
@@ -117,8 +132,10 @@ optionally `max_vision_bytes = Some(n)` with `mcp_servers`. Existing exhaustive 
 need the two new fields or `..Default::default()`.
 
 The CLI drops the original image buffers after use. It withholds recognizable data URIs and
-raw PNG/JPEG base64 echoed in Vision answers or tool arguments. This is a safeguard for
-accidental echoes. It cannot recognize every transformation of a file or prevent the model
+raw PNG/JPEG base64 echoed in Vision answers, tool arguments or reasoning carried into the
+next request. An echo in a continuation stops the run before the next action. Mukade leaves
+signed metadata intact on ordinary turns. These checks cover accidental echoes, including
+line-wrapped base64. They cannot recognize every transformation of a file or prevent the model
 from quoting personal data visible on screen. Never send an unmasked screenshot.
 
 The SDK update also affects Rust callers that supply a running MCP connection directly to

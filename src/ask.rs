@@ -1774,7 +1774,12 @@ async fn run_mcp_loop(
         let outcome =
             with_deadline_or_cancel(deadline, cancel, "remote request", model.step(conversation))
                 .await?
-                .map_err(map_provider_error)?;
+                .map_err(|error| {
+                    if let Some(usage) = error.usage() {
+                        progress.usage.add(&provider_usage_to_ask(usage));
+                    }
+                    map_provider_error(error)
+                })?;
         match outcome {
             TurnOutcome::Final(mut reply) => {
                 progress.usage.add(&provider_usage_to_ask(reply.usage));
@@ -1815,6 +1820,16 @@ async fn run_mcp_loop(
                         format!(
                             "the model exceeded {MAX_TOOL_CALLS_PER_RUN} total tool calls in one run"
                         ),
+                    ));
+                }
+                // Validate the entire batch before a single tool can have side effects.
+                let mut ids = std::collections::HashSet::with_capacity(calls.len());
+                if calls.iter().any(|call| {
+                    call.call_id.trim().is_empty() || !ids.insert(call.call_id.as_str())
+                }) {
+                    return Err(AskError::new(
+                        ErrorKind::Answer,
+                        "the model returned a blank or duplicate tool call ID in one round",
                     ));
                 }
                 let call_leaks_secret = calls.iter().any(|call| {
@@ -2152,6 +2167,14 @@ pub fn ask_remote(
     data_dir: Option<&Path>,
     opts: &RemoteAskOpts,
 ) -> Result<RemoteAskReply, AskError> {
+    block_on_remote_ask(ask_remote_async(prompt, data_dir, opts))
+}
+
+/// Run either the synchronous API or the CLI's cancellation-aware ask.
+#[cfg(feature = "remote")]
+pub(crate) fn block_on_remote_ask(
+    ask: impl std::future::Future<Output = Result<RemoteAskReply, AskError>>,
+) -> Result<RemoteAskReply, AskError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -2161,7 +2184,15 @@ pub fn ask_remote(
                 format!("could not start runtime: {error}"),
             )
         })?;
-    runtime.block_on(ask_remote_async(prompt, data_dir, opts))
+    let result = runtime.block_on(ask);
+    if matches!(&result, Err(error) if matches!(error.kind, ErrorKind::Timeout | ErrorKind::Interrupted))
+    {
+        // The MCP pool has already closed. Dropping this runtime normally would
+        // still wait for abandoned CPU work (caption masking or image decoding).
+        // Such tasks own only bounded inputs and cannot issue another request.
+        runtime.shutdown_background();
+    }
+    result
 }
 
 #[cfg(not(feature = "remote"))]
@@ -2178,6 +2209,26 @@ pub fn ask_remote(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "remote")]
+    #[test]
+    fn stopping_a_remote_ask_does_not_wait_for_abandoned_blocking_work() {
+        for kind in [ErrorKind::Interrupted, ErrorKind::Timeout] {
+            let (release, wait) = std::sync::mpsc::channel();
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let result = block_on_remote_ask(async move {
+                tokio::task::spawn_blocking(move || {
+                    started.send(()).unwrap();
+                    let _ = wait.recv_timeout(Duration::from_secs(5));
+                });
+                ready.await.unwrap();
+                Err(AskError::new(kind, "stopped"))
+            });
+            assert_eq!(result.unwrap_err().kind, kind);
+            // The worker is still waiting for us when the caller regains control.
+            release.send(()).unwrap();
+        }
+    }
 
     #[test]
     fn usage_sums_what_either_side_reports_and_keeps_absent_counts_absent() {

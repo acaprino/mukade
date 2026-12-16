@@ -21,17 +21,50 @@ const MAX_ROUND_BYTES: usize = 8 * 1024 * 1024;
 /// Also guard against an endpoint echoing a data URI or a raw PNG/JPEG in a textual
 /// field. Use the fixed file signatures so this check needs no retained frame.
 pub(super) fn contains_image(text: &str) -> bool {
-    text.contains("iVBORw0KGgo")
-        || text.match_indices("/9j/").any(|(start, _)| {
-            text.as_bytes()
-                .get(start + 4..start + 28)
-                .is_some_and(|bytes| {
-                    bytes
-                        .iter()
-                        .all(|b| b.is_ascii_alphanumeric() || b"+/".contains(b))
-                })
-        })
-        || (text.contains("data:image/") && text.contains(";base64,"))
+    // Match folded base64 too, without copying an entire untrusted result. A
+    // short mention of a signature alone isn't an encoded image.
+    let bytes = text.as_bytes();
+    for (start, first) in bytes.iter().enumerate() {
+        let (prefix, extra): (&[u8], usize) = match first {
+            b'd' | b'D' => {
+                if bytes[start..]
+                    .get(..11)
+                    .is_some_and(|s| s.eq_ignore_ascii_case(b"data:image/"))
+                {
+                    return true;
+                }
+                continue;
+            }
+            b'i' => (b"iVBORw0KGgo", 8),
+            b'/' => (b"/9j/", 24),
+            _ => continue,
+        };
+        let mut rest = bytes[start..]
+            .iter()
+            .copied()
+            .filter(|b| !b.is_ascii_whitespace());
+        if prefix.iter().all(|b| rest.next() == Some(*b))
+            && (0..extra).all(|_| {
+                rest.next()
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || b"+/".contains(&b))
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub(super) fn json_contains_image(value: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match value {
+        Value::String(s) => contains_image(s),
+        Value::Array(values) => values.iter().any(json_contains_image),
+        Value::Object(map) => map
+            .iter()
+            .any(|(k, v)| contains_image(k) || json_contains_image(v)),
+        _ => false,
+    }
 }
 
 pub(super) struct Attachment {
@@ -133,7 +166,8 @@ fn validate(image: &ImageContent, remaining: usize) -> Result<usize, AskError> {
         options.set_skip_ancillary_crc_failures(false);
         options.set_ignore_text_chunk(true);
         options.set_ignore_iccp_chunk(true);
-        let mut decoder = png::Decoder::new_with_options(Cursor::new(&bytes), options);
+        let mut input = Cursor::new(&bytes);
+        let mut decoder = png::Decoder::new_with_options(&mut input, options);
         decoder.set_limits(png::Limits {
             bytes: 8 * 1024 * 1024,
         });
@@ -145,6 +179,10 @@ fn validate(image: &ImageContent, remaining: usize) -> Result<usize, AskError> {
         }
         while reader.next_row().map_err(|_| bad())?.is_some() {}
         reader.finish().map_err(|_| bad())?;
+        drop(reader);
+        if input.position() != bytes.len() as u64 {
+            return Err(bad());
+        }
     } else {
         if !bytes.ends_with(&[0xff, 0xd9]) {
             return Err(bad());
@@ -159,6 +197,9 @@ fn validate(image: &ImageContent, remaining: usize) -> Result<usize, AskError> {
         let (width, height) = decoder.dimensions().ok_or_else(bad)?;
         dimensions(width, height)?;
         decoder.decode().map_err(|_| bad())?;
+        if decoder.inner_reader().position().map_err(|_| bad())? != bytes.len() as u64 {
+            return Err(bad());
+        }
     }
     Ok(bytes.len())
 }
@@ -179,6 +220,10 @@ mod tests {
     #[test]
     fn rejects_bad_encodings_mismatched_mime_and_broken_rasters() {
         assert!(!contains_image("ordinary path /9j/folder"));
+        assert!(!contains_image("PNG files often start with iVBORw0KGgo."));
+        assert!(contains_image("iVBO\r\nRw0KGgoAAAANSUhEUg"));
+        assert!(contains_image("/9\nj/4AAQSkZJRgABAQAAAQABAAD/"));
+        assert!(contains_image("Data:Image/webp;Base64,opaque"));
         let mut bytes = png();
         let data = STANDARD.encode(&bytes);
         let mut bad = vec![
@@ -187,6 +232,11 @@ mod tests {
             ImageContent::new(&data, "image/svg+xml"),
             ImageContent::new(&data, "image/jpeg"),
             ImageContent::new(STANDARD.encode(&bytes[..bytes.len() - 12]), "image/png"),
+            ImageContent::new(STANDARD.encode(bytes.repeat(2)), "image/png"),
+            ImageContent::new(
+                STANDARD.encode([bytes.as_slice(), b"trailing"].concat()),
+                "image/png",
+            ),
             ImageContent::new(STANDARD.encode([255, 216, 255, 217]), "image/jpeg"),
             ImageContent::new("A".repeat(MAX_BYTES.div_ceil(3) * 4 + 4), "image/png"),
         ];

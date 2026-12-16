@@ -2274,6 +2274,7 @@ dependencies = [
  "tokio-util",
  "toml_edit 0.25.19+spec-1.1.0",
  "tower",
+ "tracing",
  "uuid",
  "vago-core",
  "windows-sys 0.61.2",

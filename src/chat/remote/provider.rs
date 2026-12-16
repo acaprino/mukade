@@ -19,6 +19,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::fmt;
 use std::time::Duration;
+use tracing::instrument::WithSubscriber;
 
 /// How long a connection to the provider may take to open.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -566,6 +567,8 @@ impl Model {
                 conversation.next_request(self.target.model.adapter_kind),
                 Some(&conversation.options),
             )
+            // The SDK traces raw response bodies on both success and refusal.
+            .with_subscriber(tracing::Dispatch::none())
             .await
             .map_err(map_error)?;
         let truncated = response
@@ -624,12 +627,20 @@ impl Model {
             if truncated {
                 return Err(ProviderError::Empty { cut: true, usage });
             }
-            let sensitive = |s: &str| self.contains_key(s) || image_echo(s);
-            if calls.iter().any(|call| {
-                sensitive(&call.call_id)
-                    || sensitive(&call.name)
-                    || serde_json::to_string(&call.arguments).is_ok_and(|raw| sensitive(&raw))
-            }) || (conversation.vision.is_some() && response.texts().into_iter().any(image_echo))
+            let assistant = response.into_assistant_message_for_tool_use().ok_or(
+                ProviderError::BadResponse("missing assistant tool call message"),
+            )?;
+            // Check the actual continuation, including signed thinking, custom provider
+            // fields and per-call signatures. Never edit signed metadata or replay pixels.
+            let unsafe_history =
+                conversation.vision.is_some() && assistant.content.iter().any(replays_image);
+            if unsafe_history
+                || calls.iter().any(|call| {
+                    self.contains_key(&call.call_id)
+                        || self.contains_key(&call.name)
+                        || serde_json::to_string(&call.arguments)
+                            .is_ok_and(|raw| self.contains_key(&raw))
+                })
             {
                 return Ok(TurnOutcome::Final(Reply {
                     text: String::new(),
@@ -640,9 +651,6 @@ impl Model {
                     usage,
                 }));
             }
-            let assistant = response.into_assistant_message_for_tool_use().ok_or(
-                ProviderError::BadResponse("missing assistant tool call message"),
-            )?;
             conversation.request.messages.push(assistant);
             return Ok(TurnOutcome::ToolCalls {
                 calls,
@@ -672,6 +680,29 @@ impl Model {
             reported_model,
             usage,
         }))
+    }
+}
+
+/// Check the exact parts the SDK would replay, without serializing the history.
+fn replays_image(part: &ContentPart) -> bool {
+    use super::vision::{contains_image, json_contains_image};
+    match part {
+        ContentPart::Text(s)
+        | ContentPart::ReasoningContent(s)
+        | ContentPart::ThoughtSignature(s) => contains_image(s),
+        ContentPart::Custom(part) => json_contains_image(part.data()),
+        ContentPart::ToolCall(call) => {
+            contains_image(&call.call_id)
+                || contains_image(&call.fn_name)
+                || json_contains_image(&call.fn_arguments)
+                || call
+                    .thought_signatures
+                    .iter()
+                    .flatten()
+                    .any(|s| contains_image(s))
+        }
+        // Neither is a valid assistant tool-use continuation here.
+        ContentPart::Binary(_) | ContentPart::ToolResponse(_) => true,
     }
 }
 

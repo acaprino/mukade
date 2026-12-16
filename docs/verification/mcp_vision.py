@@ -16,9 +16,40 @@ from urllib.parse import urlsplit
 from PIL import Image, ImageDraw, ImageFont
 
 
+def png_payload(uri):
+    prefix = "data:image/png;base64,"
+    return uri[len(prefix):] if uri.startswith(prefix) else None
+
+
+def image_parts(request, protocol):
+    """Return user image payloads. Invalid roles or encodings count as invalid parts."""
+    collection = "input" if protocol == "openai-responses" else "messages"
+    messages = request.get(collection) if isinstance(request, dict) else None
+    if not isinstance(messages, list):
+        return
+    for msg in messages:
+        parts = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(parts, list):
+            continue
+        for part in parts:
+            if not isinstance(part, dict) or part.get("type") not in ("image", "input_image", "image_url"):
+                continue
+            data = None
+            if msg.get("role") == "user" and msg is messages[-1]:
+                match protocol, part:
+                    case ("openai-chat", {"type": "image_url", "image_url": {"url": str(uri)}}) | \
+                         ("openai-responses", {"type": "input_image", "image_url": str(uri)}):
+                        data = png_payload(uri)
+                    case "anthropic", {"type": "image", "source": {
+                            "type": "base64", "media_type": "image/png", "data": str(payload)}}:
+                        data = payload
+            yield data
+
+
 class Trial:
     def __init__(self, case):
         self.case = case
+        self.protocol = "openai-chat"
         self.limit = {"C": 4, "D": 40}.get(case, 1)
         self.step = self.correct = self.errors = 0
         self.requests = []
@@ -89,22 +120,27 @@ class Trial:
         buf = io.BytesIO()
         image.save(buf, format="PNG")
         self.sizes.append(buf.tell())
+        if self.pending is not None:
+            self.missing += 1
         self.pending = base64.b64encode(buf.getvalue())
         return {"content": [{"type": "text", "text": "LAST" if self.step == self.limit else "NEXT"},
                             {"type": "image", "mimeType": "image/png", "data": self.pending.decode()}]}
 
     def observe(self, raw):
         self.requests.append(len(raw))
-        count = raw.count(b"data:image/png;base64,") + raw.count(b'"media_type":"image/png"')
-        if self.pending:
-            if self.pending in raw:
-                self.delivered += 1
-            else:
-                self.missing += 1
-        self.replayed += max(0, count - int(bool(self.pending)))
+        request = json.loads(raw)
+        frames = list(image_parts(request, self.protocol))
+        # Also catch duplicates in text, tool outputs or reasoning, including JSON escapes.
+        copies = json.dumps(request).count("iVBORw0KGgo")
+        fresh = self.pending is not None and frames == [self.pending.decode()] and copies == 1
+        if fresh:
+            self.delivered += 1
+        elif self.pending is not None:
+            self.missing += 1
+        self.replayed += max(0, max(copies, len(frames)) - int(self.pending is not None))
         self.pending = None
 
-    def grade(self, reply):
+    def grade(self, reply, exit_code=0):
         text = reply.get("text", "").strip()
         good = text == self.expected
         if self.button:
@@ -113,11 +149,12 @@ class Trial:
             if good:
                 pixel = tuple(int(float(p) * size / 1000) for p, size in zip(points, self.button.size))
                 good = self.button.getpixel(pixel) == (20, 82, 219)
-        if good and self.step == self.limit:
+        complete = exit_code == 0 and reply.get("ok") is True and not reply.get("truncated")
+        if good and self.step == self.limit and complete:
             self.correct += 1
         else:
             self.errors += 1
-        return (reply.get("ok", False) and self.delivered == self.limit == self.correct
+        return (self.delivered == self.limit == self.correct
                 and not (self.errors or self.missing or self.replayed))
 
 
@@ -184,6 +221,7 @@ def measure(command):
 
 def run(args, server, case):
     server.trial = trial = Trial(case)
+    trial.protocol = args.protocol
     local = f"http://127.0.0.1:{server.server_port}"
     command = [args.mukade, "ask", "remote", "--base-url", local + "/v1",
                "--protocol", args.protocol, "--model", args.model, "--max-tokens", "160",
@@ -196,7 +234,7 @@ def run(args, server, case):
     # Counterfactual base64 bytes for the same sequence. Excludes message framing.
     history = {str(n): sum(4 * ((size + 2) // 3) * min(n, trial.step - i)
                            for i, size in enumerate(trial.sizes)) for n in (1, 4, 40)}
-    passed = trial.grade(reply)
+    passed = trial.grade(reply, code)
     print(json.dumps(dict(case=case, provider=server.target.hostname, protocol=args.protocol,
                           model=args.model, passed=passed, exit=code,
                           failure=reply.get("error", {}).get("kind"), rounds=reply.get("tool_rounds"),

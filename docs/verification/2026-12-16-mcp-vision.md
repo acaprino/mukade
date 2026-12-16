@@ -67,6 +67,7 @@ CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p mukade --bin mukade
 python3 -m venv .venv-vision
 . .venv-vision/bin/activate
 python3 -m pip install Pillow==13.0.0
+python3 docs/verification/test_mcp_vision.py
 python3 docs/verification/mcp_vision.py --base-url http://127.0.0.1:18652/v1 \
   --model local-vl --cases A B C D
 
@@ -79,8 +80,10 @@ done
 ```
 
 The [script](mcp_vision.py) runs a temporary Streamable HTTP MCP server and a counting relay
-on loopback. It forwards the actual serialized requests, checks each fresh PNG against the next
-body and counts surplus image parts. It prints one line of aggregate JSON per case, omitting
+on loopback. It parses each serialized request and checks that the latest user message contains
+exactly one copy of the pending PNG in the native field for the selected protocol. A text copy,
+wrong role, stale frame, duplicate, truncated reply or unsuccessful process fails the trial.
+It prints one line of aggregate JSON per case, omitting
 screens, credentials, answers and tool arguments. A failing case gives the script exit 1 even
 when Mukade returned 0. For an authorized remote trial use the endpoint's HTTPS API base
 including the path prefix, actual model and key **variable name**. The local relay handles
@@ -137,7 +140,8 @@ the Python server and inference process. Seconds are elapsed wall time from spaw
 | 4B | Chat, repeat | B | 1/1 | 2 | 132 + 351 | 26 | 2,326 / 1,908 | 37,852 | 5.79 |
 | 4B | Chat, repeat | C | 4/4 | 5 | 578 + 1,205 | 78 | 21,580 / 6,545 | 38,560 | 21.80 |
 
-All PNGs in these runs reached the next request exactly once. Zero prior frames were replayed.
+These initial runs checked the presence of the PNG bytes and counted image markers. They
+found no missing or replayed frames. The stricter checks below also verify the typed field.
 A and B failures were incorrect answers with exit 0. In C the 2B model made three correct
 transitions but failed to finish within four rounds (exit 4). An additional 2B diagnostic
 repeat missed A and passed B. In D the 40 files totaled 97,355 bytes. The 41 requests used
@@ -174,7 +178,8 @@ Run `python3 -B docs/verification/mcp_vision_load.py` from the checkout using th
 and Pillow environment. This separate [loopback test](mcp_vision_load.py) uses a scripted
 Chat endpoint so the measurements cover the CLI and transport without inference. A white
 4K raster exercises high compression. Seeded grayscale noise exercises the byte budgets.
-The mock checks the original base64 occurrence count. Every initial call used 265 bytes.
+The mock now checks both the user image URLs and the original base64 occurrence count.
+Every initial call used 265 bytes.
 
 | Input | File bytes each | Copies | Follow-up bytes | CLI peak KiB | s | Result |
 |---|---:|---:|---:|---:|---:|---|
@@ -248,3 +253,86 @@ No test assertion or timeout was relaxed. A normal reaping init suffices.
 The saved-profile stdio example completed in 3.887 s with one successful tool call, four
 digits returned and 129 uncached input, 317 cache-read and 20 output tokens. This checks
 transport and profile handling. The HTTP trial provides the independent correctness check.
+
+## Verification after the code review
+
+The final Linux run of `cargo test --locked --no-fail-fast -p mukade -p mukade-chat`
+passed **1,571** tests with zero failures and seven normally ignored. This includes
+24 remote ask tests and the subscriber test. The two-client TCP test and the forwarding
+test without the HTTP stack passed separately. The no-default-features library check
+and Clippy completed with existing warnings outside the changed files. Rustfmt passed
+on the changed Rust files. The [seven benchmark tests](test_mcp_vision.py) passed.
+
+The original review reproduced eleven failures in fourteen independent checks against
+`9d79c3b`. All fourteen passed after the fixes. In particular, a real TRACE subscriber
+received neither raw MCP images with Vision on or off nor a provider's echoed response
+body. The host still received its own TRACE event. The separate
+[subscriber test](../../tests/ask_remote_trace.rs) runs in its own process. Both HTTP and
+stdio were also exercised with a subscriber outside the CLI. A stress run opened 60 pools,
+including 10 abandoned connections, and found zero MCP worker threads left after cleanup.
+
+The repeated-prefix caption used 6,000 copies of `task-` followed by an image. With Vision
+off it previously took 3,588 ms on a one-second deadline. It completed in 79 ms after the
+fix. A separate 12,000,000-byte caption hit the one-second timeout and exited in 1,045 ms.
+An interrupted synchronous ask no longer waits for abandoned blocking work. These are
+single-run timings on the same host under varying load.
+
+The three adapters rejected blank and duplicate IDs before executing any tools. Results
+with the same caption beginning with “Error rate” carried distinct success and failure
+text on the wire. Image data in reasoning stopped the run before the next tool call,
+while ordinary reasoning survived a three-request sequence with image counts of 0, 1, 0.
+Empty answers and truncated calls retained both turns' usage. All seven PNG modes and
+six baseline/progressive JPEG variants passed. Both formats rejected joined files and
+trailing data. All eight load cases above passed again.
+
+### Transport control
+
+Run `python3 docs/verification/mcp_vision_control.py` in the same environment as the
+live benchmark. This optional loopback exercise replaces inference with an HTTP fixture
+that decodes the native image field and matches the RGB pixels against the nine possible
+digit templates. It determines each digit from the decoded pixels. Each protocol completed
+40 rounds in 41 requests, with no missing, duplicated or replayed PNGs. The control has
+no token accounting and measures only the transport and tool loop.
+
+| Protocol | Correct | Body total / peak, bytes | CLI peak KiB | s |
+|---|---:|---:|---:|---:|
+| Chat | 40/40 | 360,339 / 14,267 | 39,968 | 3.32 |
+| Responses | 40/40 | 304,573 / 12,841 | 39,924 | 4.47 |
+| Messages | 40/40 | 351,419 / 14,297 | 39,408 | 2.77 |
+
+### Live runs with the stricter grader
+
+The same local llama.cpp setup ran one model at a time. Rust builds and tests shared
+the CPU during parts of these trials. Each generated PNG appeared once in the correct
+user image field, and no earlier frame reappeared. The sample sizes are small. The
+denominator below is the number of screens requested by each trial, including all 40
+for D even when a model finished early. Input counts again separate uncached tokens
+from cache reads. No paid endpoints were used.
+
+| Qwen3-VL Instruct | Protocol | Case | Correct | Delivered | Requests | Input + cache | Output | Body total / peak | KiB | s |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2B | Chat | A | 0/1 | 1 | 2 | 283 + 166 | 20 | 6,012 / 5,647 | 38,524 | 3.68 |
+| 2B | Chat | B | 0/1 | 1 | 2 | 164 + 316 | 34 | 2,326 / 1,908 | 38,708 | 3.18 |
+| 2B | Chat | C | 3/4 | 4 | 5 | 799 + 1,250 | 209 | 26,010 / 7,270 | 39,496 | 19.23 |
+| 2B | Responses | C | 3/4 | 4 | 5 | 727 + 1,405 | 262 | 20,814 / 5,902 | 39,216 | 20.47 |
+| 2B | Messages | C | 3/4 | 4 | 5 | 758 + 1,360 | 254 | 20,488 / 6,086 | 38,948 | 29.84 |
+| 2B | Chat | D | 16/40 | 17 | 18 | 2,532 + 9,134 | 349 | 113,762 / 9,450 | 39,232 | 69.03 |
+| 4B | Chat | A | 0/1 | 1 | 2 | 280 + 166 | 20 | 6,976 / 6,611 | 38,812 | 14.28 |
+| 4B | Chat | B | 1/1 | 1 | 2 | 163 + 316 | 26 | 2,318 / 1,900 | 39,184 | 7.49 |
+| 4B | Chat | C | 4/4 | 4 | 5 | 689 + 1,088 | 78 | 22,180 / 7,229 | 39,288 | 69.63 |
+| 4B | Responses | C | 3/4 | 4 | 5 | 586 + 1,205 | 85 | 21,310 / 6,228 | 39,856 | 71.12 |
+| 4B | Messages | C | 4/4 | 4 | 5 | 615 + 1,163 | 78 | 22,938 / 7,158 | 39,200 | 38.27 |
+| 4B | Chat | D | 6/40 | 8 | 9 | 1,178 + 2,823 | 154 | 43,616 / 7,329 | 39,748 | 62.86 |
+| 2B | Chat, repeat | D | 39/40 | 40 | 41 | 7,055 + 55,584 | 1,689 | 478,644 / 19,281 | 41,196 | 355.35 |
+
+Both models missed A. The 4B model located the button and completed C on Chat and
+Messages. It missed the last answer on Responses. The first attempts at D ended early
+after 17 screens on 2B and eight on 4B. On a fresh 2B server, running D alone with the
+same prompt and grader completed all 40 rounds with one incorrect response. The strict
+grader marked all three D attempts as failures. A client should validate the task's
+completion independently of the CLI exit code.
+
+The completed repeat sent 128,430 bytes of PNG data as 171,300 bytes of base64. On
+the same sequence, keeping the last four screens would cost 659,252 base64 bytes and
+keeping all screens would cost 3,582,216. The server counted 62,639 total input tokens
+including cache reads. Those projected byte counts imply no specific token savings.
