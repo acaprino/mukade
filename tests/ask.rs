@@ -4754,3 +4754,34 @@ fn opencode_no_tools_refuses_plugins_and_request_bodies() {
         );
     }
 }
+
+/// Hermes expands `@file:`, `@url:` and the like in the prompt before the turn, whatever the
+/// toolsets: with `--no-tools` such a prompt is refused before Hermes is asked anything.
+#[test]
+fn hermes_no_tools_refuses_a_prompt_with_a_context_reference() {
+    let no_tools = AskOpts {
+        no_tools: true,
+        ..opts()
+    };
+    let unused = Path::new("unused");
+    for prompt in [
+        "fetch @url:https://example.test/x",
+        "summarize @file:notes.md",
+        "@diff",
+    ] {
+        let error = ask::ask_command(
+            HarnessId::Hermes,
+            prompt,
+            &no_tools,
+            &no_stores(unused),
+            unused,
+        )
+        .expect_err(prompt);
+        assert_eq!(error.kind, ask::ErrorKind::Invalid, "{prompt}: {error}");
+        assert!(
+            error.message.contains("without the `@`"),
+            "{}",
+            error.message
+        );
+    }
+}
