@@ -49,7 +49,10 @@ pub fn receipt(
         path: receipt.location.clone(),
         ..Default::default()
     };
-    let refusal = crate::harnesses::get(dest.harness).resume_refusal(&info);
+    let harness = crate::harnesses::get(dest.harness);
+    let refusal = harness
+        .resume_refusal(&info)
+        .or_else(|| harness.foreign_store(&dest.roots));
     let interactive = if refusal.is_some() {
         Vec::new()
     } else {

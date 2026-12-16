@@ -208,6 +208,28 @@ impl Harness for Antigravity {
     /// Windows), and `MUKADE_AGY_HOME` is mukade's own.
     fn apply_store_env(&self, _roots: &StoreRoots, _command: &mut std::process::Command) {}
 
+    /// agy keeps its conversations in its own store and has no variable that moves it: a store
+    /// named elsewhere is one agy cannot read, ask or resume in.
+    fn foreign_store(&self, roots: &StoreRoots) -> Option<String> {
+        let named = roots.agy_home.as_deref()?;
+        let same = |path: &Path| {
+            path.canonicalize()
+                .or_else(|_| std::path::absolute(path))
+                .ok()
+        };
+        let own = crate::catalog::store_default(HarnessId::Antigravity);
+        if own.is_some() && own.as_deref().and_then(same) == same(named) {
+            return None;
+        }
+        Some(format!(
+            "agy keeps its conversations in its own store{} and no variable moves it, so it \
+             cannot be pointed at {}",
+            own.map(|own| format!(" ({})", own.display()))
+                .unwrap_or_default(),
+            named.display()
+        ))
+    }
+
     fn store_stats(&self, roots: &StoreRoots) -> StoreStats {
         super::listed_stats(self, roots)
     }
@@ -265,24 +287,9 @@ impl Harness for Antigravity {
                 "agy -p always records a conversation, and no flag turns that off",
             ));
         }
-        // agy keeps its conversations in its own store and has no variable that moves it: a store
-        // named elsewhere would be passed over, and the run written to agy's own.
-        if let Some(named) = roots.agy_home.as_deref() {
-            let same = |path: &Path| {
-                path.canonicalize()
-                    .or_else(|_| std::path::absolute(path))
-                    .ok()
-            };
-            let own = crate::catalog::store_default(HarnessId::Antigravity);
-            if own.is_none() || own.as_deref().and_then(same) != same(named) {
-                return Err(AskError::unsupported(format!(
-                    "agy keeps its conversations in its own store{} and no variable moves it: \
-                     --root or MUKADE_AGY_HOME cannot point it at {}",
-                    own.map(|own| format!(" ({})", own.display()))
-                        .unwrap_or_default(),
-                    named.display()
-                )));
-            }
+        // A store named elsewhere would be passed over, and the run written to agy's own.
+        if let Some(why) = self.foreign_store(roots) {
+            return Err(AskError::unsupported(why));
         }
         let program = ask::program(HarnessId::Antigravity, opts);
         let mut args = Vec::new();

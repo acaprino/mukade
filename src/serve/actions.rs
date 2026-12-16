@@ -581,6 +581,18 @@ pub fn resume_plan(state: &AppState, key: &str, id: &str) -> CmdResult<(Resumed,
             .map_err(crate::hop::classify_read)?,
     };
     check_readable(&info, id)?;
+    // A store the harness's own program cannot be pointed at: no command of it reaches the session.
+    if let Some(refusal) = crate::harnesses::get(location.harness).foreign_store(&location.roots) {
+        return Ok((
+            Resumed {
+                launched: false,
+                refusal: Some(refusal),
+                command: Vec::new(),
+                cwd: info.cwd.clone(),
+            },
+            location,
+        ));
+    }
     if let Some(refusal) = crate::harnesses::get(location.harness).resume_refusal(&info) {
         let command = crate::catalog::resume(
             location.harness,
@@ -914,6 +926,43 @@ mod tests {
                 .kind,
             "not_found"
         );
+    }
+
+    /// agy cannot be pointed at a store other than its own: a session written there is not
+    /// resumed, by the receipt or from the list, with a command that would look elsewhere.
+    #[test]
+    fn a_session_in_a_store_its_harness_cannot_reach_is_not_resumed() {
+        let scratch = Scratch::new("agy-elsewhere");
+        let roots = StoreRoots {
+            agy_home: Some(scratch.join("agy")),
+            ..StoreRoots::default()
+        };
+        let state = AppState::new(roots);
+        state.set_listed(
+            "antigravity",
+            vec![SessionInfo {
+                id: "c1".into(),
+                path: "c1.db".into(),
+                ..Default::default()
+            }],
+        );
+        let (plan, location) = resume_plan(&state, "antigravity", "c1").unwrap();
+        let refusal = plan.refusal.expect("a refusal");
+        assert!(refusal.contains("no variable moves it"), "{refusal}");
+        assert!(plan.command.is_empty(), "{:?}", plan.command);
+        let written = crate::Receipt {
+            dest_id: "c1".into(),
+            location: "c1.db".into(),
+            resume_command: Vec::new(),
+            manifest: Value::Null,
+            resume_output: None,
+        };
+        let view = receipt::receipt(&written, &location.key(), &location, None, None);
+        assert!(
+            view.refusal
+                .is_some_and(|why| why.contains("no variable moves it"))
+        );
+        assert!(view.interactive.is_empty());
     }
 
     #[test]

@@ -427,6 +427,13 @@ pub(crate) fn import_inner(
 
     if let Some(prompt) = opts.resume.as_ref() {
         check_resume_prompt(&prompt.text, dest, write_opts.exe.as_deref())?;
+        // A destination that cannot be pointed at the store written to would run the prompt
+        // somewhere else: refused before anything is written.
+        if let Some(why) = crate::harnesses::get(dest).foreign_store(&write_opts.roots) {
+            return Err(HopError::Unsupported(format!(
+                "the resume prompt cannot reach the session: {why}"
+            )));
+        }
     }
 
     // Â§7: the gate runs on the plan the writer will use, before anything reaches the store.
