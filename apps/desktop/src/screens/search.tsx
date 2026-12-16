@@ -8,7 +8,7 @@ import { api, errorText } from '../api.ts';
 import { chatIndex } from '../chatindex.ts';
 import { matches, serviceError } from '../chatmodel.ts';
 import type { Controller } from '../controller.ts';
-import { shortTime } from '../tree.ts';
+import { plural, shortTime } from '../tree.ts';
 import type { SessionRow } from '../types.ts';
 import { HarnessMark } from './mark.tsx';
 
@@ -49,7 +49,7 @@ export function SearchDialog({ c }: { c: Controller }) {
         if (mine !== ticket.current) return;
         if (index && wants('rooms')) {
           for (const room of index.rooms.filter((one) => matches(one.name, text)).slice(0, limit)) {
-            found.push({ id: `room:${room.room_id}`, group: 'Rooms', title: room.name, detail: `${room.closed_at ? 'closed' : 'open'} · ${room.members} members`, open: () => chat.openRoom(room.room_id) });
+            found.push({ id: `room:${room.room_id}`, group: 'Rooms', title: room.name, detail: `${room.closed_at ? 'closed' : 'open'} · ${plural(room.members, 'member', 'members')}`, open: () => chat.openRoom(room.room_id) });
           }
         }
         if (index && wants('members')) {

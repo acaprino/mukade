@@ -143,7 +143,6 @@ export function childrenText(rows: SessionRow[], id: string): string | null {
   }
   const total = subagents + forks + other;
   if (!total) return null;
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const parts = [
     subagents && plural(subagents, 'subagent', 'subagents'),
     forks && plural(forks, 'fork', 'forks'),
@@ -163,6 +162,9 @@ export function ancestors(rows: SessionRow[], id: string): string[] {
   }
   return out;
 }
+
+/** A count with its noun: `1 member`, `3 members`. */
+export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** A short time: hh:mm today, the weekday this week, else the date. */
 export function shortTime(iso: string | undefined, now = new Date()): string {

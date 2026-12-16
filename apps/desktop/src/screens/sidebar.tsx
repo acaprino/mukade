@@ -6,7 +6,7 @@ import { Badge, Button, Count, Icon } from '@acaprino/sigrid/primitives';
 import { NavItem, Sidebar, SidebarGroup, SidebarRow } from '@acaprino/sigrid/layout';
 import { currentInstallation } from '../state.ts';
 import { folders } from '../tree.ts';
-import { shortTime } from '../tree.ts';
+import { plural, shortTime } from '../tree.ts';
 import type { Installation } from '../types.ts';
 import { HarnessMark } from './mark.tsx';
 import { useController, useStore } from './hooks.ts';
@@ -82,7 +82,7 @@ export function RoomsSidebar({ state }: { state: SidebarState }) {
             key={room.room_id}
             icon={<Icon name="threads" />}
             current={room.room_id === chat.room}
-            description={`${room.members} members · ${room.events} events · ${shortTime(room.last_activity ?? room.opened_at)}`}
+            description={`${plural(room.members, 'member', 'members')} · ${plural(room.events, 'event', 'events')} · ${shortTime(room.last_activity ?? room.opened_at)}`}
             end={room.closed_at ? <Badge>closed</Badge> : chat.mine[room.room_id] ? <Badge tone="info">joined</Badge> : undefined}
             onClick={() => chat.pickRoom(room.room_id)}
           >{room.name}</NavItem>
