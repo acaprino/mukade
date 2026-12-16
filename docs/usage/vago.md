@@ -21,9 +21,14 @@ vago --identity                             # {"name":"vago","version":…,"targ
   `deepseek_harness`, `antigravity`). `<target>` is a copy's `target` as `vago list --json` gives it.
 - Without `--json` the output is for a person and may change; scripts read the JSON.
 - `--check-updates` and `versions` (without `--offline`) reach the network; the other commands do not.
-- The portable copies `scan` registers are kept in `portables.json`, until `forget` takes them out: `%LOCALAPPDATA%\Vago\portables.json` on Windows,
-  `~/Library/Application Support/Vago/portables.json` on macOS, `$XDG_DATA_HOME/vago/portables.json` (or
-  `~/.local/share/vago/portables.json`) elsewhere. `VAGO_PORTABLES_FILE` names another file. `scan` and `forget` write it; nothing else is written.
+- The portable copies `scan` registers are kept in `portables.json`, until `forget` takes them out. It is in Mukade's
+  data folder, the one `mukade` uses: `MUKADE_DATA_DIR` if set (an absolute path), else `mukade-data` beside
+  `vago.exe` ([where mukade's files go](configuration.md#where-its-files-go)). `VAGO_PORTABLES_FILE` names another
+  file. Up to 0.1.7 the list was in the user profile (`%LOCALAPPDATA%\Vago\portables.json` on Windows,
+  `~/Library/Application Support/Vago/portables.json` on macOS, `$XDG_DATA_HOME/vago/portables.json` or
+  `~/.local/share/vago/portables.json` elsewhere): while the data folder holds no `portables.json`, that old list is
+  read and written into it, once; the old file is left where it is, and is not read again. `scan` and `forget` write
+  the list, and so does the first run that carries the old one over; nothing else is written.
 - Exit code 0 on success, 1 on any error, with the reason on stderr (`installation not found: <target>`, a usage
   error, a feed that could not be read).
 

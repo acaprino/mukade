@@ -202,7 +202,7 @@ pub struct PortableCopy {
     pub services: Vec<ServiceSpec>,
 }
 
-/// One persisted entry in `%LOCALAPPDATA%\Vago\portables.json`.
+/// One persisted entry in `portables.json`, in Mukade's data folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegisteredPortable {
     pub folder: String,
@@ -591,24 +591,33 @@ pub fn read_any_portable(dir: &Path, platform: &str) -> Option<PortableCopy> {
     inspect_any_portable(dir, platform).and_then(Result::ok)
 }
 
-/// Per-user path of `portables.json`, honouring `VAGO_PORTABLES_FILE` if set.
+/// Where `portables.json` is kept, and where an earlier release kept it: `VAGO_PORTABLES_FILE` if
+/// set (nothing is carried over into it), else in Mukade's data folder ([`crate::data::data_dir`]),
+/// with the old place in the user profile ([`legacy_portables_path`]).
 #[must_use]
-pub fn default_portables_path(platform: &str, vars: &catalog::Vars) -> Option<PathBuf> {
+pub fn portables_paths(platform: &str, vars: &catalog::Vars) -> (Option<PathBuf>, Option<PathBuf>) {
     if let Some(explicit) = std::env::var_os("VAGO_PORTABLES_FILE").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(explicit));
+        return (Some(PathBuf::from(explicit)), None);
     }
-    default_portables_path_without_env(platform, vars)
+    (
+        crate::data::data_dir().map(|dir| dir.join(PORTABLES_FILE)),
+        legacy_portables_path(platform, vars),
+    )
 }
 
-/// Deterministic per-user path of `portables.json` reading no process environment.
+/// The registry's name in Mukade's data folder.
+pub const PORTABLES_FILE: &str = "portables.json";
+
+/// Where Vago kept `portables.json` before it was part of Mukade, in the user profile. A registry
+/// found there is carried over once ([`load_registry_carried_over`]) and never deleted.
 #[must_use]
-pub fn default_portables_path_without_env(platform: &str, vars: &catalog::Vars) -> Option<PathBuf> {
+pub fn legacy_portables_path(platform: &str, vars: &catalog::Vars) -> Option<PathBuf> {
     match platform {
         "windows" => Some(
             vars.local_app_data
                 .as_deref()?
                 .join("Vago")
-                .join("portables.json"),
+                .join(PORTABLES_FILE),
         ),
         "macos" => Some(
             vars.home
@@ -616,14 +625,14 @@ pub fn default_portables_path_without_env(platform: &str, vars: &catalog::Vars) 
                 .join("Library")
                 .join("Application Support")
                 .join("Vago")
-                .join("portables.json"),
+                .join(PORTABLES_FILE),
         ),
         _ => {
             let base = match vars.xdg_data_home.as_deref() {
                 Some(dir) => dir.to_path_buf(),
                 None => vars.home.as_deref()?.join(".local").join("share"),
             };
-            Some(base.join("vago").join("portables.json"))
+            Some(base.join("vago").join(PORTABLES_FILE))
         }
     }
 }
@@ -635,6 +644,31 @@ pub fn load_registry(path: &Path) -> Result<PortablesRegistry, MarkerError> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(PortablesRegistry::default()),
         Err(err) => Err(MarkerError::Io(err)),
     }
+}
+
+/// Read the registry at `path`. While there is none, the one an earlier release kept at `legacy`
+/// is read instead and written at `path`, so it is carried over once; the old file stays where it
+/// is. A legacy registry that cannot be read is an error that names it.
+pub fn load_registry_carried_over(
+    path: &Path,
+    legacy: Option<&Path>,
+) -> Result<PortablesRegistry, MarkerError> {
+    match std::fs::metadata(path) {
+        Ok(_) => return load_registry(path),
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(MarkerError::Io(err)),
+        Err(_) => {}
+    }
+    let Some(legacy) = legacy.filter(|legacy| *legacy != path) else {
+        return Ok(PortablesRegistry::default());
+    };
+    let registry = load_registry(legacy)
+        .map_err(|err| MarkerError::InvalidField(format!("{}: {err}", legacy.display())))?;
+    if !registry.portables.is_empty() {
+        // A folder that cannot be written keeps nothing: the list read is still used, and the
+        // next run tries again (a scan that adds a copy reports the failed write).
+        let _ = save_registry(path, &registry);
+    }
+    Ok(registry)
 }
 
 /// Atomically write `portables.json` through a temporary file in the same directory and rename.
@@ -1087,6 +1121,50 @@ mod tests {
         let loaded = load_registry(&reg_path).unwrap();
         assert_eq!(loaded.portables.len(), 1);
         assert_eq!(loaded.portables[0].name.as_deref(), Some("my-claude"));
+    }
+
+    #[test]
+    fn a_legacy_registry_is_carried_over_once_and_left_in_place() {
+        let dir = TempDir::new("carry");
+        let legacy = dir.0.join("Vago").join(PORTABLES_FILE);
+        let current = dir.0.join("mukade-data").join(PORTABLES_FILE);
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        let text = r#"{"schema":"vago.portables/1","portables":[{"folder":"/x/box","harness":"pi","name":"box"}]}"#;
+        std::fs::write(&legacy, text).unwrap();
+
+        let reg = load_registry_carried_over(&current, Some(&legacy)).unwrap();
+        assert_eq!(reg.portables.len(), 1);
+        assert_eq!(
+            load_registry(&current).unwrap(),
+            reg,
+            "written at the new place"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&legacy).unwrap(),
+            text,
+            "the old file stays"
+        );
+
+        // The new registry, once there, is the only one read.
+        save_registry(&current, &PortablesRegistry::default()).unwrap();
+        let reg = load_registry_carried_over(&current, Some(&legacy)).unwrap();
+        assert!(reg.portables.is_empty());
+
+        // No legacy file: nothing is written. A corrupt one is an error that names it.
+        let fresh = dir.0.join("fresh").join(PORTABLES_FILE);
+        assert!(
+            load_registry_carried_over(&fresh, Some(&dir.0.join("none.json")))
+                .unwrap()
+                .portables
+                .is_empty()
+        );
+        assert!(!fresh.exists());
+        std::fs::write(&legacy, "{").unwrap();
+        let err = load_registry_carried_over(&fresh, Some(&legacy)).unwrap_err();
+        assert!(
+            err.to_string().contains(&*legacy.to_string_lossy()),
+            "{err}"
+        );
     }
 
     #[test]

@@ -212,13 +212,15 @@ refuses any data folder (`data_folder_refused: MUKADE_DATA_DIR must be absolute`
 | `mukade-data/endpoints.json` | the [endpoint profiles](chat-remote.md#endpoint-profiles) of `mukade chat endpoints add`: protocol, base URL, model, the *name* of the key's variable, window and output limit; private, written whole. No key |
 | `mukade-data/manifests/<harness>-<id>.json` | the manifest of each hop the [desktop app](../desktop.md) makes through [`mukade serve`](automation.md#mukade-serve) |
 | `mukade-data/exports/<harness>-<id>.json` | a session's interchange document, when the desktop app exports one through `mukade serve` without naming a file |
+| `mukade-data/portables.json` | the portable copies [`vago scan`](vago.md) registered (and the desktop app's **Scan folder**), until `vago forget` takes them out; `VAGO_PORTABLES_FILE` names another file. The list an earlier `vago` kept in the user profile is carried over into it once, and left in place |
 
 Legacy `mukade-data/sandboxes.json` entries from earlier releases are no longer created or edited by
 mukade; the desktop app migrates their existing folders once into its kept scan folders so they stay
 listed until Vago adopts them (`vago scan <mukade-data>`).
 
 - Nothing of mukade's own is written to the user profile, the application-data folders, the
-  Windows registry or the system's temporary folder.
+  Windows registry or the system's temporary folder. `vago` only reads the list of portable copies an
+  earlier release kept there, once, to carry it over.
 - A temporary file a **killed** run left behind is removed by a later run once it is an hour old; a
   summary or ask folder, once it is an hour old and its process is gone.
 - Yours stay yours: the sessions written into the harnesses' stores, what `--output` and
