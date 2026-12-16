@@ -641,7 +641,7 @@ One Cargo workspace:
 | consumer | takes | how |
 |---|---|---|
 | Mukade | `vago-core` | a Cargo dependency on the tag of a published Vago release that holds it, moved by hand on `develop` once Mukade has adapted; while a move is under way, a full `rev` of Vago's `develop`, replaced by the tag before Mukade's release pull request. Mukade keeps `HarnessId` (its nine ids), `mukade::catalog` (its store half), `mukade::harnesses`, `harness_json` and `mukade.harnesses/1`, and re-exports the `vago-core` it was built with as `mukade::vago` |
-| Muro | the `vago` command line | bundled as it bundles `mukade.exe` today (Muro ADR-0023), in place of Mukade: Vago's latest production release, never a pre-release, run only for read-only commands |
+| Muro | the `vago` command line | bundled as it bundles `mukade.exe` today (Muro ADR-0023), in place of Mukade: from Mukade's latest production release (`Mukade-<version>-windows-x64.zip`), never a pre-release, run only for read-only commands |
 
 The repository is public, like Mukade and Muro: Mukade's Verify fetches `vago-core` from git without credentials, and
 Muro's build downloads Vago's release. `vago-core` is not a suite library: `.github/scripts/suite.mjs` does not move
@@ -685,8 +685,8 @@ hand.
   makes `save_target` fail for every target, Muro `service.rs:1016-1038`).
 - **Muro's bundled Vago.** The known portable copies are a per-user file (`%LOCALAPPDATA%\Vago\portables.json` on
   Windows) that every `vago` reads, whatever its data folder, and Muro runs its bundled `vago` only for read-only
-  commands: it lists the user's portable copies and writes nothing of theirs. Muro's build takes Vago's latest
-  production release, never a pre-release, as ADR-0023 does for Mukade: from `Vago-<version>-windows-x64.zip` only
+  commands: it lists the user's portable copies and writes nothing of theirs. Muro's build takes Mukade's latest
+  production release, never a pre-release, as ADR-0023 does for `mukade.exe`: from `Mukade-<version>-windows-x64.zip`
   `vago.exe` and `LICENSE` (Muro runs no operation, so it needs no launcher, window or Node), checked with
   `vago --identity` and with `vago list claude_code --json` answering `vago.installations/1`. These changes to Muro
   are listed in phase 8.

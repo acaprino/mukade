@@ -27,11 +27,11 @@ made-up sessions (`apps/desktop/src/mock.ts`): every view can be seen without st
 
 The portable package: `build-release.bat` (Windows) runs `.github\scripts\build.mjs` with
 `.github\release.json`. It installs the locked frontend dependencies with `npm ci` and assembles
-both programs in a staging folder. It puts the finished package in `release\` and the installer in
+the four programs (`mukade-ui.exe`, `mukade.exe`, `mukade-chat.exe`, `vago.exe`) in a staging folder. It puts the finished package in `release\` and the installer in
 `release\installer\` when Inno Setup 6 is installed. A failed build leaves the previous package in
 place. Local builds preserve `mukade-data` in `release\`. Cargo keeps its cache in `target\`.
 
-The batch file also installs both programs into `D:\Software\Mukade` by default. It waits for programs
+The batch file also installs the four programs into `D:\Software\Mukade` by default. It waits for programs
 running from that folder to exit and preserves the installation's `mukade-data`. Use `--no-install`
 to stop at the portable package, `--target <folder>` to install elsewhere, or `--jobs N` to set the
 number of parallel Rust jobs.
@@ -47,7 +47,7 @@ session, asks a harness or opens a terminal is a request to that process, its an
 service (the requests named `chat_…`) goes the same way to the `mukade-chat` beside it, started as
 `mukade-chat --serve` by the first of them; `MUKADE_CHAT_CLI` names another one, as `MUKADE_CLI` names another
 `mukade`. The copies of the harnesses on the Harnesses page come from `vago`, run once per question
-(`vago list`, `describe`, `scan`, with `--json`; `apps/desktop/src-tauri/src/vago.rs`); `VAGO_CLI` names another one (`apps/desktop/src-tauri/src/cli.rs`). The window keeps only its own: the command line it was
+(`vago list`, `describe`, `scan`, `forget`, with `--json`; `apps/desktop/src-tauri/src/vago.rs`); `VAGO_CLI` names another one. The window keeps only its own: the command line it was
 started with, the native dialogs, the hop or import it waits for, and quitting. One process for the
 window's life: it keeps the installations it listed and the session the reader has open, and answers
 several requests at once, so the chat is polled while a hop writes. It starts with the window, which
@@ -56,7 +56,7 @@ are answered with why, and the next request starts it again. A hop or an import 
 write: the window waits for it before it closes, and if the window is gone the command line finishes it
 before it exits. When `mukade` is missing, is of another release or ends at once, the view gives its place
 to one note that says why, with «Retry», and nothing is read; each command still answers with the same
-reason. Put the two programs of the release in one folder again. In development `MUKADE_CLI` names another `mukade` (one built from the
+reason. Put the four programs of the release in one folder again. In development `MUKADE_CLI` names another `mukade` (one built from the
 same sources); `npm run desktop` builds `target/debug/mukade` first, beside `target/debug/mukade-ui`.
 
 Command line: `--turns N` (the turns a transcript opens with; `0` all; default 50) and
@@ -74,6 +74,7 @@ On Linux the build needs WebKitGTK 4.1 and GTK 3 development packages (`libwebki
 | No harness branch outside its adapter (the desktop crate included) | `cargo test --test architecture` |
 | The released `mukade`, built without the chat: `chat`, `endpoints`, `ask remote` and `models remote` handed whole to the program beside it (arguments, input, exit code), and the refusal when it is missing. Linux and macOS only | `cargo test -p mukade --no-default-features --test forward` (in Verify, before the build of the whole `mukade`, so that the artifact is the whole one) |
 | `mukade-chat` as a program: an operation alone is `chat <operation>`, what `mukade` hands over is taken whole, `--serve` answers the chat | `cargo test -p mukade-chat` |
+| The harness finder: `vago-core`'s catalog, discovery and portable markers, and `vago` as a program (`list`, `describe`, `scan`, `forget`, `versions`, `--identity`) on fixtures, without network | `cargo test -p vago-core -p vago` (in Verify) |
 | TypeScript: tree and collapse, search, folders, marks, keys, transcript rows into entries, chat ledger, receipt commands, the lines of Work on disk, the finder's versions, feed errors and words | `npm test` |
 | Imago's design rules (the pins, the icons, the agent files, the names the package removed, the parts the shell draws) | `npx imago-check` (in Verify) |
 | Sigrid's design rules on the screens, with `own-class`: no class, style or stylesheet of the app's own, no literal colour, size or space | `npx --no sigrid-check apps/desktop/src` (in Verify) |

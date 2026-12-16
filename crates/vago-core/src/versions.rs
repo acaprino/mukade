@@ -20,7 +20,7 @@ pub enum FeedKind {
     AntigravityManifest,
 }
 
-/// Static upstream feed descriptor and last verified version from `docs/superpowers/specs/2026-12-08-vago-harness-facts.md`.
+/// Static upstream feed descriptor and last verified version from `docs/vago/superpowers/specs/2026-12-08-vago-harness-facts.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VersionSource {
     pub harness: &'static str,
