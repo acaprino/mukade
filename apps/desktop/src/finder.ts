@@ -172,6 +172,36 @@ export function hasUpdateAvailable(record: InstallationRecord): boolean {
   );
 }
 
+/** A list read without the feeds keeps, harness by harness, the latest version the last check read. */
+export function keepLatestVersions(
+  next: readonly InstallationRecord[],
+  previous: readonly InstallationRecord[],
+): InstallationRecord[] {
+  const latest = new Map<string, string>();
+  for (const record of previous) if (record.latest_version) latest.set(record.harness, record.latest_version);
+  return next.map((record) => {
+    const known = latest.get(record.harness);
+    return record.latest_version || !known ? record : { ...record, latest_version: known };
+  });
+}
+
+/** The feed errors that matter to the person: those of a harness with a copy on this computer. */
+export function feedErrorsOfCopies(
+  errors: Readonly<Record<string, string>>,
+  records: readonly InstallationRecord[],
+): Record<string, string> {
+  const withCopy = new Set(records.filter((record) => record.status !== 'not_found').map((record) => record.harness));
+  return Object.fromEntries(Object.entries(errors).filter(([harness]) => withCopy.has(harness)));
+}
+
+/** What a folder scan registered, in words; nothing when the folder holds no portable copy. */
+export function registeredText(found: number, added: number, folder: string): string | null {
+  if (found === 0) return null;
+  const copies = `portable cop${found === 1 ? 'y' : 'ies'}`;
+  if (added === 0) return `The ${found === 1 ? '' : `${found} `}${copies} in ${folder} ${found === 1 ? 'is' : 'are'} already listed`;
+  return added === found ? `Registered ${found} ${copies} in ${folder}` : `Registered ${added} of ${found} ${copies} in ${folder}`;
+}
+
 export function shortPartName(partPath: string, homePath: string | null): string {
   if (homePath) {
     const normHome = homePath.replace(/[\\/]+$/, '');

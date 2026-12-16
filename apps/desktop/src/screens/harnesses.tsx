@@ -174,7 +174,7 @@ export function HarnessesScreen() {
   return (
     <Panel
       title="Harnesses"
-      subtitle={h.inventory ? `${h.inventory.filter((one) => one.status !== 'missing').length} of ${h.inventory.length} found · ${found} more installation${found === 1 ? '' : 's'}` : h.reading ? 'looking…' : undefined}
+      subtitle={h.inventory ? `${h.inventory.filter((one) => one.status !== 'missing').length} of ${h.inventory.length} found · ${found} more installation${found === 1 ? '' : 's'}${finder.status === 'loading' && finder.records.length === 0 ? ' · reading the copies…' : ''}` : h.reading ? 'looking…' : undefined}
       tools={(
         <Column gap="sm">
         <Cluster gap="sm">

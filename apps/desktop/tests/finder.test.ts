@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  formatBytes, formatSize, hasUpdateAvailable, mergeInspectorRecord, shortPartName, type InstallationDescription, type InstallationRecord,
+  feedErrorsOfCopies, formatBytes, formatSize, hasUpdateAvailable, keepLatestVersions, mergeInspectorRecord, registeredText, shortPartName,
+  type InstallationDescription, type InstallationRecord,
 } from '../src/finder.ts';
 
 function record(overrides: Partial<InstallationRecord> = {}): InstallationRecord {
@@ -48,4 +49,32 @@ test('sizes are said in the unit that fits, and an approximate one says so', () 
   assert.equal(formatBytes(1536), '1.5 KB');
   assert.equal(formatBytes(3 * 1024 * 1024 * 1024), '3.0 GB');
   assert.equal(formatSize(1536, true), '≥ 1.5 KB');
+});
+
+test('a list read without the feeds keeps the latest version of the last check, harness by harness', () => {
+  const checked = [record({ latest_version: '2.1.337' }), record({ target: 'codex', harness: 'codex', latest_version: null })];
+  const again = [
+    record(),
+    record({ target: '/boxes/lab', kind: 'portable', name: 'lab' }),
+    record({ target: 'codex', harness: 'codex' }),
+  ];
+  const kept = keepLatestVersions(again, checked);
+  assert.deepEqual(kept.map((one) => one.latest_version), ['2.1.337', '2.1.337', null], 'a copy registered after the check has it too');
+  assert.equal(hasUpdateAvailable(kept[0]!), true, 'the update stays offered');
+  assert.equal(keepLatestVersions([record({ latest_version: '2.1.340' })], checked)[0]!.latest_version, '2.1.340', 'a fresh answer wins');
+  assert.equal(again[0]!.latest_version, null, 'the list read is left as it was');
+});
+
+test('a feed that failed counts only for a harness with a copy on this computer', () => {
+  const records = [record(), record({ target: 'hermes', harness: 'hermes', status: 'not_found' })];
+  assert.deepEqual(feedErrorsOfCopies({ hermes: '403', claude_code: 'timeout' }, records), { claude_code: 'timeout' });
+  assert.deepEqual(feedErrorsOfCopies({ hermes: '403', codex: '500' }, records), {});
+});
+
+test('what a folder scan registered is said, and an empty folder says nothing', () => {
+  assert.equal(registeredText(0, 0, '/boxes'), null);
+  assert.equal(registeredText(1, 1, '/boxes'), 'Registered 1 portable copy in /boxes');
+  assert.equal(registeredText(3, 2, '/boxes'), 'Registered 2 of 3 portable copies in /boxes');
+  assert.equal(registeredText(1, 0, '/boxes'), 'The portable copy in /boxes is already listed');
+  assert.equal(registeredText(2, 0, '/boxes'), 'The 2 portable copies in /boxes are already listed');
 });

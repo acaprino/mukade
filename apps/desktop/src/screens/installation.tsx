@@ -1,8 +1,8 @@
 // The details of the copy of a harness chosen on the Harnesses page, in Sigrid's `Inspector` (not modal: the cards stay beside it):
 // what `vago describe` says of it. Its summary, its home with what it holds and how much, who shares it, what stays outside it.
-import { DescriptionList, Empty, Note, type DescriptionItem } from '@acaprino/sigrid/components';
+import { DescriptionList, Empty, ItemList, ItemRow, Note, type DescriptionItem } from '@acaprino/sigrid/components';
 import { Inspector } from '@acaprino/sigrid/layout';
-import { Button, Cluster, Column, Icon, Loading, Section, Skeleton, Text, TextList } from '@acaprino/sigrid/primitives';
+import { Badge, Button, Cluster, Column, Icon, Loading, Section, Skeleton, Text, TextList } from '@acaprino/sigrid/primitives';
 import {
   formatSize, mergeInspectorRecord, shortPartName, type HomeInspection, type InstallationDescription, type InstallationRecord,
 } from '../finder.ts';
@@ -81,21 +81,31 @@ function CoTenantsSection({ inspection }: { inspection: HomeInspection }) {
   }
   return (
     <Section title="Co-tenants and services" level={3} icon={<Icon name="layers" />}>
-      <DescriptionList
-        aria-label="Co-tenants and background services"
-        items={[
-          ...inspection.co_tenants.map((tenant) => ({
-            name: tenant.name,
-            value: `${tenant.present ? 'Present' : 'Not detected'}: ${tenant.impact}`,
-          })),
-          ...inspection.services.map((svc) => ({
-            name: svc.name,
-            value: svc.running
-              ? `Running${svc.pid ? ` (PID ${svc.pid})` : ''}${svc.stop_command ? ` · stop: ${svc.stop_command}` : ''}`
-              : `Stopped${svc.stop_command ? ` · stop: ${svc.stop_command}` : ''}`,
-          })),
-        ]}
-      />
+      <ItemList aria-label="Co-tenants and background services">
+        {inspection.co_tenants.map((tenant) => (
+          <ItemRow
+            key={`tenant:${tenant.name}`}
+            plain
+            wrapTitle
+            wrapDescription
+            title={tenant.name}
+            description={tenant.impact}
+            end={tenant.present ? <Badge variant="outline">Present</Badge> : <Badge variant="secondary">Not detected</Badge>}
+          />
+        ))}
+        {inspection.services.map((svc) => (
+          <ItemRow
+            key={`service:${svc.name}`}
+            plain
+            wrapTitle
+            wrapDescription
+            title={svc.name}
+            description={svc.stop_command ? `Stop it with: ${svc.stop_command}` : undefined}
+            meta={svc.running && svc.pid ? `PID ${svc.pid}` : undefined}
+            end={svc.running ? <Badge tone="spot">Running</Badge> : <Badge variant="secondary">Stopped</Badge>}
+          />
+        ))}
+      </ItemList>
     </Section>
   );
 }

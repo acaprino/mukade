@@ -4,7 +4,10 @@
 
 import { api, errorText } from './api.ts';
 import type { Controller } from './controller.ts';
-import { hasUpdateAvailable, type FinderStartup, type InstallationDescription, type InstallationRecord } from './finder.ts';
+import {
+  feedErrorsOfCopies, hasUpdateAvailable, keepLatestVersions, registeredText,
+  type FinderStartup, type InstallationDescription, type InstallationRecord,
+} from './finder.ts';
 import { Store } from './store.ts';
 
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -54,9 +57,10 @@ export class FinderController extends Store {
       this.startup ??= await api.finderStartup();
       const list = await api.finderList(checkUpdates);
       if (run !== this.listRun) return;
-      this.records = list.installations;
+      // Only a check asks the feeds: any other reading keeps what the last check said.
+      this.records = checkUpdates ? list.installations : keepLatestVersions(list.installations, this.records);
       this.warnings = list.warnings ?? [];
-      this.updateErrors = list.update_errors ?? {};
+      if (checkUpdates) this.updateErrors = feedErrorsOfCopies(list.update_errors ?? {}, list.installations);
       this.status = 'ready';
       this.error = null;
       if (this.selected && !this.selectedRecord) this.selected = null;
@@ -77,13 +81,13 @@ export class FinderController extends Store {
 
   private sayUpdates(): void {
     const updates = this.records.filter(hasUpdateAvailable).length;
-    const failed = Object.keys(this.updateErrors).length;
-    if (failed > 0) {
-      this.app.report(updates > 0
-        ? `${updates} update${updates === 1 ? '' : 's'} available, but ${failed} feed${failed === 1 ? '' : 's'} could not be read`
-        : `The updates of ${failed} harness${failed === 1 ? '' : 'es'} could not be checked`, true);
+    const failed = Object.keys(this.updateErrors).map((harness) => this.records.find((record) => record.harness === harness)?.display ?? harness);
+    const available = `${updates} update${updates === 1 ? '' : 's'} available`;
+    if (failed.length > 0) {
+      const feeds = `the release feed of ${failed.join(', ')} could not be read`;
+      this.app.report(updates > 0 ? `${available}, but ${feeds}` : `Updates not checked: ${feeds}`, true);
     } else {
-      this.app.report(updates > 0 ? `${updates} update${updates === 1 ? '' : 's'} available` : 'Every harness found is up to date');
+      this.app.report(updates > 0 ? available : 'Every harness found is up to date');
     }
   }
 
@@ -128,8 +132,9 @@ export class FinderController extends Store {
   async register(folder: string): Promise<void> {
     try {
       const report = await api.finderScan(folder);
-      if (report.found.length === 0) return;
-      this.app.report(`Registered ${report.added} of ${report.found.length} portable cop${report.found.length === 1 ? 'y' : 'ies'} in ${folder}`);
+      const said = registeredText(report.found.length, report.added, folder);
+      if (!said) return;
+      this.app.report(said);
       if (this.status !== 'idle') await this.refresh();
     } catch (error) {
       this.app.report(`The portable copies in ${folder} could not be registered: ${errorText(error)}`, true);
