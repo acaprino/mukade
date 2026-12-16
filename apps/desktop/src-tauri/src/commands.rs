@@ -297,7 +297,7 @@ fn start_write(
     destination: Option<String>,
     op: &'static str,
     args: Value,
-) -> CmdResult<WriteOperation> {
+) -> WriteOperation {
     state.start_write(kind, destination, |id| {
         let owner = state.clone();
         tauri::async_runtime::spawn(async move {
@@ -325,7 +325,7 @@ pub fn acknowledge_write(
 }
 
 #[tauri::command]
-pub fn hop(state: State<'_, AppState>, args: Value) -> CmdResult<WriteOperation> {
+pub fn hop(state: State<'_, AppState>, args: Value) -> WriteOperation {
     let destination = args.get("dest").and_then(Value::as_str).map(str::to_owned);
     start_write(
         &state,
@@ -342,7 +342,7 @@ pub fn import(
     document: String,
     into: String,
     prompt: Option<String>,
-) -> CmdResult<WriteOperation> {
+) -> WriteOperation {
     start_write(
         &state,
         WriteKind::Import,

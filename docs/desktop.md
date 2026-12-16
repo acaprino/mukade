@@ -165,7 +165,7 @@ browser preview uses opaque surfaces.
 |---|---|---|
 | Open, save, folder | OS dialogs | `tauri-plugin-dialog`, from the backend |
 | Hop, import, receipt, export, keys, settings, search, confirmations | Sigrid's `Dialog` and `ConfirmDialog` inside the main window | they open under the title bar; long content scrolls and the actions stay in reach at the minimum window size |
-| Window close | refused while a hop or import runs, with a confirmation | `CloseRequested` in `main.rs`; covers the title bar's close button and Alt+F4; a window that cannot be built again ends the program only after the write finished (`drains_writes`) |
+| Window close | refused while a hop or import runs, with a confirmation | `CloseRequested` in `main.rs`; covers the title bar's close button and Alt+F4; a window that cannot be built again ends the program at once, and `mukade serve` finishes the write when its input ends |
 | F5, ctrl+R | do nothing (the guard refuses the browser's reload) | a page reload would drop the window's state mid-hop; `r` reads the stores again |
 | ctrl+P, ctrl+S, ctrl+O, ctrl+U, ctrl+J, and devtools in a release build | do nothing | page commands a desktop window does not have; zoom (ctrl +/−) stays |
 | Context menu | the WebView's only where text is edited or selected | the page menu (Back, Reload, Print) has no meaning here |
