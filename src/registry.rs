@@ -8,7 +8,9 @@
 //! of the same unchanged session says it was written before.
 //!
 //! Like the cache it is best effort: a registry that cannot be read is empty, one that cannot be
-//! written is a warning, never a failed hop. `MUKADE_REGISTRY=off` turns it off. A record is used
+//! written is a warning, never a failed hop. A file that is not a registry (cut short, edited by
+//! hand) is set aside as `<name>.corrupt` and a new one started, so it does not stop every later
+//! record of that session. `MUKADE_REGISTRY=off` turns it off. A record is used
 //! only while its destination session is still where it was written.
 
 use crate::model::HarnessId;
@@ -119,8 +121,20 @@ pub fn add(dir: &Path, record: Record) -> Result<(), String> {
     let lock = file.with_extension("lock");
     let _locked = crate::portable::lock_file(&lock)
         .map_err(|error| format!("cannot lock {}: {error}", lock.display()))?;
-    let mut records =
-        load(&file).map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+    let mut records = match load(&file) {
+        Ok(records) => records,
+        Err(error) if error.downcast_ref::<serde_json::Error>().is_some() => {
+            let aside = file.with_extension("corrupt");
+            std::fs::rename(&file, &aside).map_err(|error| {
+                format!(
+                    "cannot set aside {} (not a registry): {error}",
+                    file.display()
+                )
+            })?;
+            Vec::new()
+        }
+        Err(error) => return Err(format!("cannot read {}: {error}", file.display())),
+    };
     records.push(record);
     let excess = records.len().saturating_sub(MAX_RECORDS);
     records.drain(..excess);
@@ -268,15 +282,40 @@ mod tests {
         assert_eq!(found.len(), writers);
     }
 
+    /// A damaged registry is kept for recovery beside a new one, and the hop's record is written:
+    /// one bad file does not stop the registry of that session for good.
     #[test]
-    fn an_unreadable_registry_is_kept_for_recovery() {
+    fn an_unreadable_registry_is_kept_aside_and_a_new_one_started() {
         let scratch = crate::scratch::Scratch::new("registry-damaged");
         let file = file_of(&scratch, "claude_code", "source");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "[partial").unwrap();
+        let kept = scratch.join("kept.jsonl");
+        std::fs::write(&kept, "{}").unwrap();
+        add(&scratch, record("source", &kept, &["a"])).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(file.with_extension("corrupt")).unwrap(),
+            "[partial"
+        );
+        let found = written_to(
+            &scratch,
+            HarnessId::ClaudeCode,
+            "source",
+            HarnessId::Pi,
+            "/store",
+        );
+        assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn a_registry_that_cannot_be_read_is_an_error() {
+        let scratch = crate::scratch::Scratch::new("registry-unreadable");
+        let file = file_of(&scratch, "claude_code", "source");
+        // A folder where the file should be: it cannot be read, and nothing is set aside.
+        std::fs::create_dir_all(&file).unwrap();
         let error = add(&scratch, record("source", &file, &["a"])).unwrap_err();
         assert!(error.contains("cannot read"), "{error}");
-        assert_eq!(std::fs::read_to_string(file).unwrap(), "[partial");
+        assert!(file.is_dir());
     }
 
     #[test]

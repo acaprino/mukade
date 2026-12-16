@@ -209,6 +209,14 @@ pub trait Harness: Send + Sync {
         None
     }
 
+    /// Why this harness's own program cannot be pointed at the store `roots` names, or `None` when
+    /// it can (its store variable moves it, or `roots` names its own store, or none). A resume of a
+    /// session written there would look for it in another store.
+    fn foreign_store(&self, roots: &StoreRoots) -> Option<String> {
+        let _ = roots;
+        None
+    }
+
     /// Whether a session is summarized from a file given on the command line. Otherwise it is
     /// summarized from this harness's own store, by id.
     fn summarizes_from_file(&self) -> bool {
@@ -512,7 +520,6 @@ fn destination_of(harness: &dyn Harness) -> Result<&dyn Destination, HopError> {
     })
 }
 
-/// The adapter of a harness.
 /// Whether a harness can be asked with no tool ([`Harness::no_tools`]). A harness that would
 /// still offer the model a tool is refused, never run with it, unless it is marked
 /// [`NoTools::Partial`].
@@ -522,11 +529,9 @@ pub enum NoTools {
     Supported {
         /// The switches, in the harness's words: what `mukade harnesses --json` reports.
         how: &'static str,
-        /// The caller's harness arguments (after `--`) that would give a tool back, refused with
-        /// `--no-tools`. Each is matched as the whole argument, or with `=<value>` after it; one
-        /// that ends in `*` matches any argument that starts with what comes before the `*` (an
-        /// option written with its value attached, `-tweb`).
-        refused_args: &'static [&'static str],
+        /// The caller's harness arguments (after `--`) that `--no-tools` takes: options known to
+        /// give the model no tool. Any other argument is refused, a positional one too.
+        allowed_args: &'static [AllowedArg],
     },
     /// The harness's own switches take away every tool they can, and some still reach the
     /// model: the owner's choice for Codex, whose model catalog gives tools no switch removes.
@@ -535,7 +540,7 @@ pub enum NoTools {
         /// As in [`NoTools::Supported`].
         how: &'static str,
         /// As in [`NoTools::Supported`].
-        refused_args: &'static [&'static str],
+        allowed_args: &'static [AllowedArg],
         /// The tools that still reach the model, in words.
         remaining: &'static str,
     },
@@ -543,30 +548,213 @@ pub enum NoTools {
     Refused(&'static str),
 }
 
-impl NoTools {
-    /// The first of `args` that would give a tool back.
-    pub fn refused_arg<'a>(&self, args: &'a [String]) -> Option<&'a str> {
-        let (NoTools::Supported { refused_args, .. } | NoTools::Partial { refused_args, .. }) =
-            self
-        else {
-            return None;
-        };
-        args.iter().map(String::as_str).find(|arg| {
-            refused_args
-                .iter()
-                .any(|flag| match flag.strip_suffix('*') {
-                    Some(prefix) => arg.starts_with(prefix),
-                    None => {
-                        arg == flag
-                            || arg
-                                .strip_prefix(flag)
-                                .is_some_and(|rest| rest.starts_with('='))
-                    }
-                })
-        })
+/// A harness option that `--no-tools` lets the caller pass: one that gives the model no tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AllowedArg {
+    /// Its names, each written whole: `--model`, `-m`. A long one also takes its value after `=`
+    /// (`--model=x`) where [`AllowedArg::equals`] says so; a short one takes it only as the next
+    /// argument.
+    pub names: &'static [&'static str],
+    /// What it takes after it.
+    pub value: ArgValue,
+    /// Whether the harness reads a long name's value after `=`. Pi does not: its parser matches
+    /// whole arguments, and hands `--model=x` to its extensions as a flag of theirs.
+    pub equals: bool,
+}
+
+/// What an [`AllowedArg`] takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgValue {
+    /// No value.
+    None,
+    /// One value, any. As the next argument it may not start with `-`: write it after `=`, where
+    /// the harness reads it there.
+    Any,
+    /// One `key=value` setting whose key is one of these (Codex's `-c`).
+    Keys(&'static [&'static str]),
+}
+
+impl AllowedArg {
+    /// An option with no value.
+    pub const fn flag(names: &'static [&'static str]) -> Self {
+        Self {
+            names,
+            value: ArgValue::None,
+            equals: true,
+        }
+    }
+
+    /// An option with one value.
+    pub const fn value(names: &'static [&'static str]) -> Self {
+        Self {
+            names,
+            value: ArgValue::Any,
+            equals: true,
+        }
+    }
+
+    /// An option that sets one of `keys`.
+    pub const fn keys(names: &'static [&'static str], keys: &'static [&'static str]) -> Self {
+        Self {
+            names,
+            value: ArgValue::Keys(keys),
+            equals: true,
+        }
+    }
+
+    /// The same option, for a harness that reads its value only as the next argument.
+    pub const fn without_equals(self) -> Self {
+        Self {
+            equals: false,
+            ..self
+        }
     }
 }
 
+/// An argument `--no-tools` refuses ([`NoTools::refused_arg`]), and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedArg {
+    /// The argument, as the caller wrote it.
+    pub arg: String,
+    /// Why, in words that follow the argument.
+    pub why: &'static str,
+}
+
+impl NoTools {
+    /// The harness arguments `--no-tools` takes: none for a refused harness.
+    pub fn allowed_args(&self) -> &'static [AllowedArg] {
+        match self {
+            NoTools::Supported { allowed_args, .. } | NoTools::Partial { allowed_args, .. } => {
+                allowed_args
+            }
+            NoTools::Refused(_) => &[],
+        }
+    }
+
+    /// The first of `args` that `--no-tools` refuses: one that is not an option of
+    /// [`NoTools::allowed_args`] with the value it takes. A harness reads options its own way (a
+    /// cluster of short ones, an abbreviation, a positional subcommand), so only what is known to
+    /// give no tool goes through.
+    pub fn refused_arg(&self, args: &[String]) -> Option<RefusedArg> {
+        let allowed = self.allowed_args();
+        let refused = |arg: &str, why| {
+            Some(RefusedArg {
+                arg: arg.to_string(),
+                why,
+            })
+        };
+        let mut i = 0;
+        while i < args.len() {
+            let arg = args[i].as_str();
+            let (name, attached) = match arg.strip_prefix("--").and_then(|_| arg.split_once('=')) {
+                Some((name, value)) => (name, Some(value)),
+                None => (arg, None),
+            };
+            let Some(option) = allowed.iter().find(|option| option.names.contains(&name)) else {
+                return refused(
+                    arg,
+                    if arg.starts_with('-') && arg.len() > 1 && arg != "--" {
+                        "is not an option mukade knows to leave the model without tools"
+                    } else {
+                        "is not an option: a positional argument can name a subcommand or a session"
+                    },
+                );
+            };
+            // The value, and the argument that holds it, as the caller wrote it.
+            let value = match (option.value, attached) {
+                (ArgValue::None, None) => None,
+                (ArgValue::None, Some(_)) => return refused(arg, "takes no value"),
+                (_, Some(_)) if !option.equals => {
+                    return refused(
+                        arg,
+                        "takes its value only as the next argument: the harness does not read it \
+                         after '='",
+                    );
+                }
+                (_, Some(value)) => Some((value, arg)),
+                (_, None) => match args.get(i + 1) {
+                    Some(value) if !value.starts_with('-') => {
+                        i += 1;
+                        Some((value.as_str(), value.as_str()))
+                    }
+                    _ if option.equals => {
+                        return refused(
+                            arg,
+                            "needs its value after it, one that does not start with '-' (else \
+                             write it after '=')",
+                        );
+                    }
+                    _ => {
+                        return refused(
+                            arg,
+                            "needs its value after it, one that does not start with '-'",
+                        );
+                    }
+                },
+            };
+            if let (ArgValue::Keys(keys), Some((value, written))) = (option.value, value) {
+                let key = value.split_once('=').map(|(key, _)| key.trim());
+                if !key.is_some_and(|key| keys.contains(&key)) {
+                    return refused(
+                        written,
+                        "sets a key mukade does not know to leave the model without tools",
+                    );
+                }
+            }
+            i += 1;
+        }
+        None
+    }
+}
+
+/// The most of a harness's setup file that `--no-tools` reads before the run.
+const MAX_SETUP_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// A setup file a `--no-tools` check reads before the run (a harness's settings, its models, a
+/// session it continues): `None` where there is no such file. Anything but a regular file (a FIFO
+/// would hold mukade in `open` forever, past its deadline and its stop) and a file larger than
+/// [`MAX_SETUP_FILE_BYTES`] are errors, as is one that is not UTF-8.
+fn read_setup_file(file: &Path) -> std::io::Result<Option<String>> {
+    use std::io::Read;
+    let Some(handle) = open_setup_file(file)? else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::new();
+    handle
+        .take(MAX_SETUP_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SETUP_FILE_BYTES {
+        return Err(std::io::Error::other(format!(
+            "it is larger than {} MiB",
+            MAX_SETUP_FILE_BYTES / 1024 / 1024
+        )));
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| std::io::Error::other("it is not UTF-8"))
+}
+
+/// [`read_setup_file`]'s file, open and not read: `None` where there is none, an error where it
+/// is not a regular file.
+fn open_setup_file(file: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    // Opening a FIFO without a writer blocks; with O_NONBLOCK it returns at once, and the
+    // check below refuses it. A regular file reads the same either way.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let handle = match options.open(file) {
+        Ok(handle) => handle,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if !handle.metadata()?.is_file() {
+        return Err(std::io::Error::other("it is not a regular file"));
+    }
+    Ok(Some(handle))
+}
+
+/// The adapter of a harness.
 pub fn get(id: HarnessId) -> &'static dyn Harness {
     match id {
         HarnessId::ClaudeCode => &claude_code::ClaudeCode,

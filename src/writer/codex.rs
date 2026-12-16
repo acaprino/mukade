@@ -197,7 +197,10 @@ fn drawn_output(text: &str, is_error: bool) -> (String, i64) {
 /// A working directory as Codex's command items carry it: `file:///D:/work`, `file:///home/x`.
 fn file_url(cwd: &str) -> String {
     let path = cwd.replace('\\', "/");
-    format!("file://{}{path}", if path.starts_with('/') { "" } else { "/" })
+    format!(
+        "file://{}{path}",
+        if path.starts_with('/') { "" } else { "/" }
+    )
 }
 
 fn push(out: &mut Vec<Value>, ordinal: &mut u64, kind: &str, payload: Value, clock: &mut Clock) {
@@ -553,7 +556,7 @@ fn rows(
             .zip(&user_texts)
             .map(|(payload, text)| NativeItem {
                 id: payload["id"].as_str(),
-                json: *payload,
+                json: payload,
                 user_text: text.as_deref(),
             })
             .collect();
@@ -647,14 +650,23 @@ mod tests {
     #[test]
     fn a_unified_exec_result_is_drawn_as_its_output_and_exit_code() {
         let envelope = r#"{"chunk_id":"70781c","wall_time_seconds":0.3,"exit_code":2,"original_token_count":4,"output":"no such file\n"}"#;
-        assert_eq!(drawn_output(envelope, false), ("no such file\n".to_string(), 2));
+        assert_eq!(
+            drawn_output(envelope, false),
+            ("no such file\n".to_string(), 2)
+        );
     }
 
     /// Any other result is drawn as it is, with the code the call's outcome implies.
     #[test]
     fn a_plain_result_is_drawn_as_it_is() {
-        assert_eq!(drawn_output("total 0\n", false), ("total 0\n".to_string(), 0));
+        assert_eq!(
+            drawn_output("total 0\n", false),
+            ("total 0\n".to_string(), 0)
+        );
         assert_eq!(drawn_output("boom", true), ("boom".to_string(), 1));
-        assert_eq!(drawn_output(r#"{"output":"x"}"#, false), (r#"{"output":"x"}"#.to_string(), 0));
+        assert_eq!(
+            drawn_output(r#"{"output":"x"}"#, false),
+            (r#"{"output":"x"}"#.to_string(), 0)
+        );
     }
 }

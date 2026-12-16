@@ -720,6 +720,12 @@ fn normalize_tool_schema(schema: &serde_json::Map<String, Value>) -> Value {
     Value::Object(map)
 }
 
+/// The `error` of a failed call's record: what the model was told, cut to
+/// [`crate::ask::TOOL_ERROR_BYTES`].
+fn tool_error(content: &str) -> String {
+    truncate_utf8(content, crate::ask::TOOL_ERROR_BYTES)
+}
+
 fn truncate_utf8(text: &str, max_bytes: usize) -> String {
     if text.len() <= max_bytes {
         return text.to_string();
@@ -989,17 +995,19 @@ impl McpPool {
         let Some(&server_index) = self.tool_routes.get(&call.name) else {
             let safe_name = sanitize_display_name(&call.name, &self.secrets);
             let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let content = format!("Error: unknown tool '{safe_name}'");
             return Ok((
                 ToolResult {
                     call_id: call.call_id.clone(),
                     name: safe_name.clone(),
-                    content: format!("Error: unknown tool '{safe_name}'"),
+                    content: content.clone(),
                 },
                 RemoteToolCall {
                     name: safe_name,
                     server: None,
                     is_error: true,
                     duration_ms,
+                    error: Some(tool_error(&content)),
                 },
             ));
         };
@@ -1008,17 +1016,19 @@ impl McpPool {
             Ok(args) => args,
             Err(reason) => {
                 let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let content = redact_known_secrets(&format!("Error: {reason}"), &self.secrets);
                 return Ok((
                     ToolResult {
                         call_id: call.call_id.clone(),
                         name: call.name.clone(),
-                        content: format!("Error: {reason}"),
+                        content: content.clone(),
                     },
                     RemoteToolCall {
                         name: call.name.clone(),
                         server: server.name.clone(),
                         is_error: true,
                         duration_ms,
+                        error: Some(tool_error(&content)),
                     },
                 ));
             }
@@ -1069,6 +1079,7 @@ impl McpPool {
             Ok(ServerResult::CallToolResult(result)) => {
                 let is_error = result.is_error == Some(true);
                 let content = redact_known_secrets(&format_tool_result(&result), &self.secrets);
+                let error = is_error.then(|| tool_error(&content));
                 Ok((
                     ToolResult {
                         call_id: call.call_id.clone(),
@@ -1080,12 +1091,14 @@ impl McpPool {
                         server: server.name.clone(),
                         is_error,
                         duration_ms,
+                        error,
                     },
                 ))
             }
             Err(ServiceError::McpError(err)) => {
                 let redacted = redact_known_secrets(&err.message, &self.secrets);
                 let content = truncate_utf8(&format!("Error: {redacted}"), MAX_TOOL_RESULT_BYTES);
+                let error = Some(tool_error(&content));
                 Ok((
                     ToolResult {
                         call_id: call.call_id.clone(),
@@ -1097,6 +1110,7 @@ impl McpPool {
                         server: server.name.clone(),
                         is_error: true,
                         duration_ms,
+                        error,
                     },
                 ))
             }

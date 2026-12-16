@@ -1,0 +1,22 @@
+{
+  "schema": "vago.scan/1",
+  "scanned_folders": [
+    "/scratch/box"
+  ],
+  "found": [
+    {
+      "origin": "vago_portable",
+      "harness": "claude_code",
+      "name": "lab",
+      "folder": "/scratch/box/lab",
+      "home": "/scratch/box/lab/home",
+      "version": "2.1.200",
+      "moved": false
+    }
+  ],
+  "added": 1,
+  "registry_path": "/scratch/portables.json",
+  "warnings": [
+    "/scratch/box/bad/vago-portable.json: missing field `name` at line 1 column 113"
+  ]
+}

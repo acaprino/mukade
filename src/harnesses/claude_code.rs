@@ -15,6 +15,237 @@ use std::path::{Path, PathBuf};
 
 pub(super) struct ClaudeCode;
 
+/// What `--no-tools` sets, in mukade's own settings and in the run's environment: no
+/// `CLAUDE_CODE_EXTRA_BODY` (a JSON object merged into every request, whose `tools` would reach the
+/// model) and no advisor (a server tool Claude Code adds when `advisorModel` is set).
+const NO_TOOLS_ENV: [(&str, &str); 2] = [
+    ("CLAUDE_CODE_EXTRA_BODY", "{}"),
+    ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "1"),
+];
+
+/// What `--no-tools` denies in mukade's own settings. `--tools ""` takes the tools from the model,
+/// but Claude Code still expands an `@path` in the prompt before the request, reading a file with
+/// its Read tool and a folder with Bash (`ls`): the denial stops that, so `@~/.ssh/id_rsa` stays text.
+const NO_TOOLS_DENY: [&str; 4] = ["Read", "Bash", "Glob", "Grep"];
+
+/// Claude Code's managed (policy) settings outrank mukade's `--settings`: their `env` can give
+/// the model a tool again (`CLAUDE_CODE_EXTRA_BODY`, the advisor), and a policy helper computes
+/// more of them at start. With `--no-tools`, the sources mukade can read are checked, and a run
+/// is refused where one of them could offer the model a tool, or where mukade cannot read one:
+/// the managed settings files and their drop-ins, the registry's policy on Windows (and under
+/// WSL, which reads it too), the last server-managed settings Claude Code kept, and on macOS a
+/// configuration profile, which is refused whenever there is one. `config` is Claude Code's
+/// folder, where it keeps the server-managed settings.
+fn no_tools_policy(config: Option<&Path>) -> Result<(), AskError> {
+    let refused = |why: String| {
+        AskError::unsupported(format!(
+            "--no-tools is refused for Claude Code (claude_code): {why}"
+        ))
+    };
+    let mut files: Vec<PathBuf> = Vec::new();
+    for folder in MANAGED_FOLDERS {
+        let folder = Path::new(folder);
+        files.push(folder.join("managed-settings.json"));
+        let drop_ins = folder.join("managed-settings.d");
+        match std::fs::read_dir(&drop_ins) {
+            Ok(entries) => {
+                for entry in entries {
+                    let entry = entry.map_err(|error| {
+                        refused(format!(
+                            "its managed settings folder ({}) could not be read: {error}",
+                            drop_ins.display()
+                        ))
+                    })?;
+                    let file = entry.path();
+                    if file
+                        .extension()
+                        .is_some_and(|extension| extension == "json")
+                    {
+                        files.push(file);
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(refused(format!(
+                    "its managed settings folder ({}) could not be read: {error}",
+                    drop_ins.display()
+                )));
+            }
+        }
+    }
+    if let Some(config) = config {
+        files.push(config.join("remote-settings.json"));
+    }
+    for file in &files {
+        let text = match super::read_setup_file(file) {
+            Ok(Some(text)) => text,
+            Ok(None) => continue,
+            Err(error) => {
+                return Err(refused(format!(
+                    "its policy settings ({}) could not be read: {error}",
+                    file.display()
+                )));
+            }
+        };
+        let document: Value =
+            serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|error| {
+                refused(format!(
+                    "its policy settings ({}) are not JSON mukade can read: {error}",
+                    file.display()
+                ))
+            })?;
+        if let Some(why) = policy_tool(&document) {
+            return Err(refused(format!(
+                "its policy settings ({}) {why}, and outrank mukade's own",
+                file.display()
+            )));
+        }
+    }
+    for profile in MANAGED_PROFILES {
+        let profile = Path::new(profile);
+        if std::fs::symlink_metadata(profile).is_ok() {
+            return Err(refused(format!(
+                "a configuration profile sets its policy ({}), which mukade does not read",
+                profile.display()
+            )));
+        }
+    }
+    for key in ["HKLM", "HKCU"] {
+        if let Some(why) = registry_policy(key) {
+            return Err(refused(why));
+        }
+    }
+    Ok(())
+}
+
+/// The folders of Claude Code's managed settings files. Under WSL, Claude Code reads Windows's
+/// too.
+const MANAGED_FOLDERS: &[&str] = if cfg!(windows) {
+    &["C:\\Program Files\\ClaudeCode"]
+} else if cfg!(target_os = "macos") {
+    &["/Library/Application Support/ClaudeCode"]
+} else {
+    &["/etc/claude-code", "/mnt/c/Program Files/ClaudeCode"]
+};
+
+/// Claude Code's macOS configuration profiles (MDM), which mukade does not read.
+const MANAGED_PROFILES: &[&str] = if cfg!(target_os = "macos") {
+    &["/Library/Managed Preferences/com.anthropic.claudecode.plist"]
+} else {
+    &[]
+};
+
+/// What in a policy document could offer the model a tool, in words: an `env` (anywhere in it)
+/// whose `CLAUDE_CODE_EXTRA_BODY` is more than an empty object or whose
+/// `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` is not on, or a policy helper. `None` for a document that
+/// does neither.
+fn policy_tool(value: &Value) -> Option<String> {
+    match value {
+        Value::Object(fields) => fields.iter().find_map(|(name, field)| match name.as_str() {
+            "policyHelper" | "policyHelpers" if !field.is_null() => Some(format!(
+                "start a policy helper ({name}), whose settings mukade cannot see before the run"
+            )),
+            "env" if field.is_object() => field.as_object()?.iter().find_map(|(name, value)| {
+                let text = value.as_str();
+                match name.to_ascii_uppercase().as_str() {
+                    "CLAUDE_CODE_EXTRA_BODY"
+                        if text
+                            .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                            .and_then(|body| body.as_object().map(serde_json::Map::is_empty))
+                            != Some(true) =>
+                    {
+                        Some(format!(
+                            "set {name} in env, which is merged into each request and could \
+                             offer the model a tool"
+                        ))
+                    }
+                    "CLAUDE_CODE_DISABLE_ADVISOR_TOOL"
+                        if !text.is_some_and(|text| {
+                            ["1", "true", "yes", "on"]
+                                .contains(&text.trim().to_ascii_lowercase().as_str())
+                        }) =>
+                    {
+                        Some(format!(
+                            "set {name} in env to {value}, which lets Claude Code offer the \
+                             model its advisor tool"
+                        ))
+                    }
+                    _ => None,
+                }
+            }),
+            _ => policy_tool(field),
+        }),
+        Value::Array(items) => items.iter().find_map(policy_tool),
+        _ => None,
+    }
+}
+
+/// Why the registry's policy for Claude Code under `key` (`HKLM` or `HKCU`) refuses `--no-tools`,
+/// read as Claude Code reads it: `reg query <key>\SOFTWARE\Policies\ClaudeCode /v Settings`, on
+/// Windows and under WSL. `None` where it is not set, or where there is no registry.
+fn registry_policy(key: &str) -> Option<String> {
+    let program = if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        PathBuf::from(root).join("System32").join("reg.exe")
+    } else {
+        let wsl = PathBuf::from("/mnt/c/Windows/System32/reg.exe");
+        if !wsl.is_file() {
+            return None;
+        }
+        wsl
+    };
+    let path = format!("{key}\\SOFTWARE\\Policies\\ClaudeCode");
+    let mut command = std::process::Command::new(&program);
+    command.args(["query", &path, "/v", "Settings"]);
+    let shown = format!("{} query {path} /v Settings", program.display());
+    let finished =
+        match crate::exe::run_stoppable(&mut command, None, std::time::Duration::from_secs(10)) {
+            Ok(finished) => finished,
+            Err(error) => {
+                return Some(format!(
+                    "its registry policy could not be read ({shown}): {error}"
+                ));
+            }
+        };
+    match finished.status.and_then(|status| status.code()) {
+        // Not set, or not readable by this user: Claude Code, run by the same user, reads nothing
+        // there either.
+        Some(1) => None,
+        Some(0) => {
+            let document = registry_settings(&String::from_utf8_lossy(&finished.stdout));
+            match document.as_ref().map(policy_tool) {
+                Some(None) => None,
+                Some(Some(why)) => Some(format!(
+                    "its registry policy ({path}) {why}, and outranks mukade's own"
+                )),
+                None => Some(format!(
+                    "its registry policy ({path}) is not JSON mukade can read"
+                )),
+            }
+        }
+        _ => Some(format!(
+            "its registry policy could not be read ({shown}): {}",
+            if finished.status.is_none() {
+                "it did not finish".to_string()
+            } else {
+                String::from_utf8_lossy(&finished.stderr).trim().to_string()
+            }
+        )),
+    }
+}
+
+/// The JSON document of the `Settings` value in what `reg query ... /v Settings` prints: the
+/// rest of its line after the type (`    Settings    REG_SZ    {...}`).
+fn registry_settings(output: &str) -> Option<Value> {
+    output.lines().find_map(|line| {
+        let rest = line.trim_start().strip_prefix("Settings")?;
+        let rest = rest.trim_start().strip_prefix("REG_")?;
+        let (_, data) = rest.split_once(char::is_whitespace)?;
+        serde_json::from_str(data.trim()).ok()
+    })
+}
+
 impl Harness for ClaudeCode {
     fn id(&self) -> HarnessId {
         HarnessId::ClaudeCode
@@ -219,11 +450,33 @@ impl Harness for ClaudeCode {
     }
 
     // `--tools ""` takes every built-in tool away, and `--strict-mcp-config` with no
-    // `--mcp-config` every MCP server's (the user's, a project's, a plugin's).
+    // `--mcp-config` every MCP server's (the user's, a project's, a plugin's). Two variables add
+    // tools that `--tools ""` leaves: `CLAUDE_CODE_EXTRA_BODY` is merged into every request (its
+    // `tools` go to the model, a server-side web search among them), and the advisor is a server
+    // tool. Settings `env` sets either, from the user's or a project's settings, over the
+    // environment: mukade's own `--settings` outranks both and sets them to nothing. Managed
+    // settings outrank mukade's: those it can read are checked before the run
+    // (`no_tools_policy`). The caller's
+    // arguments are those of the prompt, the model and the budget: an agent of its own
+    // (`--agents`), a settings file or a stream of input could each start an MCP server, and
+    // `--json-schema` offers the model a StructuredOutput tool.
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
-            how: "--strict-mcp-config --tools \"\"",
-            refused_args: &["--tools", "--mcp-config"],
+            how: "--strict-mcp-config --tools \"\" --settings <CLAUDE_CODE_EXTRA_BODY={}, \
+                  CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1>, and no managed settings that give a tool back",
+            allowed_args: const {
+                &[
+                    super::AllowedArg::value(&["--append-system-prompt"]),
+                    super::AllowedArg::value(&["--system-prompt"]),
+                    super::AllowedArg::value(&["--fallback-model"]),
+                    super::AllowedArg::value(&["--max-budget-usd"]),
+                    super::AllowedArg::value(&["--effort"]),
+                    super::AllowedArg::value(&["-n", "--name"]),
+                    super::AllowedArg::flag(&["--exclude-dynamic-system-prompt-sections"]),
+                    super::AllowedArg::flag(&["--disable-slash-commands"]),
+                    super::AllowedArg::flag(&["--no-session-persistence"]),
+                ]
+            },
         }
     }
 
@@ -233,9 +486,10 @@ impl Harness for ClaudeCode {
         &self,
         prompt: &str,
         opts: &AskOpts,
-        _roots: &StoreRoots,
-        _scratch: &Path,
+        roots: &StoreRoots,
+        scratch: &Path,
     ) -> Result<AskCommand, AskError> {
+        ask::no_tools_guard(HarnessId::ClaudeCode, opts)?;
         if opts.provider.is_some() {
             return Err(AskError::unsupported(
                 "Claude Code takes no provider on its command line: it chooses one from its \
@@ -244,12 +498,41 @@ impl Harness for ClaudeCode {
             ));
         }
         let mut args = vec!["-p".to_string()];
+        let mut env = Vec::new();
+        let mut files = Vec::new();
         // `--tools ""` takes the built-in tools away; the tools of MCP servers (the user's, a
-        // project's, a plugin's) go with `--strict-mcp-config` and no `--mcp-config`. Before
-        // `--tools`, which takes every word after it.
+        // project's, a plugin's) go with `--strict-mcp-config` and no `--mcp-config`. The
+        // variables that add tools of their own are emptied in mukade's settings, which outrank
+        // the user's and a project's, and in the environment. Before `--tools`, which takes every
+        // word after it. The settings are a file: no launcher can mangle a file's name.
         if opts.no_tools {
+            // Claude Code's folder, where it keeps the server-managed settings; a relative one is
+            // the folder it runs in.
+            let config = roots
+                .claude_config_dir
+                .clone()
+                .or_else(|| {
+                    crate::catalog::config_root(HarnessId::ClaudeCode).map(|(path, _)| path)
+                })
+                .map(|config| match &opts.cwd {
+                    Some(cwd) if config.is_relative() => cwd.join(config),
+                    _ => config,
+                });
+            no_tools_policy(config.as_deref())?;
+            let settings = scratch.join("no-tools.settings.json");
+            let variables: serde_json::Map<String, Value> = NO_TOOLS_ENV
+                .iter()
+                .map(|(name, value)| (name.to_string(), Value::from(*value)))
+                .collect();
+            files.push((
+                settings.clone(),
+                json!({"env": variables, "permissions": {"deny": NO_TOOLS_DENY}}).to_string(),
+            ));
+            env.extend(NO_TOOLS_ENV.map(|(name, value)| (name.into(), value.into())));
             args.extend([
                 "--strict-mcp-config".into(),
+                "--settings".into(),
+                settings.display().to_string(),
                 "--tools".into(),
                 String::new(),
             ]);
@@ -273,9 +556,9 @@ impl Harness for ClaudeCode {
             program: ask::program(HarnessId::ClaudeCode, opts),
             args,
             stdin: Some(prompt.into()),
-            env: Vec::new(),
+            env,
             output_file: None,
-            files: Vec::new(),
+            files,
             counted: ask::Counted::Run,
         })
     }
@@ -979,6 +1262,54 @@ mod tests {
     use crate::scratch::Scratch;
     use std::path::Path;
     use std::time::{Duration, SystemTime};
+
+    /// What in a policy document can give the model a tool under `--no-tools`: a request body
+    /// that is more than an empty object, an advisor that is not turned off (a variable's name in
+    /// any case, as Windows reads it), a policy helper; nested anywhere in the document.
+    #[test]
+    fn policy_settings_that_add_tools_are_found() {
+        use serde_json::json;
+        let found = |document: serde_json::Value| super::policy_tool(&document);
+        for leaking in [
+            json!({"env": {"CLAUDE_CODE_EXTRA_BODY": "{\"tools\":[]}"}}),
+            json!({"env": {"CLAUDE_CODE_EXTRA_BODY": "not json"}}),
+            json!({"env": {"claude_code_extra_body": "{\"x\":1}"}}),
+            json!({"env": {"CLAUDE_CODE_EXTRA_BODY": 1}}),
+            json!({"env": {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "0"}}),
+            json!({"env": {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": ""}}),
+            json!({"env": {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "foo"}}),
+            json!({"env": {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": 1}}),
+            json!({"policyHelper": {"path": "/x"}}),
+            json!({"policyHelpers": {"linux": {"path": "/x"}}}),
+            json!({"settings": [{"env": {"CLAUDE_CODE_EXTRA_BODY": "{\"a\":1}"}}]}),
+        ] {
+            assert!(found(leaking.clone()).is_some(), "{leaking}");
+        }
+        for quiet in [
+            json!({}),
+            json!({"env": {"CLAUDE_CODE_EXTRA_BODY": " {} ", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "TRUE"}}),
+            json!({"env": {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "on", "OTHER": "1"}}),
+            json!({"advisorModel": "opus", "permissions": {"deny": ["Bash"]}, "policyHelper": null}),
+        ] {
+            assert_eq!(found(quiet.clone()), None, "{quiet}");
+        }
+    }
+
+    /// The `Settings` value of the registry's policy, as `reg query` prints it.
+    #[test]
+    fn the_registry_policy_is_read_from_reg_query() {
+        let printed = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    \
+                       {\"env\": {\"CLAUDE_CODE_EXTRA_BODY\": \"{}\"}}\r\n\r\n";
+        assert_eq!(
+            super::registry_settings(printed),
+            Some(serde_json::json!({"env": {"CLAUDE_CODE_EXTRA_BODY": "{}"}}))
+        );
+        assert_eq!(
+            super::registry_settings("    Settings    REG_SZ    {broken\r\n"),
+            None
+        );
+        assert_eq!(super::registry_settings(""), None);
+    }
 
     const POWERSHELL_SHELL: &str = "PowerShell (primary); Bash tool also available for POSIX scripts — each takes its own syntax.";
 

@@ -2495,6 +2495,21 @@ fn harness_inventory_probes_a_configured_binary_without_creating_probe_files() {
     );
 }
 
+/// A variable that names a binary that is not there does not make it configured: a spawn of it
+/// would fail.
+#[test]
+fn harness_inventory_says_a_configured_binary_that_is_not_there() {
+    let scratch = support::scratch(HarnessId::Codex, "cli-harnesses-named-absent");
+    let gone = scratch.join("gone").join("codex");
+    let (ok, stdout, stderr) =
+        harnesses_with(&scratch, &[("MUKADE_CODEX_EXE", gone.to_str().unwrap())]);
+    assert!(ok, "{stderr}");
+    let section = stdout.split("\ncodex (").nth(1).unwrap();
+    assert!(section.contains("- configured, no such file"), "{section}");
+    assert!(section.contains("[MUKADE_CODEX_EXE]"), "{section}");
+    assert!(section.contains("version:  unknown"), "{section}");
+}
+
 #[test]
 fn harness_inventory_uses_a_managed_pi_launcher_from_the_catalog() {
     let scratch = support::scratch(HarnessId::Pi, "cli-harnesses-managed-pi");
@@ -2697,6 +2712,87 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
     else {
         panic!("Codex runs with the tools it cannot remove, marked partial");
     };
+    // The arguments each takes with --no-tools, written out: any change to what a harness takes is
+    // seen here. `any` takes its value after `=` too, `spaced` only as the next argument.
+    let any = |names: &[&str]| serde_json::json!({"names": names, "value": "any", "equals": true});
+    let spaced =
+        |names: &[&str]| serde_json::json!({"names": names, "value": "any", "equals": false});
+    let flag = |names: &[&str]| serde_json::json!({"names": names, "value": "none"});
+    let claude_args = serde_json::json!([
+        any(&["--append-system-prompt"]),
+        any(&["--system-prompt"]),
+        any(&["--fallback-model"]),
+        any(&["--max-budget-usd"]),
+        any(&["--effort"]),
+        any(&["-n", "--name"]),
+        flag(&["--exclude-dynamic-system-prompt-sections"]),
+        flag(&["--disable-slash-commands"]),
+        flag(&["--no-session-persistence"]),
+    ]);
+    let codex_args = serde_json::json!([
+        {
+            "names": ["-c", "--config"],
+            "value": "keys",
+            "keys": [
+                "model",
+                "model_provider",
+                "model_reasoning_effort",
+                "model_reasoning_summary",
+                "model_verbosity",
+                "model_context_window",
+                "model_auto_compact_token_limit",
+                "service_tier",
+                "hide_agent_reasoning",
+                "show_raw_agent_reasoning"
+            ],
+            "equals": true
+        },
+        any(&["-m", "--model"]),
+        any(&["--disable"]),
+        any(&["-i", "--image"]),
+        any(&["--output-schema"]),
+        any(&["--local-provider"]),
+        any(&["--color"]),
+        flag(&["--oss"]),
+        flag(&["--strict-config"]),
+    ]);
+    let opencode_args = serde_json::json!([
+        any(&["--title"]),
+        any(&["-f", "--file"]),
+        any(&["--log-level"]),
+        flag(&["--thinking"]),
+        flag(&["--print-logs"]),
+        flag(&["--archived"]),
+    ]);
+    let pi_args = serde_json::json!([
+        spaced(&["--model"]),
+        spaced(&["--provider"]),
+        spaced(&["--api-key"]),
+        spaced(&["--system-prompt"]),
+        spaced(&["--append-system-prompt"]),
+        spaced(&["--thinking"]),
+        spaced(&["-n", "--name"]),
+        spaced(&["-xt", "--exclude-tools"]),
+        flag(&["-ne", "--no-extensions"]),
+        flag(&["-ns", "--no-skills"]),
+        flag(&["-np", "--no-prompt-templates"]),
+        flag(&["-nc", "--no-context-files"]),
+        flag(&["-na", "--no-approve"]),
+        flag(&["--no-themes"]),
+        flag(&["--offline"]),
+        flag(&["--verbose"]),
+    ]);
+    let hermes_args = serde_json::json!([
+        any(&["-m", "--model"]),
+        any(&["--provider"]),
+        any(&["--base-url"]),
+        any(&["--api-key"]),
+        any(&["--reasoning"]),
+        any(&["--max-turns"]),
+        any(&["--source"]),
+        flag(&["--ignore-rules"]),
+        flag(&["--pass-session-id"]),
+    ]);
     let expected = serde_json::json!({
         "schema": "mukade.harnesses/1",
         "harnesses": [
@@ -2712,7 +2808,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "catalog",
-                "no_tools": {"supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\""}
+                "no_tools": {"supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\" --settings <CLAUDE_CODE_EXTRA_BODY={}, CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1>, and no managed settings that give a tool back", "args": claude_args}
             },
             {
                 "harness": "codex",
@@ -2726,7 +2822,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": true, "how": codex_how, "remaining": codex_remaining}
+                "no_tools": {"supported": true, "partial": true, "how": codex_how, "remaining": codex_remaining, "args": codex_args}
             },
             {
                 "harness": "opencode",
@@ -2740,7 +2836,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)"}
+                "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)", "args": opencode_args}
             },
             {
                 "harness": "pi",
@@ -2754,7 +2850,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": false, "how": "--no-tools --no-mcp"}
+                "no_tools": {"supported": true, "partial": false, "how": "--no-tools --no-mcp --no-extensions --agent-dir <the folder checked>, and models.json's samplingParams only sampling parameters, and no session made with tools", "args": pi_args}
             },
             {
                 "harness": "hermes",
@@ -2768,7 +2864,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)"}
+                "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)", "args": hermes_args}
             },
             {
                 "harness": "deepseek_harness",
@@ -2778,7 +2874,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "config": {"path":text(home.join(".dsh")),"source":"default","default":text(home.join(".dsh"))},
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every tool and MCP plugin the headless profile mounts"}
+                "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every plugin of the headless profile (the caller's patches included) but those known to offer the model no tool", "args": [{"names": ["--patch"], "value": "any", "equals": true}]}
             },
             {
                 "harness": "antigravity",
@@ -2842,7 +2938,7 @@ fn harnesses_json_resolves_mukade_only_vscode_override() {
     assert_eq!(row["version"], "1.99.0");
 }
 
-/// `--identity` is machine-readable and takes no arguments.
+/// `--identity` is machine-readable and takes no arguments; `--version` is its name and version.
 #[test]
 fn identity_prints_the_name_version_and_target() {
     let scratch = support::scratch(HarnessId::ClaudeCode, "cli-identity");
@@ -2860,6 +2956,11 @@ fn identity_prints_the_name_version_and_target() {
     let (code, _, stderr) = cli_code(&scratch, &["--identity", "extra"]);
     assert_ne!(code, Some(0));
     assert!(stderr.contains("takes no arguments"), "{stderr}");
+    for flag in ["--version", "-V"] {
+        let (code, stdout, stderr) = cli_code(&scratch, &[flag]);
+        assert_eq!(code, Some(0), "{stderr}");
+        assert_eq!(stdout, format!("mukade {}\n", env!("CARGO_PKG_VERSION")));
+    }
 }
 
 /// Every option states which commands it belongs to, and every value is checked before a store is
@@ -3970,11 +4071,27 @@ fn a_store_that_is_not_named_is_refused_alike_by_every_reading_command() {
     for (harness, variable, label) in STORE_VARIABLES {
         let (code, stdout, stderr) = cli_without(&scratch, variable, &["list", harness]);
         assert_eq!(code, Some(2), "list {harness}: {stderr}");
-        assert_eq!(
-            stderr.trim(),
-            format!("not found: {variable} is not set: no {label} store to list"),
-            "list {harness}"
+        // `list` assumes no default store; it names the one `mukade harnesses` reads, if any.
+        let refused = format!("not found: {variable} is not set: no {label} store to list");
+        let said = stderr.trim();
+        let default = said
+            .strip_prefix(&format!(
+                "{refused} (the default store, which `mukade harnesses` reads, is "
+            ))
+            .and_then(|rest| {
+                rest.strip_suffix(&format!(": set {variable} to it, or pass --root)"))
+            });
+        assert!(
+            said == refused || default.is_some(),
+            "list {harness}: {said}"
         );
+        if harness == "pi" {
+            assert_eq!(
+                default.map(Path::new),
+                Some(scratch.join("isolated").join(".pi").join("agent").as_path()),
+                "{said}"
+            );
+        }
         assert!(stdout.is_empty(), "list {harness}: {stdout}");
 
         let read = format!("not found: {variable} is not set: no {label} store to read");

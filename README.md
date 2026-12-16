@@ -31,12 +31,13 @@ Start a task in Claude Code and pick it up in Pi, Codex CLI, or another supporte
 
 - **Find and inspect history.** Browse standard and portable stores, including supported session branches and subagents.
 - **Carry sessions between machines.** Export a session as JSON, then import it into a writable harness.
+- **Find every installation.** `vago.exe`, beside `mukade.exe`, inventories system installations and portable copies (`vago list`), inspects one (`describe`), finds portable copies in a folder (`scan`) and reads the upstream version feeds (`versions`).
 - **Ask a harness from a script.** Find installed harnesses and available models, send a prompt, and capture the answer as text or JSON.
 - **Connect running agents.** Use a local MCP room when agents need to exchange messages or follow work across harnesses.
 
 ## Quickstart
 
-**Windows x64.** Download `Mukade-<version>-setup.exe` or extract `Mukade-<version>-windows-x64.zip` to a local folder. The release includes the CLI, `mukade.exe`, and the desktop app, `mukade-ui.exe`. The desktop app uses WebView2 and needs the CLI beside it. [Latest release](https://github.com/acaprino/mukade/releases/latest)
+**Windows x64.** Download `Mukade-<version>-setup.exe` or extract `Mukade-<version>-windows-x64.zip` to a local folder. The release includes the desktop app, `mukade-ui.exe`, and three command lines: `mukade.exe` (sessions, hops, asking a harness), `mukade-chat.exe` (the chat rooms and the remote endpoints; larger than `mukade.exe`, as it holds Mukade's session library as well as the chat service) and `vago.exe` (find the harnesses). Keep the four in one folder: `mukade chat …` and `mukade ask remote …` still work because `mukade.exe` hands them to `mukade-chat.exe` beside it. The desktop app uses WebView2 and needs the command lines beside it. [Latest release](https://github.com/acaprino/mukade/releases/latest)
 
 In PowerShell, from the folder containing `mukade.exe`, point Mukade at your Claude Code and Pi stores. The example uses their standard paths. Substitute an ID from the session list.
 
@@ -152,6 +153,8 @@ Tool history, reasoning, branching, and compaction capabilities depend on the so
 ## Desktop app
 
 Open `mukade-ui.exe` to browse and search sessions, inspect transcripts, and preview a hop before writing. The app can export, import, and resume sessions from the receipt, and it can manage MCP rooms. [Desktop guide](docs/desktop.md)
+
+Open **Plugins** to [manage your plugin list](docs/usage/plugins.md), choose the harnesses for each plugin and review or schedule updates. The CLI uses the same list through `mukade plugins`.
 
 ## Automation
 

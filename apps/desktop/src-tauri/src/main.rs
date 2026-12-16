@@ -8,9 +8,10 @@ mod cli;
 mod commands;
 mod error;
 mod state;
+mod vago;
 
 use imago_shell::{DARK_GROUND, LIGHT_GROUND, Material, Options, on_run_event, open_main, plugin};
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{Emitter, Manager};
 
 /// Whether a reload of the page may go ahead. A reload the person asked for (the item of the window menu) waits while a hop or an
 /// import writes, so that the page that comes back finds the write in progress and not a half of it; a reload after the page was
@@ -20,25 +21,11 @@ fn reload_allowed(writes_running: usize, asked_by_the_person: bool) -> bool {
     !asked_by_the_person || writes_running == 0
 }
 
-/// Whether the run loop must let the writes finish before the program ends. `app.exit(1)` is the shell's way out when the window could
-/// not be built again; a native writer must not be cut mid-write then. The person's own quit (`commands::quit`, code 0) is theirs: the
-/// page has asked them first.
-fn drains_writes(code: Option<i32>) -> bool {
-    code == Some(1)
-}
-
-/// The run loop: the shell's recovery of the window, and the writes kept whole when it fails for good.
-fn run_event(app: &AppHandle, event: RunEvent) {
-    if let RunEvent::ExitRequested { code, .. } = &event
-        && drains_writes(*code)
-    {
-        app.state::<state::AppState>().drain_writes_for_exit();
-    }
-    on_run_event(app, event);
-}
-
 fn main() {
-    let state = state::AppState::new(cli::Cli::beside_this_program());
+    let state = state::AppState::new(
+        cli::Cli::beside_this_program(),
+        cli::Cli::chat_beside_this_program(),
+    );
     tauri::Builder::default()
         .plugin(plugin())
         .plugin(tauri_plugin_dialog::init())
@@ -109,14 +96,21 @@ fn main() {
             commands::chat_stop,
             commands::chat_launch,
             commands::harness_inventory,
+            commands::plugins,
             commands::system_roots,
             commands::scan_folder,
+            commands::finder_startup,
+            commands::finder_list,
+            commands::finder_describe,
+            commands::finder_scan,
+            commands::finder_forget,
             commands::quit,
         ])
         .build(tauri::generate_context!())
         .expect("the Mukade window failed to start")
-        // Without the shell's handler a window that is built again, after its browser process was lost, ends the app.
-        .run(run_event);
+        // Without the shell's handler a window that is built again, after its browser process was lost, ends the app. When the window
+        // cannot be built again the program ends at once: a hop or an import is `mukade serve`'s, which finishes it when its input ends.
+        .run(on_run_event);
 }
 
 #[cfg(test)]
@@ -133,15 +127,5 @@ mod tests {
     fn a_reload_after_the_page_was_lost_does_not_wait_for_a_write() {
         assert!(reload_allowed(1, false));
         assert!(reload_allowed(0, false));
-    }
-
-    #[test]
-    fn only_the_shells_failed_exit_waits_for_the_writes() {
-        assert!(drains_writes(Some(1)));
-        assert!(!drains_writes(Some(0)), "the person confirmed the quit");
-        assert!(
-            !drains_writes(None),
-            "the last window closing: the close was refused while a write ran"
-        );
     }
 }

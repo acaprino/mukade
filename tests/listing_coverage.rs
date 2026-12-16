@@ -374,13 +374,11 @@ fn a_listed_session_says_whether_it_is_readable_and_whether_it_is_live() {
 const SESSION_COLUMNS: &str = "id TEXT PRIMARY KEY, parent_id TEXT, title TEXT, directory TEXT, \
                                time_updated INTEGER, time_archived INTEGER";
 
-/// Make an OpenCode database at `path`: `v2` rows go to `session_v2`, `legacy` rows to `session`,
-/// each `(id, parent, title, directory, time_updated)`.
-fn opencode_db(
-    path: &Path,
-    v2: Option<&[(&str, Option<&str>, &str, &str, i64)]>,
-    legacy: Option<&[(&str, Option<&str>, &str, &str, i64)]>,
-) {
+/// One OpenCode session row: `(id, parent, title, directory, time_updated)`.
+type SessionRow<'a> = (&'a str, Option<&'a str>, &'a str, &'a str, i64);
+
+/// Make an OpenCode database at `path`: `v2` rows go to `session_v2`, `legacy` rows to `session`.
+fn opencode_db(path: &Path, v2: Option<&[SessionRow]>, legacy: Option<&[SessionRow]>) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let db = rusqlite::Connection::open(path).unwrap();
     for (table, rows) in [("session_v2", v2), ("session", legacy)] {

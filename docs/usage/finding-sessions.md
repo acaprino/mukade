@@ -61,7 +61,7 @@ codex (Codex CLI) - installed
 
 | line | says |
 |---|---|
-| `<harness> (<name>) - <status>` | the executable is `configured` (`MUKADE_*_EXE`), `installed` (`PATH` or the catalog location) or `not found` |
+| `<harness> (<name>) - <status>` | the executable is `configured` (`MUKADE_*_EXE`), `configured, no such file` (the variable names a file that is not there, nor a command on `PATH`), `installed` (`PATH` or the catalog location) or `not found` |
 | `binary:` | the **one** resolved executable, not every copy on disk, and in brackets where it came from: the `MUKADE_*_EXE` variable, `PATH`, `catalog location`, or `not on PATH, no catalog location` (then only the plain command name is shown) |
 | `version:` | the version it reports: the version of the npm package a launcher starts, else the first `x.y.z` of its answer to `--version`; `unknown` otherwise |
 | `store:` | the store path, its variable, and `environment` (the variable is set) or `default` |
@@ -90,8 +90,10 @@ Antigravity IDE keeps Antigravity CLI's layout: its standard store reads `recogn
 counts ([Antigravity IDE](harnesses/antigravity-ide.md)).
 
 - It reads store files without modifying them and asks a discovered executable for its version.
-- It is the only command that falls back to default store locations: `list`, `overview`, `dump`,
-  `write` and `hop` keep their explicit-root behavior ([Stores](configuration.md#stores)).
+- It is the only command that falls back to default store locations (the desktop app reads the same):
+  `list`, `overview`, `dump`, `write` and `hop` keep their explicit-root behavior
+  ([Stores](configuration.md#stores)); `list` names that default when it refuses. A relative
+  `OPENCODE_DB` is read under OpenCode's data folder, as OpenCode reads it.
 - The locations it consults are the [harness catalog](../reference/harness-catalog.md)
   ([`catalog/harnesses.json`](../../catalog/harnesses.json)), which ships inside the executable.
 - The text form covers every harness. To ask about one harness, use the JSON form:
@@ -119,7 +121,9 @@ caches the result ([Where its files go](configuration.md#where-its-files-go)).
       "config": { "path": "C:\\Users\\you\\.claude", "source": "default", "default": "C:\\Users\\you\\.claude" },
       "ask": true,
       "models": "catalog",
-      "no_tools": { "supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\"" }
+      "no_tools": { "supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\" --settings <CLAUDE_CODE_EXTRA_BODY={}, CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1>",
+                    "args": [{ "names": ["--append-system-prompt"], "value": "any", "equals": true }, …,
+                             { "names": ["--no-session-persistence"], "value": "none" }] }
     }
   ]
 }
@@ -134,7 +138,7 @@ caches the result ([Where its files go](configuration.md#where-its-files-go)).
 | `config` | the configuration folder in use, `source` `environment` or `default`, and the `default` folder; `null` where the catalog has not established it |
 | `ask` | whether [`mukade ask`](ask-and-models.md#mukade-ask) can send it a prompt (a harness with a headless run). `false` for the source-only Antigravity IDE and VS Code Copilot |
 | `models` | where [`mukade models`](ask-and-models.md#mukade-models) gets its models: `harness` (its own command: Codex, OpenCode, Pi), `catalog` (mukade's, for Claude Code), `null` (no list) |
-| `no_tools` | whether [`mukade ask --no-tools`](ask-and-models.md#no-tools-a-run-that-can-only-answer) runs it: `{"supported": true, "partial": false, "how": …}` with the switches mukade uses; `{"supported": true, "partial": true, "how": …, "remaining": …}` where some tools stay that no switch removes (Codex), named in `remaining`; or `{"supported": false, "reason": …}` with why it is refused (exit 2). Read this instead of keeping a list of your own; for a prompt that must reach no tool, take only `partial: false` |
+| `no_tools` | whether [`mukade ask --no-tools`](ask-and-models.md#no-tools-a-run-that-can-only-answer) runs it: `{"supported": true, "partial": false, "how": …, "args": […]}` with the switches mukade uses; `{"supported": true, "partial": true, "how": …, "remaining": …, "args": […]}` where some tools stay that no switch removes (Codex), named in `remaining`; or `{"supported": false, "reason": …}` with why it is refused (exit 2). `args` are the harness arguments it takes after `--`, every other one refused: each option's `names`, and its `value`, `none`, `any`, or `keys` with the settings it may set (`keys`); an option with a value says with `equals` whether a long name takes it after `=` too (`--model=x`), or only as the next argument (`equals: false`, Pi). Read this instead of keeping a list of your own; for a prompt that must reach no tool, take only `partial: false` |
 
 ### Every command on `PATH`
 
@@ -305,6 +309,7 @@ A harness forgets transcripts long before it forgets sessions, so `list` reports
 | DeepSeek Harness | a log of another format than the one mukade reads (format 4), a log with no session header, or one that cannot be decoded |
 | Antigravity CLI, Antigravity IDE | a legacy `.pb` conversation with no database beside it (encrypted with a key that is agy's own), or a conversation database that cannot be read |
 | VS Code Copilot | a session file that cannot be parsed |
+| Claude Code, Codex, Pi | also a session file with a line that is not UTF-8 or not JSON before its last one, as far as `list` reads it (the two ends of the file; of a Codex rollout, its first line): `unreadable` is `a line of its file is not UTF-8: a read of the session refuses it` (or `not JSON`). A last line cut short is no damage: a read keeps it as text |
 
 `dump` and `hop` refuse an `unreadable` session, with the reason in their own words. A session that
 is gone or kept elsewhere (a Codex thread without its rollout, a chat hosted by ChatGPT, a Claude

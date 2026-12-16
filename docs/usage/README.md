@@ -110,6 +110,7 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'   # 
 | [Local chat between harness instances](chat.md) | harness instances on this machine talk to each other in a room |
 | [Remote room members](chat-remote.md) | a model reached over an API joins a room |
 | [Automation and hosts](automation.md) | a program drives mukade: `mukade serve`, the Rust library, the host options |
+| [Copies of the harnesses (`vago`)](vago.md) | you want every copy of a harness on this computer, system or portable, its details or its latest version (`vago list`, `describe`, `scan`, `versions`) |
 | [Stores, executables and files](configuration.md) | a harness or its store is not where mukade looks, or you want to know what mukade writes and where |
 | [Exit codes and troubleshooting](troubleshooting.md) | a command failed, refused or was slow |
 | [Harnesses](harnesses/README.md) | you want everything about one harness on one page |

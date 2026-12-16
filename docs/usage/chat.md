@@ -39,7 +39,7 @@ A background service holds every room and its messages. These commands start, st
 | command | what it does |
 |---|---|
 | `mukade chat start [--port <n>]` | start the background service; prints its endpoint as JSON, with its `data_dir` and `service_id`. A command that needs the service starts it the same way. It is detached from the terminal (its own process group on Linux and macOS, no console on Windows): a Ctrl-C there, or closing it, does not stop it |
-| `mukade chat status` | `running`, `stopped` or `unreachable`, as JSON; writes no file |
+| `mukade chat status` | `running`, `stopped` or `unreachable`, as JSON; writes no file. A service started before an update keeps running at its version: `status` and `start` then add a `message` that says so, and `stop` then `start` runs the new one |
 | `mukade chat stop` | stop it; rooms and messages stay |
 | `mukade chat serve [--port <n>]` | run the service in the foreground instead; Ctrl-C stops it |
 | `mukade chat tools` | every operation with its argument schema, one JSON object per line |
@@ -174,7 +174,7 @@ What the launched instance gets, without any setting of yours changing:
    - OpenCode and Pi get the credential in the environment only: the plugin files hold none.
    - **Antigravity CLI is the exception to "without any setting of yours changing".** mukade adds a
      `mukade` entry to the project's `.agents/hooks.json`, beside the project's own hooks. It holds
-     the mukade executable's path and no credential, **stays after the instance exits**, and does
+     the path of `mukade-chat` (the program that runs `chat launch`) and no credential, **stays after the instance exits**, and does
      nothing outside a room (agy 1.5.20 also ignores it when the executable is gone, in print
      mode). Delete the `mukade` key to undo it; keep it out of commits. The room's tools come from
      `mukade chat connect antigravity`: without it the member receives and cannot send. In print
@@ -203,7 +203,7 @@ What the launched instance gets, without any setting of yours changing:
 | `opencode` | server plugin (OpenCode 2) | nothing to do |
 | `pi` | extension | nothing to do |
 | `deepseek_harness` | Cordis plugin and MCP client | nothing to do |
-| `hermes` | Hermes plugin in `HERMES_HOME/plugins/mukade_chat` | run `mukade chat trust hermes` once ([below](#install-the-hermes-plugin-once)), and again after mukade moves; until then the launch is refused (`not_installed`, exit 2) |
+| `hermes` | Hermes plugin in `HERMES_HOME/plugins/mukade_chat` | run `mukade chat trust hermes` once ([below](#install-the-hermes-plugin-once)), and again after mukade moves or is updated (the plugin names the program that runs the chat and its version); until then the launch is refused (`not_installed`, exit 2) |
 | `antigravity` | hooks in the project's `.agents/hooks.json` (session start, before each model call, stop) | run `mukade chat connect antigravity` once, for the room's tools, and again when the service's address changes |
 
 Any other harness (Antigravity IDE, VS Code Copilot) is refused
@@ -251,7 +251,8 @@ mukade chat trust codex
 2. Without it, Codex's own server (`codex app-server`) records trust for exactly those three, in
    `~/.codex/config.toml` under `[hooks.state]`. Your other hooks and plugins' hooks are not
    touched. Both forms start `codex app-server`; neither needs the chat service.
-3. The hooks name the mukade executable by its path. After mukade moves to another path, run it
+3. The hooks name by its path the program that ran `chat launch` or `chat trust`: in the release
+   `mukade-chat`, to which `mukade chat …` hands them. After it moves to another path, run it
    again; until then Codex shows them as `modified` and skips them.
 4. `claude_code`, `opencode`, `pi`, `deepseek_harness` and `antigravity` answer `not_needed`; a
    harness without an adapter is refused (exit 2).
@@ -396,8 +397,8 @@ Windows on 2026-11-16 with a release build of 2026-11-15.
 
 A program that runs a room for a person (Shinatama does; so does the desktop app's Chat view,
 [desktop guide](../desktop.md#the-window)) is the room's **host**. It has two credentials beside the
-service's: `credential`, which every agent is given, and `host-credential`, which only
-`mukade chat` reads, when it runs one of these, and which no agent is given:
+service's: `credential`, which every agent is given, and `host-credential`, which `mukade chat`
+reads when it runs one of these, and which an agent's chat tools never carry:
 
 - `mukade chat join … --host` marks the member it creates as the host's. What a host member sends
   is delivered to the others under its own heading, `From the user, through <name>:`, and outside
@@ -423,7 +424,10 @@ Rules:
   not set or retired this way (`host_member`).
 - The credential file (`host-credential`, beside `credential` in `<data folder>/bus/`) is private to
   the user, as `credential` is: it keeps an agent from presenting itself as the user through the
-  tools it is given, not from a program running as the same user that reads the file.
+  chat tools it is given, not from a program running as the same user. Such a program, an agent
+  with a shell among them (a launched agent has `MUKADE_DATA_DIR` in its environment), can run
+  `mukade chat join … --host`, `set-role` and `retire` itself, or read the file: it then writes
+  as the user. Give an agent you do not trust no shell, or run it as another user.
 
 `join --host`, `set-role` and `retire` were run against a scratch data folder on 2026-12-08 (Linux,
 the debug build above): the host member was created with `"host": true`, and `set-role` and

@@ -68,7 +68,9 @@ agy itself and were not run for this page.
 
 - **The store variable is mukade's.** `MUKADE_AGY_HOME` moves where mukade reads and writes, not
   where agy looks: a rehearsal into a scratch `MUKADE_AGY_HOME` shows what a hop writes, but agy
-  cannot continue a conversation written there.
+  cannot continue a conversation written there. So a `--resume-prompt` into such a store is refused
+  before anything is written (exit 2), and the window offers no resume for a conversation there (its
+  receipt and Resume say why), as for any store other than agy's own, a scanned one too.
 - **Legacy conversations.** A `<id>.pb` without a `<id>.db` is a legacy conversation, encrypted with a
   key that is agy's own. It is listed with `unreadable` (`a legacy Antigravity conversation (.pb):
   it is encrypted with a key that is agy's own, and mukade cannot read it`), and `overview` shows

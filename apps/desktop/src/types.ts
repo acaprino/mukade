@@ -49,23 +49,29 @@ export interface HopOptions {
   source_label: string; title: string; destinations: Destination[]; compactions: string[];
   subagents: string[]; forks: string[]; all_branches_supported: boolean; intents: string[]; live?: boolean;
 }
-export interface HopArgs {
+export interface HopArgs extends Stated {
   source: string; id: string; dest: string; compaction: string; children: boolean; all_branches: boolean;
   reasoning: string; dest_shell: string; prompt?: string;
   /** Summary: the intent of its prompt, the model asked, the last turns kept whole after it. */
   intent?: string; summary_model?: string; keep_turns?: number;
   /** Native: the destination model's context window and output limit, in tokens. */
   context_window?: number; max_output_tokens?: number;
-  /** The destination's model and provider, instead of its configuration's. */
-  model?: string; model_provider?: string;
   without_tools?: boolean; interrupted?: 'keep' | 'drop';
 }
+
+/** What the person states about a write's destination over what Mukade reads from it: the folder the session is filed under (a full
+ *  path), the model and its provider, the destination's version (the command line's --cwd, --model, --model-provider, --dest-version). */
+export interface Stated { cwd?: string; model?: string; model_provider?: string; dest_version?: string }
 
 export interface ChildLine { source_id: string; dest_id: string; linked: boolean }
 export interface Receipt {
   dest_id: string; dest_label: string; dest_key: string; location: string; headless: string[];
   interactive: string[]; refusal?: string; manifest_path?: string; losses: string[]; children: ChildLine[];
   reply?: string; warning?: string;
+  /** The same, unchanged session was already written into this destination: this receipt's session is a second copy. */
+  earlier?: { dest_id: string; location: string; time: string };
+  /** Why the hop registry could not record this write. */
+  registry_error?: string;
 }
 
 export type WriteOperation = { id: number; kind: 'hop' | 'import'; destination?: string } & (
@@ -99,7 +105,9 @@ export interface ChatEvent {
 }
 /** A harness as the harnesses page shows it. */
 export interface HarnessView {
-  id: string; display: string; status: 'installed' | 'configured' | 'missing'; binary?: string; source: string; version?: string;
+  id: string; display: string; status: 'installed' | 'configured' | 'unusable' | 'missing'; binary?: string;
+  /** `binary` with its links followed, as `vago` names a copy's program, when that is another path. */
+  resolved_binary?: string; source: string; version?: string;
   store?: string; store_exists: boolean; binary_env: string; store_env: string; destination: boolean;
 }
 export interface Found { harness: string; store: string; folder?: string; engine?: string }

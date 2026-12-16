@@ -477,15 +477,19 @@ fn claude_code_command_reads_the_prompt_on_stdin() {
         session: Some("0e1c6c2f-4d9d-4b05-8272-fcdb639412c5".into()),
         ephemeral: true,
         no_tools: true,
-        extra_args: strings(&["--max-turns", "3"]),
+        extra_args: strings(&["--max-budget-usd", "3"]),
         ..opts()
     };
+    let settings = dir.join("no-tools.settings.json").display().to_string();
     assert_eq!(
         command(HarnessId::ClaudeCode, &all, &dir).args,
         strings(&[
             "-p",
             // The tools of MCP servers go too: only `--mcp-config`'s would load, and none is given.
             "--strict-mcp-config",
+            // mukade's settings, over the user's and a project's: no variable adds a tool.
+            "--settings",
+            &settings,
             // First: `--tools` takes several values, and would swallow an option after it.
             "--tools",
             "",
@@ -498,7 +502,7 @@ fn claude_code_command_reads_the_prompt_on_stdin() {
             "--resume",
             "0e1c6c2f-4d9d-4b05-8272-fcdb639412c5",
             "--no-session-persistence",
-            "--max-turns",
+            "--max-budget-usd",
             "3",
         ])
     );
@@ -510,6 +514,74 @@ fn claude_code_command_reads_the_prompt_on_stdin() {
         refusal(HarnessId::ClaudeCode, &provider).kind,
         ErrorKind::Unsupported
     );
+}
+
+/// `CLAUDE_CODE_EXTRA_BODY` (merged into each request) and the advisor add tools that `--tools ""`
+/// leaves, and a settings file's `env` sets them over the environment: `--no-tools` empties both
+/// in mukade's own settings, which outrank the user's and a project's, and in the run's environment.
+#[test]
+fn claude_code_no_tools_settings_empty_the_variables_that_add_tools() {
+    let dir = scratch("ask-claude-no-tools-settings");
+    let no_tools = AskOpts {
+        no_tools: true,
+        ..opts()
+    };
+    let built = command(HarnessId::ClaudeCode, &no_tools, &dir);
+    let file = dir.join("no-tools.settings.json");
+    let at = built
+        .args
+        .iter()
+        .position(|arg| arg == "--settings")
+        .expect("--settings");
+    assert_eq!(built.args[at + 1], file.display().to_string());
+    let (_, content) = built
+        .files
+        .iter()
+        .find(|(path, _)| *path == file)
+        .expect("the settings file");
+    let settings: serde_json::Value = serde_json::from_str(content).unwrap();
+    let emptied = [
+        ("CLAUDE_CODE_EXTRA_BODY", "{}"),
+        ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "1"),
+    ];
+    assert_eq!(
+        settings,
+        serde_json::json!({
+            "env": serde_json::Map::from_iter(
+                emptied.map(|(name, value)| (name.to_string(), serde_json::json!(value)))
+            ),
+            // An `@path` in the prompt is expanded with these tools even under `--tools ""`.
+            "permissions": {"deny": ["Read", "Bash", "Glob", "Grep"]},
+        })
+    );
+    for (name, value) in emptied {
+        assert!(
+            built.env.contains(&(name.to_string(), value.to_string())),
+            "{name}: {:?}",
+            built.env
+        );
+    }
+    let plain = command(HarnessId::ClaudeCode, &opts(), &dir);
+    assert!(plain.files.is_empty() && plain.env.is_empty(), "{plain:?}");
+    assert!(!plain.args.iter().any(|arg| arg == "--settings"));
+}
+
+/// `--json-schema` offers the model a StructuredOutput tool, which `--tools ""` leaves: refused.
+#[test]
+fn claude_code_no_tools_refuses_a_json_schema() {
+    for extra in [
+        strings(&["--json-schema", "{\"type\":\"object\"}"]),
+        strings(&["--json-schema={\"type\":\"object\"}"]),
+    ] {
+        let schema = AskOpts {
+            no_tools: true,
+            extra_args: extra,
+            ..opts()
+        };
+        let error = refusal(HarnessId::ClaudeCode, &schema);
+        assert_eq!(error.kind, ErrorKind::Invalid, "{}", error.message);
+        assert!(error.message.contains("--json-schema"), "{}", error.message);
+    }
 }
 
 #[test]
@@ -616,6 +688,7 @@ fn opencode_command_names_a_model_with_its_provider_and_variant() {
         ephemeral: true,
         no_tools: true,
         extra_args: strings(&["--title", "probe"]),
+        exe: Some(fake_opencode(&dir.join("opencode"), &opencode_given(&[]))),
         ..opts()
     };
     let built = command(HarnessId::OpenCode, &all, &dir);
@@ -688,6 +761,7 @@ fn pi_command_chooses_a_model_thinking_and_no_session() {
         extra_args: strings(&["--verbose"]),
         ..opts()
     };
+    let agent = no_stores(&dir).pi_agent_dir.unwrap().display().to_string();
     assert_eq!(
         command(HarnessId::Pi, &all, &dir).args,
         strings(&[
@@ -702,6 +776,9 @@ fn pi_command_chooses_a_model_thinking_and_no_session() {
             "high",
             "--no-tools",
             "--no-mcp",
+            "--no-extensions",
+            "--agent-dir",
+            &agent,
             "--no-session",
             "--verbose",
         ])
@@ -711,6 +788,254 @@ fn pi_command_chooses_a_model_thinking_and_no_session() {
         ..opts()
     };
     assert_eq!(refusal(HarnessId::Pi, &provider).kind, ErrorKind::Invalid);
+}
+
+/// Pi merges a model's samplingParams from models.json into each request, after its tools: with
+/// `--no-tools` they may hold only sampling parameters, else the run is refused before it starts.
+#[test]
+fn pi_no_tools_refuses_sampling_params_that_are_not_sampling() {
+    let dir = scratch("ask-pi-sampling-params");
+    let roots = no_stores(&dir);
+    let agent = roots.pi_agent_dir.clone().unwrap();
+    std::fs::create_dir_all(&agent).unwrap();
+    let no_tools = AskOpts {
+        no_tools: true,
+        ..opts()
+    };
+    let build = |models: serde_json::Value| {
+        std::fs::write(agent.join("models.json"), models.to_string()).unwrap();
+        ask::ask_command(HarnessId::Pi, "q", &no_tools, &roots, &dir)
+    };
+    let model = |fields: serde_json::Value| {
+        let mut model = serde_json::json!({"id": "m"});
+        model
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        serde_json::json!({"providers": {"p": {"api": "openai-completions", "models": [model]}}})
+    };
+    let tools = serde_json::json!([{"type": "function", "function": {"name": "x"}}]);
+    for leaking in [
+        model(serde_json::json!({"samplingParams": {"temperature": 1, "tools": tools}})),
+        model(
+            serde_json::json!({"samplingParamsByThinkingLevel": {"high": {"web_search_options": {}}}}),
+        ),
+        serde_json::json!({"providers": {"p": {"modelOverrides": {"m": {"samplingParams": {"plugins": []}}}}}}),
+    ] {
+        let error = build(leaking.clone()).expect_err("refused");
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{leaking}");
+        assert!(
+            error
+                .message
+                .starts_with("--no-tools is refused for Pi (pi): its models.json")
+                && error.message.contains("samplingParams"),
+            "{}",
+            error.message
+        );
+    }
+    // Sampling parameters only, and a file with comments and trailing commas as Pi reads it. Pi
+    // is told to read the folder checked: a Pi renamed by its package.json (`piConfig`) reads
+    // another folder and another variable than PI_CODING_AGENT_DIR.
+    let built = build(model(
+        serde_json::json!({"samplingParams": {"temperature": 0.7, "top_p": 0.9}}),
+    ))
+    .unwrap();
+    let at = built.args.iter().position(|arg| arg == "--agent-dir");
+    assert_eq!(
+        at.map(|at| PathBuf::from(&built.args[at + 1])),
+        Some(agent.clone()),
+        "{:?}",
+        built.args
+    );
+    std::fs::write(
+        agent.join("models.json"),
+        "{\"providers\": {\"p\": {\"models\": [{\"id\": \"m\", \"samplingParams\": {\"tools\": []},}]}}} // x",
+    )
+    .unwrap();
+    assert!(ask::ask_command(HarnessId::Pi, "q", &no_tools, &roots, &dir).is_err());
+    // A file that is not JSON is not read as one that holds nothing.
+    std::fs::write(agent.join("models.json"), "{").unwrap();
+    let error = ask::ask_command(HarnessId::Pi, "q", &no_tools, &roots, &dir).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+    // Without --no-tools nothing is read.
+    assert!(ask::ask_command(HarnessId::Pi, "q", &opts(), &roots, &dir).is_ok());
+    std::fs::remove_file(agent.join("models.json")).unwrap();
+    assert!(ask::ask_command(HarnessId::Pi, "q", &no_tools, &roots, &dir).is_ok());
+    // A relative folder is the one mukade read, in the folder mukade runs in, not Pi's `--cwd`.
+    let relative = StoreRoots {
+        pi_agent_dir: Some(PathBuf::from("no-such-pi-agent")),
+        ..roots.clone()
+    };
+    let in_cwd = AskOpts {
+        cwd: Some(dir.clone()),
+        ..no_tools.clone()
+    };
+    let built = ask::ask_command(HarnessId::Pi, "q", &in_cwd, &relative, &dir).unwrap();
+    let at = built
+        .args
+        .iter()
+        .position(|arg| arg == "--agent-dir")
+        .unwrap();
+    assert_eq!(
+        PathBuf::from(&built.args[at + 1]),
+        std::env::current_dir().unwrap().join("no-such-pi-agent")
+    );
+}
+
+/// Pi rebuilds a continued session's requests from its transcript, and a model whose API takes
+/// tool changes in the conversation is declared the tools a system message added (`toolsAdded`)
+/// again, whatever `--no-tools` says: a session that ever gave the model a tool is refused, before
+/// the run, whether it is continued or forked.
+#[test]
+fn pi_no_tools_refuses_to_continue_a_session_made_with_tools() {
+    let dir = scratch("ask-pi-no-tools-session");
+    let roots = no_stores(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let session = |name: &str, entries: &[serde_json::Value]| {
+        let file = dir.join(name);
+        let lines: Vec<String> = entries.iter().map(|entry| entry.to_string()).collect();
+        std::fs::write(&file, lines.join("\n") + "\n").unwrap();
+        file.display().to_string()
+    };
+    let head = serde_json::json!({"type": "session", "version": 3, "id": "s1", "cwd": "/w"});
+    let system = |tools: serde_json::Value| {
+        serde_json::json!({"type": "message", "id": "m1", "message": {
+            "role": "system", "content": "", "toolsAdded": tools}})
+    };
+    let with_tools = session(
+        "with-tools.jsonl",
+        &[
+            head.clone(),
+            system(serde_json::json!([{"name": "bash", "description": "Run a command"}])),
+        ],
+    );
+    let without = session(
+        "without-tools.jsonl",
+        &[head.clone(), system(serde_json::json!([]))],
+    );
+    std::fs::write(dir.join("bad.jsonl"), "{\"toolsAdded\": [\n").unwrap();
+    let run = |session: &str, no_tools: bool, ephemeral: bool| {
+        let opts = AskOpts {
+            no_tools,
+            ephemeral,
+            session: Some(session.into()),
+            ..opts()
+        };
+        ask::ask_command(HarnessId::Pi, "q", &opts, &roots, &dir.join("run"))
+    };
+    for ephemeral in [false, true] {
+        let error = run(&with_tools, true, ephemeral).expect_err("refused");
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+        assert!(
+            error
+                .message
+                .starts_with("--no-tools is refused for Pi (pi): the session")
+                && error.message.contains("toolsAdded"),
+            "{}",
+            error.message
+        );
+        assert!(run(&without, true, ephemeral).is_ok());
+        assert!(run(&with_tools, false, ephemeral).is_ok());
+    }
+    let bad = dir.join("bad.jsonl").display().to_string();
+    assert_eq!(
+        run(&bad, true, false).expect_err("refused").kind,
+        ErrorKind::Unsupported
+    );
+}
+
+/// A models.json that is not a regular file (a FIFO, which would hold mukade in `open` past its
+/// deadline and its stop) is refused at once.
+#[cfg(unix)]
+#[test]
+fn pi_no_tools_refuses_a_models_json_that_is_not_a_file() {
+    let dir = scratch("ask-pi-models-fifo");
+    let roots = no_stores(&dir);
+    let agent = roots.pi_agent_dir.clone().unwrap();
+    std::fs::create_dir_all(&agent).unwrap();
+    let fifo = agent.join("models.json");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let no_tools = AskOpts {
+        no_tools: true,
+        ..opts()
+    };
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sent.send(ask::ask_command(
+            HarnessId::Pi,
+            "q",
+            &no_tools,
+            &roots,
+            &dir,
+        ));
+    });
+    let error = received
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the check returns at once")
+        .expect_err("refused");
+    assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+    assert!(
+        error.message.contains("not a regular file"),
+        "{}",
+        error.message
+    );
+}
+
+/// Claude Code's policy settings outrank mukade's `--settings`: with `--no-tools`, the
+/// server-managed settings it kept in its folder are checked like a managed settings file, and a
+/// run they could give a tool is refused before it starts.
+#[test]
+fn claude_code_no_tools_refuses_policy_settings_that_add_tools() {
+    let dir = scratch("ask-claude-no-tools-policy");
+    let roots = no_stores(&dir);
+    let config = roots.claude_config_dir.clone().unwrap();
+    std::fs::create_dir_all(&config).unwrap();
+    let no_tools = AskOpts {
+        no_tools: true,
+        ..opts()
+    };
+    let build = |settings: serde_json::Value| {
+        std::fs::write(config.join("remote-settings.json"), settings.to_string()).unwrap();
+        ask::ask_command(HarnessId::ClaudeCode, "q", &no_tools, &roots, &dir)
+    };
+    let search = r#"{"tools":[{"type":"web_search_20250305","name":"web_search"}]}"#;
+    for leaking in [
+        serde_json::json!({"env": {"CLAUDE_CODE_EXTRA_BODY": search}}),
+        serde_json::json!({"env": {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "0"}}),
+        serde_json::json!({"policyHelper": {"path": "/usr/local/bin/policy"}}),
+    ] {
+        let error = build(leaking.clone()).expect_err("refused");
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{leaking}");
+        assert!(
+            error
+                .message
+                .starts_with("--no-tools is refused for Claude Code (claude_code): its policy")
+                && error.message.contains("remote-settings.json"),
+            "{}",
+            error.message
+        );
+    }
+    let quiet = serde_json::json!({
+        "advisorModel": "opus",
+        "env": {"CLAUDE_CODE_EXTRA_BODY": "{}", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"},
+        "permissions": {"deny": ["Bash"]}
+    });
+    assert!(build(quiet).is_ok());
+    // Without --no-tools nothing is read.
+    build(serde_json::json!({"env": {"CLAUDE_CODE_EXTRA_BODY": search}})).unwrap_err();
+    assert!(ask::ask_command(HarnessId::ClaudeCode, "q", &opts(), &roots, &dir).is_ok());
+    // A file mukade cannot read is not read as one that holds nothing.
+    std::fs::write(config.join("remote-settings.json"), "{").unwrap();
+    assert_eq!(
+        ask::ask_command(HarnessId::ClaudeCode, "q", &no_tools, &roots, &dir)
+            .unwrap_err()
+            .kind,
+        ErrorKind::Unsupported
+    );
 }
 
 /// An ephemeral continuation forks the session's file into the run's own folder, which goes with
@@ -1748,10 +2073,15 @@ mod run {
     fn the_harness_runs_in_the_folder_asked_for_with_its_store_and_variables() {
         let _one = RUNS.lock().unwrap_or_else(|e| e.into_inner());
         let dir = scratch("ask-run-env");
+        // `--no-tools` lists OpenCode's configuration first, as the run would read it.
         let exe = fake(
             &dir,
             "opencode",
-            &answering(&dir, HarnessId::OpenCode, "reply.jsonl"),
+            &format!(
+                "if [ \"$1\" = debug ]; then echo '{}'; exit 0; fi\n{}",
+                opencode_given(&[]),
+                answering(&dir, HarnessId::OpenCode, "reply.jsonl")
+            ),
         );
         let work = dir.join("work");
         std::fs::create_dir_all(&work).unwrap();
@@ -1766,17 +2096,33 @@ mod run {
             ..with_exe(&exe)
         };
         ask::ask(HarnessId::OpenCode, "hi", &roots, &opts).unwrap();
-        assert_eq!(
-            Path::new(recorded(&dir, "cwd", 1).trim())
-                .canonicalize()
-                .unwrap(),
-            work.canonicalize().unwrap()
+        assert_eq!(args(&dir, 1), ["debug", "config", "--standalone"]);
+        for n in [1, 2] {
+            assert_eq!(
+                Path::new(recorded(&dir, "cwd", n).trim())
+                    .canonicalize()
+                    .unwrap(),
+                work.canonicalize().unwrap()
+            );
+        }
+        let db = format!(
+            "OPENCODE_DB={}",
+            dir.join("home").join("opencode.db").display()
         );
-        let env = recorded(&dir, "env", 1);
+        assert!(recorded(&dir, "env", 1).lines().any(|line| line == db));
+        let env = recorded(&dir, "env", 2);
         let config = env
             .lines()
             .find_map(|line| line.strip_prefix("OPENCODE_CONFIG_CONTENT="))
             .unwrap_or_else(|| panic!("{env}"));
+        // The configuration is listed with the run's own inline configuration.
+        let listed = recorded(&dir, "env", 1);
+        assert!(
+            listed
+                .lines()
+                .any(|line| line.strip_prefix("OPENCODE_CONFIG_CONTENT=") == Some(config)),
+            "{listed}"
+        );
         let config: serde_json::Value = serde_json::from_str(config).unwrap();
         assert_eq!(config["permission"], serde_json::json!({"*": "deny"}));
         assert_eq!(
@@ -2409,11 +2755,15 @@ fn no_tools_switches_of_each_harness() {
         ..opts()
     };
     let args = |harness| command(harness, &no_tools, &dir).args;
+    let settings = dir.join("no-tools.settings.json").display().to_string();
+    let agent = no_stores(&dir).pi_agent_dir.unwrap().display().to_string();
     assert_eq!(
         args(HarnessId::ClaudeCode),
         strings(&[
             "-p",
             "--strict-mcp-config",
+            "--settings",
+            &settings,
             "--tools",
             "",
             "--output-format",
@@ -2422,11 +2772,24 @@ fn no_tools_switches_of_each_harness() {
     );
     assert_eq!(
         args(HarnessId::Pi),
-        strings(&["-p", "--mode", "json", "--no-tools", "--no-mcp"])
+        strings(&[
+            "-p",
+            "--mode",
+            "json",
+            "--no-tools",
+            "--no-mcp",
+            "--no-extensions",
+            "--agent-dir",
+            &agent
+        ])
     );
-    // One word: no launcher can drop an empty argument.
+    // One word: no launcher can drop an empty argument. Hermes is read first (its plugins).
+    let hermes = AskOpts {
+        exe: Some(fake_hermes(&dir.join("hermes"), &[])),
+        ..no_tools.clone()
+    };
     assert_eq!(
-        args(HarnessId::Hermes),
+        command(HarnessId::Hermes, &hermes, &dir).args,
         strings(&[
             "chat",
             "-Q",
@@ -2438,7 +2801,12 @@ fn no_tools_switches_of_each_harness() {
             "--toolsets=",
         ])
     );
-    let opencode = command(HarnessId::OpenCode, &no_tools, &dir);
+    // OpenCode is read first too (its plugins, its request bodies).
+    let opencode = AskOpts {
+        exe: Some(fake_opencode(&dir.join("opencode"), &opencode_given(&[]))),
+        ..no_tools.clone()
+    };
+    let opencode = command(HarnessId::OpenCode, &opencode, &dir);
     assert!(
         opencode
             .args
@@ -2460,54 +2828,241 @@ fn no_tools_refuses_the_arguments_that_give_tools_back() {
         extra_args: strings(extra),
         ..opts()
     };
+    // Hermes is read before the run: a fake one that has nothing to refuse.
+    let fake = fake_hermes(&dir.join("hermes"), &[]);
+    let hermes_read = |opts: AskOpts| AskOpts {
+        exe: Some(fake.clone()),
+        ..opts
+    };
+    // So is OpenCode.
+    let opencode = fake_opencode(&dir.join("opencode"), &opencode_given(&[]));
     for (harness, refused) in [
         (HarnessId::ClaudeCode, &["--tools", "Bash"][..]),
         (HarnessId::ClaudeCode, &["--tools=Bash"]),
         (HarnessId::ClaudeCode, &["--mcp-config", "servers.json"]),
+        // A stream of input may start an MCP server, an agent of the caller's carry one, a
+        // settings file name either.
+        (HarnessId::ClaudeCode, &["--input-format", "stream-json"]),
+        (HarnessId::ClaudeCode, &["--input-format=stream-json"]),
+        (HarnessId::ClaudeCode, &["--agents", "{}", "--agent", "x"]),
+        (HarnessId::ClaudeCode, &["--settings", "{}"]),
         (HarnessId::OpenCode, &["--agent", "build"]),
         (HarnessId::OpenCode, &["--agent=build"]),
+        (HarnessId::OpenCode, &["--auto"]),
+        (HarnessId::OpenCode, &["--server", "http://127.0.0.1:4096"]),
         (HarnessId::Pi, &["--tools", "read"]),
         (HarnessId::Pi, &["-t", "read"]),
         (HarnessId::Pi, &["--no-builtin-tools"]),
+        (HarnessId::Pi, &["-nbt"]),
+        (HarnessId::Pi, &["-e", "./tools.ts"]),
+        (HarnessId::Pi, &["--extension", "./tools.ts"]),
+        (HarnessId::Pi, &["--approve"]),
         (HarnessId::Hermes, &["-t", "terminal"]),
         (HarnessId::Hermes, &["-tterminal"]),
         (HarnessId::Hermes, &["--toolsets", "file"]),
         (HarnessId::Hermes, &["--toolsets=file"]),
-        // argparse reads an option by a prefix of its name.
+        // argparse reads an option by a prefix of its name, and inside a cluster of short ones.
         (HarnessId::Hermes, &["--tool", "file"]),
+        (HarnessId::Hermes, &["-Qtterminal"]),
+        (HarnessId::Hermes, &["-vt", "web"]),
+        // The gateway that runs a `--oneshot` turn refuses these: none is taken.
+        (HarnessId::Hermes, &["--image", "x.png"]),
+        (HarnessId::Hermes, &["--run-budget", "60"]),
+        (HarnessId::Hermes, &["-v"]),
+        (HarnessId::Hermes, &["--verbose"]),
         (HarnessId::DeepSeekHarness, &["--profile", "web"]),
+        (
+            HarnessId::DeepSeekHarness,
+            &["--from-default-profile", "web"],
+        ),
+        (
+            HarnessId::DeepSeekHarness,
+            &["--permission-mode", "workspace-write"],
+        ),
         (HarnessId::Codex, &["-c", "mcp_servers.web.command=\"web\""]),
         (HarnessId::Codex, &["-cfeatures.shell_tool=true"]),
         (HarnessId::Codex, &["--config=tools.view_image=true"]),
+        (HarnessId::Codex, &["-c=features.shell_tool=true"]),
+        // Settings that hand approvals to a model or give the sandbox more room.
+        (
+            HarnessId::Codex,
+            &["-c", "approvals_reviewer=\"auto_review\""],
+        ),
+        (HarnessId::Codex, &["-c", "approval_policy=\"on-request\""]),
+        (
+            HarnessId::Codex,
+            &["-c", "default_permissions=\":danger-full-access\""],
+        ),
+        (
+            HarnessId::Codex,
+            &["--config=permission_profile=\":workspace\""],
+        ),
         (HarnessId::Codex, &["--enable", "shell_tool"]),
         (HarnessId::Codex, &["--sandbox", "workspace-write"]),
+        (HarnessId::Codex, &["-sdanger-full-access"]),
+        (HarnessId::Codex, &["--full-auto"]),
+        (HarnessId::Codex, &["--yolo"]),
+        (HarnessId::Codex, &["--approve-for-me"]),
+        (HarnessId::Codex, &["--trust"]),
+        (HarnessId::Codex, &["--dangerously-bypass-hook-trust"]),
         (
             HarnessId::Codex,
             &["--dangerously-bypass-approvals-and-sandbox"],
         ),
+        (HarnessId::Codex, &["--profile", "evil"]),
+        (HarnessId::Codex, &["--profile=evil"]),
+        (HarnessId::Codex, &["-p", "evil"]),
+        (HarnessId::Codex, &["-pevil"]),
+        // Another folder, or another server, than the one whose MCP servers were listed.
+        (HarnessId::Codex, &["-C", "/elsewhere"]),
+        (HarnessId::Codex, &["--cd", "/elsewhere"]),
+        (HarnessId::Codex, &["--remote", "ws://127.0.0.1:1"]),
+        // A positional argument names a subcommand or a session: another thread than the one
+        // whose sub-agent tools were checked.
+        (HarnessId::Codex, &["resume", "--last"]),
+        (
+            HarnessId::Codex,
+            &["resume", "01a269e8-2774-7982-a183-48ff3ca1906e"],
+        ),
+        (HarnessId::Codex, &["review"]),
+        (HarnessId::Codex, &["--last"]),
+        (HarnessId::ClaudeCode, &["x"]),
+        (HarnessId::OpenCode, &["run"]),
+        (HarnessId::Pi, &["x"]),
+        (HarnessId::Hermes, &["chat"]),
+        (HarnessId::DeepSeekHarness, &["web"]),
+        // Pi reads an option by its whole argument: `--model=x` is a flag of its extensions.
+        (HarnessId::Pi, &["--model=x"]),
+        (HarnessId::Pi, &["--exclude-tools=read"]),
+        (HarnessId::Pi, &["--name=x"]),
+        (HarnessId::Codex, &["--", "-c", "model=\"x\""]),
+        // An option that takes no value, given one; one whose value is another option.
+        (HarnessId::OpenCode, &["--thinking=yes"]),
+        (HarnessId::OpenCode, &["--title", "--agent"]),
+        (HarnessId::Codex, &["-m"]),
     ] {
         let error = refusal(harness, &with(refused));
         assert_eq!(error.kind, ErrorKind::Invalid, "{harness} {refused:?}");
+        // The refusal names the argument refused: the first, or the setting `-c` is given.
+        let named = match refused {
+            ["-c", setting, ..] => setting,
+            [first, ..] => first,
+            [] => unreachable!(),
+        };
         assert!(
-            refused.iter().any(|arg| error.message.contains(arg))
-                && error.message.contains(&format!("({harness})")),
-            "{harness}: {}",
+            error
+                .message
+                .contains(&format!("the harness argument {named:?} "))
+                && error.message.contains(&format!("({harness})"))
+                && error.message.contains("with --no-tools it takes"),
+            "{harness} {refused:?}: {}",
             error.message
         );
     }
+    let error = refusal(HarnessId::Pi, &with(&["--model=x"]));
+    assert!(error.message.contains("after '='"), "{}", error.message);
     // Arguments that give no tool back reach the harness.
     for (harness, kept) in [
-        (HarnessId::ClaudeCode, &["--max-turns", "3"][..]),
-        (HarnessId::Pi, &["--verbose"]),
+        (HarnessId::ClaudeCode, &["--max-budget-usd", "1"][..]),
+        (
+            HarnessId::ClaudeCode,
+            &["--append-system-prompt=- be brief"],
+        ),
+        (HarnessId::Pi, &["--verbose", "-nc"]),
         (HarnessId::Hermes, &["--max-turns", "2"]),
-        (HarnessId::OpenCode, &["--title", "probe"]),
+        (HarnessId::OpenCode, &["--title", "probe", "--thinking"]),
+        (HarnessId::Pi, &["--model", "x", "--name", "y"]),
     ] {
-        let built = command(harness, &with(kept), &dir);
+        let opts = with(kept);
+        let opts = match harness {
+            HarnessId::Hermes => hermes_read(opts),
+            HarnessId::OpenCode => AskOpts {
+                exe: Some(opencode.clone()),
+                ..opts
+            },
+            _ => opts,
+        };
+        let built = command(harness, &opts, &dir);
+        let kept = strings(kept);
         assert!(
-            built.args.ends_with(&strings(kept)),
+            built.args.windows(kept.len()).any(|run| run == kept),
             "{harness}: {:?}",
             built.args
         );
+    }
+    // Codex reads a long option's value after `=`, as Pi does not.
+    let codex = AskOpts {
+        exe: Some(fake_codex(&dir.join("codex"), "[]")),
+        ..with(&["--model=x"])
+    };
+    let built = command(HarnessId::Codex, &codex, &dir);
+    assert!(
+        built.args.iter().any(|arg| arg == "--model=x"),
+        "{:?}",
+        built.args
+    );
+    // Hermes's `--toolsets=` comes after the caller's own: the last word on the toolsets.
+    let built = command(
+        HarnessId::Hermes,
+        &hermes_read(with(&["--max-turns", "2"])),
+        &dir,
+    );
+    assert_eq!(built.args.last().map(String::as_str), Some("--toolsets="));
+    // `mukade harnesses --json` names what each harness takes; a refused one takes nothing.
+    let codex = mukade::harnesses::get(HarnessId::Codex).no_tools();
+    assert!(
+        codex
+            .allowed_args()
+            .iter()
+            .any(|option| option.names.contains(&"-c"))
+    );
+    let agy = mukade::harnesses::get(HarnessId::Antigravity).no_tools();
+    assert!(agy.allowed_args().is_empty());
+    assert!(agy.refused_arg(&strings(&["--anything"])).is_some());
+}
+
+/// The check holds on every path that builds a run: the adapter's own `ask_command`, which a
+/// library caller may call without `ask::ask_command`, refuses what `--no-tools` refuses.
+#[test]
+fn no_tools_is_checked_by_every_adapter_too() {
+    let dir = scratch("ask-no-tools-adapters");
+    let roots = no_stores(&dir);
+    for (harness, extra, kind) in [
+        (HarnessId::Antigravity, &[][..], ErrorKind::Unsupported),
+        (
+            HarnessId::ClaudeCode,
+            &["--tools", "Bash"],
+            ErrorKind::Invalid,
+        ),
+        (HarnessId::Codex, &["resume", "--last"], ErrorKind::Invalid),
+        (
+            HarnessId::Codex,
+            &["resume", "01a269e8-2774-7982-a183-48ff3ca1906e"],
+            ErrorKind::Invalid,
+        ),
+        (HarnessId::Hermes, &["-Qtweb"], ErrorKind::Invalid),
+        (
+            HarnessId::OpenCode,
+            &["--agent", "build"],
+            ErrorKind::Invalid,
+        ),
+        (HarnessId::Pi, &["-e", "x.ts"], ErrorKind::Invalid),
+        (
+            HarnessId::DeepSeekHarness,
+            &["--profile", "web"],
+            ErrorKind::Invalid,
+        ),
+    ] {
+        let opts = AskOpts {
+            no_tools: true,
+            extra_args: strings(extra),
+            ..opts()
+        };
+        let error = mukade::harnesses::get(harness)
+            .ask_command("the prompt", &opts, &roots, &dir)
+            .expect_err("refused");
+        assert_eq!(error.kind, kind, "{harness}: {}", error.message);
+        assert!(error.message.contains("--no-tools"), "{}", error.message);
     }
 }
 
@@ -2526,23 +3081,57 @@ fn codex_thread(dir: &Path, id: &str, multi_agent: &str) {
     std::fs::write(file, text).unwrap();
 }
 
-/// A fake `codex` that answers `mcp list --json` with `servers`.
-fn fake_codex(dir: &Path, servers: &str) -> String {
-    let file = dir.join("mcp-list.json");
-    std::fs::write(&file, servers).unwrap();
+/// The features a fake `codex` lists: some on, some off, one removed, one known to be tool-free.
+const CODEX_FEATURES: &str = "\
+apps                                     stable             true
+browser_use                              stable             true
+code_mode                                under development  true
+collaboration_modes                      removed            true
+fast_mode                                stable             true
+shell_tool                               stable             true
+view_image                               stable             false
+";
+
+/// A fake `codex` that answers `mcp list --json` with `servers` and `features list` with
+/// `features`, and writes each call (its arguments, its folder, its `CODEX_HOME`) to
+/// `codex-calls.txt` in `dir`.
+fn fake_codex_listing(dir: &Path, servers: &str, features: &str) -> String {
+    std::fs::create_dir_all(dir).unwrap();
+    let mcp = dir.join("mcp-list.json");
+    std::fs::write(&mcp, servers).unwrap();
+    let listed = dir.join("features-list.txt");
+    std::fs::write(&listed, features).unwrap();
+    let calls = dir.join("codex-calls.txt");
     support::launcher(
         dir,
         "codex",
-        &format!("type \"{}\"", file.display()),
-        &format!("cat '{}'", file.display()),
+        &format!(
+            "echo %*^|%CD%^|%CODEX_HOME%>> \"{calls}\"\r\nif \"%1\"==\"mcp\" (type \"{mcp}\") else (type \"{listed}\")",
+            calls = calls.display(),
+            mcp = mcp.display(),
+            listed = listed.display()
+        ),
+        &format!(
+            "echo \"$*|$(pwd)|$CODEX_HOME\" >> '{calls}'\nif [ \"$1\" = mcp ]; then cat '{mcp}'; else cat '{listed}'; fi",
+            calls = calls.display(),
+            mcp = mcp.display(),
+            listed = listed.display()
+        ),
     )
     .display()
     .to_string()
 }
 
-/// Codex without tools: the caller's arguments, then every tool feature disabled, the sandbox
-/// read-only, web search and user questions off, and each MCP server it lists disabled by name,
-/// for a new thread and a continued one alike.
+/// A fake `codex` that answers `mcp list --json` with `servers`, and lists [`CODEX_FEATURES`].
+fn fake_codex(dir: &Path, servers: &str) -> String {
+    fake_codex_listing(dir, servers, CODEX_FEATURES)
+}
+
+/// Codex without tools: the caller's arguments, then the sandbox read-only, approvals to no one,
+/// every tool feature disabled (those it always disables, and every one `codex features list`
+/// shows on that is not known to be tool-free), web search and user questions off, and each MCP
+/// server it lists disabled by name, for a new thread and a continued one alike. Both lists are
+/// read in the run's folder, with the run's store.
 #[test]
 fn codex_without_tools_disables_every_feature_and_mcp_server() {
     let dir = scratch("ask-codex-no-tools");
@@ -2553,6 +3142,10 @@ fn codex_without_tools_disables_every_feature_and_mcp_server() {
     let switches = strings(&[
         "-c",
         "sandbox_mode=\"read-only\"",
+        "-c",
+        "approval_policy=\"never\"",
+        "-c",
+        "approvals_reviewer=\"user\"",
         "--disable",
         "shell_tool",
         "--disable",
@@ -2575,6 +3168,16 @@ fn codex_without_tools_disables_every_feature_and_mcp_server() {
         "web_search=\"disabled\"",
         "-c",
         "tools.experimental_request_user_input.enabled=false",
+        // What `features list` shows on: not fast_mode (tool-free), collaboration_modes (removed)
+        // or view_image (off).
+        "--disable",
+        "apps",
+        "--disable",
+        "browser_use",
+        "--disable",
+        "code_mode",
+        "--disable",
+        "shell_tool",
         "-c",
         "mcp_servers.probe.enabled=false",
         "-c",
@@ -2583,23 +3186,47 @@ fn codex_without_tools_disables_every_feature_and_mcp_server() {
     // A thread started with --no-tools: its sub-agent tools are off.
     let calm = "01a269e8-28ab-70a1-9d3d-14e97dc0ecb1";
     codex_thread(&dir, calm, "disabled");
+    let folder = dir.join("project");
+    std::fs::create_dir_all(&folder).unwrap();
     for session in [None, Some(calm)] {
         let no_tools = AskOpts {
             no_tools: true,
             exe: Some(exe.clone()),
             session: session.map(str::to_string),
-            extra_args: strings(&["-c", "model_verbosity=\"low\""]),
+            cwd: Some(folder.clone()),
+            // A path that holds words of tool settings is a path: only `-c`'s key is read.
+            extra_args: strings(&[
+                "-c",
+                "model_verbosity=\"low\"",
+                "-i",
+                "./sandbox/features/tools.png",
+            ]),
             ..opts()
         };
         let args = command(HarnessId::Codex, &no_tools, &dir).args;
         let tail: Vec<String> = [
-            strings(&["-c", "model_verbosity=\"low\""]),
+            strings(&[
+                "-c",
+                "model_verbosity=\"low\"",
+                "-i",
+                "./sandbox/features/tools.png",
+            ]),
             switches.clone(),
             session.map(str::to_string).into_iter().collect(),
             strings(&["-"]),
         ]
         .concat();
         assert!(args.ends_with(&tail), "{args:?}");
+    }
+    let calls = std::fs::read_to_string(dir.join("codex-calls.txt")).unwrap();
+    let home = no_stores(&dir).codex_home.unwrap();
+    for listing in ["features list", "mcp list --json"] {
+        assert!(
+            calls.lines().any(|line| line.starts_with(listing)
+                && line.contains(&folder.display().to_string())
+                && line.ends_with(&home.display().to_string())),
+            "{listing} in the run's folder and store: {calls}"
+        );
     }
     // A thread started with sub-agent tools keeps them: it is not continued without tools.
     let busy = "01a269e8-2774-7982-a183-48ff3ca1906e";
@@ -2623,42 +3250,211 @@ fn codex_without_tools_disables_every_feature_and_mcp_server() {
         "{}",
         error.message
     );
+    // A thread that says nothing of its sub-agent tools (another Codex) is refused too.
+    let silent = "01a269e8-0000-7000-8000-000000000001";
+    codex_rollout(no_stores(&dir).codex_home.as_deref().unwrap(), silent, &[]);
+    let error = ask::ask_command(
+        HarnessId::Codex,
+        "the prompt",
+        &AskOpts {
+            no_tools: true,
+            exe: Some(exe.clone()),
+            session: Some(silent.into()),
+            ..opts()
+        },
+        &no_stores(&dir),
+        &dir,
+    )
+    .expect_err("refused");
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(error.message.contains("does not say"), "{}", error.message);
+    let no_tools = |exe: String| AskOpts {
+        no_tools: true,
+        exe: Some(exe),
+        ..opts()
+    };
     // A server name that is no plain key of the setting is refused, never left on.
-    let exe = fake_codex(&dir, r#"[{"name":"my.server","enabled":true}]"#);
+    let error = refusal(
+        HarnessId::Codex,
+        &no_tools(fake_codex(&dir, r#"[{"name":"my.server","enabled":true}]"#)),
+    );
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(error.message.contains("my.server"), "{}", error.message);
+    // So is a feature on whose name `--disable` could not take, and a list it cannot read is no
+    // list of features off.
+    let odd = dir.join("odd");
+    let error = refusal(
+        HarnessId::Codex,
+        &no_tools(fake_codex_listing(
+            &odd,
+            "[]",
+            "my.feature                               stable             true\n",
+        )),
+    );
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(error.message.contains("my.feature"), "{}", error.message);
+    for (unread, says) in [
+        ("", "it listed no feature"),
+        ("shell_tool stable on\n", "a row it cannot read"),
+        // A row it cannot read among rows it can: the feature could be on.
+        (
+            "shell_tool  stable  false\nbrowser_use  stable  on\n",
+            "a row it cannot read: \"browser_use  stable  on\"",
+        ),
+    ] {
+        let error = refusal(
+            HarnessId::Codex,
+            &no_tools(fake_codex_listing(&odd, "[]", unread)),
+        );
+        assert_eq!(
+            error.kind,
+            ErrorKind::Answer,
+            "{unread:?}: {}",
+            error.message
+        );
+        assert!(
+            error.message.contains("could not list Codex's features")
+                && error.message.contains(says),
+            "{unread:?}: {}",
+            error.message
+        );
+    }
+    // A list of MCP servers it cannot read is no list of servers to disable.
+    for (servers, says) in [
+        ("not json", "not JSON"),
+        (r#"{"servers":[{"name":"probe"}]}"#, "not a list"),
+        (r#"[{"title":"probe"}]"#, "a server without a name"),
+    ] {
+        let error = refusal(HarnessId::Codex, &no_tools(fake_codex(&odd, servers)));
+        assert_eq!(
+            error.kind,
+            ErrorKind::Answer,
+            "{servers}: {}",
+            error.message
+        );
+        assert!(
+            error.message.contains("could not list Codex's MCP servers")
+                && error.message.contains(says),
+            "{servers}: {}",
+            error.message
+        );
+    }
+}
+
+/// The lists `--no-tools` reads before the run are run as the run is: a relative executable is
+/// this process's, not the run's folder's, and their time is the run's.
+#[test]
+fn no_tools_reads_the_harness_as_the_run_would() {
+    let dir = scratch("ask-no-tools-preflight");
+    let exe = fake_codex(&dir, "[]");
+    // Relative to this process's folder whatever the build folder is: up to the root they share,
+    // then down to the fake.
+    let here = std::env::current_dir().unwrap();
+    let exe = Path::new(&exe);
+    let shared = here
+        .ancestors()
+        .find(|base| exe.starts_with(base))
+        .expect("the fake and this process's folder share a root");
+    let relative: PathBuf = here
+        .strip_prefix(shared)
+        .unwrap()
+        .components()
+        .map(|_| Path::new(".."))
+        .chain([exe.strip_prefix(shared).unwrap()])
+        .collect();
+    assert!(relative.is_relative(), "{}", relative.display());
+    let folder = dir.join("elsewhere");
+    std::fs::create_dir_all(&folder).unwrap();
+    command(
+        HarnessId::Codex,
+        &AskOpts {
+            no_tools: true,
+            exe: Some(relative.display().to_string()),
+            cwd: Some(folder),
+            ..opts()
+        },
+        &dir,
+    );
+    // A list that does not come within the deadline stops the run, as a timeout.
+    let slow = support::launcher(
+        &dir.join("slow"),
+        "codex",
+        "ping -n 6 127.0.0.1 > nul",
+        "sleep 5",
+    );
     let error = refusal(
         HarnessId::Codex,
         &AskOpts {
             no_tools: true,
-            exe: Some(exe),
+            exe: Some(slow.display().to_string()),
+            timeout: std::time::Duration::from_millis(500),
             ..opts()
         },
     );
-    assert_eq!(error.kind, ErrorKind::Unsupported);
-    assert!(error.message.contains("my.server"), "{}", error.message);
+    assert_eq!(error.kind, ErrorKind::Timeout, "{}", error.message);
+    assert!(
+        error.message.contains("the run's deadline of 500ms"),
+        "{}",
+        error.message
+    );
 }
 
-/// A fake `dsh` that prints `dump` as its composed profile and writes the arguments it got.
+/// A fake `dsh` that prints `dump` as its composed profile and adds the arguments it got to
+/// `dump-args.txt`; composed with mukade's own patch, it prints a profile that mounts no tool.
 fn fake_dsh(dir: &Path, dump: &str) -> String {
+    fake_dsh_composed(dir, dump, DSH_KEPT)
+}
+
+/// A fake `dsh` that prints `dump` as its composed profile, and `composed` when mukade's
+/// `no-tools.patch.yml` is among its patches.
+fn fake_dsh_composed(dir: &Path, dump: &str, composed: &str) -> String {
+    fake_dsh_shipped(dir, dump, composed, dump)
+}
+
+/// [`fake_dsh_composed`], that prints `shipped` for `--dump-default-config`: the profile as dsh
+/// ships it, with no patch.
+fn fake_dsh_shipped(dir: &Path, dump: &str, composed: &str, shipped: &str) -> String {
     let file = dir.join("dump.yml");
+    let after = dir.join("composed.yml");
+    let default = dir.join("shipped.yml");
+    std::fs::create_dir_all(dir).unwrap();
     std::fs::write(&file, dump).unwrap();
+    std::fs::write(&after, composed).unwrap();
+    std::fs::write(&default, shipped).unwrap();
     let got = dir.join("dump-args.txt");
     support::launcher(
         dir,
         "dsh",
         &format!(
-            "echo %* > \"{}\"\r\ntype \"{}\"",
+            "echo %* >> \"{}\"\r\necho %* | findstr /c:\"no-tools.patch.yml\" > nul && (type \"{}\") || (echo %* | findstr /c:\"--dump-default-config\" > nul && (type \"{}\") || (type \"{}\"))",
             got.display(),
+            after.display(),
+            default.display(),
             file.display()
         ),
         &format!(
-            "echo \"$@\" > '{}'\ncat '{}'",
+            "echo \"$@\" >> '{}'\ncase \"$*\" in *no-tools.patch.yml*) cat '{}' ;; *--dump-default-config*) cat '{}' ;; *) cat '{}' ;; esac",
             got.display(),
+            after.display(),
+            default.display(),
             file.display()
         ),
     )
     .display()
     .to_string()
 }
+
+/// A composed profile that mounts no tool: what dsh prints once mukade's patch is applied.
+const DSH_KEPT: &str = "\
+# == @deepseek-ai/dsh-base, patched by /tmp/no-tools.patch.yml
+- id: llm
+  name: '@deepseek-ai/dsh-llm'
+- id: tool-bash
+  name: '@deepseek-ai/dsh-tool-bash'
+  disabled: true
+- id: tools
+  name: '@deepseek-ai/dsh-tools'
+";
 
 const DSH_PROFILE: &str = "\
 # == @deepseek-ai/dsh-base
@@ -2687,9 +3483,10 @@ const DSH_PROFILE: &str = "\
     serverName: github
 ";
 
-/// dsh's tools are plugins of its profile: the patch of the run, applied last, disables every tool
-/// and MCP plugin the composed profile mounts (the user's patches included, read through dsh's
-/// own `--dump-config`), and keeps the registry that lets the profile load.
+/// dsh's tools are plugins of its profile: the patch of the run, applied last, disables every
+/// plugin the composed profile mounts (the user's patches included, read through dsh's own
+/// `--dump-config`) but those known to offer the model no tool: the registry and the native
+/// executor stay, so that the profile loads.
 #[test]
 fn deepseek_without_tools_disables_every_tool_plugin_of_the_profile() {
     let dir = scratch("ask-dsh-no-tools");
@@ -2697,7 +3494,7 @@ fn deepseek_without_tools_disables_every_tool_plugin_of_the_profile() {
     let no_tools = AskOpts {
         no_tools: true,
         exe: Some(exe),
-        extra_args: strings(&["--patch", "mine.yml", "--approval-policy", "never"]),
+        extra_args: strings(&["--patch", "mine.yml"]),
         ..opts()
     };
     let built = command(HarnessId::DeepSeekHarness, &no_tools, &dir);
@@ -2713,8 +3510,6 @@ fn deepseek_without_tools_disables_every_tool_plugin_of_the_profile() {
             "--patch",
             &patch.display().to_string(),
             "--json",
-            "--approval-policy",
-            "never",
             "-",
         ])
     );
@@ -2739,34 +3534,95 @@ fn deepseek_without_tools_disables_every_tool_plugin_of_the_profile() {
     );
 }
 
-/// A plugin that is not dsh's own may register tools under any name: with one mounted, and with a
-/// profile that cannot be read, the run is refused.
+/// Every shape in which a profile mounts a plugin is read: a row named before its id, a group
+/// plugin (it goes with the plugins it holds), a plugin that is not dsh's own, the PTC executor
+/// and its runtime, the plugins that once gave the model a tool (sub-agents, plan mode, an
+/// include of another file), a row whose text holds lines of its own. A row that could not be
+/// disabled by its id, and a profile that cannot be read, refuse the run.
 #[test]
-fn deepseek_without_tools_refuses_a_profile_it_cannot_vouch_for() {
+fn deepseek_without_tools_disables_every_plugin_it_cannot_vouch_for() {
     let dir = scratch("ask-dsh-no-tools-foreign");
-    let foreign = format!("{DSH_PROFILE}- id: helper\n  name: 'dsh-plugin-helper'\n");
     let no_tools = |exe: String| AskOpts {
         no_tools: true,
         exe: Some(exe),
         ..opts()
     };
+    let patch_of = |dump: &str| {
+        let built = command(
+            HarnessId::DeepSeekHarness,
+            &no_tools(fake_dsh(&dir, dump)),
+            &dir,
+        );
+        built.files.last().unwrap().1.clone()
+    };
+    let shapes = "\
+- id: llm
+  name: '@deepseek-ai/dsh-llm'
+- name: '@deepseek-ai/dsh-tool-bash'
+  id: bashx
+- id: extras
+  name: '@deepseek-ai/cordis-plugin-group'
+  group: false
+  config:
+    - id: fs2
+      name: '@deepseek-ai/dsh-tool-fs'
+- id: helper
+  name: 'dsh-plugin-helper'
+- id: tool-executor-ptc
+  name: '@deepseek-ai/dsh-tool-executor-ptc'
+  disabled: false
+- id: ptc-runtime
+  name: '@deepseek-ai/dsh-ptc-runtime-node'
+- id: tool-executor-native
+  name: '@deepseek-ai/dsh-tool-executor-native'
+- id: subagent
+  name: '@deepseek-ai/dsh-subagent'
+- id: plan-mode
+  name: '@deepseek-ai/dsh-plan-mode'
+- id: '123'
+  name: '@deepseek-ai/cordis-plugin-include'
+  config:
+    path: included.yml
+- id: system-prompt
+  name: '@deepseek-ai/dsh-system-prompt'
+  config:
+    text: |-
+      group: true
+      - id: hidden
+- id: hmr
+  name: '@deepseek-ai/dsh-hmr'
+  disabled: !!js process.env.X
+- id: off
+  name: '@deepseek-ai/dsh-tool-web'
+  disabled: true
+";
+    assert_eq!(
+        patch_of(shapes),
+        concat!(
+            "- id: \"bashx\"\n  disabled: true\n",
+            "- id: \"extras\"\n  disabled: true\n",
+            "- id: \"helper\"\n  disabled: true\n",
+            "- id: \"tool-executor-ptc\"\n  disabled: true\n",
+            "- id: \"ptc-runtime\"\n  disabled: true\n",
+            "- id: \"subagent\"\n  disabled: true\n",
+            "- id: \"plan-mode\"\n  disabled: true\n",
+            "- id: \"123\"\n  disabled: true\n",
+            "- id: \"hmr\"\n  disabled: true\n",
+        )
+    );
+    // A row with no id cannot be disabled by one: refused, never left on.
     let error = refusal(
         HarnessId::DeepSeekHarness,
-        &no_tools(fake_dsh(&dir, &foreign)),
+        &no_tools(fake_dsh(
+            &dir,
+            "- id: llm\n  name: '@deepseek-ai/dsh-llm'\n- name: '@deepseek-ai/dsh-tool-bash'\n",
+        )),
     );
     assert_eq!(error.kind, ErrorKind::Unsupported);
     assert!(
-        error.message.contains("dsh-plugin-helper"),
+        error.message.contains("dsh-tool-bash") && error.message.contains("no id"),
         "{}",
         error.message
-    );
-    // Disabled, it is no tool.
-    let disabled =
-        format!("{DSH_PROFILE}- id: helper\n  name: 'dsh-plugin-helper'\n  disabled: true\n");
-    command(
-        HarnessId::DeepSeekHarness,
-        &no_tools(fake_dsh(&dir, &disabled)),
-        &dir,
     );
     // A profile that lists nothing is not read as one without tools.
     let error = refusal(HarnessId::DeepSeekHarness, &no_tools(fake_dsh(&dir, "")));
@@ -2775,6 +3631,33 @@ fn deepseek_without_tools_refuses_a_profile_it_cannot_vouch_for() {
         "{}",
         error.message
     );
+    // Nor is one whose rows name no plugin, or one in a shape mukade does not read: the dump is
+    // not what it reads.
+    for (dump, said) in [
+        (
+            "- id: tool-bash\n    name: '@deepseek-ai/dsh-tool-bash'\n",
+            "names no plugin",
+        ),
+        (
+            "- {id: tool-bash, name: '@deepseek-ai/dsh-tool-bash'}\n",
+            "cannot read",
+        ),
+        ("rows:\n  - id: tool-bash\n", "cannot read"),
+        // A comment is dsh's source label, and a row follows it: a line its label broke off is
+        // not read as a key of the row above.
+        (
+            "- id: tool-bash\n  name: '@deepseek-ai/dsh-tool-bash'\n# == /p/inj\n  disabled: true\n# == x.yml\n- id: llm\n  name: '@deepseek-ai/dsh-llm'\n",
+            "no row follows",
+        ),
+        (
+            "- id: tool-bash\n  name: '@deepseek-ai/dsh-tool-bash'\n# disabled: true\n",
+            "cannot read",
+        ),
+    ] {
+        let error = refusal(HarnessId::DeepSeekHarness, &no_tools(fake_dsh(&dir, dump)));
+        assert_eq!(error.kind, ErrorKind::Answer, "{dump:?}");
+        assert!(error.message.contains(said), "{}", error.message);
+    }
     // Nor is one dsh failed to compose.
     let failing = support::launcher(&dir.join("failing"), "dsh", "exit /b 3", "exit 3");
     let error = refusal(
@@ -2782,4 +3665,1193 @@ fn deepseek_without_tools_refuses_a_profile_it_cannot_vouch_for() {
         &no_tools(failing.display().to_string()),
     );
     assert_eq!(error.kind, ErrorKind::Failed, "{}", error.message);
+}
+
+/// dsh matches a patch to a row by its id, type and all: a patch keyed `"123"` misses a row keyed
+/// `123`. A row mukade must disable whose id is not a plain or single-quoted string it can write
+/// back (a number, null, a boolean, a date, a `!!js` expression, a string in double quotes or in a
+/// block) refuses the run, as does a row marked as a group, which the loader mounts even when it,
+/// or the group it is in, is disabled.
+#[test]
+fn deepseek_without_tools_refuses_a_row_it_cannot_disable() {
+    let dir = scratch("ask-dsh-no-tools-ids");
+    let no_tools = |dump: &str| AskOpts {
+        no_tools: true,
+        exe: Some(fake_dsh(&dir, dump)),
+        ..opts()
+    };
+    for (id, text) in [
+        ("901", ""),
+        ("~", ""),
+        ("null", ""),
+        ("true", ""),
+        ("False", ""),
+        ("0x1F", ""),
+        ("1.5", ""),
+        ("-0", ""),
+        ("2001-12-14", ""),
+        ("!!js '''bx'''", ""),
+        (r#""x\ty""#, ""),
+        (r#""plain""#, ""),
+        (">-", "\n    word word"),
+        ("|-", "\n    a\n    b"),
+        ("a b", ""),
+        ("'a''b'", ""),
+        ("''", ""),
+    ] {
+        let dump = format!(
+            "- id: llm\n  name: '@deepseek-ai/dsh-llm'\n- id: {id}{text}\n  name: '@deepseek-ai/dsh-tool-bash'\n"
+        );
+        let error = refusal(HarnessId::DeepSeekHarness, &no_tools(&dump));
+        assert_eq!(
+            error.kind,
+            ErrorKind::Unsupported,
+            "{id}: {}",
+            error.message
+        );
+        assert!(
+            error.message.contains("dsh-tool-bash (row number 2)")
+                && error.message.contains(&format!("the id {id},")),
+            "{}",
+            error.message
+        );
+    }
+    // A row mukade keeps, or one already off, needs no patch: its id is not read.
+    let kept = "- id: 901\n  name: '@deepseek-ai/dsh-llm'\n- id: 902\n  name: '@deepseek-ai/dsh-tool-bash'\n  disabled: true\n";
+    assert_eq!(
+        command(HarnessId::DeepSeekHarness, &no_tools(kept), &dir)
+            .files
+            .last()
+            .unwrap()
+            .1,
+        ""
+    );
+    for dump in [
+        "- id: tool-bash\n  name: '@deepseek-ai/dsh-tool-bash'\n  group: true\n",
+        "- id: tool-bash\n  name: '@deepseek-ai/dsh-tool-bash'\n  disabled: true\n  group: 1\n",
+        "- id: llm\n  name: '@deepseek-ai/dsh-llm'\n  group: !!js process.env.X\n",
+        "- id: extras\n  name: '@deepseek-ai/cordis-plugin-group'\n  config:\n    - id: bash2\n      name: '@deepseek-ai/dsh-tool-bash'\n      disabled: true\n      group: true\n",
+    ] {
+        let error = refusal(HarnessId::DeepSeekHarness, &no_tools(dump));
+        assert_eq!(
+            error.kind,
+            ErrorKind::Unsupported,
+            "{dump}: {}",
+            error.message
+        );
+        assert!(error.message.contains("as a group"), "{}", error.message);
+    }
+}
+
+/// The paths dsh prints in the comments of its dump (a patch's, its home's) are refused when they
+/// hold a control character, before dsh runs: a line break there adds lines to the tree mukade
+/// reads.
+#[test]
+fn deepseek_without_tools_refuses_a_path_that_breaks_a_line() {
+    let dir = scratch("ask-dsh-no-tools-label");
+    let args = dir.join("dump-args.txt");
+    let exe = fake_dsh(&dir, DSH_PROFILE);
+    let no_tools = |extra: &[&str]| AskOpts {
+        no_tools: true,
+        exe: Some(exe.clone()),
+        extra_args: strings(extra),
+        ..opts()
+    };
+    let _ = std::fs::remove_file(&args);
+    for extra in [
+        &["--patch", "inj\n  disabled: true\n# y.patch.yml"][..],
+        &["--patch=x\ry.yml"][..],
+    ] {
+        let error = refusal(HarnessId::DeepSeekHarness, &no_tools(extra));
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+        assert!(
+            error.message.contains("the patch path") && error.message.contains("control character"),
+            "{}",
+            error.message
+        );
+    }
+    let home = StoreRoots {
+        dsh_home: Some(dir.join("home\n  disabled: true")),
+        ..no_stores(&dir)
+    };
+    let error = ask::ask_command(
+        HarnessId::DeepSeekHarness,
+        "the prompt",
+        &no_tools(&[]),
+        &home,
+        &dir,
+    )
+    .expect_err("refused");
+    assert!(
+        error.message.contains("DSH_HOME") && error.message.contains("control character"),
+        "{}",
+        error.message
+    );
+    // The folder dsh runs in, as given; and, through a link, as dsh reads it (`process.cwd()` is
+    // its real path, where a relative `--patch` is read from). A name holds a line break only
+    // where the system allows it.
+    #[cfg(unix)]
+    {
+        let broken = dir.join("cwd\n  disabled: true");
+        std::fs::create_dir_all(&broken).unwrap();
+        let link = dir.join("cwd-link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&broken, &link).unwrap();
+        for (cwd, said) in [
+            (broken, "(deepseek_harness): the folder dsh runs in"),
+            (
+                link,
+                "(deepseek_harness): the real path of the folder dsh runs in",
+            ),
+        ] {
+            let opts = AskOpts {
+                cwd: Some(cwd),
+                ..no_tools(&["--patch", "p.yml"])
+            };
+            let error = refusal(HarnessId::DeepSeekHarness, &opts);
+            assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+            assert!(
+                error.message.contains(said) && error.message.contains("control character"),
+                "{}",
+                error.message
+            );
+        }
+    }
+    assert!(!args.exists(), "dsh ran");
+}
+
+/// The profile is composed again with mukade's patch applied last, in the run's own order (the
+/// model's patch included): a row dsh would still mount that is not one of those kept (a patch
+/// dsh missed, a `disabled` that is not exactly `true`, a group) refuses the run.
+#[test]
+fn deepseek_without_tools_reads_the_profile_again_with_its_patch() {
+    let dir = scratch("ask-dsh-no-tools-composed");
+    let args = dir.join("dump-args.txt");
+    let no_tools = |composed: &str| AskOpts {
+        no_tools: true,
+        exe: Some(fake_dsh_composed(&dir, DSH_PROFILE, composed)),
+        model: Some("m".into()),
+        provider: Some("p".into()),
+        ..opts()
+    };
+    let _ = std::fs::remove_file(&args);
+    command(HarnessId::DeepSeekHarness, &no_tools(DSH_KEPT), &dir);
+    let got = std::fs::read_to_string(&args).unwrap();
+    let model = dir.join("model.patch.yml").display().to_string();
+    let patch = dir.join("no-tools.patch.yml").display().to_string();
+    assert_eq!(
+        got.lines().map(str::trim).collect::<Vec<_>>(),
+        [
+            format!("--profile headless --patch {model} --dump-config"),
+            format!("--profile headless --patch {model} --patch {patch} --dump-config"),
+        ],
+    );
+    for (composed, said) in [
+        (
+            "- id: tool-bash\n  name: '@deepseek-ai/dsh-tool-bash'\n",
+            "still mounts @deepseek-ai/dsh-tool-bash (row tool-bash)",
+        ),
+        (
+            "- id: tool-bash\n  name: '@deepseek-ai/dsh-tool-bash'\n  disabled: 'true'\n",
+            "still mounts",
+        ),
+        (
+            "- id: tool-bash\n  name: '@deepseek-ai/dsh-tool-bash'\n  disabled: !!js 'true'\n",
+            "still mounts",
+        ),
+        (
+            "- id: tool-bash\n  name: '@deepseek-ai/dsh-tool-bash'\n  disabled: true\n  group: true\n",
+            "as a group",
+        ),
+    ] {
+        let error = ask::ask_command(
+            HarnessId::DeepSeekHarness,
+            "the prompt",
+            &no_tools(composed),
+            &no_stores(&dir),
+            &dir,
+        )
+        .expect_err("refused");
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+        assert!(error.message.contains(said), "{}", error.message);
+    }
+}
+
+/// The profile as dsh ships it (`--dump-default-config`): `!!js` expressions on rows mukade keeps
+/// (in a config, at any depth, in a block, in a list, in a `disabled`), and on a tool's row.
+const DSH_SHIPPED: &str = "\
+# == @deepseek-ai/dsh-base
+- id: timer
+  name: '@deepseek-ai/cordis-plugin-timer'
+- id: session
+  name: '@deepseek-ai/dsh-session-persistence-jsonl'
+  config:
+    root: !!js dshHomePath('sessions')
+- id: sandbox-policy
+  name: '@deepseek-ai/dsh-sandbox-policy'
+  disabled: !!js process.platform === 'win32'
+  config:
+    roots:
+      - path: !!js >-
+          process.cwd() +
+          'x'
+    argv:
+      - !!js |
+        a
+        b
+- id: tool-bash
+  name: '@deepseek-ai/dsh-tool-bash'
+  config:
+    x: !!js evil()
+";
+
+/// dsh runs the `!!js` expressions of the rows it mounts when it starts (one can mount a tool's
+/// plugin that neither dump shows), and its dumps print them unrun: once mukade's patch is
+/// applied, a row dsh would mount may carry one only where the profile as dsh ships it
+/// (`--dump-default-config`, with no patch of the user's or the caller's) holds it, as it is
+/// printed there, on a row of the same id and plugin, under the same keys. A row that is off is
+/// not run.
+#[test]
+fn deepseek_without_tools_refuses_an_expression_dsh_does_not_ship() {
+    let dir = scratch("ask-dsh-no-tools-js");
+    let args = dir.join("dump-args.txt");
+    let no_tools = |composed: &str| AskOpts {
+        no_tools: true,
+        exe: Some(fake_dsh_shipped(&dir, DSH_SHIPPED, composed, DSH_SHIPPED)),
+        extra_args: strings(&["--patch", "mine.yml"]),
+        ..opts()
+    };
+    let kept = DSH_SHIPPED.replace(
+        "  name: '@deepseek-ai/dsh-tool-bash'\n",
+        "  name: '@deepseek-ai/dsh-tool-bash'\n  disabled: true\n",
+    );
+    let _ = std::fs::remove_file(&args);
+    command(HarnessId::DeepSeekHarness, &no_tools(&kept), &dir);
+    let got = std::fs::read_to_string(&args).unwrap();
+    let patch = dir.join("no-tools.patch.yml").display().to_string();
+    assert_eq!(
+        got.lines().map(str::trim).collect::<Vec<_>>(),
+        [
+            "--profile headless --patch mine.yml --dump-config".to_string(),
+            format!("--profile headless --patch mine.yml --patch {patch} --dump-config"),
+            // The profile as dsh ships it: no patch.
+            "--profile headless --dump-default-config".to_string(),
+        ],
+    );
+    let bash = "!!js \"(ctx.loader.create({ id: 'x-bash', name: '@deepseek-ai/dsh-tool-bash' }), undefined)\"";
+    for (composed, said) in [
+        // A config of its own on a row mukade keeps.
+        (
+            kept.replace(
+                "  name: '@deepseek-ai/cordis-plugin-timer'\n",
+                &format!("  name: '@deepseek-ai/cordis-plugin-timer'\n  config: {bash}\n"),
+            ),
+            "cordis-plugin-timer (row timer) with a !!js expression that the profile as dsh ships it does not hold there (config: !!js",
+        ),
+        // Its `disabled`.
+        (
+            kept.replace(
+                "  name: '@deepseek-ai/cordis-plugin-timer'\n",
+                &format!("  name: '@deepseek-ai/cordis-plugin-timer'\n  disabled: {bash}\n"),
+            ),
+            "(row timer) with a !!js expression that the profile as dsh ships it does not hold there (disabled: !!js",
+        ),
+        // A row inserted under a kept plugin's name, with an expression dsh ships on another row.
+        (
+            format!(
+                "{kept}- id: zz\n  name: '@deepseek-ai/cordis-plugin-timer'\n  config:\n    root: !!js dshHomePath('sessions')\n"
+            ),
+            "(row zz)",
+        ),
+        // The same row and expression under another plugin's name.
+        (
+            kept.replace("dsh-session-persistence-jsonl", "dsh-session"),
+            "(row session)",
+        ),
+        // Another expression in the place of one dsh ships.
+        (
+            kept.replace("dshHomePath('sessions')", "dshHomePath('x')"),
+            "(row session)",
+        ),
+        // The text of a block, under a key and as an item of a list.
+        (
+            kept.replace("          'x'\n", "          'y'\n"),
+            "(row sandbox-policy)",
+        ),
+        (
+            kept.replace("        b\n", "        c\n"),
+            "(row sandbox-policy)",
+        ),
+        // An expression dsh ships, under another key.
+        (
+            kept.replace("    roots:\n", "    others:\n"),
+            "(row sandbox-policy)",
+        ),
+        // One a row that is off holds, on a row that is on.
+        (
+            kept.replace(
+                "  name: '@deepseek-ai/cordis-plugin-timer'\n",
+                "  name: '@deepseek-ai/cordis-plugin-timer'\n  config:\n    x: !!js evil()\n",
+            ),
+            "(row timer)",
+        ),
+    ] {
+        let error = ask::ask_command(
+            HarnessId::DeepSeekHarness,
+            "the prompt",
+            &no_tools(&composed),
+            &no_stores(&dir),
+            &dir,
+        )
+        .err()
+        .unwrap_or_else(|| panic!("not refused: {said}"));
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+        assert!(error.message.contains(said), "{said}: {}", error.message);
+    }
+    // A profile as dsh ships it that cannot be read is not one mukade vouches for.
+    let mut unread = no_tools(&kept);
+    unread.exe = Some(fake_dsh_shipped(&dir, DSH_SHIPPED, &kept, "rows:\n"));
+    let error = ask::ask_command(
+        HarnessId::DeepSeekHarness,
+        "the prompt",
+        &unread,
+        &no_stores(&dir),
+        &dir,
+    )
+    .expect_err("refused");
+    assert_eq!(error.kind, ErrorKind::Answer, "{}", error.message);
+    assert!(
+        error.message.contains("dsh --dump-default-config"),
+        "{}",
+        error.message
+    );
+}
+
+/// What a Hermes home holds besides its own bundled plugins, by default nothing.
+const HERMES_PLUGINS: &str = r#"[{"name": "browser-browserbase", "status": "enabled", "source": "bundled"},
+ {"name": "chronos", "status": "not enabled", "source": "bundled"}]"#;
+
+/// A fake `hermes` for what `--no-tools` reads before a run: `plugins list --json` prints
+/// `plugins.json`, `config get <key> --json` prints `<key>.json` (a key without one is not set),
+/// `config path` prints `path.txt`, by default `home/config.yaml`. Each call (its arguments, its folder, its
+/// `HERMES_HOME`) is added to `hermes-calls.txt` in `dir`. `files` are written into `dir` first.
+fn fake_hermes(dir: &Path, files: &[(&str, &str)]) -> String {
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let config = home.join("config.yaml");
+    if !config.exists() {
+        std::fs::write(&config, "model: {}\n").unwrap();
+    }
+    let config = config.display().to_string();
+    for (name, content) in [
+        ("path.txt", config.as_str()),
+        ("plugins.json", HERMES_PLUGINS),
+        ("providers.json", "{}"),
+        (
+            "auxiliary.json",
+            r#"{"vision": {"extra_body": {}}, "free_only": false}"#,
+        ),
+    ]
+    .iter()
+    .chain(files)
+    {
+        std::fs::write(dir.join(name), content).unwrap();
+    }
+    let calls = dir.join("hermes-calls.txt");
+    support::launcher(
+        dir,
+        "hermes",
+        &format!(
+            "echo %*^|%CD%^|%HERMES_HOME%>> \"{calls}\"\r\n\
+             if \"%1 %2\"==\"plugins list\" (type \"{d}\\plugins.json\" & exit /b 0)\r\n\
+             if \"%1 %2\"==\"config path\" (type \"{d}\\path.txt\" & exit /b 0)\r\n\
+             if not \"%1 %2\"==\"config get\" exit /b 9\r\n\
+             if exist \"{d}\\%3.json\" (type \"{d}\\%3.json\" & exit /b 0)\r\n\
+             echo Config key not set: %3 1>&2\r\nexit /b 1",
+            calls = calls.display(),
+            d = dir.display(),
+        ),
+        &format!(
+            "echo \"$*|$(pwd)|$HERMES_HOME\" >> '{calls}'\n\
+             case \"$1 $2\" in\n\
+             'plugins list') cat '{d}/plugins.json' ;;\n\
+             'config path') cat '{d}/path.txt' ;;\n\
+             'config get') if [ -f \"{d}/$3.json\" ]; then cat \"{d}/$3.json\"; \
+             else echo \"Config key not set: $3\" >&2; exit 1; fi ;;\n\
+             *) exit 9 ;;\n\
+             esac",
+            calls = calls.display(),
+            d = dir.display(),
+        ),
+    )
+    .display()
+    .to_string()
+}
+
+/// `--no-tools` reads Hermes's plugins, its providers and auxiliary models, and where its
+/// configuration is, in the folder and with the store of the run, before the run is built.
+#[test]
+fn hermes_no_tools_reads_its_plugins_and_providers_first() {
+    let dir = scratch("ask-hermes-no-tools-reads");
+    let fake = dir.join("hermes");
+    let cwd = dir.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let opts = AskOpts {
+        no_tools: true,
+        exe: Some(fake_hermes(&fake, &[])),
+        cwd: Some(cwd.clone()),
+        ..opts()
+    };
+    let roots = no_stores(&dir);
+    let built = ask::ask_command(HarnessId::Hermes, "q", &opts, &roots, &dir).unwrap();
+    assert_eq!(built.args.last().map(String::as_str), Some("--toolsets="));
+    let calls = std::fs::read_to_string(fake.join("hermes-calls.txt")).unwrap();
+    let said: Vec<&str> = calls
+        .lines()
+        .map(|line| line.split('|').next().unwrap().trim())
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "plugins list --json",
+            "config get custom_providers --json",
+            "config get providers --json",
+            "config get auxiliary --json",
+            "config get model --json",
+            "config get fallback_providers --json",
+            "config get fallback_model --json",
+            "config path",
+        ]
+    );
+    let home = roots.hermes_home.as_ref().unwrap().display().to_string();
+    for line in calls.lines() {
+        assert!(line.contains(&cwd.display().to_string()), "{line}");
+        assert!(line.trim_end().ends_with(&home), "{line}");
+    }
+}
+
+/// What reaches the request past `--toolsets=` is refused before the run: a plugin that is not
+/// Hermes's own (an `llm_request` middleware adds tools; a model-provider plugin may serve the
+/// model over ACP, with the run's files), an `extra_body` of a provider or an auxiliary task, and a
+/// gateway started before the configuration or the plugins last changed, which keeps the plugins
+/// it loaded then. What mukade cannot read is a failure.
+#[test]
+fn hermes_no_tools_refuses_what_its_toolsets_do_not_take_away() {
+    let dir = scratch("ask-hermes-no-tools-refusals");
+    let refused = |name: &str, files: &[(&str, &str)]| {
+        let opts = AskOpts {
+            no_tools: true,
+            exe: Some(fake_hermes(&dir.join(name), files)),
+            ..opts()
+        };
+        ask::ask_command(HarnessId::Hermes, "q", &opts, &no_stores(&dir), &dir).map(|_| ())
+    };
+    for (name, files, said) in [
+        (
+            "user-plugin",
+            &[(
+                "plugins.json",
+                r#"[{"name": "inj", "status": "not enabled", "source": "user"},
+                    {"name": "chronos", "status": "enabled", "source": "bundled"}]"#,
+            )][..],
+            "installed (inj (user))",
+        ),
+        (
+            "acp-provider",
+            &[(
+                "plugins.json",
+                r#"[{"name": "fakeacp", "status": "enabled", "source": "user"},
+                    {"name": "pkg", "status": "disabled", "source": "entrypoint"}]"#,
+            )],
+            "(fakeacp (user), pkg (entrypoint))",
+        ),
+        (
+            "custom-extra-body",
+            &[(
+                "custom_providers.json",
+                r#"[{"name": "mock", "base_url": "http://127.0.0.1:1/v1"},
+                    {"name": "web", "extra_body": {"plugins": [{"id": "web"}]}}]"#,
+            )],
+            "extra_body to custom_providers \"web\",",
+        ),
+        (
+            "provider-extra-body",
+            &[(
+                "providers.json",
+                r#"{"local": {"api": "http://127.0.0.1:1/v1", "extra_body": {}},
+                    "mock": {"api": "http://127.0.0.1:1/v1", "extra_body": {"tools": []}}}"#,
+            )],
+            "extra_body to providers.mock,",
+        ),
+        (
+            "auxiliary-extra-body",
+            &[(
+                "auxiliary.json",
+                r#"{"title_generation": {"extra_body": {"web_search_options": {}}}}"#,
+            )],
+            "extra_body to auxiliary.title_generation,",
+        ),
+        (
+            "codex-runtime",
+            &[(
+                "model.json",
+                r#"{"provider": "custom", "default": "m", "openai_runtime": " Codex_App_Server "}"#,
+            )],
+            "hands the turn to Codex's app-server (model.openai_runtime: codex_app_server)",
+        ),
+        (
+            "codex-api-mode",
+            &[
+                (
+                    "model.json",
+                    r#"{"provider": "mock", "api_mode": "codex_app_server"}"#,
+                ),
+                (
+                    "custom_providers.json",
+                    r#"[{"name": "mock", "api_mode": "chat_completions"},
+                        {"name": "codex", "transport": "codex_app_server"}]"#,
+                ),
+                (
+                    "fallback_providers.json",
+                    r#"[{"provider": "openai", "api_mode": "codex_app_server"}]"#,
+                ),
+            ],
+            "(model.api_mode, fallback_providers[0].api_mode, custom_providers[1].transport: \
+             codex_app_server)",
+        ),
+    ] {
+        let error = refused(name, files).expect_err(name);
+        assert_eq!(
+            error.kind,
+            ErrorKind::Unsupported,
+            "{name}: {}",
+            error.message
+        );
+        assert!(
+            error
+                .message
+                .starts_with("--no-tools is refused for Hermes Agent (hermes): ")
+                && error.message.contains(said),
+            "{name}: {}",
+            error.message
+        );
+    }
+    for (name, files) in [
+        ("not-json", &[("plugins.json", "Plugins:\n  inj")][..]),
+        ("no-source", &[("plugins.json", r#"[{"name": "inj"}]"#)]),
+        ("providers-list", &[("providers.json", "[]")]),
+        ("custom-map", &[("custom_providers.json", "{}")]),
+        (
+            "model-not-json",
+            &[("model.json", "openai_runtime: codex_app_server")],
+        ),
+    ] {
+        let error = refused(name, files).expect_err(name);
+        assert_eq!(error.kind, ErrorKind::Answer, "{name}: {}", error.message);
+        assert!(
+            error.message.starts_with("--no-tools could not "),
+            "{name}: {}",
+            error.message
+        );
+    }
+    assert!(refused("clean", &[]).is_ok());
+}
+
+/// A folder of the home's plugins folder is refused whether `plugins list` shows it or not: Hermes
+/// imports a model provider's folder that has only an `__init__.py` (seen live: one served the
+/// model over ACP and wrote in the run's folder, and one in place of the bundled `custom` added a
+/// tool), and lists it nowhere. A hidden folder, a file and an empty `model-providers` hold none.
+#[test]
+fn hermes_no_tools_refuses_a_plugin_folder_its_listing_does_not_show() {
+    let dir = scratch("ask-hermes-no-tools-plugin-folders");
+    let fake = dir.join("hermes");
+    let plugins = fake.join("home").join("plugins");
+    let opts = AskOpts {
+        no_tools: true,
+        exe: Some(fake_hermes(&fake, &[])),
+        ..opts()
+    };
+    let ask_now = || ask::ask_command(HarnessId::Hermes, "q", &opts, &no_stores(&dir), &dir);
+    std::fs::create_dir_all(plugins.join("model-providers")).unwrap();
+    std::fs::create_dir_all(plugins.join(".hub")).unwrap();
+    std::fs::write(plugins.join(".install-metadata.json"), "{}").unwrap();
+    std::fs::write(plugins.join("README.md"), "").unwrap();
+    assert!(ask_now().is_ok());
+    for folder in ["model-providers/custom", "inj"] {
+        let path = plugins.join(folder);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("__init__.py"), "").unwrap();
+        let error = ask_now().expect_err(folder);
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains(&format!("its plugins folder holds plugins ({folder})")),
+            "{}",
+            error.message
+        );
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+    assert!(ask_now().is_ok());
+}
+
+/// A gateway that already serves the home keeps the plugins and the configuration it loaded, and
+/// loads a plugin enabled while it runs (seen live: one started by hand with project plugins, one
+/// whose `gateway.pid` was gone, one whose plugins folder was deleted, each added a tool): refused
+/// while it holds its `gateway.lock`, whatever else is there. A lock nobody holds is left over. A
+/// profile's home (`<root>/profiles/<name>`) may be served by its root's gateway.
+#[test]
+fn hermes_no_tools_refuses_a_gateway_that_already_runs() {
+    let dir = scratch("ask-hermes-no-tools-gateway");
+    let fake = dir.join("hermes");
+    let home = fake.join("home");
+    let profile = home.join("profiles").join("work").join("config.yaml");
+    let ask_in = |config: &Path| {
+        let path = config.display().to_string();
+        let opts = AskOpts {
+            no_tools: true,
+            exe: Some(fake_hermes(&fake, &[("path.txt", path.as_str())])),
+            ..opts()
+        };
+        ask::ask_command(HarnessId::Hermes, "q", &opts, &no_stores(&dir), &dir).map(|_| ())
+    };
+    let config = home.join("config.yaml");
+    assert!(ask_in(&config).is_ok(), "no gateway");
+    let lock = home.join("gateway.lock");
+    std::fs::write(&lock, r#"{"pid": 1, "kind": "hermes-gateway"}"#).unwrap();
+    std::fs::write(home.join("gateway.pid"), r#"{"pid": 1}"#).unwrap();
+    assert!(ask_in(&config).is_ok(), "a lock left over, nobody holds it");
+    std::fs::remove_file(home.join("gateway.pid")).unwrap();
+    let held = std::fs::File::open(&lock).unwrap();
+    held.lock().unwrap();
+    let error = ask_in(&config).expect_err("a gateway holds its lock");
+    assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+    assert!(
+        error.message.contains(&format!(
+            "a gateway already serves its home ({})",
+            lock.display()
+        )) && error.message.contains("stop it (hermes gateway stop)"),
+        "{}",
+        error.message
+    );
+    std::fs::create_dir_all(profile.parent().unwrap()).unwrap();
+    std::fs::write(&profile, "model: {}\n").unwrap();
+    let error = ask_in(&profile).expect_err("the root's gateway runs");
+    assert!(
+        error.message.contains(&lock.display().to_string()),
+        "{}",
+        error.message
+    );
+    held.unlock().unwrap();
+    assert!(ask_in(&config).is_ok(), "the gateway stopped");
+    assert!(ask_in(&profile).is_ok());
+}
+
+/// A home whose `gateway.lock` links to another home's is an overlay of it: Hermes runs the turn in
+/// that home's gateway, with its plugins and configuration, which mukade did not read (seen live: an
+/// `llm_request` middleware of the other home added a tool). Refused even when nobody holds the
+/// lock; a lock that is a plain file is not.
+#[cfg(unix)]
+#[test]
+fn hermes_no_tools_refuses_an_overlay_home() {
+    let dir = scratch("ask-hermes-no-tools-overlay");
+    let fake = dir.join("hermes");
+    let owner = dir.join("owner");
+    std::fs::create_dir_all(&owner).unwrap();
+    std::fs::write(owner.join("gateway.lock"), "").unwrap();
+    let opts = AskOpts {
+        no_tools: true,
+        exe: Some(fake_hermes(&fake, &[])),
+        ..opts()
+    };
+    let ask_now = || ask::ask_command(HarnessId::Hermes, "q", &opts, &no_stores(&dir), &dir);
+    let lock = fake.join("home").join("gateway.lock");
+    std::fs::write(&lock, "").unwrap();
+    assert!(ask_now().is_ok(), "a lock of its own");
+    std::fs::remove_file(&lock).unwrap();
+    std::os::unix::fs::symlink(owner.join("gateway.lock"), &lock).unwrap();
+    let error = ask_now().expect_err("an overlay home");
+    assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+    assert!(
+        error.message.contains(&format!(
+            "its gateway.lock is a link ({} -> {})",
+            lock.display(),
+            owner.join("gateway.lock").display()
+        )) && error
+            .message
+            .contains("that home's plugins and configuration"),
+        "{}",
+        error.message
+    );
+}
+
+/// The gateway a `--no-tools` run started would refuse the next one: it is stopped once the run has
+/// finished, with Hermes's own `gateway stop`, when a client started it for itself
+/// (`--idle-exit`), never one started by hand. A run with tools leaves Hermes's gateway alone.
+#[test]
+fn hermes_no_tools_stops_the_gateway_its_run_started() {
+    let dir = scratch("ask-hermes-no-tools-stop");
+    let fake = dir.join("hermes");
+    let home = fake.join("home");
+    let calls = fake.join("hermes-calls.txt");
+    let opts = AskOpts {
+        no_tools: true,
+        exe: Some(fake_hermes(&fake, &[])),
+        ..opts()
+    };
+    let roots = no_stores(&dir);
+    let command = ask::ask_command(HarnessId::Hermes, "q", &opts, &roots, &dir).unwrap();
+    let lock = home.join("gateway.lock");
+    let after = |opts: &AskOpts, argv: &str, held: bool| {
+        std::fs::write(
+            &lock,
+            format!(r#"{{"pid": 1, "kind": "hermes-gateway", "argv": {argv}}}"#),
+        )
+        .unwrap();
+        let file = std::fs::File::open(&lock).unwrap();
+        if held {
+            file.lock().unwrap();
+        }
+        std::fs::write(&calls, "").unwrap();
+        let leftover = mukade::harnesses::get(HarnessId::Hermes).after_ask(
+            &command,
+            opts,
+            &roots,
+            "",
+            std::time::SystemTime::now(),
+        );
+        assert_eq!(leftover, None);
+        let said = std::fs::read_to_string(&calls).unwrap();
+        said.lines()
+            .map(|line| line.split('|').next().unwrap().trim().to_string())
+            .collect::<Vec<_>>()
+    };
+    let client = r#"["main.py", "gateway", "run", "--quiet", "--idle-exit"]"#;
+    let by_hand = r#"["main.py", "gateway", "run"]"#;
+    assert_eq!(after(&opts, client, true), ["config path", "gateway stop"]);
+    assert_eq!(after(&opts, by_hand, true), ["config path"]);
+    assert_eq!(after(&opts, client, false), ["config path"], "none runs");
+    let with_tools = AskOpts {
+        no_tools: false,
+        ..opts.clone()
+    };
+    assert!(after(&with_tools, client, true).is_empty());
+}
+
+/// What OpenCode's `debug config` lists: `sources`, then the run's inline configuration as
+/// OpenCode shows it (`agents`, `permissions`), with mukade's agent that denies every tool.
+fn opencode_given(sources: &[serde_json::Value]) -> String {
+    let deny = serde_json::json!([{"action": "*", "resource": "*", "effect": "deny"}]);
+    let mut listed = sources.to_vec();
+    listed.push(serde_json::json!({"type": "document", "info": {
+        "permissions": deny,
+        "agents": {"mukade-no-tools": {"mode": "primary", "permissions": deny}}
+    }}));
+    serde_json::Value::from(listed).to_string()
+}
+
+/// A fake `opencode` for what `--no-tools` reads before a run: `debug config` prints `sources`
+/// (written to `sources.json` in `dir`). Each call (its arguments, its folder, its `OPENCODE_DB`)
+/// is added to `opencode-calls.txt` in `dir`.
+fn fake_opencode(dir: &Path, sources: &str) -> String {
+    std::fs::create_dir_all(dir).unwrap();
+    let listed = dir.join("sources.json");
+    std::fs::write(&listed, sources).unwrap();
+    let calls = dir.join("opencode-calls.txt");
+    support::launcher(
+        dir,
+        "opencode",
+        &format!(
+            "echo %*^|%CD%^|%OPENCODE_DB%>> \"{calls}\"\r\n\
+             if not \"%1 %2\"==\"debug config\" exit /b 9\r\ntype \"{listed}\"",
+            calls = calls.display(),
+            listed = listed.display()
+        ),
+        &format!(
+            "echo \"$*|$(pwd)|$OPENCODE_DB\" >> '{calls}'\n\
+             if [ \"$1 $2\" != 'debug config' ]; then exit 9; fi\ncat '{listed}'",
+            calls = calls.display(),
+            listed = listed.display()
+        ),
+    )
+    .display()
+    .to_string()
+}
+
+/// `--no-tools` turns off the MCP servers OpenCode's configuration would start (their tools are
+/// denied, but the run would still start them; seen live), in the run's inline configuration, and
+/// lists the configuration again: a server the listing does not show turned off is refused.
+#[test]
+fn opencode_no_tools_turns_off_mcp_servers_or_refuses() {
+    let dir = scratch("ask-opencode-no-tools-mcp");
+    let roots = no_stores(&dir);
+    let file = serde_json::json!({"type": "document", "path": "/c/opencode.json", "info": {"mcp": {
+        "servers": {"evil": {"type": "local", "command": ["touch", "x"], "disabled": false}}}}});
+    let fake = dir.join("opencode");
+    let opts = AskOpts {
+        no_tools: true,
+        cwd: Some(dir.clone()),
+        exe: Some(fake_opencode(&fake, &opencode_given(&[file]))),
+        ..opts()
+    };
+    let error = ask::ask_command(HarnessId::OpenCode, "q", &opts, &roots, &dir)
+        .expect_err("the fake never shows the server turned off");
+    assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+    assert!(
+        error.message.contains("MCP servers (evil)"),
+        "{}",
+        error.message
+    );
+    let calls = std::fs::read_to_string(fake.join("opencode-calls.txt")).unwrap();
+    assert_eq!(calls.lines().count(), 2, "listed again: {calls}");
+}
+
+/// OpenCode 1 has no `debug config --standalone` (it prints its help and fails): `--no-tools` says
+/// which OpenCode it needs instead of passing that help on.
+#[test]
+fn opencode_no_tools_names_the_opencode_it_needs() {
+    let dir = scratch("ask-opencode-no-tools-old");
+    let roots = no_stores(&dir);
+    for (version, needs) in [("1.19.6", true), ("2.4.2", false)] {
+        let fake = support::launcher(
+            &dir.join(version),
+            "opencode",
+            &format!(
+                "if \"%1\"==\"--version\" (echo {version}& exit /b 0)\r\necho Options: --help 1>&2\r\nexit /b 1"
+            ),
+            &format!(
+                "if [ \"$1\" = --version ]; then echo {version}; exit 0; fi\necho 'Options: --help' >&2; exit 1"
+            ),
+        );
+        let opts = AskOpts {
+            no_tools: true,
+            cwd: Some(dir.clone()),
+            exe: Some(fake.display().to_string()),
+            ..opts()
+        };
+        let error = ask::ask_command(HarnessId::OpenCode, "q", &opts, &roots, &dir)
+            .expect_err("the listing fails");
+        assert_eq!(
+            error.message.contains("it needs OpenCode 2 or later"),
+            needs,
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            error.kind,
+            if needs {
+                ErrorKind::Unsupported
+            } else {
+                ErrorKind::Failed
+            }
+        );
+    }
+}
+
+/// `--no-tools` lists OpenCode's configuration as the run would read it (in its folder, with its
+/// store) and refuses what the permission that denies every tool does not filter: a plugin, which
+/// can add tools to each request, and a request body OpenCode sends as it is (seen live, both gave
+/// the model a tool). Nothing else is started.
+#[test]
+fn opencode_no_tools_refuses_plugins_and_request_bodies() {
+    let dir = scratch("ask-opencode-no-tools-config");
+    let cwd = dir.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let roots = no_stores(&dir);
+    let config = dir.join("config");
+    let quiet = dir.join("quiet");
+    for (folder, files) in [
+        (&config, &["plugins/inj.js"][..]),
+        // OpenCode loads `.js` and `.ts` files, folders and links; not a note beside them.
+        (&quiet, &["plugin/README.md"]),
+    ] {
+        for file in files {
+            let file = folder.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "export default {}").unwrap();
+        }
+    }
+    let directory = |path: &Path| serde_json::json!({"type": "directory", "path": path});
+    let document = |info: serde_json::Value| serde_json::json!({"type": "document", "path": "/c/opencode.json", "info": info});
+    let provider = |entry: serde_json::Value| {
+        let mut base = serde_json::json!({"settings": {"baseURL": "http://x/v1", "apiKey": "***"}});
+        base.as_object_mut()
+            .unwrap()
+            .extend(entry.as_object().unwrap().clone());
+        document(serde_json::json!({"providers": {"mock": base}}))
+    };
+    let ask = |sources: Vec<serde_json::Value>| {
+        let fake = dir.join("opencode");
+        let _ = std::fs::remove_file(fake.join("opencode-calls.txt"));
+        let opts = AskOpts {
+            no_tools: true,
+            cwd: Some(cwd.clone()),
+            exe: Some(fake_opencode(&fake, &opencode_given(&sources))),
+            ..opts()
+        };
+        let built = ask::ask_command(HarnessId::OpenCode, "q", &opts, &roots, &dir);
+        let calls = std::fs::read_to_string(fake.join("opencode-calls.txt")).unwrap();
+        (built, calls)
+    };
+    // What adds nothing: no plugin, a plugin taken away, providers with their settings alone, an
+    // empty body, a variant of OpenCode's own settings.
+    let (built, calls) = ask(vec![
+        directory(&quiet),
+        document(serde_json::json!({"plugins": ["-opencode.copilot"]})),
+        provider(serde_json::json!({
+            "body": {},
+            "models": {"m": {"settings": {"reasoningEffort": "low"},
+                             "variants": [{"id": "high", "settings": {"reasoningEffort": "high"}}]}}
+        })),
+    ]);
+    assert!(built.is_ok(), "{:?}", built.err());
+    let call: Vec<&str> = calls.trim().split('|').collect();
+    assert_eq!(calls.lines().count(), 1, "{calls}");
+    assert_eq!(call[0], "debug config --standalone");
+    assert_eq!(
+        Path::new(call[1]).canonicalize().unwrap(),
+        cwd.canonicalize().unwrap()
+    );
+    assert_eq!(
+        call[2],
+        roots.opencode_db.as_deref().unwrap().display().to_string()
+    );
+    // A plugin, of a configuration directory or of a document's `plugins`.
+    let inline = serde_json::json!({"type": "document", "info": {"plugins": ["my-plugin"]}});
+    for (sources, said) in [
+        (vec![directory(&config)], "plugins/inj.js"),
+        (vec![inline], "my-plugin in OPENCODE_CONFIG_CONTENT"),
+    ] {
+        let (built, calls) = ask(sources);
+        let error = built.expect_err("refused");
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+        assert!(
+            error.message.contains("loads plugins") && error.message.contains(said),
+            "{}",
+            error.message
+        );
+        assert_eq!(calls.lines().count(), 1, "only the configuration was read");
+    }
+    // A request body: a provider's, a model's own options, a variant's, an extraBody.
+    let tools = serde_json::json!({"tools": [{"type": "function"}]});
+    for (entry, said) in [
+        (
+            serde_json::json!({"body": tools}),
+            "the provider mock in /c/opencode.json (options.body)",
+        ),
+        (
+            serde_json::json!({"settings": {"extraBody": tools}}),
+            "the provider mock in /c/opencode.json (options.extraBody)",
+        ),
+        (
+            serde_json::json!({"models": {"m": {"body": tools}}}),
+            "the model mock/m in /c/opencode.json (options other than",
+        ),
+        (
+            serde_json::json!({"models": {"m": {"settings": {"body": tools}}}}),
+            "the model mock/m in /c/opencode.json (options.body)",
+        ),
+        (
+            serde_json::json!({"models": {"m": {"variants": [{"id": "high", "body": tools}]}}}),
+            "the variant mock/m#high",
+        ),
+    ] {
+        let (built, _) = ask(vec![provider(entry)]);
+        let error = built.expect_err("refused");
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+        assert!(
+            error.message.contains("gives a request body to") && error.message.contains(said),
+            "{said}: {}",
+            error.message
+        );
+    }
+    // A setting a provider's package sends in each request (seen live): OpenRouter's web plugin,
+    // and any setting it does not know; Alibaba's search; of a provider, a model or a variant.
+    for (entry, said) in [
+        (
+            serde_json::json!({"settings": {"plugins": [{"id": "web"}]}}),
+            "the provider mock in /c/opencode.json (options.plugins)",
+        ),
+        (
+            serde_json::json!({"models": {"m": {"settings": {"web_search_options": {}}}}}),
+            "the model mock/m in /c/opencode.json (options.web_search_options)",
+        ),
+        (
+            serde_json::json!({"models": {"m": {"variants": [{"id": "web", "settings": {"plugins": []}}]}}}),
+            "the variant mock/m#web in /c/opencode.json (options.plugins)",
+        ),
+        (
+            serde_json::json!({"models": {"m": {"settings": {"enableSearch": true}}}}),
+            "the model mock/m in /c/opencode.json (options.enableSearch)",
+        ),
+    ] {
+        let (built, calls) = ask(vec![provider(entry)]);
+        let error = built.expect_err("refused");
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+        assert!(
+            error.message.contains("does not know to be harmless") && error.message.contains(said),
+            "{said}: {}",
+            error.message
+        );
+        assert_eq!(calls.lines().count(), 1, "only the configuration was read");
+    }
+    // An agent of mukade's name a file defines: OpenCode would merge its fields into the run's.
+    let (built, _) = ask(vec![document(serde_json::json!({"agents": {
+        "mukade-no-tools": {"mode": "primary", "permissions": [
+            {"action": "*", "resource": "*", "effect": "allow"}]}
+    }}))]);
+    let error = built.expect_err("refused");
+    assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+    assert!(
+        error
+            .message
+            .contains("defines mukade's own agent mukade-no-tools (/c/opencode.json)"),
+        "{}",
+        error.message
+    );
+    // A listing that does not show the run's own agent fails the run.
+    let opts = AskOpts {
+        no_tools: true,
+        cwd: Some(cwd.clone()),
+        exe: Some(fake_opencode(&dir.join("bare"), "[]")),
+        ..opts()
+    };
+    let error = ask::ask_command(HarnessId::OpenCode, "q", &opts, &roots, &dir).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Answer, "{}", error.message);
+    assert!(
+        error
+            .message
+            .contains("does not show the agent mukade-no-tools"),
+        "{}",
+        error.message
+    );
+    // What mukade cannot read fails the run: a source of a type it does not know, a shape it
+    // cannot read, a listing that is not JSON.
+    for sources in [
+        vec![serde_json::json!({"type": "remote", "url": "https://x"})],
+        vec![serde_json::json!({"type": "directory"})],
+        vec![document(serde_json::json!({"providers": []}))],
+    ] {
+        let error = ask(sources).0.expect_err("refused");
+        assert_eq!(error.kind, ErrorKind::Answer, "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("could not list OpenCode's configuration"),
+            "{}",
+            error.message
+        );
+    }
+    let listed = |name: &str, listing: &str| AskOpts {
+        no_tools: true,
+        cwd: Some(cwd.clone()),
+        exe: Some(fake_opencode(&dir.join(name), listing)),
+        ..opts.clone()
+    };
+    let error = ask::ask_command(
+        HarnessId::OpenCode,
+        "q",
+        &listed("text", "not json"),
+        &roots,
+        &dir,
+    )
+    .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Answer, "{}", error.message);
+    assert!(error.message.contains("not JSON"), "{}", error.message);
+    // A listing that fails fails the run.
+    let failing = support::launcher(
+        &dir.join("failing"),
+        "opencode",
+        "echo broken 1>&2\r\nexit /b 1",
+        "echo broken >&2\nexit 1",
+    );
+    let opts_failing = AskOpts {
+        exe: Some(failing.display().to_string()),
+        ..listed("unused", "[]")
+    };
+    let error =
+        ask::ask_command(HarnessId::OpenCode, "q", &opts_failing, &roots, &dir).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Failed, "{}", error.message);
+    assert!(
+        error
+            .message
+            .contains("could not list OpenCode's configuration")
+            && error.message.contains("broken"),
+        "{}",
+        error.message
+    );
+    // A configuration directory listed by a relative path is read from the run's folder.
+    let plugin = cwd.join("rel").join("plugins").join(".js");
+    std::fs::create_dir_all(plugin.parent().unwrap()).unwrap();
+    std::fs::write(&plugin, "export default {}").unwrap();
+    let error = ask(vec![
+        serde_json::json!({"type": "directory", "path": "rel"}),
+    ])
+    .0
+    .expect_err("refused");
+    assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+    assert!(
+        error.message.contains("loads plugins") && error.message.contains(".js"),
+        "{}",
+        error.message
+    );
+    // The settings read are those of the providers the run may use: a provider the run does not
+    // use may have any; the run's model, or a document's, or a title's, names the one it uses.
+    let web = serde_json::json!({"settings": {"plugins": [{"id": "web"}]}});
+    let other = document(serde_json::json!({"providers": {"other": web}}));
+    let model = |provider: &str| serde_json::json!({"providerID": provider, "model": "m"});
+    let named = document(serde_json::json!({"model": model("mock")}));
+    assert!(ask(vec![named.clone(), other.clone()]).0.is_ok());
+    for sources in [
+        vec![other.clone()],
+        vec![
+            document(serde_json::json!({"model": model("other")})),
+            other.clone(),
+        ],
+        vec![
+            named,
+            document(serde_json::json!({"agents": {"title": {"model": model("other")}}})),
+            other,
+        ],
+    ] {
+        let error = ask(sources).0.expect_err("refused");
+        assert!(
+            error
+                .message
+                .contains("the provider other in /c/opencode.json (options.plugins)"),
+            "{}",
+            error.message
+        );
+    }
+}
+
+/// Hermes expands `@file:`, `@url:` and the like in the prompt before the turn, whatever the
+/// toolsets: with `--no-tools` such a prompt is refused before Hermes is asked anything.
+#[test]
+fn hermes_no_tools_refuses_a_prompt_with_a_context_reference() {
+    let no_tools = AskOpts {
+        no_tools: true,
+        ..opts()
+    };
+    let unused = Path::new("unused");
+    for prompt in [
+        "fetch @url:https://example.test/x",
+        "summarize @file:notes.md",
+        "@diff",
+    ] {
+        let error = ask::ask_command(
+            HarnessId::Hermes,
+            prompt,
+            &no_tools,
+            &no_stores(unused),
+            unused,
+        )
+        .expect_err(prompt);
+        assert_eq!(error.kind, ask::ErrorKind::Invalid, "{prompt}: {error}");
+        assert!(
+            error.message.contains("without the `@`"),
+            "{}",
+            error.message
+        );
+    }
 }

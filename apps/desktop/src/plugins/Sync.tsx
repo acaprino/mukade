@@ -1,0 +1,373 @@
+// Plugin list and review flow adapted from acaprino/muro v0.0.14 (Apache-2.0).
+import * as React from 'react';
+import {
+  Button,
+  Card,
+  Cluster,
+  Column,
+  Count,
+  Badge,
+  Input,
+  Checkbox,
+  Heading,
+  Icon,
+  Section,
+  Separator,
+  Split,
+  Text,
+} from '@acaprino/sigrid/primitives';
+import { Disclosure, Empty, Note } from '@acaprino/sigrid/components';
+import type { Snapshot } from './types.ts';
+import { filterPlugins, stamp, harnessWarnings, syncHeadline } from './model.ts';
+import { message, plural } from './format.ts';
+import { useRegistry } from './registry.tsx';
+import { useSync } from './useSync.tsx';
+import { chipOf, nameList, noteOf, noteShown, WARNINGS_TITLE, type NoteTone } from './words.ts';
+import { SyncTable } from './SyncTable.tsx';
+import { ReviewSheet } from './ReviewSheet.tsx';
+import { PluginDialog } from './PluginDialog.tsx';
+import { AddPluginDialog } from './AddPluginDialog.tsx';
+import { AddHarnessDialog } from './AddHarnessDialog.tsx';
+import { Unlisted } from './Unlisted.tsx';
+
+import { HarnessInspector } from './HarnessInspector.tsx';
+import { registryWrite } from './registryWrite.ts';
+import { useNotify } from '@acaprino/imago';
+
+export function PluginStatus() {
+  const { snapshot } = useRegistry();
+  const { plan } = useSync();
+  if (!snapshot) return null;
+  const chip = chipOf(syncHeadline(snapshot, plan));
+  return (
+    <Cluster gap="sm">
+      <Badge tone={TONE[chip.tone]}>{chip.text}</Badge>
+      <Text variant="note">Last check · {stamp(snapshot.sync.last_check)}</Text>
+      <Text variant="note">Last sync · {stamp(snapshot.sync.last_sync)}</Text>
+    </Cluster>
+  );
+}
+
+export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputElement | null> }) {
+  const { snapshot, reload, request, error } = useRegistry();
+  const { plan, adopt, busy } = useSync();
+  const notify = useNotify();
+  const [saving, setSaving] = React.useState(false);
+  const [query, setQuery] = React.useState('');
+  const [harness, setHarness] = React.useState<string | null>(null);
+  const openHarness = (id: string) => setHarness(id);
+  const [plugin, setPlugin] = React.useState<{ id: string; open: boolean } | null>(null);
+  const pluginOpener = React.useRef<HTMLElement | null>(null);
+  const [addingPlugin, setAddingPlugin] = React.useState(false);
+  const [addingHarness, setAddingHarness] = React.useState(false);
+  const checkId = React.useId();
+  React.useEffect(() => {
+    void reload();
+  }, [reload]);
+  if (error)
+    return (
+      <Column gap="md" pad="lg">
+        <Note tone="error" title="Could not read the plugin list">
+          {error}
+        </Note>
+        <Cluster>
+          <Button variant="outline" onClick={() => void reload()}>
+            Retry
+          </Button>
+        </Cluster>
+      </Column>
+    );
+  if (!snapshot)
+    return (
+      <Column pad="xl">
+        <Text role="status">Reading your plugins…</Text>
+      </Column>
+    );
+  const { plugins, targets, settings, revision } = snapshot.registry;
+  const rows = filterPlugins(plugins, query, 'all', snapshot, plan);
+  async function setAutomatic(checked: boolean) {
+    setSaving(true);
+    try {
+      adopt(await registryWrite(request, revision, 'settings', { auto_sync: checked }), { replan: false });
+    } catch (e) {
+      notify(message(e), { kind: 'error' });
+      await reload();
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Column gap="xl" pad="xl">
+      <Split>
+        <Column gap="xs">
+          <Heading level={1}>Plugins</Heading>
+          <Text variant="muted">Choose which plugins to keep up to date on each harness.</Text>
+        </Column>
+        <Cluster>
+          <Button variant="outline" onClick={() => setAddingHarness(true)}>
+            <Icon name="plus" />
+            Add harness
+          </Button>
+          <Button variant={plugins.length ? 'outline' : 'default'} onClick={() => setAddingPlugin(true)}>
+            <Icon name="plus" />
+            Add plugin
+          </Button>
+        </Cluster>
+      </Split>
+      <Checkbox
+        id={checkId}
+        label="Sync my list on startup and every hour while Mukade is open"
+        checked={settings.auto_sync}
+        disabled={saving || busy}
+        onCheckedChange={on => void setAutomatic(on === true)}
+      />
+      <Column gap="md" aria-live="polite">
+        <Found snapshot={snapshot} />
+      </Column>
+      <Card pad="lg" gap="md">
+        <Section
+          title="Your plugins"
+          icon={<Icon name="package" />}
+          end={<Count value={rows.length} label={rows.length === 1 ? 'plugin' : 'plugins'} />}
+          gap="md"
+        >
+          <Input
+            ref={field}
+            aria-label="Filter plugins"
+            placeholder="Filter by plugin or source"
+            value={query}
+            onChange={event => setQuery(event.currentTarget.value)}
+          />
+          <Separator decorative />
+          {rows.length ? (
+            <SyncTable
+              rows={rows}
+              snapshot={snapshot}
+              onOpenPlugin={(id, opener) => {
+                pluginOpener.current = opener;
+                setPlugin({ id, open: true });
+              }}
+              onOpenHarness={openHarness}
+            />
+          ) : (
+            <Empty
+              title={plugins.length ? 'No matching plugins' : 'Your list is empty'}
+              description={
+                plugins.length
+                  ? 'Try another plugin or source.'
+                  : 'Add a plugin from a Git repository, a store or a folder on this computer.'
+              }
+            />
+          )}
+          {!rows.length && targets.length ? (
+            <Cluster>
+              {targets.map(t => (
+                <Button key={t.id} variant="outline" onClick={() => openHarness(t.id)}>
+                  {t.name}
+                </Button>
+              ))}
+            </Cluster>
+          ) : null}
+          {plugins.length && !targets.length ? <Text variant="note">Add a harness to install the plugins in your list.</Text> : null}
+        </Section>
+      </Card>
+      <Unlisted />
+      {snapshot.activity.length ? (
+        <Disclosure label="Activity">
+          <Column gap="md">
+            {snapshot.activity
+              .slice(-15)
+              .reverse()
+              .map(entry => (
+                <Column key={entry.id} gap="xs">
+                  <Text variant="strong">
+                    {stamp(entry.time)} · {entry.action.replaceAll('_', ' ')} · {entry.status}
+                  </Text>
+                  <Text pre>{entry.message}</Text>
+                </Column>
+              ))}
+          </Column>
+        </Disclosure>
+      ) : null}
+      {harness ? (
+        <HarnessInspector
+          targetId={harness}
+          open
+          onOpenChange={open => {
+            if (!open) setHarness(null);
+          }}
+        />
+      ) : null}
+      <ReviewSheet />
+      {/* One dialog for each plugin opened: another row starts a dialog of its own, with nothing of the last one's form. */}
+      {plugin ? (
+        <PluginDialog
+          key={plugin.id}
+          pluginId={plugin.id}
+          open={plugin.open}
+          onOpenChange={open => setPlugin(p => (p ? { ...p, open } : p))}
+          restoreFocusTo={pluginOpener}
+        />
+      ) : null}
+      <AddPluginDialog open={addingPlugin} onOpenChange={setAddingPlugin} />
+      <AddHarnessDialog open={addingHarness} onOpenChange={setAddingHarness} />
+    </Column>
+  );
+}
+
+const TONE: Record<NoteTone, 'success' | 'info' | 'warning'> = { ok: 'success', info: 'info', warn: 'warning' };
+
+function Found({ snapshot }: { snapshot: Snapshot }) {
+  const sync = useSync();
+  const state = snapshot.registry.targets.length || snapshot.registry.plugins.length ? syncNote(snapshot, sync) : null;
+  const harness = harnessNote(snapshot),
+    plan = planNote(snapshot, sync);
+  if (!state && !harness && !plan) return null;
+  return (
+    <Column gap="md">
+      {state}
+      {harness}
+      {plan}
+    </Column>
+  );
+}
+
+function syncNote(snapshot: Snapshot, sync: ReturnType<typeof useSync>): React.ReactNode {
+  const note = noteOf(snapshot, sync.plan, { checking: sync.checking, progress: sync.progress });
+  if (!noteShown(note) && !snapshot.registry.plugins.some(p => p.source_error)) return null;
+  const nameOf = (id: string): string => snapshot.registry.plugins.find(p => p.id === id)?.name ?? id;
+  const errors = sync.checking
+    ? []
+    : snapshot.registry.plugins.flatMap(p => (p.source_error ? [{ plugin_id: p.id, message: p.source_error }] : []));
+  return (
+    <Note
+      id="sync-state"
+      data-kind={note.kind}
+      tone={note.tone ? TONE[note.tone] : 'info'}
+      announce={false}
+      title={<Text id="sync-state-title">{note.title}</Text>}
+      items={
+        errors.length
+          ? errors.map(e => (
+              <>
+                <Text variant="strong">{nameOf(e.plugin_id)}</Text>: {e.message}
+              </>
+            ))
+          : undefined
+      }
+    >
+      <Text id="sync-state-text">{note.text}</Text>
+    </Note>
+  );
+}
+
+function harnessNote(snapshot: Snapshot): React.ReactNode {
+  const warnings = harnessWarnings(snapshot);
+  if (!warnings.length) return null;
+  const names = [...new Set(warnings.map(w => w.target.name))];
+  return (
+    <Note
+      id="harness-warnings"
+      tone="warning"
+      announce={false}
+      title={
+        <Text>
+          {nameList(names)} {names.length > 1 ? 'hold' : 'holds'} {warnings.length > 1 ? 'entries' : 'an entry'} that cannot be loaded
+        </Text>
+      }
+      items={warnings.map(w => (
+        <>
+          <Text variant="strong">{w.target.name}</Text>: {w.message}
+        </>
+      ))}
+    ></Note>
+  );
+}
+
+function planNote(snapshot: Snapshot, sync: ReturnType<typeof useSync>): React.ReactNode {
+  const rev = snapshot.registry.revision;
+  const warnings =
+    sync.plan && sync.plan.revision === rev
+      ? (sync.plan.warnings ?? [])
+      : snapshot.sync.revision === rev
+        ? (snapshot.sync.warnings ?? [])
+        : [];
+  if (!warnings.length) return null;
+  const [only, ...more] = warnings;
+  return (
+    <Note
+      id="plan-warnings"
+      tone="warning"
+      announce={false}
+      title={<Text>{WARNINGS_TITLE}</Text>}
+      items={more.length ? warnings.map(message => <Text pre>{message}</Text>) : undefined}
+    >
+      {more.length ? null : <Text pre>{only}</Text>}
+    </Note>
+  );
+}
+
+export function SyncActions() {
+  const { snapshot } = useRegistry();
+  const sync = useSync();
+  // The button whose request runs, so it says it waits and keeps the focus.
+  const [pressed, setPressed] = React.useState<'review' | 'apply' | null>(null);
+  // The words of Apply all while it runs: the note no longer says changes then.
+  const allLabel = React.useRef('');
+  if (!snapshot) return null;
+  const note = noteOf(snapshot, sync.plan, { checking: sync.checking, progress: sync.progress });
+  const headline = syncHeadline(snapshot, sync.plan);
+  const hasReplacements = Boolean(headline.byKind.replace);
+  if (note.kind === 'changes') {
+    allLabel.current = `${hasReplacements ? 'Review' : 'Apply all'} ${plural(headline.operations, 'change')}`;
+  }
+  const review =
+    !hasReplacements && (note.kind === 'changes' || note.kind === 'blocked' || (note.kind === 'sources' && headline.blockers > 0));
+  const applyAll = note.kind === 'changes' || pressed === 'apply';
+
+  async function run(which: 'review' | 'apply', work: () => Promise<void>): Promise<void> {
+    setPressed(which);
+    try {
+      await work();
+    } finally {
+      setPressed(null);
+    }
+  }
+
+  // With no harness there is nothing to check: the page's one step is to add one (Sync above). With no plugin a check is possible (it reads what is installed) and is not the next step.
+  if (!snapshot.registry.targets.length && !snapshot.registry.plugins.length) return null;
+  const lead = note.lead && snapshot.registry.plugins.length > 0;
+  return (
+    <Cluster justify="end">
+      <Button
+        variant={lead ? 'default' : 'outline'}
+        loading={sync.checking}
+        disabled={sync.busy && !sync.checking}
+        onClick={() => void sync.check()}
+      >
+        <Icon name="refresh" />
+        Check now
+      </Button>
+      {review || pressed === 'review' ? (
+        <Button
+          variant="outline"
+          loading={pressed === 'review'}
+          disabled={sync.busy && pressed !== 'review'}
+          onClick={() => void run('review', () => sync.openReview())}
+        >
+          Review
+        </Button>
+      ) : null}
+      {applyAll ? (
+        <Button
+          variant="default"
+          loading={pressed === 'apply'}
+          disabled={sync.busy && pressed !== 'apply'}
+          onClick={() => void run('apply', () => sync.applyAll())}
+        >
+          {allLabel.current}
+        </Button>
+      ) : null}
+    </Cluster>
+  );
+}

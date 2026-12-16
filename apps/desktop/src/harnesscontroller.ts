@@ -1,9 +1,10 @@
 // The harnesses page (state, no screen): every harness with its binary, version and standard store; the other installations found for
-// it (Vago portable copies and custom stores); a scan of the whole computer, one folder at a time. screens/harnesses.tsx draws it.
+// it (Vago portable copies and custom stores); a scan of the whole computer, one folder at a time, whose portable copies `vago`
+// registers. screens/harnesses.tsx draws it.
 
 import { api, errorText } from './api.ts';
 import type { Controller } from './controller.ts';
-import { collectScannedTargets } from './state.ts';
+import { collectScannedTargets, portableFolders } from './state.ts';
 import { Store } from './store.ts';
 import type { Found, HarnessView } from './types.ts';
 
@@ -82,6 +83,7 @@ export class HarnessController extends Store {
     this.changed();
     const { targets, fresh } = collectScannedTargets(foundItems, standardStores, this.app.state.scan);
     if (fresh.length) await this.app.addFolders(fresh);
+    await this.app.finder.register(portableFolders(foundItems), 'the folders scanned');
     this.app.report(`System scan ${stopped ? 'stopped' : 'done'}: ${targets.length} installation${targets.length === 1 ? '' : 's'} outside the standard stores in ${done} folder${done === 1 ? '' : 's'}${fresh.length ? `, ${fresh.length} new` : ''}${truncated ? `; ${truncated} folder${truncated === 1 ? '' : 's'} too large to read whole` : ''}`);
     this.changed();
   }

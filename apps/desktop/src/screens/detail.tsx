@@ -9,10 +9,11 @@ import { Badge, Button, Cluster, Column, Icon, Progress, Section, Text } from '@
 import { boundTo, chatIndex, type RoomMember } from '../chatindex.ts';
 import type { Controller } from '../controller.ts';
 import { currentInstallation, selectedRow } from '../state.ts';
+import { longTime } from '../time.ts';
 import { ancestors, childrenText, kindText, mark } from '../tree.ts';
 import type { SessionRow } from '../types.ts';
 import { atRisk, canStartIn, isHosted, leaf, otherRows, repositoryError, repositoryLine } from '../work.ts';
-import { useController } from './hooks.ts';
+import { useController, useDocked } from './hooks.ts';
 
 function Work({ c }: { c: Controller }) {
   const read = c.work;
@@ -86,8 +87,9 @@ export function SessionInspector() {
   const layout = useAppShell();
   const installation = currentInstallation(s);
   const row = selectedRow(s);
-  const open = s.detailOpen ?? layout.inspector === 'docked';
-  c.docked = layout.inspector === 'docked';
+  const docked = layout.inspector === 'docked';
+  const open = s.detailOpen ?? docked;
+  useDocked(c, docked);
   const folder = row?.cwd;
   useEffect(() => {
     if (installation && row && folder) c.readWork(installation.key, row);
@@ -128,7 +130,7 @@ export function SessionInspector() {
             row.parent === undefined ? null : { name: 'Parent', value: parentListed ? row.parent : `${row.parent} (not listed)`, code: true },
             childrenText(s.rows, row.id) ? { name: 'Children', value: childrenText(s.rows, row.id) } : null,
             row.cwd ? { name: 'Folder', value: row.cwd, code: true } : null,
-            row.updated ? { name: 'Updated', value: new Date(row.updated).toLocaleString() } : null,
+            row.updated ? { name: 'Updated', value: longTime(row.updated) } : null,
             { name: 'Archived', value: row.archived ? 'yes' : 'no' },
             row.live === undefined ? null : { name: 'Live', value: row.live ? 'yes' : 'no' },
             { name: 'Path', value: row.path, code: true },

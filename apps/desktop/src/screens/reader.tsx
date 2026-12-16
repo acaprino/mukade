@@ -7,6 +7,7 @@ import { VirtualConversation, type VirtualConversationHandle } from '@acaprino/s
 import { Empty, MarkdownBlocks, Message, Note, Reasoning, ToolCall } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
 import { Button, Cluster, Column, Icon, Progress, ScrollArea, Select, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
+import { clockTime } from '../time.ts';
 import type { Block, EntryView } from '../types.ts';
 import { useAfter, useController } from './hooks.ts';
 
@@ -29,8 +30,7 @@ function pretty(text: string): string {
 
 function timeOf(entry: EntryView): string | undefined {
   if (!entry.time) return undefined;
-  const time = new Date(entry.time);
-  return Number.isNaN(time.getTime()) ? entry.time : time.toLocaleTimeString();
+  return clockTime(entry.time);
 }
 
 const CUT = <Text variant="muted">Cut here: the Raw tab has the whole record.</Text>;

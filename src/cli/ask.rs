@@ -45,7 +45,7 @@ options:
                           always true for remote)
   --no-tools              offer the model no tool at all, with the harness's own switches; refused
                           (exit 2) for a harness that would still offer one, and with a harness
-                          argument that gives one back. Codex is run with every tool its switches
+                          argument it does not know to give none back. Codex is run with every tool its switches
                           remove gone, and the ones its model catalog gives left: partial.
                           `mukade harnesses --json` says which (`no_tools`). Default for remote
                           unless --mcp is given, refused alongside --mcp
@@ -409,6 +409,11 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         [] => anyhow::bail!("name the harness to ask\n\n{ASK_USAGE}"),
         [_, _, ..] => anyhow::bail!("one prompt only: quote it as one argument\n\n{ASK_USAGE}"),
     };
+    // A remote endpoint is asked by `mukade-chat` when this build has no HTTP stack.
+    #[cfg(not(feature = "remote"))]
+    if target == "remote" {
+        return super::forward_command("mukade-chat", "ask", rest);
+    }
     let mut out = crate::output::Stdout;
     if target == "remote" {
         let prompt = read_prompt(prompt, prompt_file.as_deref())?;
@@ -532,16 +537,21 @@ fn write_ask_err(
     error: AskError,
 ) -> Result<()> {
     if as_json {
-        let _ = writeln!(
-            out,
-            "{}",
-            json!({
-                "schema": "mukade.ask/1",
-                "ok": false,
-                "harness": harness,
-                "error": error_json(&error),
-            })
-        );
+        let mut failure = json!({
+            "schema": "mukade.ask/1",
+            "ok": false,
+            "harness": harness,
+            "error": error_json(&error),
+        });
+        // A remote `--mcp` run says what it did before failing, in the fields of an answer.
+        if let (Some(object), Some(partial)) = (failure.as_object_mut(), &error.partial) {
+            object.extend(
+                partial
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone())),
+            );
+        }
+        let _ = writeln!(out, "{failure}");
     }
     Err(error.into())
 }
@@ -623,6 +633,10 @@ pub fn run_models(rest: &[String]) -> Result<()> {
             other => positional.push(other),
         }
         i += 1;
+    }
+    #[cfg(not(feature = "remote"))]
+    if matches!(positional.as_slice(), ["remote"]) {
+        return super::forward_command("mukade-chat", "models", rest);
     }
     let mut out = crate::output::Stdout;
     if matches!(positional.as_slice(), ["remote"]) {

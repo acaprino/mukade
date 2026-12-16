@@ -58,9 +58,15 @@ fn stores(scratch: &Path) -> Vec<(&'static str, PathBuf)> {
 
 impl Serve {
     fn start(scratch: &Path) -> (Self, Value) {
+        Self::start_with(scratch, &[])
+    }
+
+    /// [`Serve::start`], with `overrides` set after the scratch stores.
+    fn start_with(scratch: &Path, overrides: &[(&str, &str)]) -> (Self, Value) {
         let mut child = Command::new(support::BIN)
             .arg("serve")
             .envs(stores(scratch))
+            .envs(overrides.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -229,6 +235,27 @@ fn the_window_lists_reads_and_exports_through_serve() {
     );
 }
 
+/// The window reads the stores `mukade harnesses` reads: a relative `OPENCODE_DB` is OpenCode's
+/// own, under its data folder, not one beside the window's working folder.
+#[test]
+fn a_relative_opencode_db_is_read_where_opencode_keeps_it() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-relative-db");
+    let (mut serve, _) = Serve::start_with(&scratch, &[("OPENCODE_DB", "rel.db")]);
+    let harnesses = serve.ask("harness_inventory", json!({}));
+    let opencode = harnesses
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|view| view["id"] == "opencode")
+        .unwrap();
+    let store = Path::new(opencode["store"].as_str().unwrap());
+    assert!(store.is_absolute(), "{opencode}");
+    assert!(
+        store.ends_with(Path::new("opencode").join("rel.db")),
+        "{opencode}"
+    );
+}
+
 /// A real hop, fixture to fixture: the Claude Code fixture written into every other writable
 /// harness's store in scratch, each with a receipt, a new id and a saved manifest; the ones that
 /// need their own binary (none is installed here) refuse cleanly. Then a document imported into
@@ -252,6 +279,7 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
         json!({"source": "claude_code", "id": CLAUDE_FIXTURE}),
     );
     let mut written = Vec::new();
+    let mut into_pi = None;
     for dest in options["destinations"].as_array().unwrap() {
         let args = json!({
             "source": "claude_code", "id": CLAUDE_FIXTURE, "dest": dest["key"],
@@ -267,6 +295,10 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
             assert_eq!(receipt["dest_key"], dest["key"]);
             let manifest = receipt["manifest_path"].as_str().unwrap();
             assert!(Path::new(manifest).is_file(), "{manifest}");
+            assert!(receipt.get("earlier").is_none(), "a first copy: {receipt}");
+            if dest["key"] == "pi" {
+                into_pi = Some(receipt["dest_id"].clone());
+            }
             written.push(dest["label"].clone());
         } else {
             eprintln!("{} refused: {}", dest["label"], answer["error"]);
@@ -274,6 +306,16 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
         }
     }
     assert!(!written.is_empty(), "no destination took the hop");
+    // The same unchanged session again into Pi: the receipt names the copy written before.
+    let first = into_pi.expect("Pi took the hop");
+    let again = serve.ask(
+        "hop",
+        json!({"args": {"source": "claude_code", "id": CLAUDE_FIXTURE, "dest": "pi",
+            "compaction": "none", "dest_shell": "posix"}}),
+    );
+    assert_ne!(again["dest_id"], first);
+    assert_eq!(again["earlier"]["dest_id"], first, "{again}");
+    assert!(again.get("registry_error").is_none(), "{again}");
     // A summary stands for the branch the source resumes: it does not go with every branch.
     let refused = serve.refusal(
         "hop",
@@ -427,6 +469,48 @@ fn the_chat_status_says_what_the_service_is_doing() {
     );
 }
 
+/// The port the service used last, taken by another program: a start says so by its code, and a
+/// start on port 0 brings the service up on a free one.
+#[cfg(feature = "chat")]
+#[test]
+fn the_window_starts_the_chat_on_a_free_port_when_its_own_is_taken() {
+    use mukade::chat::{lifecycle, security};
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-chat-port");
+    // The chat's data folder must be outside any project, so not in the build folder.
+    let data = std::env::var_os("MUKADE_TEST_SCRATCH_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("mukade-tests-serve-port-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&data).unwrap();
+    let paths = lifecycle::Paths::resolve(&data, &mukade::roots::StoreRoots::default()).unwrap();
+    security::create_private_directory(&paths.bus_dir).unwrap();
+    let taken = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    security::atomic_write(
+        &paths.bus_dir.join("config.json"),
+        format!(r#"{{"port":{port}}}"#).as_bytes(),
+    )
+    .unwrap();
+    let (mut serve, _) =
+        Serve::start_with(&scratch, &[("MUKADE_DATA_DIR", data.to_str().unwrap())]);
+    let refused = serve.refusal("chat_start", json!({}));
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("port_unavailable: "),
+        "{refused}"
+    );
+    let started = serve.ask("chat_start", json!({"port": 0}));
+    let endpoint = started["endpoint"].as_str().unwrap().to_string();
+    serve.ask("chat_stop", json!({}));
+    drop(serve);
+    drop(taken);
+    let _ = std::fs::remove_dir_all(&data);
+    assert!(endpoint.starts_with("http://127.0.0.1:"), "{started}");
+    assert!(!endpoint.contains(&format!(":{port}/")), "{started}");
+}
+
 #[cfg(not(feature = "chat"))]
 #[test]
 fn the_service_explicitly_refuses_chat_when_disabled() {
@@ -506,4 +590,310 @@ fn serve_takes_no_arguments() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("serve takes no arguments"));
+}
+
+/// What the window states about the destination reaches the write: a folder (a full path, the
+/// session filed under it) and the destination's model, as the command line's `--cwd`, `--model`.
+#[test]
+fn an_import_and_a_hop_take_the_folder_and_model_the_window_states() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-stated");
+    let (mut serve, _) = Serve::start(&scratch);
+    serve.ask("installations", json!({}));
+    let document = scratch.join("import.json");
+    serve.ask(
+        "export",
+        json!({"installation": "claude_code", "id": CLAUDE_FIXTURE, "to": document}),
+    );
+    let refused = serve.refusal(
+        "import",
+        json!({"document": document, "into": "pi", "cwd": "relative/dir"}),
+    );
+    assert_eq!(refused["kind"], "refused", "{refused}");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("not a full path"),
+        "{refused}"
+    );
+    let imported_into = scratch.join("imported-here");
+    let imported = serve.ask(
+        "import",
+        json!({"document": document, "into": "pi", "cwd": imported_into,
+            "model": "stated-model", "model_provider": "stated-provider"}),
+    );
+    let hopped_into = scratch.join("hopped-here");
+    let hopped = serve.ask(
+        "hop",
+        json!({"args": {"source": "claude_code", "id": CLAUDE_FIXTURE, "dest": "pi",
+            "compaction": "none", "cwd": hopped_into}}),
+    );
+    serve.ask("installations", json!({}));
+    let rows = serve.ask("sessions", json!({"installation": "pi"}));
+    for (receipt, folder) in [(&imported, &imported_into), (&hopped, &hopped_into)] {
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == receipt["dest_id"])
+            .unwrap_or_else(|| panic!("{receipt} not in {rows}"));
+        assert_eq!(row["cwd"], json!(folder.display().to_string()), "{row}");
+    }
+    let written = std::fs::read_to_string(imported["location"].as_str().unwrap()).unwrap();
+    assert!(
+        written.contains("stated-model"),
+        "the stated model was not written"
+    );
+}
+
+#[cfg(feature = "plugins")]
+#[test]
+fn the_window_and_cli_share_a_plugin_list_and_only_sync_selected_copies() {
+    let scratch = support::scratch(HarnessId::Pi, "serve-plugins");
+    let (mut serve, _) = Serve::start(&scratch);
+    let source = scratch.join("my-plugin");
+    let pi = scratch.join("pi");
+    let settings = pi.join("settings.json");
+    std::fs::create_dir_all(&source).unwrap();
+    let publish = |version: &str| {
+        std::fs::write(
+            source.join("package.json"),
+            json!({
+                "name":"demo", "version":version, "pi":{}, "opencode":{}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    publish("1.0");
+    std::fs::write(
+        &settings,
+        r#"{"packages":["npm:leave-alone"],"theme":"original"}"#,
+    )
+    .unwrap();
+    let request = |action: &str, payload: Value| json!({"action":action,"payload":payload});
+    let target = json!({"id":"test-pi","name":"Pi","harness":"pi","root":pi,"executable":"pi","enabled":true});
+    serve.ask(
+        "plugins",
+        request("save_target", json!({"revision":0,"target":target})),
+    );
+    let plugin = json!({"id":"demo","name":"Demo","source":source,"policy":"stable",
+        "targets":["test-pi"],"distributions":[]});
+    serve.ask(
+        "plugins",
+        request("save_plugin", json!({"revision":1,"plugin":plugin})),
+    );
+    let checked = serve.ask("plugins", request("check", json!({})));
+    let plugins = &checked["snapshot"]["registry"]["plugins"];
+    assert_eq!(plugins.as_array().unwrap().len(), 1);
+    assert_eq!(plugins[0]["distributions"].as_array().unwrap().len(), 2);
+    assert_eq!(checked["plan"]["operations"].as_array().unwrap().len(), 1);
+    assert_eq!(checked["plan"]["operations"][0]["target_id"], "test-pi");
+    let read = || serde_json::from_slice::<Value>(&std::fs::read(&settings).unwrap()).unwrap();
+    assert_eq!(read()["packages"], json!(["npm:leave-alone"]));
+    let before = serve.ask("plugins", request("sync_now", json!({"automatic":true})));
+    assert_eq!(before["registry"]["settings"]["auto_sync"], false);
+    assert_eq!(read()["packages"], json!(["npm:leave-alone"]));
+    serve.ask(
+        "plugins",
+        request(
+            "settings",
+            json!({"revision":checked["snapshot"]["registry"]["revision"],"auto_sync":true}),
+        ),
+    );
+    let synced = serve.ask("plugins", request("sync_now", json!({"automatic":true})));
+    assert_eq!(synced["applied"], 1, "{synced}");
+    let first = read();
+    assert_eq!(first["packages"].as_array().unwrap().len(), 2);
+    publish("2.0");
+    let cli = Command::new(support::BIN)
+        .args(["plugins", "sync_now"])
+        .env("MUKADE_DATA_DIR", scratch.join("mukade-data"))
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let next: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(next["applied"], 1, "{next}");
+    let updated = read();
+    assert_eq!(updated["theme"], "original");
+    assert_eq!(updated["packages"][0], "npm:leave-alone");
+    assert_ne!(first["packages"][1], updated["packages"][1]);
+    let again = serve.ask("plugins", request("sync_now", json!({})));
+    assert_eq!(again["registry"]["revision"], next["registry"]["revision"]);
+    assert_eq!(again["sync"]["plan"]["operations"], json!([]));
+    serve.refusal(
+        "plugins",
+        request("remove_plugin", json!({"revision":1,"id":"demo"})),
+    );
+    serve.ask(
+        "plugins",
+        request(
+            "remove_plugin",
+            json!({"revision":again["registry"]["revision"],"id":"demo"}),
+        ),
+    );
+    publish("3.0");
+    let empty = serve.ask("plugins", request("sync_now", json!({})));
+    assert_eq!(empty["registry"]["plugins"], json!([]));
+    assert_eq!(read(), updated);
+}
+
+/// Both GitHub URLs are routed to disposable local repositories. Network protocols
+/// are disabled, and only the child processes see the temporary Git configuration.
+#[cfg(feature = "plugins")]
+#[test]
+fn a_pinned_plugin_keeps_its_external_commit_and_ignores_local_shorthand_collisions() {
+    use std::fs;
+    let scratch = support::scratch(HarnessId::Pi, "pinned-plugin");
+    let upstream = scratch.join("upstream");
+    let store = upstream.join("store");
+    let child = upstream.join("child");
+    let profile = scratch.join("pi");
+    fs::create_dir_all(&profile).unwrap();
+    fs::create_dir_all(store.join(".claude-plugin")).unwrap();
+    fs::create_dir_all(&child).unwrap();
+    let git = |repo: &Path, args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(repo)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    for repo in [&store, &child] {
+        git(repo, &["init", "-b", "main"]);
+    }
+    fs::write(
+        store.join(".claude-plugin/marketplace.json"),
+        json!({"plugins":[
+            {"name":"demo","source":{"source":"github","repo":"example/child"}}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    git(&store, &["add", "."]);
+    git(&store, &["commit", "-m", "Store"]);
+    let pin = git(&store, &["rev-parse", "HEAD"]);
+    let publish = |version: &str| {
+        fs::write(
+            child.join("package.json"),
+            json!({"name":"demo","version":version,"pi":{}}).to_string(),
+        )
+        .unwrap();
+        git(&child, &["add", "."]);
+        git(&child, &["commit", "-m", version]);
+    };
+    publish("1");
+    let call = |action: &str, payload: Value| {
+        let input = scratch.join("input.json");
+        fs::write(&input, payload.to_string()).unwrap();
+        let output = Command::new(support::BIN)
+            .args(["plugins", action, "--input"])
+            .arg(input)
+            .current_dir(&scratch)
+            .env("MUKADE_DATA_DIR", scratch.join("data"))
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .env("GIT_CONFIG_COUNT", "1")
+            .env(
+                "GIT_CONFIG_KEY_0",
+                format!("url.{}/.insteadOf", upstream.display()),
+            )
+            .env("GIT_CONFIG_VALUE_0", "https://github.com/example/")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    call(
+        "save_target",
+        json!({"revision":0,"target":{"id":"a","harness":"pi","name":"Pi","root":profile,"enabled":true,"executable":""}}),
+    );
+    let saved = call(
+        "save_plugin",
+        json!({"revision":1,"plugin":{"id":"one","name":"Demo","source":"example/store",
+        "policy":"pinned","pinned_version":pin,"store_plugin":"demo","distributions":[],"targets":["a"]}}),
+    );
+    assert_eq!(
+        saved["registry"]["plugins"][0]["source"],
+        "https://github.com/example/store"
+    );
+    let first = call("sync_now", json!({}));
+    assert_eq!(first["applied"], 1, "{first}");
+    let row = &first["registry"]["plugins"][0];
+    fn pi(row: &Value) -> &Value {
+        row["distributions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["harness"] == "pi")
+            .unwrap()
+    }
+    let path = Path::new(pi(row)["path"].as_str().unwrap());
+    fs::write(path.join("untracked.txt"), "local change").unwrap();
+    fs::write(
+        path.join("package.json"),
+        r#"{"name":"demo","version":"local","pi":{}}"#,
+    )
+    .unwrap();
+    let local = scratch.join("example/store");
+    fs::create_dir_all(&local).unwrap();
+    fs::write(
+        local.join("package.json"),
+        r#"{"name":"unrelated","version":"9","pi":{}}"#,
+    )
+    .unwrap();
+    publish("2");
+    let next = call("sync_now", json!({}));
+    let current = &next["registry"]["plugins"][0];
+    assert!(current.get("source_error").is_none(), "{next}");
+    assert_eq!(current["pin_lock"], row["pin_lock"]);
+    assert_eq!(pi(current)["version"], "1");
+    assert_eq!(next["sync"]["plan"]["operations"], json!([]));
+    let clean = Path::new(pi(current)["path"].as_str().unwrap());
+    assert!(!clean.join("untracked.txt").exists());
+    // Existing installations predate the separate pin lock. Their recorded
+    // checkout still identifies the original child commit on first upgrade.
+    let registry = scratch.join("data/plugins/registry.json");
+    let mut legacy = next["registry"].clone();
+    legacy["plugins"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("pin_lock");
+    fs::write(&registry, legacy.to_string()).unwrap();
+    let migrated = call("sync_now", json!({}));
+    let restored = &migrated["registry"]["plugins"][0];
+    assert_eq!(restored["pin_lock"], row["pin_lock"]);
+    assert_eq!(pi(restored)["version"], "1");
+    let mut unpinned = restored.clone();
+    unpinned["policy"] = json!("head");
+    call(
+        "save_plugin",
+        json!({"revision":migrated["registry"]["revision"],"plugin":unpinned}),
+    );
+    let latest = call("sync_now", json!({}));
+    assert_eq!(
+        latest["inventory"][0]["plugins"][0]["version"], "2",
+        "{latest}"
+    );
 }

@@ -29,6 +29,7 @@ test('each key of the design is on its command', () => {
     ['chat', 'C'], ['harnesses', 'M'], ['scan', 'O'], ['import', 'I'], ['reload', 'R'], ['hop', 'H'], ['export', 'E'], ['resume', 'Shift+R'],
     ['start-in', 'S'], ['turns', 'T'], ['reader-top', 'G'], ['reader-bottom', 'Shift+G'], ['reader-down', 'J'], ['reader-up', 'K'], ['chat-next', 'J'], ['chat-prev', 'K'], ['details', 'D'], ['chat-feed', '1'], ['chat-graph', '2'],
     ['new-room', 'N'], ['launch', 'L'], ['keys', 'Shift+?'], ['search-everything', 'Ctrl+Shift+F'], ['back', 'Escape'],
+    ['check-updates', 'U'], ['copy-details', 'D'],
   ];
   for (const [id, keys] of wanted) assert.equal(keyOf(id), keys, id);
 });
@@ -39,7 +40,7 @@ test('R and Shift+R, G and Shift+G are different commands', () => {
 });
 
 test('every place of a command is one the window knows, and every id of the foot is in the table', () => {
-  const places = new Set(['always', 'session', 'reader', 'chat', 'room']);
+  const places = new Set(['always', 'session', 'reader', 'chat', 'room', 'harnesses']);
   for (const command of COMMANDS) assert.ok(places.has(command.view), command.id);
   const ids = new Set(COMMANDS.map((command) => command.id));
   for (const [place, list] of Object.entries(FOOTER)) for (const id of list) assert.ok(ids.has(id), `${place}: ${id}`);

@@ -16,7 +16,8 @@
 //!
 //! Answers come in the order the work ends, each with the id of its request. At the end of its
 //! input the process finishes the requests it has and exits: a hop or an import that started is
-//! written whole even when the window is gone.
+//! written whole even when the window is gone. At most [`MAX_RUNNING`] requests run at once (the
+//! next line is read when one ends), and a line longer than [`MAX_LINE`] is refused unread.
 
 #[cfg(feature = "chat")]
 mod chat;
@@ -43,14 +44,14 @@ use serde_json::{Value, json};
 use state::AppState;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 
 /// The form of the protocol: the first line says it, and a change that breaks a reader changes
 /// the number (a new operation or a new key does not).
 pub const SCHEMA: &str = "mukade.serve/1";
 
 /// Every operation `serve` answers, in the order `docs/usage/automation.md` describes them.
-pub const OPERATIONS: [&str; 23] = [
+pub const OPERATIONS: [&str; 24] = [
     "installations",
     "sessions",
     "transcript",
@@ -64,6 +65,7 @@ pub const OPERATIONS: [&str; 23] = [
     "work",
     "handoff_options",
     "handoff",
+    "plugins",
     "harness_inventory",
     "system_roots",
     "scan_folder",
@@ -76,8 +78,18 @@ pub const OPERATIONS: [&str; 23] = [
     "chat_stop",
 ];
 
-/// `chat_launch` is the twenty-fourth: it is listed apart because it starts a terminal.
+/// `chat_launch` is listed separately because it starts a terminal.
 pub const CHAT_LAUNCH: &str = "chat_launch";
+
+/// The longest request line `serve` reads: a longer one is skipped to its end and refused, so one
+/// line cannot take the process's memory. The window's longest is a chat message.
+pub const MAX_LINE: usize = 16 * 1024 * 1024;
+
+/// The requests that run at once; the next line is read when one of them ends.
+pub const MAX_RUNNING: usize = 32;
+
+/// The operations that write a session: one of them that stops part way may have written it.
+const WRITES: [&str; 2] = ["hop", "import"];
 
 /// The first line `serve` prints.
 pub fn hello() -> Value {
@@ -88,7 +100,7 @@ pub fn hello() -> Value {
 /// output is found closed nobody can read an answer: a request read after that is not started,
 /// and `serve` ends quietly ([`crate::output`]).
 pub fn run() -> anyhow::Result<()> {
-    let state = AppState::new(locations::standard_roots());
+    let state = AppState::new(crate::roots::StoreRoots::standard());
     let output = Arc::new(ResponseOutput::default());
     if !output.emit(&hello()) {
         return output.result();
@@ -98,17 +110,32 @@ pub fn run() -> anyhow::Result<()> {
     // Let failed replies stop the dispatcher even when stdin is open and idle. This reader
     // belongs to the serve process and can stay blocked until the process exits.
     std::thread::Builder::new().spawn(move || {
-        for record in io::stdin().lock().split(b'\n') {
-            if input.send(ServeEvent::Record(record)).is_err() {
+        let mut stdin = io::stdin().lock();
+        loop {
+            let event = match read_line(&mut stdin, MAX_LINE) {
+                Ok(Some(line)) => ServeEvent::Record(Ok(line)),
+                Ok(None) => break,
+                Err(error) => ServeEvent::Record(Err(error)),
+            };
+            let failed = matches!(event, ServeEvent::Record(Err(_)));
+            if input.send(event).is_err() || failed {
                 return;
             }
         }
         let _ = input.send(ServeEvent::EndOfInput);
     })?;
+    let running = Arc::new(Running::default());
     let mut workers = Vec::new();
     let result = loop {
         let bytes = match incoming.recv() {
-            Ok(ServeEvent::Record(Ok(bytes))) if !crate::output::closed() => bytes,
+            Ok(ServeEvent::Record(Ok(Line::Read(bytes)))) if !crate::output::closed() => bytes,
+            Ok(ServeEvent::Record(Ok(Line::TooLong))) if !crate::output::closed() => {
+                let refused = invalid_request(None, format!("longer than {MAX_LINE} bytes"));
+                if !output.emit(&refused) {
+                    break Ok(());
+                }
+                continue;
+            }
             Ok(ServeEvent::Record(Err(error))) => break Err(error),
             Ok(ServeEvent::Record(Ok(_)) | ServeEvent::EndOfInput | ServeEvent::OutputFailed)
             | Err(_) => break Ok(()),
@@ -116,7 +143,7 @@ pub fn run() -> anyhow::Result<()> {
         let line = match String::from_utf8(bytes) {
             Ok(line) => line,
             Err(error) => {
-                if !output.emit(&invalid_request(error.utf8_error())) {
+                if !output.emit(&invalid_request(None, error.utf8_error())) {
                     break Ok(());
                 }
                 continue;
@@ -128,8 +155,12 @@ pub fn run() -> anyhow::Result<()> {
         let state = state.clone();
         let output = output.clone();
         let events = events.clone();
+        let slot = running.take(MAX_RUNNING);
         let worker = std::thread::Builder::new().spawn(move || {
-            if !output.emit(&answer(&state, &line)) {
+            let answered = output.emit(&answer(&state, &line));
+            // Free the place first: the dispatcher may be waiting for it, not reading events.
+            drop(slot);
+            if !answered {
                 let _ = events.send(ServeEvent::OutputFailed);
             }
         });
@@ -150,9 +181,85 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 enum ServeEvent {
-    Record(io::Result<Vec<u8>>),
+    Record(io::Result<Line>),
     EndOfInput,
     OutputFailed,
+}
+
+/// One line of input, without its newline, or the mark of one too long to keep.
+#[derive(Debug, PartialEq, Eq)]
+enum Line {
+    Read(Vec<u8>),
+    TooLong,
+}
+
+/// The next line of `input`, at most `max` bytes of it kept: a longer one is read to its end and
+/// dropped. `None` at the end of the input; a last line without a newline is still a line.
+fn read_line(input: &mut impl BufRead, max: usize) -> io::Result<Option<Line>> {
+    let mut line = Some(Vec::new());
+    let mut started = false;
+    loop {
+        let buffer = match input.fill_buf() {
+            Ok(buffer) => buffer,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        let end = buffer.iter().position(|byte| *byte == b'\n');
+        if buffer.is_empty() || end.is_some() {
+            let part = &buffer[..end.unwrap_or(0)];
+            line = line.filter(|line| line.len() + part.len() <= max);
+            if let Some(line) = &mut line {
+                line.extend_from_slice(part);
+            }
+            let used = part.len() + usize::from(end.is_some());
+            input.consume(used);
+            if end.is_none() && !started {
+                return Ok(None);
+            }
+            return Ok(Some(line.map_or(Line::TooLong, Line::Read)));
+        }
+        started = true;
+        line = line.filter(|line| line.len() + buffer.len() <= max);
+        if let Some(line) = &mut line {
+            line.extend_from_slice(buffer);
+        }
+        let used = buffer.len();
+        input.consume(used);
+    }
+}
+
+/// How many requests run now: a slot is taken before a request starts and given back when its
+/// worker ends, so a burst of lines waits instead of starting a thread each.
+#[derive(Default)]
+struct Running {
+    count: Mutex<usize>,
+    freed: Condvar,
+}
+
+/// A request's place among the [`MAX_RUNNING`]; dropping it frees the place.
+struct Slot(Arc<Running>);
+
+impl Running {
+    /// Waits until fewer than `max` run, then takes a place.
+    fn take(self: &Arc<Self>, max: usize) -> Slot {
+        let mut count = self.count.lock().unwrap_or_else(|err| err.into_inner());
+        while *count >= max {
+            count = self
+                .freed
+                .wait(count)
+                .unwrap_or_else(|err| err.into_inner());
+        }
+        *count += 1;
+        Slot(self.clone())
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut count = self.0.count.lock().unwrap_or_else(|err| err.into_inner());
+        *count -= 1;
+        self.0.freed.notify_one();
+    }
 }
 
 #[derive(Default)]
@@ -196,29 +303,45 @@ struct Request {
     args: Option<Value>,
 }
 
-fn invalid_request(error: impl std::fmt::Display) -> Value {
+/// The refusal of a line that is not a request, with the id it carried when that is a number
+/// (so the caller waiting on it gets its answer), else the id `null`.
+fn invalid_request(id: Option<u64>, error: impl std::fmt::Display) -> Value {
     let error = CmdError::refused(format!(
         "not a request ({error}): {{\"id\": <number>, \"op\": <name>, \"args\": {{…}}}}"
     ));
-    json!({ "id": null, "ok": false, "error": error })
+    json!({ "id": id, "ok": false, "error": error })
 }
 
-/// The answer to one request line. A line that is not a request is answered with the id `null`.
+/// What a request that stopped part way answers. A write may have landed before it stopped, so
+/// its outcome is unknown and the person checks the destination before writing again.
+fn stopped(op: &str) -> CmdError {
+    if WRITES.contains(&op) {
+        CmdError::outcome_unknown(format!(
+            "{op} stopped unexpectedly: the session may already be written; check the destination \
+             before writing it again"
+        ))
+    } else {
+        CmdError::failed(format!("{op} stopped unexpectedly"))
+    }
+}
+
+/// The answer to one request line. A line that is not a request is answered with its id when it
+/// has a numeric one, else with the id `null`.
 pub fn answer(state: &AppState, line: &str) -> Value {
     let request: Request = match serde_json::from_str(line) {
         Ok(request) => request,
-        Err(error) => return invalid_request(error),
+        Err(error) => {
+            let id = serde_json::from_str::<Value>(line)
+                .ok()
+                .and_then(|value| value.get("id").and_then(Value::as_u64));
+            return invalid_request(id, error);
+        }
     };
     let args = request.args.unwrap_or_else(|| json!({}));
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         handle(state, &request.op, args)
     }))
-    .unwrap_or_else(|_| {
-        Err(CmdError::failed(format!(
-            "{} stopped unexpectedly",
-            request.op
-        )))
-    });
+    .unwrap_or_else(|_| Err(stopped(&request.op)));
     match outcome {
         Ok(result) => json!({ "id": request.id, "ok": true, "result": result }),
         Err(error) => json!({ "id": request.id, "ok": false, "error": error }),
@@ -348,21 +471,8 @@ pub fn handle(state: &AppState, op: &str, args: Value) -> CmdResult<Value> {
             )?)
         }
         "import" => {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Args {
-                document: String,
-                into: String,
-                #[serde(default)]
-                prompt: Option<String>,
-            }
-            let args: Args = parse(op, args)?;
-            value(actions::import(
-                state,
-                &args.document,
-                &args.into,
-                args.prompt.as_deref(),
-            )?)
+            let args: actions::ImportArgs = parse(op, args)?;
+            value(actions::import(state, &args)?)
         }
         "resume" => {
             let args: One = parse(op, args)?;
@@ -397,6 +507,22 @@ pub fn handle(state: &AppState, op: &str, args: Value) -> CmdResult<Value> {
                 &args.dest,
                 &args.note,
             )?)
+        }
+        "plugins" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Args {
+                action: String,
+                payload: Value,
+            }
+            let Args { action, payload } = parse(op, args)?;
+            #[cfg(feature = "plugins")]
+            return Ok(crate::plugins::request(&action, payload)?);
+            #[cfg(not(feature = "plugins"))]
+            {
+                let _ = (action, payload);
+                Err(CmdError::refused("This build does not include plugin sync"))
+            }
         }
         "harness_inventory" => {
             parse::<Nothing>(op, args)?;
@@ -496,8 +622,15 @@ fn chat_op(op: &str, args: Value) -> CmdResult<Value> {
             block(chat::write(&args.operation, payload))?
         }
         "chat_start" => {
-            parse::<Nothing>(op, args)?;
-            block(chat::start())?
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Args {
+                /// `0`: a free port, for a service whose port another program took.
+                #[serde(default)]
+                port: Option<u16>,
+            }
+            let args: Args = parse(op, args)?;
+            block(chat::start(args.port))?
         }
         "chat_stop" => {
             parse::<Nothing>(op, args)?;
@@ -851,12 +984,87 @@ mod tests {
             (garbage["id"].clone(), garbage["ok"].clone()),
             (Value::Null, json!(false))
         );
+        // A line with a numeric id that is not a request is refused under that id, so the
+        // caller waiting on it is answered; any other id cannot be matched and stays null.
+        let no_op = answer(&state, r#"{"id":11,"args":{}}"#);
+        assert_eq!(
+            (no_op["id"].as_u64(), no_op["error"]["kind"].as_str()),
+            (Some(11), Some("refused"))
+        );
+        let text_id = answer(&state, r#"{"id":"12","op":"installations"}"#);
+        assert_eq!(text_id["id"], Value::Null);
         let gone = answer(
             &state,
             r#"{"id":10,"op":"sessions","args":{"installation":"nope"}}"#,
         );
         assert_eq!(gone["error"]["kind"], "not_found");
         assert_eq!(gone["error"]["exit_code"], 2);
+    }
+
+    #[test]
+    fn a_write_that_stops_part_way_has_an_unknown_outcome_and_a_read_has_failed() {
+        for op in WRITES {
+            let error = stopped(op);
+            assert_eq!(error.kind, "outcome_unknown", "{op}");
+            assert!(error.message.contains("check the destination"), "{op}");
+        }
+        assert_eq!(stopped("transcript").kind, "failed");
+        assert!(OPERATIONS.contains(&"hop") && OPERATIONS.contains(&"import"));
+    }
+
+    #[test]
+    fn a_line_is_read_whole_up_to_its_limit_and_a_longer_one_is_dropped() {
+        let mut input = io::Cursor::new(b"short\nmuch too long\n\nlast".to_vec());
+        let mut lines = Vec::new();
+        while let Some(line) = read_line(&mut input, 8).unwrap() {
+            lines.push(line);
+        }
+        assert_eq!(
+            lines,
+            [
+                Line::Read(b"short".to_vec()),
+                Line::TooLong,
+                Line::Read(Vec::new()),
+                Line::Read(b"last".to_vec()),
+            ]
+        );
+        // A line longer than the reader's buffer is dropped across refills, and the next is read.
+        let long = format!("{}\nnext\n", "x".repeat(20));
+        let mut small = io::BufReader::with_capacity(4, long.as_bytes());
+        assert_eq!(read_line(&mut small, 8).unwrap(), Some(Line::TooLong));
+        assert_eq!(
+            read_line(&mut small, 8).unwrap(),
+            Some(Line::Read(b"next".to_vec()))
+        );
+        assert_eq!(read_line(&mut small, 8).unwrap(), None);
+    }
+
+    #[test]
+    fn no_more_requests_run_at_once_than_the_limit() {
+        let running = Arc::new(Running::default());
+        let first = running.take(2);
+        let second = running.take(2);
+        let (taken, waiting) = mpsc::channel();
+        let third = {
+            let running = running.clone();
+            std::thread::spawn(move || {
+                let slot = running.take(2);
+                taken.send(()).unwrap();
+                slot
+            })
+        };
+        assert!(
+            waiting
+                .recv_timeout(std::time::Duration::from_millis(100))
+                .is_err(),
+            "a third request started while two ran"
+        );
+        drop(first);
+        waiting
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the third starts when one ends");
+        drop((second, third.join().unwrap()));
+        assert_eq!(*running.count.lock().unwrap(), 0);
     }
 
     #[test]

@@ -14,7 +14,7 @@ it never writes OpenCode's SQLite database itself [1][10][27].
 | Hop as destination | ✅ one assistant message per step, call and result in one tool part |
 | Resume | ✅ `<exe> run --standalone --session <id>`; mukade's desktop app: `<exe> mini --standalone --session <id>` |
 | Summary by its own model | ✅ `--compaction summary`: a deny-all `run --fork`, the fork deleted afterwards [37] |
-| Ask, models | ✅ `mukade ask opencode`: `opencode run --standalone --format json`, the prompt on stdin; a model is `provider/model`, an effort its `#variant`; `--ephemeral` deletes the session the run made, or its `--fork` of the one continued, with `session delete` (never one the store held before the run; a run that names no session leaves the command that removes the one it made, exit 5), and refuses `-c`, `-s`, `--session` or `--continue` after `--`; `--session` with an id no database of the store holds is refused, as `run --session` would make it; `--no-tools` runs mukade's agent `mukade-no-tools` with every tool denied, MCP tools included (`OPENCODE_CONFIG_CONTENT`, merged into the caller's), and refuses `--agent` after `--`. `mukade models opencode`: `opencode models --standalone`. Live-checked on 2.4.2 ([record](../verification/ask-and-models-live.md)) |
+| Ask, models | ✅ `mukade ask opencode`: `opencode run --standalone --format json`, the prompt on stdin; a model is `provider/model`, an effort its `#variant`; `--ephemeral` deletes the session the run made, or its `--fork` of the one continued, with `session delete` (never one the store held before the run; a run that names no session leaves the command that removes the one it made, exit 5), and refuses `-c`, `-s`, `--session` or `--continue` after `--`; `--session` with an id no database of the store holds is refused, as `run --session` would make it; `--no-tools` runs mukade's agent `mukade-no-tools` with every tool denied, MCP tools included (`OPENCODE_CONFIG_CONTENT`, merged into the caller's), and refuses `--agent` after `--`, and a run whose configuration (`opencode debug config --standalone`, with the run's inline configuration) loads a plugin, gives a provider, a model or a variant a request body or a setting mukade does not know to be harmless, or defines `mukade-no-tools` in a file, and a run with `OPENCODE_MODELS_PATH` or `OPENCODE_MODELS_URL` set ([record](../verification/no-tools-live.md)). `mukade models opencode`: `opencode models --standalone`. Live-checked on 2.4.2 ([record](../verification/ask-and-models-live.md)) |
 | Native compaction | ⚠️ reads the source's `compaction` record; `--compaction native` writes one (live on 2.2.5, 2026-11-04 [27 §4.4][56]); OpenCode's own HTTP compaction is never run by mukade |
 | Subagents | ✅ read as sessions of their own; `hop --children` writes each as an imported session with `info.parentID` set, the parent imported first (live on 2.2.5, scratch store) |
 | Gaps | ⚠️ sibling `opencode*.db` and legacy rows listed, not read; signed reasoning dropped unless `--dest-protocol` names the protocol |
@@ -259,7 +259,22 @@ All in `opencode --help` of 2.1.4 [1]; no `web` or `db` subcommand in this versi
   [1]. `OPENCODE_CONFIG_CONTENT='{"permission":{"*":"deny"}}'` (merged with the user's own) denies
   every tool: asked to write a file, the model wrote none, and a fork of a session whose history
   holds a tool call was summarized normally [37]. An agent's own `permission` wins over that one, so
-  mukade also runs an agent of its own with every tool denied (`--agent mukade-no-tools`).
+  mukade also runs an agent of its own with every tool denied (`--agent mukade-no-tools`). The permission
+  does not reach a plugin (a `.js` or `.ts` file or a folder in a configuration directory's `plugin/` or
+  `plugins/`, or a `plugins` entry), whose `session.hook('http.request')` can add tools to each request,
+  nor a request body of the configuration (a provider's `options.body` or `extraBody`, a model's or a
+  variant's other options): both put a tool in front of the model on 2.4.2. For a package other than
+  `@ai-sdk/openai-compatible`, a model's and a variant's options are its `settings`, given to the package
+  whole: OpenRouter's package sends `plugins`, `web_search_options` and any setting it does not know in the
+  body, Alibaba's sends `enableSearch` as `enable_search`. OpenCode reads `agents` as `agent` and
+  `permissions` as `permission`; where one document has both, the `agents` entry of an agent wins. OpenCode
+  loads a plugin file by the end of its name, so a file named `.js` loads too. `debug config` shows a
+  configuration directory by the path it was given; a relative one is read from the run's folder. The title is
+  asked of `small_model`, shown as the model of the agent `title`; without one, of the run's model. A models
+  catalog (`OPENCODE_MODELS_PATH`, `OPENCODE_MODELS_URL`) can give a mode model (`<model>-fast`) a request
+  body. `opencode debug config --standalone` lists every source of the configuration as JSON, plugins and
+  providers included, without running a plugin; it does not list the catalog
+  ([record](../verification/no-tools-live.md)).
 - **Output:** `--format json` prints one event per line (`step_start`, `tool_use`, `text`,
   `step_finish`), each with the `sessionID` it belongs to: for a fork, the fork's id [37]. *2.2.5*:
   the source also writes `reasoning` events (only with `--thinking`) and `error` events [52].

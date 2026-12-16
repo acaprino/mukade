@@ -135,7 +135,14 @@ The rules shared by every harness stay on their topic pages. What they say about
 - **Ask and models.** A model is `provider/model`, an effort its `#variant`; `--ephemeral` deletes the
   session the run made (or its fork of the one continued), and one it leaves is exit 5 with the
   command that removes it; `--no-tools` runs an agent of mukade's
-  with every tool denied (`--agent` after `--` refused). To continue a session, select the database holding its ID
+  with every tool denied (after `--` only `--title`, `--file`, the logs' options, `--thinking` and
+  `--archived`; `--agent`, `--server` or `--auto` refused). It first reads OpenCode's configuration
+  (`opencode debug config --standalone`, with the run's inline configuration) and refuses the run
+  (exit 2) when a plugin would load (a file named `.js` too), when a provider the run may use, one
+  of its models or a variant gives the request a body or has a setting mukade does not know to be
+  harmless (OpenRouter's `plugins`, Alibaba's `enableSearch`), when a configuration file defines
+  `mukade-no-tools`, or when
+  `OPENCODE_MODELS_PATH` or `OPENCODE_MODELS_URL` is set. To continue a session, select the database holding its ID
   ([`mukade ask`](../ask-and-models.md#mukade-ask), [`mukade models`](../ask-and-models.md#mukade-models)).
 - **Chat.** The launched instance runs its own private server (`--standalone`; `--server` is refused),
   joins with its first prompt, and gets the room's messages as a synthetic message

@@ -340,14 +340,22 @@ fn the_history_codex_draws_travels_as_item_completed_events() {
     let answers: Vec<(String, Value)> = payloads(&rows, "message")
         .iter()
         .filter(|m| m["role"] == "assistant")
-        .map(|m| (m["content"][0]["text"].as_str().unwrap().to_owned(), m["phase"].clone()))
+        .map(|m| {
+            (
+                m["content"][0]["text"].as_str().unwrap().to_owned(),
+                m["phase"].clone(),
+            )
+        })
         .collect();
     let agents: Vec<(String, Value)> = items
         .iter()
         .filter(|e| e["item"]["type"] == "AgentMessage")
         .map(|e| {
             let item = &e["item"];
-            (item["content"][0]["text"].as_str().unwrap().to_owned(), item["phase"].clone())
+            (
+                item["content"][0]["text"].as_str().unwrap().to_owned(),
+                item["phase"].clone(),
+            )
         })
         .collect();
     assert!(!answers.is_empty());
@@ -370,7 +378,10 @@ fn a_shell_call_is_drawn_as_a_command_execution_with_its_output() {
         let arguments: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
         assert_eq!(execution["id"], call["call_id"]);
         assert_eq!(execution["parsed_cmd"][0]["cmd"], arguments["cmd"]);
-        assert_eq!(execution["command"].as_array().unwrap().last().unwrap(), &arguments["cmd"]);
+        assert_eq!(
+            execution["command"].as_array().unwrap().last().unwrap(),
+            &arguments["cmd"]
+        );
         let output = outputs
             .iter()
             .find(|o| o["call_id"] == call["call_id"])
@@ -412,7 +423,10 @@ fn every_turn_another_prompt_follows_is_completed() {
         .map(|r| r["payload"].clone())
         .filter(|p| p["type"] == "task_started" || p["type"] == "task_complete")
         .collect();
-    let started: Vec<&Value> = events.iter().filter(|p| p["type"] == "task_started").collect();
+    let started: Vec<&Value> = events
+        .iter()
+        .filter(|p| p["type"] == "task_started")
+        .collect();
     assert!(started.len() > 1, "the fixture has several prompts");
     for (n, turn) in started.iter().enumerate().take(started.len() - 1) {
         let id = &turn["turn_id"];

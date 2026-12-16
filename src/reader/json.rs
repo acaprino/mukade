@@ -114,16 +114,19 @@ impl PendingDigest {
 /// Read a JSON Lines file. Its digest is computed on a second thread, starting while the lines are
 /// decoded and finishing while the caller builds its entries: the fingerprint costs no wall time.
 pub fn read_jsonl(path: &std::path::Path) -> Result<Jsonl> {
-    let text = {
+    let (text, cut) = {
         let _span = crate::timing::span("read file");
-        std::sync::Arc::new(
-            std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?,
-        )
+        let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        decode_cut_tail(bytes).with_context(|| format!("read {}", path.display()))?
     };
+    let text = std::sync::Arc::new(text);
     let hashed = std::sync::Arc::clone(&text);
     let sha256 = PendingDigest(std::thread::spawn(move || {
         let _span = crate::timing::span("fingerprint (parallel)");
-        crate::sha256::sha256_hex(hashed.as_bytes())
+        match cut {
+            Some(bytes) => crate::sha256::sha256_hex(&bytes),
+            None => crate::sha256::sha256_hex(hashed.as_bytes()),
+        }
     }));
     let (rows, unfinished) = rows_from_lines(&text, &path.display().to_string())?;
     Ok(Jsonl {
@@ -132,6 +135,26 @@ pub fn read_jsonl(path: &std::path::Path) -> Result<Jsonl> {
         unfinished,
         sha256,
     })
+}
+
+/// A session file as text. A hard kill can cut the last line inside a character: the complete lines
+/// must be UTF-8, and only the last one is decoded as best it can, so that it becomes the unfinished
+/// entry rather than make the whole session unreadable. The file's own bytes are returned with it
+/// then, for its digest.
+fn decode_cut_tail(bytes: Vec<u8>) -> Result<(String, Option<Vec<u8>>)> {
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok((text, None)),
+        Err(error) => {
+            let bytes = error.into_bytes();
+            let start = bytes
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map_or(0, |at| at + 1);
+            let head = std::str::from_utf8(&bytes[..start])?;
+            let text = format!("{head}{}", String::from_utf8_lossy(&bytes[start..]));
+            Ok((text, Some(bytes)))
+        }
+    }
 }
 
 /// Keep a cut-off last line at the end of a session, as text.
@@ -175,11 +198,6 @@ pub const PEEK_TAIL_BYTES: u64 = 384 * 1024;
 /// hundred bytes.
 const MAX_RECORD_BYTES: usize = 1024 * 1024;
 
-/// Read a session file's two ends, feeding every record to `into`: the first [`PEEK_HEAD_BYTES`],
-/// then the last [`PEEK_TAIL_BYTES`] — or the whole file when it fits the two. A file that cannot
-/// be opened yields nothing. A line that is not a whole record (the tail window's first one), is
-/// longer than [`MAX_RECORD_BYTES`] or is not JSON is skipped; a line that is not UTF-8 ends that
-/// window, so a damaged transcript never hides the session.
 /// When a file was last written, as an RFC 3339 UTC time with milliseconds: the last activity of a
 /// session whose harness only ever appends to its transcript (a Codex rollout). `None` when the
 /// file system does not say.
@@ -189,28 +207,62 @@ pub fn modified_rfc3339(path: &std::path::Path) -> Option<String> {
     Some(time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
 }
 
-pub fn peek_ends(path: &std::path::Path, into: &mut dyn FnMut(Value)) {
+/// Read a session file's two ends, feeding every record to `into`: the first [`PEEK_HEAD_BYTES`],
+/// then the last [`PEEK_TAIL_BYTES`] — or the whole file when it fits the two. A file that cannot
+/// be opened yields nothing. A line that is not a whole record (the tail window's first one), is
+/// longer than [`MAX_RECORD_BYTES`], is not UTF-8 or is not JSON is skipped, so a damaged
+/// transcript never hides the session. What it returns is why a read would refuse the file, as
+/// far as the two ends tell: a line that is not UTF-8 or not JSON with another line after it (a
+/// read takes a last line cut short, and refuses a damaged one before it).
+pub fn peek_ends(path: &std::path::Path, into: &mut dyn FnMut(Value)) -> Option<String> {
     use std::io::{BufReader, Seek, SeekFrom};
     let Ok(mut handle) = std::fs::File::open(path) else {
-        return;
+        return None;
     };
     let size = handle.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut damage = Damage::default();
     // One reader for the head and, when the file fits the two windows, the rest of it: a second
     // reader would start where the first one's buffer ended, losing the rows in between.
     let mut reader = BufReader::new(&mut handle);
-    window(&mut reader, PEEK_HEAD_BYTES, into);
+    window(&mut reader, PEEK_HEAD_BYTES, into, &mut damage);
     if size <= PEEK_HEAD_BYTES + PEEK_TAIL_BYTES {
-        window(&mut reader, u64::MAX, into);
-        return;
+        window(&mut reader, u64::MAX, into, &mut damage);
+        return damage.found;
     }
     drop(reader);
     if handle
         .seek(SeekFrom::End(-(PEEK_TAIL_BYTES as i64)))
         .is_ok()
     {
+        // The tail window's first line is a record's second half, but it is a line after the
+        // head's last one.
+        damage.cut_first = true;
         let mut tail = BufReader::new(&mut handle);
-        window(&mut tail, PEEK_TAIL_BYTES, into);
+        window(&mut tail, PEEK_TAIL_BYTES, into, &mut damage);
     }
+    damage.found
+}
+
+/// Why a read would refuse the file, as its first line tells ([`peek_ends`]): for a listing that
+/// reads no more of it than its header.
+pub fn first_line_damage(path: &std::path::Path) -> Option<String> {
+    let mut reader = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut damage = Damage::default();
+    window(&mut reader, 1, &mut |_| {}, &mut damage);
+    if damage.pending.is_some() {
+        window(&mut reader, 1, &mut |_| {}, &mut damage);
+    }
+    damage.found
+}
+
+/// What [`window`] saw of a damaged line: one not yet known to have a line after it, and one
+/// that has.
+#[derive(Default)]
+struct Damage {
+    pending: Option<&'static str>,
+    found: Option<String>,
+    /// The next line is a record's second half (the tail window's first): not read as one.
+    cut_first: bool,
 }
 
 /// Feed every record of `path` whose line contains `needle` to `into`, from the first line to the
@@ -238,25 +290,44 @@ pub fn scan_containing(path: &std::path::Path, needle: &str, into: &mut dyn FnMu
     }
 }
 
-/// Feed every record of at most `budget` bytes of `reader` to `into`.
-fn window<R: std::io::BufRead>(reader: &mut R, budget: u64, into: &mut dyn FnMut(Value)) {
+/// Feed every record of at most `budget` bytes of `reader` to `into`, noting in `damage` a line
+/// that is not UTF-8 or not JSON.
+fn window<R: std::io::BufRead>(
+    reader: &mut R,
+    budget: u64,
+    into: &mut dyn FnMut(Value),
+    damage: &mut Damage,
+) {
     let mut read = 0u64;
-    let mut line = String::new();
+    let mut line = Vec::new();
     while read < budget {
         line.clear();
-        let Ok(bytes) = reader.read_line(&mut line) else {
+        let Ok(bytes) = reader.read_until(b'\n', &mut line) else {
             return;
         };
         if bytes == 0 {
             return;
         }
         read += bytes as u64;
-        if line.len() > MAX_RECORD_BYTES {
+        if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        // Pi writes a BOM on Windows; the tail window's first line is a record's second half.
-        if let Ok(row) = serde_json::from_str::<Value>(line.trim_start_matches('\u{feff}').trim()) {
-            into(row);
+        if let Some(why) = damage.pending.take() {
+            damage
+                .found
+                .get_or_insert_with(|| format!("{why}: a read of the session refuses it"));
+        }
+        if std::mem::take(&mut damage.cut_first) || line.len() > MAX_RECORD_BYTES {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(&line) else {
+            damage.pending = Some("a line of its file is not UTF-8");
+            continue;
+        };
+        // Pi writes a BOM on Windows.
+        match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}').trim()) {
+            Ok(row) => into(row),
+            Err(_) => damage.pending = Some("a line of its file is not JSON"),
         }
     }
 }
@@ -350,6 +421,38 @@ pub fn fallback_id(prefix: &str, index: usize) -> String {
 mod tests {
     use super::*;
 
+    /// A listing says a session is unreadable where a read refuses it: a line before the last
+    /// that is not UTF-8 or not JSON. A last line cut short is not one, nor a file too big for
+    /// the two windows whose damage lies between them.
+    #[test]
+    fn a_peek_says_why_a_read_would_refuse_the_file() {
+        let scratch = crate::scratch::Scratch::new("peek-damage");
+        let peek = |name: &str, bytes: &[u8]| {
+            let path = scratch.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let mut rows = 0;
+            let why = peek_ends(&path, &mut |_| rows += 1);
+            let first = first_line_damage(&path);
+            (why, first, rows)
+        };
+        let row: &[u8] = b"{\"a\":1}\n";
+        let (why, first, rows) = peek("bytes", &[&b"\xff\xfe\n"[..], row].concat());
+        assert!(why.unwrap().contains("not UTF-8"));
+        assert!(first.unwrap().contains("not UTF-8"));
+        assert_eq!(rows, 1, "the rows after it are still read");
+        let (why, first, _) = peek("text", &[row, b"not json\n", row].concat());
+        assert!(why.unwrap().contains("not JSON"));
+        assert_eq!(first, None, "its first line is whole");
+        for (name, bytes) in [
+            ("cut", [row, &b"{\"a\":"[..]].concat()),
+            ("cut-bytes", [row, &b"\xff"[..]].concat()),
+            ("blank", [row, b"\n  \n", row].concat()),
+            ("empty", Vec::new()),
+        ] {
+            assert_eq!(peek(name, &bytes).0, None, "{name}");
+        }
+    }
+
     #[test]
     fn blank_lines_and_a_byte_order_mark_are_not_records() {
         let (rows, tail) = rows_from_lines("\u{feff}{\"a\":1}\n\n  \n{\"b\":2}\n", "t").unwrap();
@@ -394,6 +497,27 @@ mod tests {
         assert_eq!(tail.as_deref(), Some("{\"b\":"));
         let error = rows_from_lines("{\"a\":1}\n{bad\n{\"c\":3}\n", "t.jsonl").unwrap_err();
         assert!(format!("{error:#}").contains("t.jsonl:2"), "{error:#}");
+    }
+
+    /// A hard kill that cuts the last line inside a character leaves the session readable: the
+    /// complete lines are rows, the cut one the unfinished line, and the digest is of the file.
+    #[test]
+    fn a_last_line_cut_inside_a_character_is_the_unfinished_line() {
+        let dir = crate::scratch::Scratch::new("json-cut-utf8");
+        let path = dir.join("session.jsonl");
+        let mut bytes = b"{\"a\":\"caf\xc3\xa9\"}\n{\"b\":\"caf".to_vec();
+        bytes.push(0xc3);
+        std::fs::write(&path, &bytes).unwrap();
+        let file = read_jsonl(&path).unwrap();
+        assert_eq!(file.rows, vec![serde_json::json!({"a": "café"})]);
+        assert_eq!(file.unfinished.as_deref(), Some("{\"b\":\"caf\u{fffd}"));
+        assert_eq!(file.sha256.wait(), crate::sha256::sha256_hex(&bytes));
+
+        std::fs::write(&path, b"{\"a\":\"\xff\"}\n{\"b\":1}\n").unwrap();
+        assert!(
+            read_jsonl(&path).is_err(),
+            "a bad byte in a complete line stays an error"
+        );
     }
 
     /// The capture fingerprints the bytes it parsed, not the file as it is later: a source that

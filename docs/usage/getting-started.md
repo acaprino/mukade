@@ -1,6 +1,6 @@
 # Getting started
 
-Get the `mukade` executable, then move a first session: a Claude Code session continued in Pi.
+Get the `mukade` command line, then move a first session: a Claude Code session continued in Pi.
 Read this page once, before the others.
 
 ## Examples
@@ -20,17 +20,22 @@ On macOS or Linux, steps 3 and 6 of the [Quick start](#quick-start) show the lin
 
 ## Get it
 
-The command line is one executable, `mukade` (`mukade.exe` on Windows): no configuration file,
-nothing to install beside it.
+The command line is `mukade` (`mukade.exe` on Windows): no configuration file. The release keeps
+the chat in a second program beside it.
 
 **Windows x64: download.** Take `Mukade-<version>-windows-x64.zip` from
 [Releases](https://github.com/acaprino/mukade/releases) and extract it to a plain local folder, for
-example `C:\tools\mukade`. It holds `mukade.exe`, the command line, and `mukade-ui.exe`, the
-[desktop app](../desktop.md). `Mukade-<version>-setup.exe`, on the same page, installs them instead.
-The programs are not signed: Windows SmartScreen may ask before the first run (**More info**, then
-**Run anyway**). More in the [README](../../README.md#quickstart).
+example `C:\tools\mukade`. It holds four programs: `mukade.exe` (sessions, hops, asking a harness),
+`mukade-chat.exe` (the chat rooms and the remote endpoints), `vago.exe` (the
+[harness finder](vago.md)) and `mukade-ui.exe`, the [desktop app](../desktop.md).
+`Mukade-<version>-setup.exe`, on the same page, installs them instead. Keep the four in one folder:
+`mukade.exe` hands `chat`, `endpoints`, `ask remote` and `models remote` to the `mukade-chat.exe`
+beside it, and says so when it is missing. The programs are not signed: Windows SmartScreen may
+ask before the first run (**More info**, then **Run anyway**). More in the
+[README](../../README.md#quickstart).
 
-**Any platform: build it** with Rust, then copy it anywhere (a folder, a USB stick):
+**Any platform: build it** with Rust, then copy it anywhere (a folder, a USB stick). Built this
+way, `mukade` has the chat inside: it is one file, with nothing to keep beside it.
 
 ```powershell
 cargo build --release --locked                   # target\release\mukade.exe (target/release/mukade on macOS/Linux)
@@ -56,7 +61,9 @@ Good to know:
   `MUKADE_DATA_DIR` ([The data folder](chat.md#the-data-folder)).
 - `mukade help`, `-h` or `--help` prints the usage text; `mukade models --help`, `mukade ask --help`
   and `mukade chat --help` print their own options.
-- `mukade --identity` prints `{"name","version","commit","target"}` as JSON.
+- `mukade --identity` prints `{"name","version","commit","target"}` as JSON (`commit` is set in a
+  build made on GitHub Actions, `null` in one made elsewhere), and `mukade --version` prints
+  `mukade <version>`. `mukade-chat` answers both with its own name.
 
 **A machine you do not own:** run `mukade.exe` from the stick; deleting its folder leaves nothing on
 the machine ([Where its files go](configuration.md#where-its-files-go)).

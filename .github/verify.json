@@ -10,13 +10,16 @@
         "mkdir -p apps/desktop/dist"
       ],
       "checks": [
+        "cargo fmt --all --check",
         "npx imago-check",
         "npx --no sigrid-check apps/desktop/src",
         "npx tsc --noEmit",
         "npm test",
-        "cargo build --locked -p mukade --bin mukade",
+        "cargo test --locked -p mukade --no-default-features --features plugins --test forward --test serve",
+        "cargo build --locked -p mukade --bin mukade -p vago --bin vago",
         "cargo test --locked -p mukade-desktop",
-        "cargo test --locked --no-fail-fast -p mukade"
+        "cargo test --locked --no-fail-fast -p mukade",
+        "cargo test --locked -p vago-core -p vago -p mukade-chat -p mukade-plugin-registry"
       ],
       "artifact": { "name": "mukade-Linux", "path": "target/debug/mukade" }
     },
@@ -24,7 +27,10 @@
       "cargo-workspace": ".",
       "env": { "CARGO_PROFILE_DEV_DEBUG": "0" },
       "prepare": ["if not exist apps\\desktop\\dist mkdir apps\\desktop\\dist"],
-      "checks": ["cargo clippy --locked --workspace --all-targets"]
+      "checks": [
+        "cargo clippy --locked --workspace --all-targets -- -D warnings",
+        "cargo clippy --locked -p mukade --no-default-features --lib --bins -- -D warnings"
+      ]
     }
   }
 }

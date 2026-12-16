@@ -37,6 +37,7 @@ mukade models remote --endpoint <name> | --base-url <url>
 mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
 mukade ask   remote [<prompt> | -] --endpoint <name> | --base-url <url> --model <id>
 mukade endpoints [list | add | remove] [options]        (mukade endpoints --help)
+mukade plugins [list | ACTION] [--input FILE]         (mukade plugins --help)
 mukade list  <harness> [options]
 mukade intents
 mukade dump  <harness> <session-id> [options]
@@ -246,8 +247,115 @@ pub mod chat;
 
 mod ask;
 
-pub fn run(args: &[String]) -> Result<()> {
+/// Run one of Mukade's command lines, `name` (`mukade`, `mukade-chat`), to its end: `args` exclude
+/// the program name. A failure is said on standard error and ends the process with its code
+/// ([`exit_code`]).
+pub fn program(name: &str, args: &[String]) {
+    let started = std::time::Instant::now();
+    #[cfg(windows)]
+    let result = match args {
+        [mode, payload] if mode == "--internal-console" => crate::serve::run_console_child(payload),
+        _ => run(name, args),
+    };
+    #[cfg(not(windows))]
+    let result = run(name, args);
+    let phases = crate::timing::report();
+    if !phases.is_empty() {
+        eprint!("{phases}");
+        eprintln!(
+            "{:<28} {:>9.1} ms",
+            "total",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    if let Err(error) = result {
+        // A closed standard output ends the program quietly, exit 0; any other failure is said,
+        // with its code.
+        crate::output::fail(&error, exit_code(&error));
+    }
+}
+
+/// The command line that runs `command` when this build leaves it out: the chat and the remote
+/// endpoints are `mukade-chat`'s (the release builds `mukade` without them, so it stays small).
+/// `ask remote` and `models remote` go there too, from where they are recognised (`cli::ask`).
+fn elsewhere(command: &str) -> Option<&'static str> {
+    match command {
+        "chat" | "endpoints" if cfg!(not(feature = "chat")) => Some("mukade-chat"),
+        _ => None,
+    }
+}
+
+/// [`forward`] `command` and its arguments `rest`.
+#[cfg(not(feature = "remote"))]
+fn forward_command(program: &str, command: &str, rest: &[String]) -> Result<()> {
+    let args: Vec<String> = std::iter::once(command.to_owned())
+        .chain(rest.iter().cloned())
+        .collect();
+    forward(program, &args)
+}
+
+/// Hand the whole command line to `program`, the command line beside this one, with this
+/// process's input and output, and end with its exit code. `mukade chat …` and `mukade ask remote …`
+/// keep working for scripts and for the harness configurations `chat trust` wrote.
+fn forward(program: &str, args: &[String]) -> Result<()> {
+    let sibling = std::env::current_exe()
+        .context("could not find this program's own path")?
+        .with_file_name(format!("{program}{}", std::env::consts::EXE_SUFFIX));
+    // `ask` and `models` are forwarded only for their remote target: the message names it.
+    let asked = match args {
+        [command, target, ..] if matches!(command.as_str(), "ask" | "models") => {
+            format!("{command} {target}")
+        }
+        _ => args.first().cloned().unwrap_or_default(),
+    };
+    anyhow::ensure!(
+        sibling.is_file(),
+        "`mukade {asked}` is run by {program}, which is not beside mukade: {} is missing",
+        sibling.display()
+    );
+    let mut command = std::process::Command::new(&sibling);
+    command.args(args);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // It takes this process's place: signals and the exit code are its own.
+        Err(command.exec()).with_context(|| format!("could not run {}", sibling.display()))
+    }
+    #[cfg(not(unix))]
+    {
+        // Ctrl-C and Ctrl-Break reach every process of the console: the program handed over stops
+        // its own way (a remote member leaves its room first), and this one waits for it.
+        #[cfg(windows)]
+        ignore_console_breaks();
+        // No job object: `chat start` leaves a service that must outlive this process.
+        let status = command
+            .status()
+            .with_context(|| format!("could not run {}", sibling.display()))?;
+        std::process::exit(status.code().unwrap_or(1))
+    }
+}
+
+/// Let Ctrl-C and Ctrl-Break pass this process by. A handler of its own that says they were
+/// handled, not `SetConsoleCtrlHandler(NULL, TRUE)`, whose ignoring a child inherits.
+#[cfg(windows)]
+fn ignore_console_breaks() {
+    use windows_sys::Win32::System::Console::{
+        CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler,
+    };
+    unsafe extern "system" fn handled(event: u32) -> windows_sys::core::BOOL {
+        // Closing the console or ending the session still ends this process.
+        i32::from(event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
+    }
+    // SAFETY: `handled` is a plain function that lives as long as the process and touches nothing.
+    unsafe { SetConsoleCtrlHandler(Some(handled), 1) };
+}
+
+/// [`program`] without its ending: `name` is the program's, as `--identity` and `--version` say it.
+pub fn run(name: &str, args: &[String]) -> Result<()> {
     let (command, rest) = args.split_first().context(USAGE)?;
+    if let Some(program) = elsewhere(command) {
+        return forward(program, args);
+    }
     // Before anything is installed or read: `chat status` and `endpoints` create no intent files.
     #[cfg(feature = "chat")]
     if command == "chat" {
@@ -264,13 +372,22 @@ pub fn run(args: &[String]) -> Result<()> {
         )
         .into());
     }
+    #[cfg(feature = "plugins")]
+    if command == "plugins" {
+        return crate::plugins::run(rest);
+    }
     if command == "--identity" {
         anyhow::ensure!(rest.is_empty(), "--identity takes no arguments");
         outln!(
             "{}",
-            json!({ "name":"mukade", "version":env!("CARGO_PKG_VERSION"),
+            json!({ "name":name, "version":env!("CARGO_PKG_VERSION"),
             "commit":option_env!("MUKADE_SOURCE_COMMIT"), "target": if cfg!(all(windows, target_arch="x86_64", target_env="msvc")) { "x86_64-pc-windows-msvc" } else { "other" } })
         )?;
+        return Ok(());
+    }
+    if matches!(command.as_str(), "-V" | "--version") {
+        anyhow::ensure!(rest.is_empty(), "{command} takes no arguments");
+        outln!("{name} {}", env!("CARGO_PKG_VERSION"))?;
         return Ok(());
     }
     if matches!(command.as_str(), "-h" | "--help" | "help") {
@@ -638,7 +755,7 @@ pub fn run(args: &[String]) -> Result<()> {
             } else {
                 reader.list(&roots)
             }
-            .map_err(refused_listing)?;
+            .map_err(|error| refused_listing(error, harness))?;
             for info in sessions
                 .into_iter()
                 .filter(|info| with_archived || !info.archived)
@@ -1063,24 +1180,6 @@ struct HarnessStoreInfo {
     forks: String,
 }
 
-/// The stores the inventory looks at: the harness's own variable when this process sets a
-/// non-empty one, else the catalog's default location for this platform. Read-only: the library's
-/// explicit store contract is unchanged, and no other command reads these defaults.
-fn inventory_roots() -> StoreRoots {
-    use std::path::PathBuf;
-    let vars = crate::catalog::Vars::from_env();
-    let mut roots = StoreRoots::default();
-    for harness in crate::harnesses::all() {
-        let id = harness.id();
-        *harness.store_root_mut(&mut roots) = std::env::var_os(crate::catalog::store_env(id))
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| crate::catalog::store_default_with(id, &vars))
-            .map(|path| harness.resolve_store_path(path, &vars));
-    }
-    roots
-}
-
 fn store_path(harness: HarnessId, roots: &StoreRoots) -> Option<&std::path::Path> {
     crate::harnesses::get(harness).store_root(roots)
 }
@@ -1229,7 +1328,7 @@ fn holds_no_file(path: &std::path::Path) -> bool {
 
 fn print_harnesses() -> Result<()> {
     use crate::exe::Source;
-    let roots = inventory_roots();
+    let roots = StoreRoots::standard();
     outln!(
         "mukade harnesses - local inventory; store reads are read-only (catalog {}, {} supported)",
         crate::catalog::catalog().schema,
@@ -1238,12 +1337,14 @@ fn print_harnesses() -> Result<()> {
     for harness in HarnessId::ALL {
         let entry = crate::catalog::entry(harness);
         let (binary, source) = crate::exe::resolve_source(harness, None);
+        let absent = crate::exe::named_but_absent(&binary, source);
         let status = match source {
+            _ if absent => "configured, no such file",
             Source::Override | Source::Env => "configured",
             Source::Path | Source::WellKnown => "installed",
             Source::Name => "not found",
         };
-        let version = if source == Source::Name {
+        let version = if source == Source::Name || absent {
             "unknown".to_string()
         } else {
             crate::exe::version_of_in(&binary, None).unwrap_or_else(|| "unknown".into())
@@ -1337,19 +1438,43 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
     })
 }
 
-/// Whether `mukade ask <harness> --no-tools` runs: with the harness's switches that take every
-/// tool away (`how`), or refused (`reason`, the error the ask gives).
+/// Whether `mukade ask <harness> --no-tools` runs: with the harness's switches (`how`) that take
+/// every tool away (`partial: false`) or leave some (`partial: true`, what is left in
+/// `remaining`), and the harness arguments it takes after `--` (`args`: each option's `names`,
+/// and its `value`: `none`, `any`, or `keys`, the settings it may set; an option with a value
+/// says with `equals` whether a long name takes it after `=` too); or refused (`reason`, the
+/// error the ask gives).
 fn no_tools_json(harness: HarnessId) -> serde_json::Value {
-    match crate::harnesses::get(harness).no_tools() {
-        crate::harnesses::NoTools::Supported { how, .. } => {
-            json!({ "supported": true, "partial": false, "how": how })
+    use crate::harnesses::{ArgValue, NoTools};
+    let no_tools = crate::harnesses::get(harness).no_tools();
+    let args: Vec<serde_json::Value> = no_tools
+        .allowed_args()
+        .iter()
+        .map(|option| match option.value {
+            ArgValue::None => json!({ "names": option.names, "value": "none" }),
+            ArgValue::Any => {
+                json!({ "names": option.names, "value": "any", "equals": option.equals })
+            }
+            ArgValue::Keys(keys) => json!({
+                "names": option.names,
+                "value": "keys",
+                "keys": keys,
+                "equals": option.equals,
+            }),
+        })
+        .collect();
+    match no_tools {
+        NoTools::Supported { how, .. } => {
+            json!({ "supported": true, "partial": false, "how": how, "args": args })
         }
-        crate::harnesses::NoTools::Partial { how, remaining, .. } => {
-            json!({ "supported": true, "partial": true, "how": how, "remaining": remaining })
-        }
-        crate::harnesses::NoTools::Refused(reason) => {
-            json!({ "supported": false, "reason": reason })
-        }
+        NoTools::Partial { how, remaining, .. } => json!({
+            "supported": true,
+            "partial": true,
+            "how": how,
+            "remaining": remaining,
+            "args": args,
+        }),
+        NoTools::Refused(reason) => json!({ "supported": false, "reason": reason }),
     }
 }
 
@@ -1366,11 +1491,19 @@ fn deliver(result: Result<Receipt, HopError>, manifest: Option<ManifestOutput<'_
             let written = (*receipt).clone();
             (written, Some(HopError::ResumeFailed { reason, receipt }))
         }
-        Err(HopError::ChildWriteFailed { reason, receipt }) => {
+        Err(HopError::ChildWriteFailed {
+            reason,
+            receipt,
+            uncertain,
+        }) => {
             let written = (*receipt).clone();
             (
                 written,
-                Some(HopError::ChildWriteFailed { reason, receipt }),
+                Some(HopError::ChildWriteFailed {
+                    reason,
+                    receipt,
+                    uncertain,
+                }),
             )
         }
         Err(other) => return Err(anyhow::Error::new(other)),
@@ -1597,20 +1730,28 @@ pub fn exit_code(error: &anyhow::Error) -> i32 {
 }
 
 /// A listing refused because no store is configured (its variable is not set): `not found:`, exit
-/// 2, as `overview`, `dump` and a hop's source refuse it. Any other failure to list is returned as
-/// it is.
-fn refused_listing(error: anyhow::Error) -> anyhow::Error {
+/// 2, as `overview`, `dump` and a hop's source refuse it, naming the default store `mukade
+/// harnesses` reads, which `list` does not assume. Any other failure to list is returned as it is.
+fn refused_listing(error: anyhow::Error, harness: HarnessId) -> anyhow::Error {
     let refused = error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<crate::reader::Lookup>(),
             Some(crate::reader::Lookup::NoStore(_))
         )
     });
-    if refused {
-        anyhow::Error::new(HopError::NotFound(format!("{error:#}")))
-    } else {
-        error
+    if !refused {
+        return error;
     }
+    let mut message = format!("{error:#}");
+    if let Some(default) = store_path(harness, &StoreRoots::standard()) {
+        message.push_str(&format!(
+            " (the default store, which `mukade harnesses` reads, is {}: set {} to it, or pass \
+             --root)",
+            default.display(),
+            store_env_name(harness)
+        ));
+    }
+    anyhow::Error::new(HopError::NotFound(message))
 }
 
 /// The value of the flag at `i`. A value that is itself an option means the flag was given none.

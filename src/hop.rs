@@ -272,11 +272,13 @@ pub enum HopError {
     StrictCheckFailed(Vec<String>),
     /// The source harness could not write the summary asked of it. Nothing was written.
     SummaryFailed(String),
-    /// The session was written, and a subagent session of it was not (`--children`): the receipt
+    /// The session was written, and a subagent session of it was not (`--children`), or its write
+    /// has an unknown outcome (`uncertain`: the destination is to be checked for it): the receipt
     /// and its manifest say which children were.
     ChildWriteFailed {
         reason: String,
         receipt: Box<Receipt>,
+        uncertain: bool,
     },
 }
 
@@ -320,9 +322,18 @@ impl std::fmt::Display for HopError {
             ),
             HopError::VerifyFailed(what) => write!(f, "could not read the source: {what}"),
             HopError::SummaryFailed(what) => write!(f, "summary failed: {what}"),
-            HopError::ChildWriteFailed { reason, receipt } => write!(
+            HopError::ChildWriteFailed {
+                reason,
+                receipt,
+                uncertain,
+            } => write!(
                 f,
-                "a subagent session was not written: {reason} (the session was written: {}; the receipt and manifest are included in this error)",
+                "{}: {reason} (the session was written: {}; the receipt and manifest are included in this error)",
+                if *uncertain {
+                    "a subagent session may be written, check the destination"
+                } else {
+                    "a subagent session was not written"
+                },
                 receipt.location
             ),
             HopError::ResumeFailed { reason, receipt } => write!(
@@ -371,6 +382,8 @@ pub(crate) struct ChildrenDone {
     pub(crate) losses: Vec<String>,
     /// Why a child was not written: the parent stays written, the hop reports a failed write.
     pub(crate) failure: Option<String>,
+    /// That child's write has an unknown outcome: it may be in the destination.
+    pub(crate) uncertain: bool,
 }
 
 /// The subagent step of a write: given where the session landed and which destination call each of
@@ -427,6 +440,13 @@ pub(crate) fn import_inner(
 
     if let Some(prompt) = opts.resume.as_ref() {
         check_resume_prompt(&prompt.text, dest, write_opts.exe.as_deref())?;
+        // A destination that cannot be pointed at the store written to would run the prompt
+        // somewhere else: refused before anything is written.
+        if let Some(why) = crate::harnesses::get(dest).foreign_store(&write_opts.roots) {
+            return Err(HopError::Unsupported(format!(
+                "the resume prompt cannot reach the session: {why}"
+            )));
+        }
     }
 
     // Â§7: the gate runs on the plan the writer will use, before anything reaches the store.
@@ -505,11 +525,13 @@ pub(crate) fn import_inner(
         registry.attach(&mut json, registry_error.as_deref());
         json
     };
-    if let Some(reason) = children_done.as_ref().and_then(|done| done.failure.clone()) {
+    if let Some(done) = children_done.as_ref().filter(|done| done.failure.is_some()) {
+        let (reason, uncertain) = (done.failure.clone().unwrap_or_default(), done.uncertain);
         receipt.manifest = manifest(losses);
         return Err(HopError::ChildWriteFailed {
             reason,
             receipt: Box::new(receipt),
+            uncertain,
         });
     }
     if let Some(prompt) = opts.resume.as_ref() {

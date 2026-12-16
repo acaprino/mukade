@@ -19,25 +19,19 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-const DATA_DIR: &str = "mukade-data";
-
 /// A temporary file this old belongs to a process that is gone.
 pub const STALE_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// The host's explicitly selected data folder, or the portable folder beside the executable.
-/// An invalid override is refused rather than silently writing to another location.
+/// An invalid override is refused rather than silently writing to another location. `vago`
+/// resolves the same folder ([`vago_core::data`]).
 pub fn data_dir() -> Option<PathBuf> {
-    if let Some(value) = std::env::var_os("MUKADE_DATA_DIR") {
-        let path = PathBuf::from(value);
-        return path.is_absolute().then_some(path);
-    }
-    let exe = std::env::current_exe().ok()?;
-    data_dir_in(exe.parent())
+    vago_core::data::data_dir()
 }
 
 /// [`data_dir`] for a given executable folder.
 pub fn data_dir_in(exe_dir: Option<&Path>) -> Option<PathBuf> {
-    exe_dir.map(|dir| dir.join(DATA_DIR))
+    vago_core::data::data_dir_from(None, exe_dir)
 }
 
 /// Where the cache of what harness binaries told us lives: `mukade-data/cache`.
@@ -75,10 +69,13 @@ pub(crate) fn atomic_replace_checked(
     atomic_output(path, write, Some(&check))
 }
 
+/// What is asked of the written file before it takes the place of the old one.
+type Check<'a> = &'a dyn Fn(&Path) -> anyhow::Result<()>;
+
 fn atomic_output(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> anyhow::Result<()>,
-    check: Option<&dyn Fn(&Path) -> anyhow::Result<()>>,
+    check: Option<Check<'_>>,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
     use std::fs::{File, OpenOptions};
@@ -411,6 +408,7 @@ mod tests {
         assert!(protect_export_source(&scratch.join("export.json"), &source).is_ok());
     }
     use crate::scratch::Scratch;
+    use vago_core::data::DATA_DIR;
 
     fn scratch(tag: &str) -> Scratch {
         Scratch::new(&format!("portable-{tag}"))

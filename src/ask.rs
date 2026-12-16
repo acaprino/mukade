@@ -284,6 +284,9 @@ pub struct AskError {
     pub message: String,
     /// The command that removes what the failed run left in the harness's store.
     pub leftover: Option<String>,
+    /// What a remote run with `--mcp` did before it failed (`usage`, `tool_rounds`,
+    /// `tool_calls`, `duration_ms`), as fields of the `mukade.ask/1` failure object.
+    pub partial: Option<Box<serde_json::Map<String, Value>>>,
 }
 
 impl AskError {
@@ -292,6 +295,7 @@ impl AskError {
             kind,
             message: message.into(),
             leftover: None,
+            partial: None,
         }
     }
 
@@ -414,33 +418,186 @@ fn checked(
     opts: &AskOpts,
 ) -> Result<&'static dyn crate::harnesses::Harness, AskError> {
     check(prompt, opts)?;
-    let adapter = crate::harnesses::get(harness);
-    if opts.no_tools {
-        check_no_tools(harness, adapter.no_tools(), &opts.extra_args)?;
-    }
-    Ok(adapter)
+    no_tools_guard(harness, opts)?;
+    Ok(crate::harnesses::get(harness))
 }
 
 /// `--no-tools` for `harness`: refused where its switches would leave the model a tool, and where
-/// the caller's own arguments would give one back. Only a harness marked
-/// [`crate::harnesses::NoTools::Partial`] runs with tools its switches cannot remove.
-fn check_no_tools(
-    harness: HarnessId,
-    no_tools: crate::harnesses::NoTools,
-    extra_args: &[String],
-) -> Result<(), AskError> {
+/// the caller's own arguments are not ones it knows to give the model none. Only a harness marked
+/// [`crate::harnesses::NoTools::Partial`] runs with tools its switches cannot remove. Every
+/// adapter's [`crate::harnesses::Harness::ask_command`] makes this check too, so that no command
+/// built for `--no-tools` leaves the model a tool, whoever builds it.
+pub(crate) fn no_tools_guard(harness: HarnessId, opts: &AskOpts) -> Result<(), AskError> {
+    if !opts.no_tools {
+        return Ok(());
+    }
+    let no_tools = crate::harnesses::get(harness).no_tools();
     let name = &crate::catalog::entry(harness).display;
     if let crate::harnesses::NoTools::Refused(why) = no_tools {
         return Err(AskError::unsupported(format!(
             "--no-tools is refused for {name} ({harness}): {why}"
         )));
     }
-    match no_tools.refused_arg(extra_args) {
-        Some(arg) => Err(AskError::invalid(format!(
-            "--no-tools is refused for {name} ({harness}): the harness argument {arg} would give \
-             the model tools back; leave it out"
-        ))),
+    match no_tools.refused_arg(&opts.extra_args) {
+        Some(refused) => {
+            let taken: Vec<String> = no_tools
+                .allowed_args()
+                .iter()
+                .map(|option| option.names.join("/"))
+                .collect();
+            Err(AskError::invalid(format!(
+                "--no-tools is refused for {name} ({harness}): the harness argument {:?} {}; \
+                 with --no-tools it takes {}",
+                refused.arg,
+                refused.why,
+                if taken.is_empty() {
+                    "no argument".to_string()
+                } else {
+                    format!("only {}", taken.join(", "))
+                }
+            )))
+        }
         None => Ok(()),
+    }
+}
+
+thread_local! {
+    /// When the run [`ask_in`] is building on this thread must end: every [`preflight`] of its
+    /// command takes its time from that one deadline, not from a deadline of its own. `None` while
+    /// no run is built, or when the run's deadline is beyond what the clock can hold.
+    static RUN_ENDS: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// What a harness's own command prints, run before the ask to read how the harness is set up
+/// (`--no-tools` reads its MCP servers, its features, its plugins): in the folder and with the
+/// stores of the run, stopped as the run would be, within `limit` and what is left of the run's
+/// deadline. A preflight that would start after a stop or past the deadline is not started.
+/// `what` says what it reads, for the error.
+pub(crate) fn preflight(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    limit: Duration,
+    what: &str,
+) -> Result<Vec<u8>, AskError> {
+    preflight_exit(harness, opts, roots, args, limit, what)?.map_err(|failed| *failed)
+}
+
+/// [`preflight`], with `env` set as the run will set it (OpenCode's inline configuration, which
+/// mukade adds to): what the command reads is then the run's own setup, not the caller's.
+pub(crate) fn preflight_env(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    env: &[(String, String)],
+    limit: Duration,
+    what: &str,
+) -> Result<Vec<u8>, AskError> {
+    preflight_command(harness, opts, roots, args, env, limit, what)?.map_err(|failed| *failed)
+}
+
+/// [`preflight`], for a command whose failure can be an answer (Hermes's `config get` of a key
+/// that is not set): `Ok(Err(..))` is the error of a command that ran and exited with a failure,
+/// with what it printed on its standard error, as [`preflight`] would give it.
+pub(crate) fn preflight_exit(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    limit: Duration,
+    what: &str,
+) -> Result<Result<Vec<u8>, Box<AskError>>, AskError> {
+    preflight_command(harness, opts, roots, args, &[], limit, what)
+}
+
+/// [`preflight_exit`], with `env` set on the command after the stores.
+fn preflight_command(
+    harness: HarnessId,
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    args: &[String],
+    env: &[(String, String)],
+    limit: Duration,
+    what: &str,
+) -> Result<Result<Vec<u8>, Box<AskError>>, AskError> {
+    let program = program(harness, opts);
+    let mut command = Command::new(absolute_program(&program));
+    command.args(args);
+    roots.apply_to(harness, &mut command);
+    command.envs(env.iter().map(|(key, value)| (key, value)));
+    if let Some(cwd) = &opts.cwd {
+        command.current_dir(cwd);
+    }
+    let shown = format!("{program} {}", args.join(" "));
+    let failed = |kind, why: String| {
+        AskError::new(
+            kind,
+            format!("--no-tools could not {what} ({shown}): {why}"),
+        )
+    };
+    // The run's deadline, shared by its preflights; an adapter's command built outside a run
+    // counts it from here.
+    let left = RUN_ENDS
+        .get()
+        .or_else(|| Instant::now().checked_add(opts.timeout))
+        .map(|ends| ends.saturating_duration_since(Instant::now()));
+    if crate::exe::stop_requested() {
+        return Err(failed(
+            ErrorKind::Interrupted,
+            "it was not started: mukade was asked to stop".into(),
+        ));
+    }
+    if left.is_some_and(|left| left.is_zero()) {
+        return Err(failed(
+            ErrorKind::Timeout,
+            format!(
+                "it was not started: the run's deadline of {} had passed",
+                deadline(opts.timeout)
+            ),
+        ));
+    }
+    let bound = left.filter(|left| *left < limit);
+    let finished = crate::exe::run_stoppable(&mut command, None, bound.unwrap_or(limit))
+        .map_err(|error| failed(ErrorKind::Spawn, error.to_string()))?;
+    match finished.status {
+        Some(status) if status.success() => Ok(Ok(finished.stdout)),
+        Some(status) => {
+            let stderr = String::from_utf8_lossy(&finished.stderr);
+            Ok(Err(Box::new(failed(
+                ErrorKind::Failed,
+                format!("exited with {status}: {}", tail(&stderr)),
+            ))))
+        }
+        None if finished.stopped => Err(failed(
+            ErrorKind::Interrupted,
+            "mukade was asked to stop".into(),
+        )),
+        None if bound.is_some() => Err(failed(
+            ErrorKind::Timeout,
+            format!(
+                "it did not finish within the run's deadline of {}",
+                deadline(opts.timeout)
+            ),
+        )),
+        None => Err(failed(
+            ErrorKind::Timeout,
+            format!("it did not finish within {}", deadline(limit)),
+        )),
+    }
+}
+
+/// The program to start, as [`crate::exe::spawnable`] gives it, made absolute when it is a
+/// relative path: it is this process's, not the folder the harness runs in.
+fn absolute_program(program: &str) -> String {
+    let program = crate::exe::spawnable(program);
+    if Path::new(&program).components().count() > 1 {
+        std::path::absolute(&program)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or(program)
+    } else {
+        program
     }
 }
 
@@ -551,8 +708,33 @@ fn ask_in(
     scratch: &Path,
 ) -> Result<AskReply, AskError> {
     let adapter = crate::harnesses::get(harness);
-    let command = adapter.ask_command(prompt, opts, roots, scratch)?;
+    // Building the command may run the harness already (`--no-tools` reads how it is set up):
+    // that time is the run's too.
+    let begun = Instant::now();
+    let outer = RUN_ENDS.replace(begun.checked_add(opts.timeout));
+    let command = adapter.ask_command(prompt, opts, roots, scratch);
+    RUN_ENDS.set(outer);
+    let command = command?;
     let shown = shown(&command, prompt);
+    if crate::exe::stop_requested() {
+        return Err(AskError::new(
+            ErrorKind::Interrupted,
+            format!("{shown} was not started: mukade was asked to stop"),
+        ));
+    }
+    let Some(left) = opts
+        .timeout
+        .checked_sub(begun.elapsed())
+        .filter(|left| !left.is_zero())
+    else {
+        return Err(AskError::new(
+            ErrorKind::Timeout,
+            format!(
+                "{shown} was not started: preparing it took the whole {}",
+                deadline(opts.timeout)
+            ),
+        ));
+    };
     for (file, content) in &command.files {
         std::fs::write(file, content).map_err(|error| {
             AskError::new(
@@ -561,16 +743,7 @@ fn ask_in(
             )
         })?;
     }
-    // A relative path to the program is this process's too, not the folder the harness runs in.
-    let program = crate::exe::spawnable(&command.program);
-    let program = if Path::new(&program).components().count() > 1 {
-        std::path::absolute(&program)
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or(program)
-    } else {
-        program
-    };
-    let mut process = Command::new(program);
+    let mut process = Command::new(absolute_program(&command.program));
     process.args(&command.args);
     if let Some(cwd) = &opts.cwd {
         process.current_dir(cwd);
@@ -582,7 +755,7 @@ fn ask_in(
     let finished = crate::exe::run_stoppable(
         &mut process,
         command.stdin.as_deref().map(str::as_bytes),
-        opts.timeout,
+        left,
     )
     .map_err(|error| AskError::new(ErrorKind::Spawn, format!("{shown}: {error}")))?;
     let stdout = String::from_utf8_lossy(&finished.stdout);
@@ -597,9 +770,8 @@ fn ask_in(
     let leftover = adapter.after_ask(&command, opts, roots, &stdout, began);
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let failed = |kind: ErrorKind, message: String| AskError {
-        kind,
-        message,
         leftover: leftover.clone(),
+        ..AskError::new(kind, message)
     };
     let answer = match (finished.status, parsed) {
         (None, _) if finished.stopped => {
@@ -833,7 +1005,14 @@ pub struct RemoteToolCall {
     pub server: Option<String>,
     pub is_error: bool,
     pub duration_ms: u64,
+    /// What the tool or Mukade answered the model when the call failed (`is_error`), cut to
+    /// [`TOOL_ERROR_BYTES`], credentials masked. The output of a call that worked is not kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
+
+/// The longest `error` a [`RemoteToolCall`] carries, in bytes.
+pub const TOOL_ERROR_BYTES: usize = 1024;
 
 fn read_bounded_config_file(path: &Path, what: &str) -> Result<String, AskError> {
     let safe_path = || crate::bus::secrets::mask(&path.to_string_lossy());
@@ -1538,6 +1717,39 @@ fn provider_usage_to_ask(u: crate::chat::remote::Usage) -> Usage {
 }
 
 #[cfg(feature = "remote")]
+fn elapsed_ms(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// What a remote `--mcp` run has done so far: kept outside the loop so a run that fails (out of
+/// rounds, past its deadline, a tool's server gone) still reports what it spent and called.
+#[cfg(feature = "remote")]
+#[derive(Default)]
+struct LoopProgress {
+    usage: Usage,
+    rounds: u32,
+    calls: Vec<RemoteToolCall>,
+    reported_model: Option<String>,
+}
+
+#[cfg(feature = "remote")]
+impl LoopProgress {
+    /// The fields of the `mukade.ask/1` failure object that say what the run did.
+    fn partial(&self, duration_ms: u64) -> serde_json::Map<String, Value> {
+        let mut fields = serde_json::Map::new();
+        if !self.usage.is_empty() {
+            fields.insert("usage".into(), serde_json::json!(self.usage));
+        }
+        fields.insert("tool_rounds".into(), self.rounds.into());
+        if !self.calls.is_empty() {
+            fields.insert("tool_calls".into(), serde_json::json!(self.calls));
+        }
+        fields.insert("duration_ms".into(), duration_ms.into());
+        fields
+    }
+}
+
+#[cfg(feature = "remote")]
 async fn run_mcp_loop(
     model: &crate::chat::remote::Model,
     pool: &crate::chat::remote::mcp::McpPool,
@@ -1545,14 +1757,10 @@ async fn run_mcp_loop(
     max_rounds: u32,
     deadline: Option<tokio::time::Instant>,
     cancel: Option<&tokio_util::sync::CancellationToken>,
-) -> Result<(crate::chat::remote::Reply, Usage, u32, Vec<RemoteToolCall>), AskError> {
+    progress: &mut LoopProgress,
+) -> Result<crate::chat::remote::Reply, AskError> {
     use crate::chat::remote::TurnOutcome;
     use crate::chat::remote::mcp::with_deadline_or_cancel;
-
-    let mut total_usage = Usage::default();
-    let mut rounds_used: u32 = 0;
-    let mut tool_calls: Vec<RemoteToolCall> = Vec::new();
-    let mut last_reported_model: Option<String> = None;
 
     loop {
         let outcome =
@@ -1561,22 +1769,22 @@ async fn run_mcp_loop(
                 .map_err(map_provider_error)?;
         match outcome {
             TurnOutcome::Final(mut reply) => {
-                total_usage.add(&provider_usage_to_ask(reply.usage));
+                progress.usage.add(&provider_usage_to_ask(reply.usage));
                 if reply.reported_model.is_none() {
-                    reply.reported_model = last_reported_model;
+                    reply.reported_model = progress.reported_model.take();
                 }
-                return Ok((reply, total_usage, rounds_used, tool_calls));
+                return Ok(reply);
             }
             TurnOutcome::ToolCalls {
                 calls,
                 reported_model,
                 usage,
             } => {
-                total_usage.add(&provider_usage_to_ask(usage));
+                progress.usage.add(&provider_usage_to_ask(usage));
                 if reported_model.is_some() {
-                    last_reported_model = reported_model;
+                    progress.reported_model = reported_model;
                 }
-                if rounds_used >= max_rounds {
+                if progress.rounds >= max_rounds {
                     return Err(AskError::new(
                         ErrorKind::Answer,
                         format!(
@@ -1593,7 +1801,7 @@ async fn run_mcp_loop(
                         ),
                     ));
                 }
-                if tool_calls.len().saturating_add(calls.len()) > MAX_TOOL_CALLS_PER_RUN {
+                if progress.calls.len().saturating_add(calls.len()) > MAX_TOOL_CALLS_PER_RUN {
                     return Err(AskError::new(
                         ErrorKind::Answer,
                         format!(
@@ -1613,11 +1821,11 @@ async fn run_mcp_loop(
                         "the model attempted to pass a configured credential in a tool call and the run was withheld",
                     ));
                 }
-                rounds_used += 1;
+                progress.rounds += 1;
                 let mut results = Vec::with_capacity(calls.len());
                 for call in &calls {
                     let (result, record) = pool.call(call, deadline, cancel).await?;
-                    tool_calls.push(record);
+                    progress.calls.push(record);
                     results.push(result);
                 }
                 conversation.push_tool_results(results);
@@ -1765,7 +1973,7 @@ pub(crate) async fn ask_remote_cancellable(
     let deadline = (opts.timeout != Duration::MAX)
         .then(|| tokio::time::Instant::now().checked_add(opts.timeout))
         .flatten();
-    let (reply, usage, tool_rounds, tool_calls) = if opts.mcp_servers.is_empty() {
+    let (reply, usage, progress) = if opts.mcp_servers.is_empty() {
         let reply = mcp::with_deadline_or_cancel(
             deadline,
             cancel,
@@ -1780,7 +1988,7 @@ pub(crate) async fn ask_remote_cancellable(
         .await?
         .map_err(map_provider_error)?;
         let usage = provider_usage_to_ask(reply.usage);
-        (reply, usage, None, Vec::new())
+        (reply, usage, None)
     } else {
         let max_rounds = opts.max_tool_rounds.unwrap_or(DEFAULT_MAX_TOOL_ROUNDS);
         let pool = mcp::McpPool::connect(
@@ -1791,6 +1999,7 @@ pub(crate) async fn ask_remote_cancellable(
             cancel,
         )
         .await?;
+        let mut progress = LoopProgress::default();
         let outcome = match model
             .start_conversation(
                 &context,
@@ -1809,6 +2018,7 @@ pub(crate) async fn ask_remote_cancellable(
                     max_rounds,
                     deadline,
                     cancel,
+                    &mut progress,
                 )
                 .await
             }
@@ -1816,34 +2026,49 @@ pub(crate) async fn ask_remote_cancellable(
         };
         let leaked_mcp_secret = outcome
             .as_ref()
-            .is_ok_and(|(reply, _, _, _)| pool.contains_secret(&reply.text));
+            .is_ok_and(|reply| pool.contains_secret(&reply.text));
         pool.close().await;
-        let (reply, usage, rounds_used, calls) = outcome?;
+        let with_partial = |error: AskError| AskError {
+            partial: Some(Box::new(progress.partial(elapsed_ms(started)))),
+            ..error
+        };
+        let reply = outcome.map_err(with_partial)?;
         if leaked_mcp_secret && !reply.withheld {
-            return Err(AskError::new(
+            return Err(with_partial(AskError::new(
                 ErrorKind::Answer,
                 "the answer contained a configured MCP credential and was withheld",
-            ));
+            )));
         }
-        (reply, usage, Some(rounds_used), calls)
+        let usage = progress.usage.clone();
+        (reply, usage, Some(progress))
     };
-    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let duration_ms = elapsed_ms(started);
+    // A run with `--mcp` that fails after its loop still says what it spent and called.
+    let fail = |error: AskError| match &progress {
+        Some(progress) => AskError {
+            partial: Some(Box::new(progress.partial(duration_ms))),
+            ..error
+        },
+        None => error,
+    };
     if reply.withheld {
-        return Err(AskError::new(
+        return Err(fail(AskError::new(
             ErrorKind::Answer,
             "the answer contained the configured API key and was withheld",
-        ));
+        )));
     }
     let text = reply.text.trim().to_string();
     if text.is_empty() {
-        return Err(AskError::new(
+        return Err(fail(AskError::new(
             ErrorKind::Answer,
             "the provider returned no answer",
-        ));
+        )));
     }
     if let Some(schema) = &opts.schema {
-        validate_json_against_schema(&text, schema, reply.truncated)?;
+        validate_json_against_schema(&text, schema, reply.truncated).map_err(fail)?;
     }
+    let tool_rounds = progress.as_ref().map(|progress| progress.rounds);
+    let tool_calls = progress.map(|progress| progress.calls).unwrap_or_default();
     let protocol = resolved.protocol.as_str().to_string();
     let provider = Some(
         resolved
@@ -2052,6 +2277,39 @@ mod tests {
             ..AskOpts::default()
         };
         assert_eq!(check("x", &nul_arg).unwrap_err().kind, ErrorKind::Invalid);
+    }
+
+    /// A preflight of a run whose deadline has passed is not started: the run fails as a timeout
+    /// that names the deadline, not as a program that could not be started.
+    #[test]
+    fn a_preflight_past_the_runs_deadline_is_not_started() {
+        let opts = AskOpts {
+            exe: Some("/no/such/codex".into()),
+            timeout: Duration::from_secs(7),
+            ..AskOpts::default()
+        };
+        let args = ["features", "list"].map(String::from);
+        let read = || {
+            preflight(
+                HarnessId::Codex,
+                &opts,
+                &StoreRoots::default(),
+                &args,
+                Duration::from_secs(60),
+                "list Codex's features",
+            )
+        };
+        let outer = RUN_ENDS.replace(Some(Instant::now()));
+        let late = read().expect_err("past the deadline");
+        RUN_ENDS.set(outer);
+        assert_eq!(late.kind, ErrorKind::Timeout, "{late}");
+        assert!(
+            late.message.contains("was not started")
+                && late.message.contains("the run's deadline of 7 s"),
+            "{late}"
+        );
+        // Within it, the program is started (and here it is not there).
+        assert_eq!(read().expect_err("no program").kind, ErrorKind::Spawn);
     }
 
     #[test]

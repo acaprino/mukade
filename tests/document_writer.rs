@@ -158,7 +158,7 @@ fn a_document_is_refused_when_the_meta_it_opened_with_was_not_the_final_one() {
     let writer = DocumentWriter::new(Vec::new(), &session.meta).unwrap();
     let mut other: Meta = session.meta.clone();
     other.title = Some("another title".into());
-    let error = writer.finish(&other).err().expect("refused");
+    let error = writer.finish(&other).expect_err("refused");
     assert!(error.to_string().contains("meta changed"), "{error}");
 }
 
@@ -243,5 +243,5 @@ fn the_writer_holds_no_message_it_has_been_given() {
     }
     writer.finish(&session.meta).unwrap();
     assert!(written.get() > 400 * 250_000);
-    assert_eq!(std::mem::size_of::<DocumentWriter<Counting>>() < 256, true);
+    assert!(std::mem::size_of::<DocumentWriter<Counting>>() < 256);
 }
