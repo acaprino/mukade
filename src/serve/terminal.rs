@@ -161,11 +161,12 @@ impl ConsoleLaunch {
     fn from_payload(payload: &str) -> anyhow::Result<Self> {
         use anyhow::Context;
 
-        let pairs = payload.as_bytes().chunks_exact(2);
-        anyhow::ensure!(pairs.remainder().is_empty(), "invalid terminal request");
+        let (pairs, rest) = payload.as_bytes().as_chunks::<2>();
+        anyhow::ensure!(rest.is_empty(), "invalid terminal request");
         let digit = |byte: u8| char::from(byte).to_digit(16).map(|value| value as u8);
         let bytes: Vec<u8> = pairs
-            .map(|pair| Some(digit(pair[0])? * 16 + digit(pair[1])?))
+            .iter()
+            .map(|&[high, low]| Some(digit(high)? * 16 + digit(low)?))
             .collect::<Option<_>>()
             .context("invalid terminal request")?;
         Ok(serde_json::from_slice(&bytes)?)
