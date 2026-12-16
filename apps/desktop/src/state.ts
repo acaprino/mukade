@@ -5,7 +5,7 @@ import type { Found, Installation, SessionRow, Transcript } from './types.ts';
 import { visible, type Place } from './tree.ts';
 
 /** The three views of the window. */
-export type ViewId = 'sessions' | 'chat' | 'harnesses';
+export type ViewId = 'sessions' | 'chat' | 'harnesses' | 'plugins';
 
 export interface ReaderState {
   key: string;

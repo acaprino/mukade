@@ -22,10 +22,15 @@ import { RoomsSidebar, SessionsSidebar } from './sidebar.tsx';
 import { SessionsScreen } from './sessions.tsx';
 import { Status } from './status.tsx';
 
+import { RegistryProvider } from '../plugins/registry.tsx';
+import { SyncProvider } from '../plugins/useSync.tsx';
+import { PluginsScreen, PluginStatus, SyncActions } from '../plugins/Sync.tsx';
+
 const VIEWS: AppView<ViewId>[] = [
   { id: 'sessions', label: 'Sessions', icon: 'history', command: 'Go to Sessions' },
   { id: 'chat', label: 'Chat', icon: 'threads', command: 'Go to Chat' },
   { id: 'harnesses', label: 'Harnesses', icon: 'package', command: 'Go to Harnesses' },
+  { id: 'plugins', label: 'Plugins', icon: 'refresh', command: 'Go to Plugins' },
 ];
 
 function Window() {
@@ -58,6 +63,7 @@ function Window() {
   let screen;
   if (view === 'sessions') screen = <SessionsScreen field={field} />;
   else if (view === 'chat') screen = <ChatScreen />;
+  else if (view === 'plugins') screen = <PluginsScreen field={field} />;
   else screen = <HarnessesScreen />;
   const place = view === 'sessions' && s.reader ? 'reader' : view;
   // Without the command line nothing can be read or written: the view gives its place to why, said once, with Retry.
@@ -80,18 +86,18 @@ function Window() {
       views={VIEWS}
       view={view}
       onView={(next) => c.chooseView(next)}
-      search={view === 'sessions'
+      search={view === 'sessions' || view === 'plugins'
         ? () => field.current?.focus()
         : view === 'chat'
           ? () => c.focusChatFilter()
           : () => c.open({ kind: 'search' })}
-      status={<Status state={s} />}
+      status={view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
       sidebar={s.commandLine ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
       inspector={s.commandLine ? undefined : view === 'sessions'
         ? <ScreenBoundary of={s.selected}><SessionInspector /></ScreenBoundary>
         : chatOn ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary>
           : view === 'harnesses' ? <ScreenBoundary of={c.finder.selected}><InstallationInspector /></ScreenBoundary> : undefined}
-      actions={(
+      actions={view === 'plugins' ? <SyncActions /> : (
         <Cluster gap="sm" justify="end">
           <Button variant="outline" onClick={() => void c.scanFolder()} title="Look for portable or custom installations in a folder"><Icon name="folder" />Scan folder</Button>
           <Button variant="outline" onClick={() => c.importDocument()} title="Write a dump document into an installation"><Icon name="upload" />Import</Button>
@@ -111,7 +117,7 @@ export function Mukade() {
   const controller = useMemo(() => new Controller(), []);
   return (
     <ControllerContext value={controller}>
-      <Window />
+      <RegistryProvider><SyncProvider><Window /></SyncProvider></RegistryProvider>
     </ControllerContext>
   );
 }

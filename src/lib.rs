@@ -30,6 +30,8 @@ pub mod model;
 pub mod models;
 pub mod native_compaction;
 pub mod output;
+#[cfg(feature = "plugins")]
+mod plugins;
 pub mod policy;
 pub mod portable;
 pub mod process;

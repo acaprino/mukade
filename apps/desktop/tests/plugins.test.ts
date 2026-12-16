@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
+import type { Plan, Plugin, Snapshot, Target } from '../src/plugins/types.ts';
+
+const pi: Target = { id: 'pi', name: 'Pi', root: '/pi', harness: 'pi', executable: 'pi', enabled: true };
+const codex: Target = { ...pi, id: 'codex', name: 'Codex', harness: 'codex', root: '/codex', executable: 'codex' };
+const plugin: Plugin = {
+  id: 'alpha',
+  name: 'Alpha',
+  source: 'company/store',
+  store_plugin: 'formatter',
+  policy: 'head',
+  pinned_version: '',
+  targets: [pi.id],
+  distributions: [pi, codex].map(t => ({ harness: t.harness, path: '/release/' + t.id, version: '2' })),
+};
+const snapshot: Snapshot = {
+  registry: { schema: 1, revision: 3, plugins: [plugin], targets: [pi, codex], settings: { auto_sync: false } },
+  inventory: [
+    {
+      target_id: pi.id,
+      complete: true,
+      supported: true,
+      error: null,
+      plugins: [
+        { id: 'copy', registry_id: plugin.id, managed: true, name: 'Alpha', path: '/copy', version: '1' },
+        { id: 'existing', managed: false, name: 'Other', path: '/other', version: '1' },
+      ],
+    },
+  ],
+  activity: [],
+  sync: { revision: 3, last_check: null, last_sync: null, pending: 1, blockers: 0, errors: 0, targets: {} },
+};
+const plan: Plan = {
+  revision: 3,
+  id: 'review',
+  blockers: [],
+  operations: [
+    {
+      target_id: pi.id,
+      plugin_id: plugin.id,
+      name: plugin.name,
+      kind: 'update',
+      from_version: '1',
+      to_version: '2',
+      reason: '',
+      artifact: { digest: 'first' },
+    },
+  ],
+};
+
+test('one multi-harness entry only requests changes on selected harnesses', () => {
+  assert.equal(cellState(plugin, pi, snapshot, plan).kind, 'update');
+  assert.equal(cellState(plugin, codex, snapshot, plan).kind, 'none');
+  assert.equal(cellState({ ...plugin, source_error: 'Missing source' }, pi, snapshot, plan).kind, 'source-error');
+  assert.deepEqual(
+    unlisted(snapshot, plan).map(item => item.plugin.name),
+    ['Other'],
+  );
+  for (const search of ['ALPHA', 'company', 'formatter']) {
+    assert.deepEqual(filterPlugins([plugin], search, 'all', snapshot, plan), [plugin]);
+  }
+});
+
+test('outdated plans are hidden and a change to reviewed files or ownership needs review', () => {
+  assert.equal(displayedPlan(snapshot, { plan: { ...plan, revision: 2 }, observation: null }), null);
+  assert.equal(mustReview(plan, plan), false);
+  assert.equal(mustReview(plan, { ...plan, operations: [{ ...plan.operations[0], artifact: { digest: 'changed' } }] }), true);
+  const replace = { ...plan, operations: [{ ...plan.operations[0], replaces_existing: true }] };
+  assert.equal(mustReview(plan, replace), true);
+  assert.deepEqual(applyPayload(replace, 'skip'), { plan_id: 'review', skip_replacements: true });
+  assert.deepEqual(applyPayload(replace, 'confirm'), { plan_id: 'review', confirm_replacements: 1 });
+});

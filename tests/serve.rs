@@ -507,3 +507,99 @@ fn serve_takes_no_arguments() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("serve takes no arguments"));
 }
+
+#[cfg(feature = "plugins")]
+#[test]
+fn the_window_and_cli_share_a_plugin_list_and_only_sync_selected_copies() {
+    let scratch = support::scratch(HarnessId::Pi, "serve-plugins");
+    let (mut serve, _) = Serve::start(&scratch);
+    let source = scratch.join("my-plugin");
+    let pi = scratch.join("pi");
+    let settings = pi.join("settings.json");
+    std::fs::create_dir_all(&source).unwrap();
+    let publish = |version: &str| {
+        std::fs::write(
+            source.join("package.json"),
+            json!({
+                "name":"demo", "version":version, "pi":{}, "opencode":{}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    publish("1.0");
+    std::fs::write(
+        &settings,
+        r#"{"packages":["npm:leave-alone"],"theme":"original"}"#,
+    )
+    .unwrap();
+    let request = |action: &str, payload: Value| json!({"action":action,"payload":payload});
+    let target = json!({"id":"test-pi","name":"Pi","harness":"pi","root":pi,"executable":"pi","enabled":true});
+    serve.ask(
+        "plugins",
+        request("save_target", json!({"revision":0,"target":target})),
+    );
+    let plugin = json!({"id":"demo","name":"Demo","source":source,"policy":"stable",
+        "targets":["test-pi"],"distributions":[]});
+    serve.ask(
+        "plugins",
+        request("save_plugin", json!({"revision":1,"plugin":plugin})),
+    );
+    let checked = serve.ask("plugins", request("check", json!({})));
+    let plugins = &checked["snapshot"]["registry"]["plugins"];
+    assert_eq!(plugins.as_array().unwrap().len(), 1);
+    assert_eq!(plugins[0]["distributions"].as_array().unwrap().len(), 2);
+    assert_eq!(checked["plan"]["operations"].as_array().unwrap().len(), 1);
+    assert_eq!(checked["plan"]["operations"][0]["target_id"], "test-pi");
+    let read = || serde_json::from_slice::<Value>(&std::fs::read(&settings).unwrap()).unwrap();
+    assert_eq!(read()["packages"], json!(["npm:leave-alone"]));
+    let before = serve.ask("plugins", request("sync_now", json!({"automatic":true})));
+    assert_eq!(before["registry"]["settings"]["auto_sync"], false);
+    assert_eq!(read()["packages"], json!(["npm:leave-alone"]));
+    serve.ask(
+        "plugins",
+        request(
+            "settings",
+            json!({"revision":checked["snapshot"]["registry"]["revision"],"auto_sync":true}),
+        ),
+    );
+    let synced = serve.ask("plugins", request("sync_now", json!({"automatic":true})));
+    assert_eq!(synced["applied"], 1, "{synced}");
+    let first = read();
+    assert_eq!(first["packages"].as_array().unwrap().len(), 2);
+    publish("2.0");
+    let cli = Command::new(support::BIN)
+        .args(["plugins", "sync_now"])
+        .env("MUKADE_DATA_DIR", scratch.join("mukade-data"))
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let next: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(next["applied"], 1, "{next}");
+    let updated = read();
+    assert_eq!(updated["theme"], "original");
+    assert_eq!(updated["packages"][0], "npm:leave-alone");
+    assert_ne!(first["packages"][1], updated["packages"][1]);
+    let again = serve.ask("plugins", request("sync_now", json!({})));
+    assert_eq!(again["registry"]["revision"], next["registry"]["revision"]);
+    assert_eq!(again["sync"]["plan"]["operations"], json!([]));
+    serve.refusal(
+        "plugins",
+        request("remove_plugin", json!({"revision":1,"id":"demo"})),
+    );
+    serve.ask(
+        "plugins",
+        request(
+            "remove_plugin",
+            json!({"revision":again["registry"]["revision"],"id":"demo"}),
+        ),
+    );
+    publish("3.0");
+    let empty = serve.ask("plugins", request("sync_now", json!({})));
+    assert_eq!(empty["registry"]["plugins"], json!([]));
+    assert_eq!(read(), updated);
+}

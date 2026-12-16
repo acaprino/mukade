@@ -77,6 +77,8 @@ requests! {
     fn chat_launch(harness: String, room: String, role: String, listen: u64, cwd: Option<String>);
     /// Every harness: its binary as the window would run it, its version, its standard store.
     fn harness_inventory();
+    /// The plugin list, native inventories, checks and reviewed changes.
+    fn plugins(action: String, payload: Value);
     /// The folders a system scan reads, one at a time.
     fn system_roots();
     fn scan_folder(dir: String);

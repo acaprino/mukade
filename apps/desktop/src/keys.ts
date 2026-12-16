@@ -47,12 +47,13 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'keys', title: 'Keyboard shortcuts', keys: 'Shift+?', view: 'always' },
 ];
 
-export type FooterPlace = 'sessions' | 'reader' | 'chat' | 'harnesses';
+export type FooterPlace = 'sessions' | 'reader' | 'chat' | 'harnesses' | 'plugins';
 
 /** The commands the foot lists, per place, before the shell's own keys (Ctrl+F, Ctrl+K, F6): ids of the registry. */
 export const FOOTER: Record<FooterPlace, string[]> = {
   sessions: ['hop', 'export', 'resume', 'search-everything'],
   reader: ['turns', 'reader-top', 'reader-bottom', 'hop'],
   chat: ['chat-feed', 'chat-graph', 'new-room', 'launch'],
+  plugins: [],
   harnesses: ['scan', 'reload', 'search-everything'],
 };

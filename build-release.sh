@@ -16,7 +16,7 @@ echo "[1/4] Frontend dependencies"
 npm ci
 
 echo "[2/4] Command lines (mukade, mukade-chat, vago; release profile)"
-cargo build --release --locked -p mukade --bin mukade --no-default-features
+cargo build --release --locked -p mukade --bin mukade --no-default-features --features plugins
 cargo build --release --locked -p mukade-chat -p vago
 
 echo "[3/4] Desktop app (mukade-ui, the UI embedded)"

@@ -1,5 +1,6 @@
 // What the commands answer outside Tauri: `npm run dev` in a browser. Made-up sessions shaped like real listings; nothing here touches a store.
 
+import { previewPlugins } from './plugins/mock.ts';
 import type { InstallationRecord } from './finder.ts';
 import type { ChatEvent, HandedOff, HandoffOptions, HopArgs, Installation, Member, Receipt, Room, RowView, SessionRow, TranscriptView, Work, WriteOperation } from './types.ts';
 
@@ -333,6 +334,7 @@ export async function answer(command: string, args: Record<string, unknown> = {}
   const key = String(args.installation ?? args.source ?? 'claude_code');
   const installation = installations.find((item) => item.key === key) ?? installations[0];
   switch (command) {
+    case 'plugins': return previewPlugins(String(args.action), args.payload as Record<string, unknown>);
     // `?mock=no-cli`: the window without its command line.
     case 'startup': return delay({ turns: 50, scan: [], version: '0.1.0 · preview',
       ...(new URLSearchParams(location.search).get('mock') === 'no-cli'

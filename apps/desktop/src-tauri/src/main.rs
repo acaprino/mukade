@@ -113,6 +113,7 @@ fn main() {
             commands::chat_stop,
             commands::chat_launch,
             commands::harness_inventory,
+            commands::plugins,
             commands::system_roots,
             commands::scan_folder,
             commands::finder_startup,
