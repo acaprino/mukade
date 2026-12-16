@@ -9,7 +9,7 @@ Harnesses page runs it for **Copies on this computer**, a copy's details, **Chec
 ```powershell
 vago list                                   # every copy of every harness, one line each
 vago list claude_code --json                # the copies of one harness (schema vago.installations/1)
-vago list --check-updates --json            # also the latest version of each harness, from its release feed
+vago list --check-updates --json            # also the latest version of each harness with a copy, from its release feed
 vago describe <target> --json               # one copy: its home and what it holds, login, co-tenants, services (vago.description/1)
 vago scan D:\tools E:\portable --json       # register the portable copies under these folders (vago.scan/1)
 vago forget D:\tools\old-codex --json      # stop listing a registered folder, gone or not (vago.forget/1)
@@ -21,6 +21,9 @@ vago --identity                             # {"name":"vago","version":…,"targ
   `deepseek_harness`, `antigravity`). `<target>` is a copy's `target` as `vago list --json` gives it.
 - Without `--json` the output is for a person and may change; scripts read the JSON.
 - `--check-updates` and `versions` (without `--offline`) reach the network; the other commands do not.
+  `--check-updates` reads only the feeds of the harnesses with a copy here, and of an npm package only its
+  `dist-tags`. `versions` leaves out the builds of one platform an npm package publishes as versions
+  (`0.180.0-alpha.2-win32-x64`).
 - `scan` looks up to six levels under each folder, never inside a copy it found nor in `node_modules`, `.git` or
   `target`. A marker it cannot use (not JSON, a requirement this `vago` does not know, a harness outside the list
   above) is a warning, and the folder is not registered.
