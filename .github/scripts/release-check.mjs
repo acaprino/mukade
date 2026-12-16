@@ -49,7 +49,7 @@ try {
   }
   // The small mukade has no chat of its own: an answer means it found mukade-chat beside it.
   const status = JSON.parse(run('mukade', ['chat', 'status']));
-  expect(status.status === 'stopped' && typeof status.data_dir === 'string' && samePlace(status.data_dir, env.MUKADE_DATA_DIR), 'mukade chat status reaches mukade-chat', status);
+  expect(status.status === 'stopped' && typeof status.data_dir === 'string' && samePlace(status.data_dir, env.MUKADE_DATA_DIR), 'mukade chat status reaches mukade-chat', { ...status, expected: env.MUKADE_DATA_DIR });
   run('mukade', ['endpoints', 'list']);
   expect(true, 'mukade endpoints list reaches mukade-chat');
   const list = JSON.parse(run('vago', ['list', '--json']));
