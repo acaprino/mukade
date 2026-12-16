@@ -309,6 +309,7 @@ A harness forgets transcripts long before it forgets sessions, so `list` reports
 | DeepSeek Harness | a log of another format than the one mukade reads (format 4), a log with no session header, or one that cannot be decoded |
 | Antigravity CLI, Antigravity IDE | a legacy `.pb` conversation with no database beside it (encrypted with a key that is agy's own), or a conversation database that cannot be read |
 | VS Code Copilot | a session file that cannot be parsed |
+| Claude Code, Codex, Pi | also a session file with a line that is not UTF-8 or not JSON before its last one, as far as `list` reads it (the two ends of the file; of a Codex rollout, its first line): `unreadable` is `a line of its file is not UTF-8: a read of the session refuses it` (or `not JSON`). A last line cut short is no damage: a read keeps it as text |
 
 `dump` and `hop` refuse an `unreadable` session, with the reason in their own words. A session that
 is gone or kept elsewhere (a Codex thread without its rollout, a chat hosted by ChatGPT, a Claude

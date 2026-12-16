@@ -198,11 +198,6 @@ pub const PEEK_TAIL_BYTES: u64 = 384 * 1024;
 /// hundred bytes.
 const MAX_RECORD_BYTES: usize = 1024 * 1024;
 
-/// Read a session file's two ends, feeding every record to `into`: the first [`PEEK_HEAD_BYTES`],
-/// then the last [`PEEK_TAIL_BYTES`] — or the whole file when it fits the two. A file that cannot
-/// be opened yields nothing. A line that is not a whole record (the tail window's first one), is
-/// longer than [`MAX_RECORD_BYTES`] or is not JSON is skipped; a line that is not UTF-8 ends that
-/// window, so a damaged transcript never hides the session.
 /// When a file was last written, as an RFC 3339 UTC time with milliseconds: the last activity of a
 /// session whose harness only ever appends to its transcript (a Codex rollout). `None` when the
 /// file system does not say.
@@ -212,28 +207,62 @@ pub fn modified_rfc3339(path: &std::path::Path) -> Option<String> {
     Some(time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
 }
 
-pub fn peek_ends(path: &std::path::Path, into: &mut dyn FnMut(Value)) {
+/// Read a session file's two ends, feeding every record to `into`: the first [`PEEK_HEAD_BYTES`],
+/// then the last [`PEEK_TAIL_BYTES`] — or the whole file when it fits the two. A file that cannot
+/// be opened yields nothing. A line that is not a whole record (the tail window's first one), is
+/// longer than [`MAX_RECORD_BYTES`], is not UTF-8 or is not JSON is skipped, so a damaged
+/// transcript never hides the session. What it returns is why a read would refuse the file, as
+/// far as the two ends tell: a line that is not UTF-8 or not JSON with another line after it (a
+/// read takes a last line cut short, and refuses a damaged one before it).
+pub fn peek_ends(path: &std::path::Path, into: &mut dyn FnMut(Value)) -> Option<String> {
     use std::io::{BufReader, Seek, SeekFrom};
     let Ok(mut handle) = std::fs::File::open(path) else {
-        return;
+        return None;
     };
     let size = handle.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut damage = Damage::default();
     // One reader for the head and, when the file fits the two windows, the rest of it: a second
     // reader would start where the first one's buffer ended, losing the rows in between.
     let mut reader = BufReader::new(&mut handle);
-    window(&mut reader, PEEK_HEAD_BYTES, into);
+    window(&mut reader, PEEK_HEAD_BYTES, into, &mut damage);
     if size <= PEEK_HEAD_BYTES + PEEK_TAIL_BYTES {
-        window(&mut reader, u64::MAX, into);
-        return;
+        window(&mut reader, u64::MAX, into, &mut damage);
+        return damage.found;
     }
     drop(reader);
     if handle
         .seek(SeekFrom::End(-(PEEK_TAIL_BYTES as i64)))
         .is_ok()
     {
+        // The tail window's first line is a record's second half, but it is a line after the
+        // head's last one.
+        damage.cut_first = true;
         let mut tail = BufReader::new(&mut handle);
-        window(&mut tail, PEEK_TAIL_BYTES, into);
+        window(&mut tail, PEEK_TAIL_BYTES, into, &mut damage);
     }
+    damage.found
+}
+
+/// Why a read would refuse the file, as its first line tells ([`peek_ends`]): for a listing that
+/// reads no more of it than its header.
+pub fn first_line_damage(path: &std::path::Path) -> Option<String> {
+    let mut reader = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut damage = Damage::default();
+    window(&mut reader, 1, &mut |_| {}, &mut damage);
+    if damage.pending.is_some() {
+        window(&mut reader, 1, &mut |_| {}, &mut damage);
+    }
+    damage.found
+}
+
+/// What [`window`] saw of a damaged line: one not yet known to have a line after it, and one
+/// that has.
+#[derive(Default)]
+struct Damage {
+    pending: Option<&'static str>,
+    found: Option<String>,
+    /// The next line is a record's second half (the tail window's first): not read as one.
+    cut_first: bool,
 }
 
 /// Feed every record of `path` whose line contains `needle` to `into`, from the first line to the
@@ -261,25 +290,44 @@ pub fn scan_containing(path: &std::path::Path, needle: &str, into: &mut dyn FnMu
     }
 }
 
-/// Feed every record of at most `budget` bytes of `reader` to `into`.
-fn window<R: std::io::BufRead>(reader: &mut R, budget: u64, into: &mut dyn FnMut(Value)) {
+/// Feed every record of at most `budget` bytes of `reader` to `into`, noting in `damage` a line
+/// that is not UTF-8 or not JSON.
+fn window<R: std::io::BufRead>(
+    reader: &mut R,
+    budget: u64,
+    into: &mut dyn FnMut(Value),
+    damage: &mut Damage,
+) {
     let mut read = 0u64;
-    let mut line = String::new();
+    let mut line = Vec::new();
     while read < budget {
         line.clear();
-        let Ok(bytes) = reader.read_line(&mut line) else {
+        let Ok(bytes) = reader.read_until(b'\n', &mut line) else {
             return;
         };
         if bytes == 0 {
             return;
         }
         read += bytes as u64;
-        if line.len() > MAX_RECORD_BYTES {
+        if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        // Pi writes a BOM on Windows; the tail window's first line is a record's second half.
-        if let Ok(row) = serde_json::from_str::<Value>(line.trim_start_matches('\u{feff}').trim()) {
-            into(row);
+        if let Some(why) = damage.pending.take() {
+            damage
+                .found
+                .get_or_insert_with(|| format!("{why}: a read of the session refuses it"));
+        }
+        if std::mem::take(&mut damage.cut_first) || line.len() > MAX_RECORD_BYTES {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(&line) else {
+            damage.pending = Some("a line of its file is not UTF-8");
+            continue;
+        };
+        // Pi writes a BOM on Windows.
+        match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}').trim()) {
+            Ok(row) => into(row),
+            Err(_) => damage.pending = Some("a line of its file is not JSON"),
         }
     }
 }
@@ -372,6 +420,38 @@ pub fn fallback_id(prefix: &str, index: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A listing says a session is unreadable where a read refuses it: a line before the last
+    /// that is not UTF-8 or not JSON. A last line cut short is not one, nor a file too big for
+    /// the two windows whose damage lies between them.
+    #[test]
+    fn a_peek_says_why_a_read_would_refuse_the_file() {
+        let scratch = crate::scratch::Scratch::new("peek-damage");
+        let peek = |name: &str, bytes: &[u8]| {
+            let path = scratch.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let mut rows = 0;
+            let why = peek_ends(&path, &mut |_| rows += 1);
+            let first = first_line_damage(&path);
+            (why, first, rows)
+        };
+        let row: &[u8] = b"{\"a\":1}\n";
+        let (why, first, rows) = peek("bytes", &[&b"\xff\xfe\n"[..], row].concat());
+        assert!(why.unwrap().contains("not UTF-8"));
+        assert!(first.unwrap().contains("not UTF-8"));
+        assert_eq!(rows, 1, "the rows after it are still read");
+        let (why, first, _) = peek("text", &[row, b"not json\n", row].concat());
+        assert!(why.unwrap().contains("not JSON"));
+        assert_eq!(first, None, "its first line is whole");
+        for (name, bytes) in [
+            ("cut", [row, &b"{\"a\":"[..]].concat()),
+            ("cut-bytes", [row, &b"\xff"[..]].concat()),
+            ("blank", [row, b"\n  \n", row].concat()),
+            ("empty", Vec::new()),
+        ] {
+            assert_eq!(peek(name, &bytes).0, None, "{name}");
+        }
+    }
 
     #[test]
     fn blank_lines_and_a_byte_order_mark_are_not_records() {
