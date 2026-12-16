@@ -23,10 +23,15 @@ import { RoomsSidebar, SessionsSidebar } from './sidebar.tsx';
 import { SessionsScreen } from './sessions.tsx';
 import { Status } from './status.tsx';
 
+import { RegistryProvider } from '../plugins/registry.tsx';
+import { SyncProvider } from '../plugins/useSync.tsx';
+import { PluginsScreen, PluginStatus, SyncActions } from '../plugins/Sync.tsx';
+
 const VIEWS: AppView<ViewId>[] = [
   { id: 'sessions', label: 'Sessions', icon: 'history', command: 'Go to Sessions' },
   { id: 'chat', label: 'Chat', icon: 'threads', command: 'Go to Chat' },
   { id: 'harnesses', label: 'Harnesses', icon: 'package', command: 'Go to Harnesses' },
+  { id: 'plugins', label: 'Plugins', icon: 'refresh', command: 'Go to Plugins' },
 ];
 
 /** The four actions of every view. On a narrow frame they fold into one menu, so that the view keeps its height. */
@@ -88,6 +93,7 @@ function Window() {
   let screen;
   if (view === 'sessions') screen = <SessionsScreen field={field} />;
   else if (view === 'chat') screen = <ChatScreen />;
+  else if (view === 'plugins') screen = <PluginsScreen field={field} />;
   else screen = <HarnessesScreen />;
   const place = view === 'sessions' && s.reader ? 'reader' : view;
   // Without the command line nothing can be read or written: the view gives its place to why, said once, with Retry. The Harnesses
@@ -112,18 +118,18 @@ function Window() {
       views={VIEWS}
       view={view}
       onView={(next) => c.chooseView(next)}
-      search={view === 'sessions'
+      search={view === 'sessions' || view === 'plugins'
         ? () => field.current?.focus()
         : view === 'chat'
           ? () => c.focusChatFilter()
           : () => c.focusHarnessFilter()}
-      status={<Status state={s} />}
+      status={view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
       sidebar={blocked ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
       inspector={blocked ? undefined : view === 'sessions'
         ? <ScreenBoundary of={s.selected}><SessionInspector /></ScreenBoundary>
         : chatOn ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary>
           : view === 'harnesses' ? <ScreenBoundary of={c.finder.selected}><InstallationInspector /></ScreenBoundary> : undefined}
-      actions={<Actions c={c} />}
+      actions={view === 'plugins' ? <SyncActions /> : <Actions c={c} />}
       hints={FOOTER[place]}
     >
       {screen}
@@ -136,7 +142,7 @@ export function Mukade() {
   const controller = useMemo(() => new Controller(), []);
   return (
     <ControllerContext value={controller}>
-      <Window />
+      <RegistryProvider><SyncProvider><Window /></SyncProvider></RegistryProvider>
     </ControllerContext>
   );
 }

@@ -135,6 +135,7 @@ Every argument in these tables is required unless it is marked optional.
 
 | operation | arguments | answers |
 |---|---|---|
+| `plugins` | `action`, `payload` (object) | [Plugin list, source checks and sync](plugins.md) |
 | `harness_inventory` | none | each harness's binary, version, store and variables |
 | `system_roots` | none | the folders a system scan reads |
 | `scan_folder` | `dir` | the installations found below it |

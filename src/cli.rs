@@ -37,6 +37,7 @@ mukade models remote --endpoint <name> | --base-url <url>
 mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
 mukade ask   remote [<prompt> | -] --endpoint <name> | --base-url <url> --model <id>
 mukade endpoints [list | add | remove] [options]        (mukade endpoints --help)
+mukade plugins [list | ACTION] [--input FILE]         (mukade plugins --help)
 mukade list  <harness> [options]
 mukade intents
 mukade dump  <harness> <session-id> [options]
@@ -370,6 +371,10 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
             "this mukade was built without remote endpoints (the cargo feature remote)",
         )
         .into());
+    }
+    #[cfg(feature = "plugins")]
+    if command == "plugins" {
+        return crate::plugins::run(rest);
     }
     if command == "--identity" {
         anyhow::ensure!(rest.is_empty(), "--identity takes no arguments");

@@ -24,7 +24,7 @@
   "prepare": [],
   "npm": ".",
   "build": [
-    "cargo build --release --locked -p mukade --bin mukade --no-default-features",
+    "cargo build --release --locked -p mukade --bin mukade --no-default-features --features plugins",
     "cargo build --release --locked -p mukade-chat -p vago",
     "cd apps\\desktop && ..\\..\\node_modules\\.bin\\tauri.cmd build --no-bundle --features custom-protocol -- --locked"
   ],

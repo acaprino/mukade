@@ -51,7 +51,7 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 pub const SCHEMA: &str = "mukade.serve/1";
 
 /// Every operation `serve` answers, in the order `docs/usage/automation.md` describes them.
-pub const OPERATIONS: [&str; 23] = [
+pub const OPERATIONS: [&str; 24] = [
     "installations",
     "sessions",
     "transcript",
@@ -65,6 +65,7 @@ pub const OPERATIONS: [&str; 23] = [
     "work",
     "handoff_options",
     "handoff",
+    "plugins",
     "harness_inventory",
     "system_roots",
     "scan_folder",
@@ -77,7 +78,7 @@ pub const OPERATIONS: [&str; 23] = [
     "chat_stop",
 ];
 
-/// `chat_launch` is the twenty-fourth: it is listed apart because it starts a terminal.
+/// `chat_launch` is listed separately because it starts a terminal.
 pub const CHAT_LAUNCH: &str = "chat_launch";
 
 /// The longest request line `serve` reads: a longer one is skipped to its end and refused, so one
@@ -506,6 +507,22 @@ pub fn handle(state: &AppState, op: &str, args: Value) -> CmdResult<Value> {
                 &args.dest,
                 &args.note,
             )?)
+        }
+        "plugins" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Args {
+                action: String,
+                payload: Value,
+            }
+            let Args { action, payload } = parse(op, args)?;
+            #[cfg(feature = "plugins")]
+            return Ok(crate::plugins::request(&action, payload)?);
+            #[cfg(not(feature = "plugins"))]
+            {
+                let _ = (action, payload);
+                Err(CmdError::refused("This build does not include plugin sync"))
+            }
         }
         "harness_inventory" => {
             parse::<Nothing>(op, args)?;

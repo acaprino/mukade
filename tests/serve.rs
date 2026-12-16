@@ -645,3 +645,255 @@ fn an_import_and_a_hop_take_the_folder_and_model_the_window_states() {
         "the stated model was not written"
     );
 }
+
+#[cfg(feature = "plugins")]
+#[test]
+fn the_window_and_cli_share_a_plugin_list_and_only_sync_selected_copies() {
+    let scratch = support::scratch(HarnessId::Pi, "serve-plugins");
+    let (mut serve, _) = Serve::start(&scratch);
+    let source = scratch.join("my-plugin");
+    let pi = scratch.join("pi");
+    let settings = pi.join("settings.json");
+    std::fs::create_dir_all(&source).unwrap();
+    let publish = |version: &str| {
+        std::fs::write(
+            source.join("package.json"),
+            json!({
+                "name":"demo", "version":version, "pi":{}, "opencode":{}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    publish("1.0");
+    std::fs::write(
+        &settings,
+        r#"{"packages":["npm:leave-alone"],"theme":"original"}"#,
+    )
+    .unwrap();
+    let request = |action: &str, payload: Value| json!({"action":action,"payload":payload});
+    let target = json!({"id":"test-pi","name":"Pi","harness":"pi","root":pi,"executable":"pi","enabled":true});
+    serve.ask(
+        "plugins",
+        request("save_target", json!({"revision":0,"target":target})),
+    );
+    let plugin = json!({"id":"demo","name":"Demo","source":source,"policy":"stable",
+        "targets":["test-pi"],"distributions":[]});
+    serve.ask(
+        "plugins",
+        request("save_plugin", json!({"revision":1,"plugin":plugin})),
+    );
+    let checked = serve.ask("plugins", request("check", json!({})));
+    let plugins = &checked["snapshot"]["registry"]["plugins"];
+    assert_eq!(plugins.as_array().unwrap().len(), 1);
+    assert_eq!(plugins[0]["distributions"].as_array().unwrap().len(), 2);
+    assert_eq!(checked["plan"]["operations"].as_array().unwrap().len(), 1);
+    assert_eq!(checked["plan"]["operations"][0]["target_id"], "test-pi");
+    let read = || serde_json::from_slice::<Value>(&std::fs::read(&settings).unwrap()).unwrap();
+    assert_eq!(read()["packages"], json!(["npm:leave-alone"]));
+    let before = serve.ask("plugins", request("sync_now", json!({"automatic":true})));
+    assert_eq!(before["registry"]["settings"]["auto_sync"], false);
+    assert_eq!(read()["packages"], json!(["npm:leave-alone"]));
+    serve.ask(
+        "plugins",
+        request(
+            "settings",
+            json!({"revision":checked["snapshot"]["registry"]["revision"],"auto_sync":true}),
+        ),
+    );
+    let synced = serve.ask("plugins", request("sync_now", json!({"automatic":true})));
+    assert_eq!(synced["applied"], 1, "{synced}");
+    let first = read();
+    assert_eq!(first["packages"].as_array().unwrap().len(), 2);
+    publish("2.0");
+    let cli = Command::new(support::BIN)
+        .args(["plugins", "sync_now"])
+        .env("MUKADE_DATA_DIR", scratch.join("mukade-data"))
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let next: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(next["applied"], 1, "{next}");
+    let updated = read();
+    assert_eq!(updated["theme"], "original");
+    assert_eq!(updated["packages"][0], "npm:leave-alone");
+    assert_ne!(first["packages"][1], updated["packages"][1]);
+    let again = serve.ask("plugins", request("sync_now", json!({})));
+    assert_eq!(again["registry"]["revision"], next["registry"]["revision"]);
+    assert_eq!(again["sync"]["plan"]["operations"], json!([]));
+    serve.refusal(
+        "plugins",
+        request("remove_plugin", json!({"revision":1,"id":"demo"})),
+    );
+    serve.ask(
+        "plugins",
+        request(
+            "remove_plugin",
+            json!({"revision":again["registry"]["revision"],"id":"demo"}),
+        ),
+    );
+    publish("3.0");
+    let empty = serve.ask("plugins", request("sync_now", json!({})));
+    assert_eq!(empty["registry"]["plugins"], json!([]));
+    assert_eq!(read(), updated);
+}
+
+/// Both GitHub URLs are routed to disposable local repositories. Network protocols
+/// are disabled, and only the child processes see the temporary Git configuration.
+#[cfg(feature = "plugins")]
+#[test]
+fn a_pinned_plugin_keeps_its_external_commit_and_ignores_local_shorthand_collisions() {
+    use std::fs;
+    let scratch = support::scratch(HarnessId::Pi, "pinned-plugin");
+    let upstream = scratch.join("upstream");
+    let store = upstream.join("store");
+    let child = upstream.join("child");
+    let profile = scratch.join("pi");
+    fs::create_dir_all(&profile).unwrap();
+    fs::create_dir_all(store.join(".claude-plugin")).unwrap();
+    fs::create_dir_all(&child).unwrap();
+    let git = |repo: &Path, args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(repo)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    for repo in [&store, &child] {
+        git(repo, &["init", "-b", "main"]);
+    }
+    fs::write(
+        store.join(".claude-plugin/marketplace.json"),
+        json!({"plugins":[
+            {"name":"demo","source":{"source":"github","repo":"example/child"}}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    git(&store, &["add", "."]);
+    git(&store, &["commit", "-m", "Store"]);
+    let pin = git(&store, &["rev-parse", "HEAD"]);
+    let publish = |version: &str| {
+        fs::write(
+            child.join("package.json"),
+            json!({"name":"demo","version":version,"pi":{}}).to_string(),
+        )
+        .unwrap();
+        git(&child, &["add", "."]);
+        git(&child, &["commit", "-m", version]);
+    };
+    publish("1");
+    let call = |action: &str, payload: Value| {
+        let input = scratch.join("input.json");
+        fs::write(&input, payload.to_string()).unwrap();
+        let output = Command::new(support::BIN)
+            .args(["plugins", action, "--input"])
+            .arg(input)
+            .current_dir(&scratch)
+            .env("MUKADE_DATA_DIR", scratch.join("data"))
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .env("GIT_CONFIG_COUNT", "1")
+            .env(
+                "GIT_CONFIG_KEY_0",
+                format!("url.{}/.insteadOf", upstream.display()),
+            )
+            .env("GIT_CONFIG_VALUE_0", "https://github.com/example/")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    call(
+        "save_target",
+        json!({"revision":0,"target":{"id":"a","harness":"pi","name":"Pi","root":profile,"enabled":true,"executable":""}}),
+    );
+    let saved = call(
+        "save_plugin",
+        json!({"revision":1,"plugin":{"id":"one","name":"Demo","source":"example/store",
+        "policy":"pinned","pinned_version":pin,"store_plugin":"demo","distributions":[],"targets":["a"]}}),
+    );
+    assert_eq!(
+        saved["registry"]["plugins"][0]["source"],
+        "https://github.com/example/store"
+    );
+    let first = call("sync_now", json!({}));
+    assert_eq!(first["applied"], 1, "{first}");
+    let row = &first["registry"]["plugins"][0];
+    fn pi(row: &Value) -> &Value {
+        row["distributions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["harness"] == "pi")
+            .unwrap()
+    }
+    let path = Path::new(pi(row)["path"].as_str().unwrap());
+    fs::write(path.join("untracked.txt"), "local change").unwrap();
+    fs::write(
+        path.join("package.json"),
+        r#"{"name":"demo","version":"local","pi":{}}"#,
+    )
+    .unwrap();
+    let local = scratch.join("example/store");
+    fs::create_dir_all(&local).unwrap();
+    fs::write(
+        local.join("package.json"),
+        r#"{"name":"unrelated","version":"9","pi":{}}"#,
+    )
+    .unwrap();
+    publish("2");
+    let next = call("sync_now", json!({}));
+    let current = &next["registry"]["plugins"][0];
+    assert!(current.get("source_error").is_none(), "{next}");
+    assert_eq!(current["pin_lock"], row["pin_lock"]);
+    assert_eq!(pi(current)["version"], "1");
+    assert_eq!(next["sync"]["plan"]["operations"], json!([]));
+    let clean = Path::new(pi(current)["path"].as_str().unwrap());
+    assert!(!clean.join("untracked.txt").exists());
+    // Existing installations predate the separate pin lock. Their recorded
+    // checkout still identifies the original child commit on first upgrade.
+    let registry = scratch.join("data/plugins/registry.json");
+    let mut legacy = next["registry"].clone();
+    legacy["plugins"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("pin_lock");
+    fs::write(&registry, legacy.to_string()).unwrap();
+    let migrated = call("sync_now", json!({}));
+    let restored = &migrated["registry"]["plugins"][0];
+    assert_eq!(restored["pin_lock"], row["pin_lock"]);
+    assert_eq!(pi(restored)["version"], "1");
+    let mut unpinned = restored.clone();
+    unpinned["policy"] = json!("head");
+    call(
+        "save_plugin",
+        json!({"revision":migrated["registry"]["revision"],"plugin":unpinned}),
+    );
+    let latest = call("sync_now", json!({}));
+    assert_eq!(
+        latest["inventory"][0]["plugins"][0]["version"], "2",
+        "{latest}"
+    );
+}
