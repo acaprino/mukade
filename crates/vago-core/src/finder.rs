@@ -418,13 +418,10 @@ pub fn scan_and_register(ctx: &FinderContext, folders: &[PathBuf]) -> Result<Sca
         .map(|p| p.to_string_lossy().into_owned());
 
     if let Some(reg_path) = &ctx.portables_path {
-        let mut reg = marker::load_registry(reg_path)
-            .map_err(|err| format!("failed to read {}: {err}", reg_path.display()))?;
-        added = marker::merge_into_registry(&mut reg, &copies, &ctx.platform);
-        if added > 0 {
-            marker::save_registry(reg_path, &reg)
-                .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
-        }
+        added = marker::update_registry(reg_path, |reg| {
+            marker::merge_into_registry(reg, &copies, &ctx.platform)
+        })
+        .map_err(|err| format!("failed to update {}: {err}", reg_path.display()))?;
     }
 
     let found = copies
@@ -473,13 +470,10 @@ impl ForgetReport {
 pub fn forget_registered(ctx: &FinderContext, folders: &[PathBuf]) -> Result<ForgetReport, String> {
     let mut forgotten = Vec::new();
     if let Some(reg_path) = &ctx.portables_path {
-        let mut reg = marker::load_registry(reg_path)
-            .map_err(|err| format!("failed to read {}: {err}", reg_path.display()))?;
-        forgotten = marker::forget_in_registry(&mut reg, folders, &ctx.platform);
-        if !forgotten.is_empty() {
-            marker::save_registry(reg_path, &reg)
-                .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
-        }
+        forgotten = marker::update_registry(reg_path, |reg| {
+            marker::forget_in_registry(reg, folders, &ctx.platform)
+        })
+        .map_err(|err| format!("failed to update {}: {err}", reg_path.display()))?;
     }
     Ok(ForgetReport {
         schema: FORGET_SCHEMA.to_string(),
