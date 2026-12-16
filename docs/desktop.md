@@ -139,12 +139,13 @@ window knows, the session's own included) and the note, composed from the same t
 [`mukade handoff`](usage/work-and-handoff.md#mukade-handoff) (`handoff-prompts/continue.md` beside the executable) and
 editable before anything happens. A session with no folder is not offered `Start in…` at all.
 
-`Start` (ctrl+⏎) saves the note you edited as `mukade-data/handoffs/<harness>-<id>.md`, never in the
-project folder, and opens the destination's command in a new terminal in the session's folder, with the
-store variables of the chosen installation, the same way Resume opens one. The command carries one first
-prompt, `Read <path> and continue from it.`, that points at the note. The status line then reads
-`Started <label> in <folder>; note saved to <path>`. A refusal or a failure (the folder is gone, no data
-folder, the terminal did not start) stays in the dialog and Start can be tried again.
+`Start` (ctrl+⏎) saves the note you edited as `mukade-data/handoffs/<harness>-<id>-<time>-<tag>.md`, a
+file of its own for each handoff and never in the project folder, and opens the destination's command in
+a new terminal in the session's folder, with the store variables of the chosen installation, the same way
+Resume opens one. The command carries one first prompt, `Read <path> and continue from it.`, that points
+at the note. The status line then reads `Started <label> in <folder>; note saved to <path>`. A refusal
+or a failure (the folder is gone, no data folder, the terminal did not start) stays in the dialog and
+Start can be tried again.
 
 Not verified: nothing of this was run on a Windows build, and that the one-line prompt reaches the harness
 whole through Windows Terminal is not seen yet. The owner's live check settles both.
