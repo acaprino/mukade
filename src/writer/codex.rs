@@ -556,7 +556,7 @@ fn rows(
             .zip(&user_texts)
             .map(|(payload, text)| NativeItem {
                 id: payload["id"].as_str(),
-                json: *payload,
+                json: payload,
                 user_text: text.as_deref(),
             })
             .collect();

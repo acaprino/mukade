@@ -676,32 +676,6 @@ fn edit(canonical: &CanonicalTool, input: &Value) -> Translation {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Shell, platform_shell, top_level_string};
-
-    #[test]
-    fn codex_runs_powershell_on_windows_only() {
-        assert_eq!(platform_shell(true), Shell::PowerShell);
-        assert_eq!(platform_shell(false), Shell::Posix);
-    }
-
-    /// Codex's own provider is the top-level key: not a provider table's field, not a profile's,
-    /// and not the comment after it.
-    #[test]
-    fn the_codex_provider_is_the_top_level_key_only() {
-        let config = "model = \"gpt\"\nmodel_provider = \"azure\" # the work account\n\n[model_providers.azure]\nname = \"Azure\"\n";
-        assert_eq!(
-            top_level_string(config, "model_provider").as_deref(),
-            Some("azure")
-        );
-        let nested = "[profiles.fast]\nmodel_provider = \"openai\"\n";
-        assert_eq!(top_level_string(nested, "model_provider"), None);
-        let dotted = "model_providers.azure.name = \"Azure\"\n";
-        assert_eq!(top_level_string(dotted, "model_provider"), None);
-    }
-}
-
 /// Codex's counts (`turn.completed`'s `usage`, a rollout's `total_token_usage`) in mukade's words.
 /// Codex counts the input as OpenAI does, the cached part and the part written to the cache
 /// included: `input_tokens` is what is left of it, as every other harness reports it.
@@ -1243,5 +1217,31 @@ mod trust_tests {
             }
             self.0.call(method, params)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Shell, platform_shell, top_level_string};
+
+    #[test]
+    fn codex_runs_powershell_on_windows_only() {
+        assert_eq!(platform_shell(true), Shell::PowerShell);
+        assert_eq!(platform_shell(false), Shell::Posix);
+    }
+
+    /// Codex's own provider is the top-level key: not a provider table's field, not a profile's,
+    /// and not the comment after it.
+    #[test]
+    fn the_codex_provider_is_the_top_level_key_only() {
+        let config = "model = \"gpt\"\nmodel_provider = \"azure\" # the work account\n\n[model_providers.azure]\nname = \"Azure\"\n";
+        assert_eq!(
+            top_level_string(config, "model_provider").as_deref(),
+            Some("azure")
+        );
+        let nested = "[profiles.fast]\nmodel_provider = \"openai\"\n";
+        assert_eq!(top_level_string(nested, "model_provider"), None);
+        let dotted = "model_providers.azure.name = \"Azure\"\n";
+        assert_eq!(top_level_string(dotted, "model_provider"), None);
     }
 }

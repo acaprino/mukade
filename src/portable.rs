@@ -75,10 +75,13 @@ pub(crate) fn atomic_replace_checked(
     atomic_output(path, write, Some(&check))
 }
 
+/// What is asked of the written file before it takes the place of the old one.
+type Check<'a> = &'a dyn Fn(&Path) -> anyhow::Result<()>;
+
 fn atomic_output(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> anyhow::Result<()>,
-    check: Option<&dyn Fn(&Path) -> anyhow::Result<()>>,
+    check: Option<Check<'_>>,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
     use std::fs::{File, OpenOptions};

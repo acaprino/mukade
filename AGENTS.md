@@ -45,7 +45,7 @@ Its rules came with it.
 "In develop i test devono essere minimi, sia in termini di tempo che di risorse che di soldi, di costo." Verify
 (`.github/verify.json`) runs two jobs. `checks`, on `ubuntu-latest`: the format of the Rust code, `imago-check`, `sigrid-check`, the type check,
 `npm test`, and the Rust tests of `mukade`, `mukade-desktop`, `mukade-chat`, `vago` and `vago-core`; it keeps the `mukade` it built as the artifact
-`mukade-Linux` for the live tests (`docs/live-tests.md`). `windows`: only `cargo clippy` on the workspace, for the
+`mukade-Linux` for the live tests (`docs/live-tests.md`). `windows`: only `cargo clippy` on the workspace, a warning failing it, for the
 code only Windows compiles (rusqlite's bundled SQLite cannot be compiled for Windows on Linux). No browser, no window,
 no build of the page or the app: the Playwright smoke test and the launch of the window under xvfb were deleted, and
 the program is built only by the release. A new heavy check goes to the release if it proves the published program,
