@@ -5,8 +5,18 @@ version the files hold is the release's notes on GitHub; the pull request into m
 
 ## 0.1.7
 
-- Mukade is now three small command lines beside one window. `mukade.exe` keeps the sessions (list, dump, hop, handoff, `serve`) and asking a harness (`ask`, `models`); it is built without the chat and the remote endpoints, at less than half its former size. `mukade-chat.exe` is the chat and the remote endpoints (`mukade-chat status` is `mukade chat status`; `mukade-chat endpoints …`). Nothing you run changes: `mukade chat …`, `mukade endpoints …`, `mukade ask remote …` and `mukade models remote …` are handed to `mukade-chat.exe` beside `mukade.exe`, so keep the programs of the release in one folder. A host that speaks to `mukade serve` asks `mukade-chat --serve` for the `chat_…` operations.
-- Codex in a chat room: run `mukade chat trust codex` once after this update. The chat's hooks are now run by `mukade-chat.exe`, and Codex trusts a hook by its content, so the trust given to the former ones does not cover them; `mukade chat launch` says so each time until it is given.
+- Mukade is now three command lines beside one window. `mukade.exe` keeps the sessions (list, dump, hop, handoff,
+  `serve`) and asks a harness (`ask`, `models`). It is built without the chat and the remote endpoints, so it is
+  smaller. `mukade-chat.exe` is the chat and the remote endpoints (`mukade-chat status` is `mukade chat status`;
+  `mukade-chat endpoints …`). It also holds Mukade's session library, so it is the larger of the two. Nothing you run
+  changes: `mukade.exe` hands `mukade chat …`, `mukade endpoints …`, `mukade ask remote …` and `mukade models remote
+  …` to the `mukade-chat.exe` beside it, so keep the four programs of the release in one folder. A host that talks to
+  `mukade serve` sends the `chat_…` operations to `mukade-chat --serve`.
+- Codex and Hermes Agent in a chat room: after this update, run `mukade chat trust codex` and `mukade chat trust
+  hermes` once. `mukade-chat.exe` now runs the chat's hooks and Hermes's plugin. Codex trusts a hook by its content,
+  so the trust you gave the old hooks does not cover the new ones. Hermes's plugin names the program and mukade's
+  version, so you must trust it again after every update. Until you do, `mukade chat launch` tells you so for Codex
+  and refuses a Hermes launch (`not_installed`, exit 2).
 - The Harnesses page lists every copy of each harness on this computer, system and portable, as Vago's window did: its version, its size, whether it is the active one. A copy opens its details beside the cards (its home and what it holds, its login, who shares it, what stays outside it). **Check for updates** asks each harness's release feed for its latest version, and **Scan folder** also registers the portable copies it finds.
 - Vago is now part of Mukade: one repository, one release, one window. The release carries `vago.exe` beside `mukade.exe`, with the same commands as before (`vago list`, `describe`, `scan`, `versions`) and the same JSON schemas; its version is now Mukade's. Portable copies keep their `vago-portable.json` marker, and the list of scanned copies stays in `%LOCALAPPDATA%\Vago\portables.json` (or `VAGO_PORTABLES_FILE`).
 - `mukade ask --no-tools` takes after `--` only the harness options known to give the model no tool, and refuses any other (exit 2, `kind: invalid`), a positional argument too; the message names the argument and what the harness takes. Until now it refused a list of known dangerous ones, and a review found ways around it on every harness. `mukade harnesses --json` lists what each harness takes in a new `args` key of `no_tools`.
@@ -31,6 +41,130 @@ version the files hold is the release's notes on GitHub; the pull request into m
 - A setup file `--no-tools` reads (Claude Code's managed settings, Pi's `models.json`) that is not a regular file (a FIFO held mukade past `--timeout` and Ctrl+C), is over 16 MiB or is not UTF-8 refuses the run at once, as does a Pi session to continue that is not a regular file.
 - `mukade harnesses --json`: each option of `no_tools.args` that takes a value has an `equals` key, `false` where the harness reads the value only as the next argument (Pi).
 - Known limits of `--no-tools`, written in the docs (ask and models, "What `--no-tools` trusts"): code the user installed in the harness's home (a DeepSeek Harness profile's bundles and `node_modules`, Hermes's `.env`, hooks and bundled-plugins folder, OpenCode's provider packages) can still add a tool, and mukade does not check for it.
+- On Windows, `mukade chat …` and `mukade ask remote …` no longer return to the prompt at the first Ctrl-C while
+  `mukade-chat` is still leaving the room or stopping the service: `mukade.exe` now waits for it and ends with its
+  exit code.
+- A chat service started before an update keeps running until it is stopped. `mukade chat status` and `start` now add
+  a `message` when it is another version, and the window's Chat view shows a warning with Stop the service beside it.
+- The window's Stop of the chat service no longer leaves a defunct process behind on Linux and macOS.
+- `mukade-chat --identity` now says `mukade-chat` instead of `mukade`. `mukade --version` and `mukade-chat --version`
+  (or `-V`) print the program's name and version. A release build records its commit in `--identity`.
+- `mukade-chat --help` now first explains its own forms: `--serve` answers the window, and `serve` runs the chat
+  service.
+- `mukade chat trust codex` now names the Codex program it could not start, and why.
+- `mukade-chat.exe` and `vago.exe` now have Mukade's icon, like `mukade.exe`.
+- The chat guide and `mukade chat --help` now say plainly that any program of your user can use the host's commands,
+  an agent with a shell included.
+- If a hop or an import stops unexpectedly, the window now says its outcome is unknown and asks you to check the
+  destination before writing again. Before, it called the write failed and offered Try again, which could leave a
+  second copy of the session.
+- The Hop and Import dialogs have more fields under More options: the folder the session is filed under (a full path),
+  the destination's model, its provider and its version. Writes that some destinations refused from the window can now
+  be finished there: OpenCode without a provider in its configuration, DeepSeek Harness for a session from another
+  machine, Codex when its program is not found. Each field names the command-line option the refusal asks for
+  (`--cwd`, `--model`, `--model-provider`, `--dest-version`). `mukade serve` takes them as `cwd`, `model`,
+  `model_provider` and `dest_version`.
+- Antigravity CLI: a conversation in a store other than agy's own (a scanned copy, or `MUKADE_AGY_HOME` elsewhere) is
+  no longer offered a Resume that agy cannot do. The receipt and Resume say why, and a `--resume-prompt` into such a
+  store is refused before anything is written (exit 2).
+- A subagent session whose write has an unknown outcome is no longer reported as 'not written'. The loss line and the
+  warning say it may be in the destination and name the session id to look for. The error begins `a subagent session
+  may be written, check the destination:` (exit 5).
+- Each handoff writes a note file of its own, `mukade-data/handoffs/<harness>-<id>-<time>-<tag>.md`, whole or not at
+  all. Before, two handoffs of one session rewrote the same note, and both agents read the last one.
+- In the window, a hop or an import whose manifest could not be saved, or whose hop registry record could not be
+  written, now says so in its receipt's warning. A registry file that is damaged is kept as `.corrupt` beside a new
+  one instead of turning the registry off for that session.
+- `mukade serve` answers a malformed request with its id when it has a numeric one, so the caller is not left waiting.
+  It refuses a line longer than 16 MiB and runs at most 32 requests at once.
+- The list of portable copies that `vago scan` and the Harnesses page's **Scan folder** register is now kept in
+  Mukade's data folder (`mukade-data\portables.json` beside the programs, or in `MUKADE_DATA_DIR`), not in
+  `%LOCALAPPDATA%\Vago`: a portable Mukade leaves nothing in the user profile. The list an earlier version kept there
+  is carried over the first time and left where it was. `VAGO_PORTABLES_FILE` still names another file. With a
+  relative `MUKADE_DATA_DIR`, `vago scan` and `vago forget` refuse and say what to set, and `vago list` warns, instead
+  of keeping no list without a word.
+- `vago scan` finds portable copies kept under folders named `cache`, `tmp` or `versions` (it used to skip them
+  silently at any depth); only `node_modules`, `.git` and `target` are left out. A marker that names a harness vago
+  does not know is a warning instead of a copy registered and never shown; Mukade still recognizes a portable copy of
+  the VS Code Copilot or Antigravity IDE stores.
+- Check for updates reads only the release feeds of harnesses with a copy on this computer, and only the `dist-tags`
+  of an npm package: Codex's check downloaded its whole 6.7 MB package document and could time out on a slow
+  connection. A harness with no copy shows no latest version.
+- `vago versions` no longer offers Codex's per-platform builds (`…-win32-x64`) as versions, and orders pre-releases by
+  number (`rc.10` after `rc.9`). A registered copy whose folder is gone keeps its install method `portable`. The note
+  of a moved portable folder no longer promises that its launcher fixes the paths inside it.
+- OpenCode with `--no-tools` turns off every MCP server of its configuration for the run: their tools were denied, but
+  local servers were still started and remote ones connected to. With OpenCode 1, the run is refused (exit 2) with the
+  version `--no-tools` needs (OpenCode 2, `@opencode/cli`), instead of OpenCode's help text.
+- The Harnesses page reads a relative `OPENCODE_DB` under OpenCode's data folder, as `mukade harnesses` and OpenCode
+  do; it looked beside the window's working folder and found nothing. `mukade list <harness>` without the store
+  variable now names the default store `mukade harnesses` reads and the variable to set.
+- `mukade list` and the Sessions page mark a Claude Code, Pi or Codex session file that a read would refuse (a line
+  that is not UTF-8 or not JSON before its last one) as unreadable, with the reason: it was listed as an untitled
+  session that failed only when opened.
+- On the Harnesses page the card's Update badge now compares the binary Mukade runs with the latest version, and an
+  old bundled or shadowed copy no longer raises it. The copy Mukade runs is marked 'Mukade runs this', also when the
+  program on PATH is a link (Claude's native installer, npm, Homebrew).
+- A harness whose program is not on PATH but has installed copies now says 'not on PATH' and that Mukade runs none of
+  them, instead of a red 'not found' above working copies. A card with a copy that needs attention says 'Attention'.
+- A MUKADE_*_EXE that names a missing file is no longer shown as configured. The window says 'no such file', and
+  `mukade harnesses` says 'configured, no such file'.
+- The home a harness left behind after its program was removed is listed again ('Home only') and opens its details.
+  Portable copies whose marker names no known harness appear in an 'Other portable copies' card.
+- If Mukade's command line is missing or cannot list the harnesses, the Harnesses page says so above the copies the
+  finder still lists, instead of hiding them.
+- Scan folder and Scan this computer now register with the finder the portable copies Mukade found, including those
+  inside tmp or cache folders or deeper than the finder looks. A scan now reports a damaged or newer portable marker
+  that it skipped.
+- The Harnesses page has a filter (Ctrl+F) over harnesses and copies by name, method, state, version or path. U checks
+  for updates, D shows or hides a copy's details, R also re-reads the binaries and copies there, and Escape closes the
+  details when they cover the page.
+- A release feed that could not be read is now reported in words, with the time of the check, and the raw answer is
+  behind a disclosure. The status row shows the check while it runs and no longer keeps it after a check is replaced
+  by another reading. Settings › About names the harness finder (vago) in use, with its version and path.
+- The Chat view keeps room for the room's events at the window's minimum size: the four actions under every view fold
+  into one Actions menu, the message's recipients are a To menu in the composer, and the filters fold into a Filter
+  row.
+- A hop's or import's receipt, and its failure, are no longer covered by a notice: the result stays in the dialog and
+  in the status row. Joining or leaving a room is said in the status row, without a notice over the composer.
+- After a hop or an import, the session counts in the sidebar, the status row and Harnesses include the new session
+  whichever button closes the receipt.
+- The receipt warns when the same unchanged session was already written into that destination (a second copy), and
+  when the hop registry could not record the write. `mukade serve` hop and import receipts carry `earlier` and
+  `registry_error`.
+- While a write's outcome is unknown, Hop and Import reopen that write until you confirm you checked its destination,
+  instead of showing a form that would not run.
+- A failed hop offers Try again with its choices kept, as a failed import does; an import's wait no longer says that a
+  hop cannot be stopped.
+- The hop dialog's Compaction is a select, so no option is cut off.
+- Dates and times follow the app's language and use one 24-hour clock everywhere (lists, the feed, the reader,
+  details).
+- The time on the chosen session row is readable in light mode.
+- When Mukade's background process ends, the message names it without its folder and says how it ended (exit code, or
+  the signal that killed it).
+- The window's Launch dialog offers every harness the command line launches, DeepSeek Harness and Hermes included.
+  Harnesses are now picked from a list showing each harness's mark, and the dialog says that Hermes needs `mukade chat
+  trust hermes` once.
+- Launching an agent from the window needs the folder the agent works in. A folder that does not exist is refused, so
+  a typo no longer starts the agent (or Antigravity's project hooks) in the window's own folder. The dialog shows the
+  launch as the equivalent `mukade chat launch` command.
+- When another program has taken the port the chat service used last, the window's chat says so and offers Start on a
+  new port. `mukade chat start` reports this case as `port_unavailable` (exit 4, as before).
+- The chat explains why a message or a room action failed in plain words, without the service's internal codes such as
+  `secret_refused:` or `room_state:`.
+- Counts read correctly in the singular: `1 member`, `1 event`, `1 session`, `1 message`, in the rooms, the sidebar,
+  the search, the status row and after an export.
+- A request the window sends to the command line, other than a hop, an import or a folder scan, now gives up after 5
+  minutes without an answer and says so, instead of waiting forever. The command line keeps running for the next
+  request. Folder scans wait until they finish, however long a large folder on a slow disk takes.
+- When the window cannot be restored, Mukade now closes at once instead of waiting for a running hop or import. The
+  command line still finishes that write.
+- Scanning folders for portable copies at the same moment, in the window, with `vago scan`, or both, no longer loses
+  registered copies. When `vago scan` and `vago forget` change the registry, they take turns through a
+  `portables.json.lock` file beside it. A scan that finds nothing new writes nothing.
+- A legacy `sandboxes.json` the window cannot read is reported once, not at every start.
+- Output from the command line that is not valid UTF-8 no longer cuts the window off from it.
+- The window's page can no longer open file dialogs directly. It opens them through the window, as before.
 
 ## 0.1.6
 

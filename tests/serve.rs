@@ -491,7 +491,8 @@ fn the_window_starts_the_chat_on_a_free_port_when_its_own_is_taken() {
         format!(r#"{{"port":{port}}}"#).as_bytes(),
     )
     .unwrap();
-    let (mut serve, _) = Serve::start_with(&scratch, &[("MUKADE_DATA_DIR", data.to_str().unwrap())]);
+    let (mut serve, _) =
+        Serve::start_with(&scratch, &[("MUKADE_DATA_DIR", data.to_str().unwrap())]);
     let refused = serve.refusal("chat_start", json!({}));
     assert!(
         refused["message"]
