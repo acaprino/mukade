@@ -36,5 +36,8 @@
     "docs/desktop.md -> README-desktop.md",
     "LICENSE"
   ],
+  "checks": [
+    "node .github/scripts/release-check.mjs"
+  ],
   "exe": "mukade-ui.exe"
 }
