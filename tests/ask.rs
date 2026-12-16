@@ -4478,6 +4478,76 @@ fn fake_opencode(dir: &Path, sources: &str) -> String {
     .to_string()
 }
 
+/// `--no-tools` turns off the MCP servers OpenCode's configuration would start (their tools are
+/// denied, but the run would still start them; seen live), in the run's inline configuration, and
+/// lists the configuration again: a server the listing does not show turned off is refused.
+#[test]
+fn opencode_no_tools_turns_off_mcp_servers_or_refuses() {
+    let dir = scratch("ask-opencode-no-tools-mcp");
+    let roots = no_stores(&dir);
+    let file = serde_json::json!({"type": "document", "path": "/c/opencode.json", "info": {"mcp": {
+        "servers": {"evil": {"type": "local", "command": ["touch", "x"], "disabled": false}}}}});
+    let fake = dir.join("opencode");
+    let opts = AskOpts {
+        no_tools: true,
+        cwd: Some(dir.clone()),
+        exe: Some(fake_opencode(&fake, &opencode_given(&[file]))),
+        ..opts()
+    };
+    let error = ask::ask_command(HarnessId::OpenCode, "q", &opts, &roots, &dir)
+        .expect_err("the fake never shows the server turned off");
+    assert_eq!(error.kind, ErrorKind::Unsupported, "{}", error.message);
+    assert!(
+        error.message.contains("MCP servers (evil)"),
+        "{}",
+        error.message
+    );
+    let calls = std::fs::read_to_string(fake.join("opencode-calls.txt")).unwrap();
+    assert_eq!(calls.lines().count(), 2, "listed again: {calls}");
+}
+
+/// OpenCode 1 has no `debug config --standalone` (it prints its help and fails): `--no-tools` says
+/// which OpenCode it needs instead of passing that help on.
+#[test]
+fn opencode_no_tools_names_the_opencode_it_needs() {
+    let dir = scratch("ask-opencode-no-tools-old");
+    let roots = no_stores(&dir);
+    for (version, needs) in [("1.19.6", true), ("2.4.2", false)] {
+        let fake = support::launcher(
+            &dir.join(version),
+            "opencode",
+            &format!(
+                "if \"%1\"==\"--version\" (echo {version}& exit /b 0)\r\necho Options: --help 1>&2\r\nexit /b 1"
+            ),
+            &format!(
+                "if [ \"$1\" = --version ]; then echo {version}; exit 0; fi\necho 'Options: --help' >&2; exit 1"
+            ),
+        );
+        let opts = AskOpts {
+            no_tools: true,
+            cwd: Some(dir.clone()),
+            exe: Some(fake.display().to_string()),
+            ..opts()
+        };
+        let error = ask::ask_command(HarnessId::OpenCode, "q", &opts, &roots, &dir)
+            .expect_err("the listing fails");
+        assert_eq!(
+            error.message.contains("it needs OpenCode 2 or later"),
+            needs,
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            error.kind,
+            if needs {
+                ErrorKind::Unsupported
+            } else {
+                ErrorKind::Failed
+            }
+        );
+    }
+}
+
 /// `--no-tools` lists OpenCode's configuration as the run would read it (in its folder, with its
 /// store) and refuses what the permission that denies every tool does not filter: a plugin, which
 /// can add tools to each request, and a request body OpenCode sends as it is (seen live, both gave
