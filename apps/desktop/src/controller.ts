@@ -4,6 +4,8 @@
 // controllers of their own (chatcontroller.ts, harnesscontroller.ts); this holds the other two beside the window's state, which
 // `state.ts` defines and node tests.
 
+import { focusCurrent } from '@acaprino/sigrid';
+import { focusContent } from '@acaprino/imago';
 import { api, errorText, onCloseBlocked, onFilesDropped } from './api.ts';
 import { ChatController } from './chatcontroller.ts';
 import { FinderController } from './findercontroller.ts';
@@ -85,7 +87,13 @@ export class Controller extends Store {
 
   // --- the dialog ---------------------------------------------------------------------------------
 
+  // What had the focus when the first dialog opened: a dialog is drawn from state, so nothing gives it back.
+  private opener: HTMLElement | null = null;
+
   open(dialog: Dialog): void {
+    if (this.dialog === null && typeof document !== 'undefined') {
+      this.opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    }
     this.dialog = dialog;
     this.changed();
   }
@@ -94,6 +102,16 @@ export class Controller extends Store {
     if (this.dialog === null) return;
     this.dialog = null;
     this.changed();
+    const opener = this.opener;
+    this.opener = null;
+    if (typeof requestAnimationFrame === 'undefined') return;
+    // Once the dialog is gone and the window is no longer inert: back to what opened it, else the current row.
+    requestAnimationFrame(() => {
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (!lost || this.dialog !== null) return;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      else if (!focusCurrent()) focusContent();
+    });
   }
 
   /** Asks before something that cannot be taken back; the window draws it as a `ConfirmDialog`. */

@@ -442,7 +442,8 @@ export function WriteDialog({ c, kind, hop, importing }: {
     footer = <><Spacer /><Button variant="outline" onClick={close}>Close</Button></>;
   } else if (!options || (options.destinations.length > 0 && !choice)) {
     body = <Progress aria-label="Looking at where it can go" value={null} />;
-    footer = <><Spacer /><Button variant="outline" onClick={close}>Cancel</Button></>;
+    // The same slots as the form's footer: Cancel keeps its place, and the focus on it, once the form is drawn.
+    footer = <>{null}<Spacer /><Button variant="outline" onClick={close}>Cancel</Button></>;
   } else if (!options.destinations.length || !choice) {
     body = <Note tone="warning" title="No other installation mukade can write into." />;
     footer = <><Spacer /><Button variant="outline" onClick={close}>Close</Button></>;

@@ -6,9 +6,9 @@ import { focusCurrent } from '@acaprino/sigrid';
 import type { TreeNode } from '@acaprino/sigrid/assemblies';
 import { Tree } from '@acaprino/sigrid/assemblies';
 import { Empty, Note, SearchField } from '@acaprino/sigrid/components';
-import { Panel, SplitPane } from '@acaprino/sigrid/layout';
-import { Badge, Button, Cluster, Progress, Text } from '@acaprino/sigrid/primitives';
-import { currentInstallation, visiblePlaces } from '../state.ts';
+import { Panel, SplitPane, useAppShell } from '@acaprino/sigrid/layout';
+import { Badge, Button, Cluster, Icon, Progress, Text } from '@acaprino/sigrid/primitives';
+import { currentInstallation, selectedRow, visiblePlaces } from '../state.ts';
 import { foldedAfter, mark, nest, openBranches, placed, shortTime, type Nested } from '../tree.ts';
 import { isHosted } from '../work.ts';
 import { useAfter, useController } from './hooks.ts';
@@ -46,6 +46,7 @@ function shownIds(nodes: readonly Nested[], open: ReadonlySet<string>): string[]
 function SessionList({ field }: { field: Ref<HTMLInputElement> }) {
   const c = useController();
   const s = c.state;
+  const layout = useAppShell();
   const installation = currentInstallation(s);
   const searching = s.query.trim() !== '';
   const nested = useMemo(() => nest(placed(s.rows, s.folder, s.query)), [s.rows, s.folder, s.query]);
@@ -106,14 +107,22 @@ function SessionList({ field }: { field: Ref<HTMLInputElement> }) {
       title="Sessions"
       subtitle={<>{folder} · {searching ? `${count} match` : count}</>}
       tools={(
-        <SearchField
-          ref={field}
-          aria-label="Filter sessions"
-          placeholder="Filter by title, id, folder"
-          value={s.query}
-          onValueChange={(value) => c.setQuery(value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); focusCurrent(); } }}
-        />
+        <Cluster gap="sm" wrap={false}>
+          <SearchField
+            ref={field}
+            aria-label="Filter sessions"
+            placeholder="Filter by title, id, folder"
+            value={s.query}
+            onValueChange={(value) => c.setQuery(value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); focusCurrent(); } }}
+          />
+          {/* Where the details are not docked beside the list, this is the way to Hop, Export and Resume by pointer or touch (D by keys). */}
+          {layout.inspector !== 'docked' && selectedRow(s) ? (
+            <Button variant="outline" size="sm" title="Hop, export or resume the selected session (D)" onClick={() => c.setDetailOpen(true)}>
+              <Icon name="info" />Details
+            </Button>
+          ) : null}
+        </Cluster>
       )}
     >
       {body}

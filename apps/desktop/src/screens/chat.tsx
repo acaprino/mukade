@@ -3,8 +3,8 @@
 // filter, the replay of the room as a slider, and under it a composer through which the window writes as the room's host. The rooms are
 // the sidebar's and the members the inspector's (members.tsx). Without the service running the view says so, with the button that
 // starts it.
-import { Empty, Note, SearchField } from '@acaprino/sigrid/components';
-import { Panel, SplitPane } from '@acaprino/sigrid/layout';
+import { Disclosure, Empty, Note, SearchField } from '@acaprino/sigrid/components';
+import { Panel, SplitPane, useAppShell } from '@acaprino/sigrid/layout';
 import { PromptInput } from '@acaprino/sigrid/assemblies';
 import { Badge, Button, Cell, Checkbox, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
@@ -41,14 +41,15 @@ function Off({ chat }: { chat: ChatController }) {
 }
 
 /** The kinds of event and the members the filter keeps, and the text it asks the service for. */
-function Filters({ chat }: { chat: ChatController }) {
+function Filters({ chat, focusNow = false }: { chat: ChatController; focusNow?: boolean }) {
   const c = useController();
   const field = useRef<HTMLInputElement>(null);
   // Ctrl+F in the chat comes here: the shell's search of the view.
   useEffect(() => {
     c.focusChatFilter = () => field.current?.focus();
+    if (focusNow) field.current?.focus();
     return () => { c.focusChatFilter = () => {}; };
-  }, [c]);
+  }, [c, focusNow]);
   return (
     <Column gap="sm">
       <SearchField ref={field} aria-label="Filter the messages by text" placeholder="Filter messages" value={chat.textInput} onValueChange={(value) => chat.setText(value)} />
@@ -216,6 +217,15 @@ export function ChatScreen() {
   useStore(chat);
   const [panes, setPanes] = useState<1 | 2>(2);
   const both = panes === 2;
+  // On a narrow frame the filters fold into one row, so that the events keep the room; Ctrl+F unfolds them.
+  const narrow = useAppShell().sidebar === 'drawer';
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterAsked, setFilterAsked] = useState(false);
+  useEffect(() => {
+    if (!narrow || filtersOpen) return;
+    c.focusChatFilter = () => { setFilterAsked(true); setFiltersOpen(true); };
+    return () => { c.focusChatFilter = () => {}; };
+  }, [c, narrow, filtersOpen]);
   if (!chat.running) return <Off chat={chat} />;
   const room = chat.current();
   if (!room) {
@@ -257,7 +267,16 @@ export function ChatScreen() {
       )}
       tools={(
         <Column gap="sm">
-          <Filters chat={chat} />
+          {narrow ? (
+            <Disclosure
+              label="Filter"
+              summary={chat.filtered ? `${shown.length} shown` : undefined}
+              open={filtersOpen}
+              onOpenChange={(open) => { setFiltersOpen(open); if (!open) setFilterAsked(false); }}
+            >
+              {filtersOpen ? <Filters chat={chat} focusNow={filterAsked} /> : null}
+            </Disclosure>
+          ) : <Filters chat={chat} />}
           {both || chat.view !== 'feed' ? <Replay chat={chat} /> : null}
           {chat.error ? <Note tone="error" title={chat.error} /> : null}
           {chat.busy && chat.busy !== 'sending' ? <Text variant="muted" role="status">{chat.busy}…</Text> : null}
