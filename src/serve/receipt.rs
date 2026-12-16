@@ -28,6 +28,20 @@ pub struct ReceiptView {
     /// The session was written but something after it failed (the resume prompt, a subagent).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// The same, unchanged session was already written into this destination: the copy the hop
+    /// registry remembers (the manifest's `earlier`). This write is a second copy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub earlier: Option<Earlier>,
+    /// Why the hop registry could not record this write (the manifest's `registry.error`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub registry_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Earlier {
+    pub dest_id: String,
+    pub location: String,
+    pub time: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -88,7 +102,22 @@ pub fn receipt(
         children: child_lines(&receipt.manifest),
         reply: receipt.resume_output.clone(),
         warning,
+        earlier: earlier(&receipt.manifest),
+        registry_error: receipt.manifest["registry"]["error"]
+            .as_str()
+            .map(str::to_string),
     }
+}
+
+/// The earlier copy of the same session in this destination, as the hop registry recorded it.
+pub fn earlier(manifest: &Value) -> Option<Earlier> {
+    let earlier = manifest.get("earlier")?;
+    let text = |key: &str| earlier[key].as_str().unwrap_or("?").to_string();
+    Some(Earlier {
+        dest_id: text("dest_id"),
+        location: text("location"),
+        time: text("time"),
+    })
 }
 
 /// What became of each subagent session a hop carried (the manifest's `children`).
@@ -145,5 +174,19 @@ mod tests {
             ]
         );
         assert!(child_lines(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn earlier_reads_the_copy_the_registry_remembers() {
+        let manifest = json!({"earlier": {"dest_id": "e1", "location": "/s/e1.jsonl", "time": "2026-12-16T11:59:18Z"}});
+        assert_eq!(
+            earlier(&manifest),
+            Some(Earlier {
+                dest_id: "e1".into(),
+                location: "/s/e1.jsonl".into(),
+                time: "2026-12-16T11:59:18Z".into(),
+            })
+        );
+        assert_eq!(earlier(&json!({})), None);
     }
 }

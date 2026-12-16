@@ -5,6 +5,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Dialog, DescriptionList, Disclosure, FormField, Note, CopyButton, ResponseStream } from '@acaprino/sigrid/components';
 import { AgentHandoff, type HandoffItem } from '@acaprino/sigrid/assemblies';
+import { longTime } from '../time.ts';
 import { Button, Cell, Checkbox, Cluster, Column, Grid, Icon, Input, Progress, RadioGroup, RadioGroupItem, Section, Select, Spacer, Text, TextList, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { api, errorText } from '../api.ts';
 import { commandLine } from '../chatmodel.ts';
@@ -93,6 +94,12 @@ function ReceiptView({ receipt, source }: { receipt: Receipt; source?: string })
       <Grid min="md" gap="lg">
         <Column gap="md">
           {receipt.warning ? <Note tone="warning" title={receipt.warning} /> : null}
+          {receipt.earlier ? (
+            <Note tone="warning" title="A second copy">
+              The same session, unchanged, was already written into {receipt.dest_label} as <Text mono>{receipt.earlier.dest_id}</Text> on {longTime(receipt.earlier.time)}.
+            </Note>
+          ) : null}
+          {receipt.registry_error ? <Note tone="warning" title="The hop registry was not updated">{receipt.registry_error}. A later hop of the same session will not know about this copy.</Note> : null}
           <DescriptionList
             aria-label="What was written"
             items={[
