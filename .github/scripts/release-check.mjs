@@ -13,13 +13,12 @@ const windows = process.platform === 'win32';
 const exe = (name) => join(dir, windows ? `${name}.exe` : name);
 const version = execFileSync(process.execPath, ['.github/scripts/release.mjs', 'current'], { encoding: 'utf8' }).trim();
 const target = windows ? 'x86_64-pc-windows-msvc' : 'other';
-const home = mkdtempSync(join(tmpdir(), 'mukade-release-check-'));
-// The same folder, however it is spelled: Rust's canonical form on Windows has the `\\?\` prefix, and a temp folder can be a short or a linked name.
+// Its long, real name: on a Windows runner the temp folder is a short name (`RUNNER~1`), which a program's canonical path never says.
+const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'mukade-release-check-')));
+// The same folder, however it is spelled: Rust's canonical form on Windows has the `\\?\` prefix, and Windows ignores case.
 const samePlace = (a, b) => {
   const plain = (p) => (windows ? p.replace(/^\\\\\?\\/, '').toLowerCase() : p);
-  if (plain(a) === plain(b)) return true;
-  const real = (p) => plain(realpathSync.native(p.replace(/^\\\\\?\\/, '')));
-  try { return real(a) === real(b); } catch { return false; }
+  return plain(a) === plain(b);
 };
 const env = {
   ...process.env,
