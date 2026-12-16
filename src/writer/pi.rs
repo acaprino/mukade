@@ -293,22 +293,22 @@ fn rows(
             .zip(&user_texts)
             .map(|(row, text)| NativeItem {
                 id: row["id"].as_str(),
-                json: *row,
+                json: row,
                 user_text: text.as_deref(),
             })
             .collect();
-        if let Some(report) = plan_native_items(&items, budget) {
-            if let Some(first_kept) = report.keep_id {
-                out.push(json!({
-                    "type": "compaction",
-                    "id": short_id(),
-                    "parentId": parent,
-                    "timestamp": clock.next_iso(),
-                    "summary": report.summary,
-                    "firstKeptEntryId": first_kept,
-                    "tokensBefore": report.estimated_tokens,
-                }));
-            }
+        if let Some(report) = plan_native_items(&items, budget)
+            && let Some(first_kept) = report.keep_id
+        {
+            out.push(json!({
+                "type": "compaction",
+                "id": short_id(),
+                "parentId": parent,
+                "timestamp": clock.next_iso(),
+                "summary": report.summary,
+                "firstKeptEntryId": first_kept,
+                "tokensBefore": report.estimated_tokens,
+            }));
         }
     }
     out

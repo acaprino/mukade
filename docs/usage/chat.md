@@ -203,7 +203,7 @@ What the launched instance gets, without any setting of yours changing:
 | `opencode` | server plugin (OpenCode 2) | nothing to do |
 | `pi` | extension | nothing to do |
 | `deepseek_harness` | Cordis plugin and MCP client | nothing to do |
-| `hermes` | Hermes plugin in `HERMES_HOME/plugins/mukade_chat` | run `mukade chat trust hermes` once ([below](#install-the-hermes-plugin-once)), and again after mukade moves; until then the launch is refused (`not_installed`, exit 2) |
+| `hermes` | Hermes plugin in `HERMES_HOME/plugins/mukade_chat` | run `mukade chat trust hermes` once ([below](#install-the-hermes-plugin-once)), and again after mukade moves or is updated (the plugin names the program that runs the chat and its version); until then the launch is refused (`not_installed`, exit 2) |
 | `antigravity` | hooks in the project's `.agents/hooks.json` (session start, before each model call, stop) | run `mukade chat connect antigravity` once, for the room's tools, and again when the service's address changes |
 
 Any other harness (Antigravity IDE, VS Code Copilot) is refused

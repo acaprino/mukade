@@ -73,7 +73,8 @@ resolver = "3"
 # The CLI stays the default build: `cargo build` and `cargo test` never pull the desktop app's
 # dependencies. The desktop app builds with npm (docs/desktop.md).
 
-# The binary is one file that is copied around: small and fast matter more than build time.
+# The programs are files that are copied around (the release's four stay in one folder): small and
+# fast matter more than build time.
 [profile.release]
 opt-level = 3
 lto = true

@@ -377,7 +377,7 @@ fn a_codex_tool_calls_arguments_stay_parseable_when_the_rest_is_clipped() {
             widened += 1;
         }
         out.push_str(&row.to_string());
-        out.push_str("\n");
+        out.push('\n');
     }
     assert!(
         widened > 0,
@@ -755,7 +755,6 @@ fn synthetic_claude(path: &Path, turns: usize, result_bytes: usize) -> u64 {
         "message": {"id": "msg_end", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
             "stop_reason": "end_turn", "content": [{"type": "text", "text": "read them all"}]},
     })));
-    drop(write);
     out.flush().unwrap();
     std::fs::metadata(path).unwrap().len()
 }

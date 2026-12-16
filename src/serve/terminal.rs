@@ -174,7 +174,7 @@ impl ConsoleLaunch {
     fn start(&self) -> anyhow::Result<()> {
         use std::os::windows::ffi::OsStrExt;
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-        use std::ptr::{null, null_mut};
+        use std::ptr::null;
         use windows_sys::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
         use windows_sys::Win32::System::Threading::{
             CREATE_NEW_CONSOLE, CreateEventW, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW,
