@@ -58,9 +58,15 @@ fn stores(scratch: &Path) -> Vec<(&'static str, PathBuf)> {
 
 impl Serve {
     fn start(scratch: &Path) -> (Self, Value) {
+        Self::start_with(scratch, &[])
+    }
+
+    /// As `start`, with `env` set over the stores' variables.
+    fn start_with(scratch: &Path, env: &[(&str, &Path)]) -> (Self, Value) {
         let mut child = Command::new(support::BIN)
             .arg("serve")
             .envs(stores(scratch))
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -425,6 +431,47 @@ fn the_chat_status_says_what_the_service_is_doing() {
             .contains("not a write the window makes"),
         "{refused}"
     );
+}
+
+/// The port the service used last, taken by another program: a start says so by its code, and a
+/// start on port 0 brings the service up on a free one.
+#[cfg(feature = "chat")]
+#[test]
+fn the_window_starts_the_chat_on_a_free_port_when_its_own_is_taken() {
+    use mukade::chat::{lifecycle, security};
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-chat-port");
+    // The chat's data folder must be outside any project, so not in the build folder.
+    let data = std::env::var_os("MUKADE_TEST_SCRATCH_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("mukade-tests-serve-port-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&data).unwrap();
+    let paths = lifecycle::Paths::resolve(&data, &mukade::roots::StoreRoots::default()).unwrap();
+    security::create_private_directory(&paths.bus_dir).unwrap();
+    let taken = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    security::atomic_write(
+        &paths.bus_dir.join("config.json"),
+        format!(r#"{{"port":{port}}}"#).as_bytes(),
+    )
+    .unwrap();
+    let (mut serve, _) = Serve::start_with(&scratch, &[("MUKADE_DATA_DIR", &data)]);
+    let refused = serve.refusal("chat_start", json!({}));
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("port_unavailable: "),
+        "{refused}"
+    );
+    let started = serve.ask("chat_start", json!({"port": 0}));
+    let endpoint = started["endpoint"].as_str().unwrap().to_string();
+    serve.ask("chat_stop", json!({}));
+    drop(serve);
+    drop(taken);
+    let _ = std::fs::remove_dir_all(&data);
+    assert!(endpoint.starts_with("http://127.0.0.1:"), "{started}");
+    assert!(!endpoint.contains(&format!(":{port}/")), "{started}");
 }
 
 #[cfg(not(feature = "chat"))]

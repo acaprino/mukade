@@ -602,7 +602,17 @@ async fn serve_owned(
     if saved.as_ref().is_some_and(|c| c.port == 0) {
         return Err(failure("Invalid persisted chat port"));
     }
-    let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port.or(saved.map(|c|c.port)).unwrap_or(0))).await.map_err(|_|failure("Chat loopback port is unavailable; stop the conflicting listener or explicitly choose --port"))?;
+    let listener = tokio::net::TcpListener::bind((
+        std::net::Ipv4Addr::LOCALHOST,
+        port.or(saved.map(|c| c.port)).unwrap_or(0),
+    ))
+    .await
+    .map_err(|_| {
+        ChatError::new(
+            "port_unavailable",
+            "Chat loopback port is unavailable; stop the conflicting listener or explicitly choose --port",
+        )
+    })?;
     let bound_port = listener.local_addr().map_err(storage)?.port();
     let token = if paths.credential_path().exists() {
         read_credential(paths)?

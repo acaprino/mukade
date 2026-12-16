@@ -147,7 +147,9 @@ const receipt = (args: { dest: string }): Receipt => ({
 
 // The chat service, kept in memory: what the window writes (open, join, send…) changes it, as the
 // running service would, so every flow can be driven on `npm run dev`.
-let chatRunning = true;
+// `?mock=port-taken`: the chat service is stopped, and another program holds its port.
+let portTaken = new URLSearchParams(location.search).get('mock') === 'port-taken';
+let chatRunning = !portTaken;
 const chatRooms: Room[] = [
   { room_id: 'r-hop', name: 'hop-review', opened_at: ago(40), closed_at: null, opened_by: 'claude-a', kept: true, members: 0, events: 0, last_activity: null, revision: '0' },
   { room_id: 'r-spec', name: 'desktop-spec', opened_at: ago(300), closed_at: null, opened_by: 'claude-a', kept: true, members: 0, events: 0, last_activity: null, revision: '0' },
@@ -414,7 +416,9 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       return delay({ items: text ? items.filter((one) => String(one.payload.text ?? '').toLowerCase().includes(text)) : items, next_cursor: null });
     }
     case 'chat_write': return delay(chatWrite(String(args.operation), args.args as Record<string, unknown>), 160);
-    case 'chat_start': chatRunning = true; return delay({ status: 'running' }, 400);
+    case 'chat_start':
+      if (portTaken && args.port !== 0) return delay(null, 400).then(() => { throw { kind: 'failed', message: 'port_unavailable: Chat loopback port is unavailable; stop the conflicting listener or explicitly choose --port' }; });
+      portTaken = false; chatRunning = true; return delay({ status: 'running' }, 400);
     case 'chat_stop': chatRunning = false; return delay({ status: 'stopped' }, 300);
     case 'chat_launch': {
       const room = chatRooms.find((one) => one.name === args.room);

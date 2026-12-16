@@ -496,8 +496,15 @@ fn chat_op(op: &str, args: Value) -> CmdResult<Value> {
             block(chat::write(&args.operation, payload))?
         }
         "chat_start" => {
-            parse::<Nothing>(op, args)?;
-            block(chat::start())?
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Args {
+                /// `0`: a free port, for a service whose port another program took.
+                #[serde(default)]
+                port: Option<u16>,
+            }
+            let args: Args = parse(op, args)?;
+            block(chat::start(args.port))?
         }
         "chat_stop" => {
             parse::<Nothing>(op, args)?;

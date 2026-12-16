@@ -142,7 +142,8 @@ Every argument in these tables is required unless it is marked optional.
 | `chat_status` | none | the chat service: `running`, `stopped` or `unreachable` |
 | `chat_rooms`, `chat_members`, `chat_ledger` | `cursor` (optional); `room_id`; `room_id`, and `cursor`, `since`, `text` (optional) | a page of the service's answer |
 | `chat_write` | `operation` (open, close, reopen, delete, join, rejoin, leave, send), `args` (optional) | the service's answer, written as the room's host; any other operation is refused |
-| `chat_start`, `chat_stop` | none | starts the service with this `mukade`, or stops it |
+| `chat_start` | `port` (optional; `0`: a free one) | starts the service with this `mukade`; a failure reads `<code>: <message>`, `port_unavailable` when another program took the port |
+| `chat_stop` | none | stops the service |
 | `chat_launch` | `harness`, `room`, `role`, `listen`, `cwd` (optional: without it the terminal opens in `serve`'s own folder; one that is not a folder is refused) | runs `mukade chat launch` in a new terminal, in `cwd`; answers its command |
 
 ### An exchange

@@ -73,6 +73,8 @@ export class ChatController extends Store {
   joinName = 'desk';
   joinRole: 'peer' | 'lead' = 'peer';
   error: string | null = null;
+  /** The last start failed because another program listens on the service's port. */
+  portTaken = false;
   playing = false;
   /** The event to scroll the feed to, once (a search result). */
   scrollTo: string | null = null;
@@ -531,15 +533,19 @@ export class ChatController extends Store {
 
   // --- the service and launches -------------------------------------------------------------------
 
-  async startService(): Promise<void> {
+  /** Starts the service; `newPort`: on a free port, when another program took the one it used. */
+  async startService(newPort = false): Promise<void> {
     if (this.busy) return;
     this.busy = 'starting the service';
     this.changed();
     try {
-      await api.chatStart();
-      this.app.report('Chat service started');
+      await api.chatStart(newPort ? 0 : undefined);
+      this.portTaken = false;
+      this.app.report(newPort ? 'Chat service started on a new port' : 'Chat service started');
     } catch (error) {
-      this.app.report(`The chat service did not start: ${said(error)}`, true);
+      const failure = serviceError(errorText(error));
+      this.portTaken = failure.code === 'port_unavailable';
+      this.app.report(this.portTaken ? 'The chat service did not start: another program uses its port' : `The chat service did not start: ${failure.text}`, true);
     } finally {
       this.busy = null;
     }

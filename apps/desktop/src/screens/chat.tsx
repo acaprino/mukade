@@ -33,6 +33,15 @@ function Off({ chat }: { chat: ChatController }) {
           {status ? <Text as="p">Start it here, or in a terminal with <Text mono>mukade chat start</Text>.</Text> : null}
           {status?.message ? <Note tone="info" title={status.message} /> : null}
           {chat.error ? <Note tone="error" title={chat.error} /> : null}
+          {stopped && chat.portTaken ? (
+            <Note
+              tone="warning"
+              title="Another program uses the chat service’s port"
+              actions={<Button variant="outline" disabled={chat.busy !== null} onClick={() => void chat.startService(true)}>Start on a new port</Button>}
+            >
+              Stop that program and start again, or start the service on a new port. A harness connected with mukade chat connect then needs connecting again.
+            </Note>
+          ) : null}
         </Column>
       )}
       action={stopped ? <Button variant="default" loading={chat.busy !== null} loadingText="Starting…" onClick={() => void chat.startService()}><Icon name="play" />Start the service</Button> : undefined}

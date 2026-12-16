@@ -65,7 +65,8 @@ export const api = {
   /** One write as the room's host: open, close, reopen, delete, join, rejoin, leave, send. `args`
    *  are the service's own, `request_id` included. */
   chatWrite: <T = Record<string, unknown>>(operation: string, args: Record<string, unknown>) => invoke<T>('chat_write', { operation, args }),
-  chatStart: () => invoke<unknown>('chat_start'),
+  /** Start the chat service; `port` 0: on a free port, for a service whose port another program took. */
+  chatStart: (port?: number) => invoke<unknown>('chat_start', { port }),
   chatStop: () => invoke<unknown>('chat_stop'),
   /** Run an agent in a room in a new terminal; answers the command it runs. */
   chatLaunch: (harness: string, room: string, role: string, listen: number, cwd?: string) =>

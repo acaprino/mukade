@@ -117,14 +117,27 @@ fn command_line() -> CmdResult<PathBuf> {
     std::env::current_exe().map_err(|error| CmdError::failed(error.to_string()))
 }
 
-/// Start the service with this program, as `mukade chat start` does. It blocks while the service
-/// comes up: the request's own thread waits for it.
-pub async fn start() -> CmdResult<Value> {
+/// Start the service with this program, as `mukade chat start` does, on `port` when one is given
+/// (`0`: a free one, for a service whose port another program took). It blocks while the service
+/// comes up: the request's own thread waits for it. A failure says its code, as a write's does.
+pub async fn start(port: Option<u16>) -> CmdResult<Value> {
     let paths = paths()?;
     let cli = command_line()?;
-    lifecycle::start_with_executable(&paths, None, &cli)
+    let port = match port {
+        Some(0) => Some(free_port()?),
+        port => port,
+    };
+    lifecycle::start_with_executable(&paths, port, &cli)
         .await
-        .map_err(|error| CmdError::failed(error.to_string()))
+        .map_err(|error| CmdError::failed(format!("{}: {}", error.code, error.message)))
+}
+
+/// A loopback port no program listens on now.
+fn free_port() -> CmdResult<u16> {
+    std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .map_err(|error| CmdError::failed(format!("no free loopback port: {error}")))
 }
 
 /// Stop the service; its rooms and messages stay.
@@ -270,6 +283,13 @@ mod tests {
         assert!(launch_command(cli, "codex", "design", "host", 0).is_err());
         assert!(launch_command(cli, "codex", "design", "peer", 3601).is_err());
         assert!(launch_command(cli, "codex", "", "peer", 0).is_err());
+    }
+
+    #[test]
+    fn a_free_port_is_one_nobody_listens_on() {
+        let port = free_port().unwrap();
+        assert_ne!(port, 0);
+        std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).unwrap();
     }
 
     /// A launch runs in the folder given; one that is not a folder is refused, not dropped.
