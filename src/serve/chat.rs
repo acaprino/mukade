@@ -135,8 +135,18 @@ pub async fn stop() -> CmdResult<Value> {
         .map_err(|error| CmdError::failed(error.to_string()))
 }
 
-/// The harnesses `mukade chat launch` runs.
-pub const LAUNCHABLE: [&str; 5] = ["claude_code", "codex", "opencode", "pi", "antigravity"];
+/// The harnesses `mukade chat launch` runs: every one with a chat adapter. Codex runs the launch
+/// hooks only once they are trusted, and Hermes joins only through the plugin that trusting it
+/// installs (`mukade chat trust <harness>`).
+pub const LAUNCHABLE: [&str; 7] = [
+    "claude_code",
+    "codex",
+    "opencode",
+    "pi",
+    "deepseek_harness",
+    "hermes",
+    "antigravity",
+];
 const ROLES: [&str; 4] = ["peer", "lead", "worker", "observer"];
 /// The longest a launched agent listens between turns, as the command line allows.
 const MAX_LISTEN: u64 = 3600;
@@ -244,10 +254,30 @@ mod tests {
                 "--listen", "300"
             ]
         );
-        assert!(launch_command(cli, "hermes", "design", "peer", 0).is_err());
+        assert!(launch_command(cli, "antigravity_ide", "design", "peer", 0).is_err());
         assert!(launch_command(cli, "codex", "design", "host", 0).is_err());
         assert!(launch_command(cli, "codex", "design", "peer", 3601).is_err());
         assert!(launch_command(cli, "codex", "", "peer", 0).is_err());
+    }
+
+    /// The window offers every harness the command line launches, and no other.
+    #[test]
+    fn the_launchable_harnesses_are_those_with_a_chat_adapter() {
+        use crate::chat::adapter::{Delivery, Event};
+        let adapted: Vec<&str> = crate::harnesses::all()
+            .iter()
+            .filter(|harness| {
+                harness
+                    .chat_hook_output(Event::Stop, &Delivery::Continue(String::new()))
+                    .is_some()
+            })
+            .map(|harness| harness.id().as_str())
+            .collect();
+        let mut launchable = LAUNCHABLE.to_vec();
+        launchable.sort_unstable();
+        let mut adapted = adapted;
+        adapted.sort_unstable();
+        assert_eq!(launchable, adapted);
     }
 
     #[test]

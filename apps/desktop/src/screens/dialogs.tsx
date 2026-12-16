@@ -13,6 +13,7 @@ import { commandLine, roomNameRefusal, roomNamed } from '../chatmodel.ts';
 import type { Controller, Dialog as DialogState } from '../controller.ts';
 import type { HandoffOptions, Resumed, SessionRow } from '../types.ts';
 import { WriteDialog } from './hop.tsx';
+import { HarnessMark } from './mark.tsx';
 import { SearchDialog } from './search.tsx';
 
 const CANCEL = (c: Controller) => <Button variant="outline" onClick={() => c.close()}>Cancel</Button>;
@@ -233,6 +234,12 @@ function NewRoom({ c }: { c: Controller }) {
   );
 }
 
+/** What a harness needs once before a launch works. */
+const TRUST: Record<string, string> = {
+  codex: 'Codex runs the launch hooks only once they are trusted: mukade chat trust codex, once.',
+  hermes: 'Hermes joins through mukade’s plugin, installed once with mukade chat trust hermes.',
+};
+
 /** Run an agent in the shown room, in a new terminal, with the command shown first. */
 function Launch({ c }: { c: Controller }) {
   const chat = c.chat;
@@ -269,12 +276,9 @@ function Launch({ c }: { c: Controller }) {
     >
       <form id="launch" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(); }}>
         <Column gap="md">
-          <Column gap="xs">
-            <Text variant="strong">Harness</Text>
-            <ToggleGroup aria-label="Harness" value={harness} onValueChange={setHarness}>
-              {HARNESSES.map(([key, label]) => <ToggleGroupItem key={key} value={key}>{label}</ToggleGroupItem>)}
-            </ToggleGroup>
-          </Column>
+          <FormField label="Harness">
+            <Select options={HARNESSES.map(([value, label]) => ({ value, label }))} value={harness} onValueChange={setHarness} renderMark={(option) => <HarnessMark harness={option.value} />} />
+          </FormField>
           <Column gap="xs">
             <Text variant="strong">Role</Text>
             <ToggleGroup aria-label="Role" value={role} onValueChange={setRole}>
@@ -293,7 +297,7 @@ function Launch({ c }: { c: Controller }) {
             <Cell align="end"><Button variant="outline" onClick={() => { void api.pick('folder').then((picked) => { if (picked) setFolder(picked); }, () => {}); }}>Choose…</Button></Cell>
           </Cluster>
           <Column gap="xs"><Text variant="strong">It runs, in a new terminal</Text><Text as="div" mono pre>{preview}</Text></Column>
-          <Note tone="info" title={harness === 'codex' ? 'Codex runs the launch hooks only once they are trusted: mukade chat trust codex, once.' : 'The window does not join for the agent: its member appears when it joins.'} />
+          <Note tone="info" title={TRUST[harness] ?? 'The window does not join for the agent: its member appears when it joins.'} />
           {problem ? <Note tone="error" title={problem} /> : null}
         </Column>
       </form>

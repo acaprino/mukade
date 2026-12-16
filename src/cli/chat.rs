@@ -25,12 +25,14 @@ mukade chat: one shared local chat service for harness instances
   mukade chat disconnect <harness> [--dry-run]  take that entry out again
   mukade chat trust <harness> [--dry-run]
                                       trust the launch hooks once, for a harness that runs a
-                                      hook only when trusted (codex); no other hook is touched
+                                      hook only when trusted (codex), or install the plugin
+                                      that a launched Hermes joins through (hermes); no other
+                                      hook is touched
   mukade chat launch <harness> --room <name> [--role peer|lead|worker|observer]
                      [--listen <seconds>] [--max-wakes <n>] [-- <harness arguments>]
                                       start the harness already in the room (claude_code,
-                                      codex, opencode, pi, deepseek_harness, antigravity): its
-                                      hooks or plugin
+                                      codex, opencode, pi, deepseek_harness, hermes,
+                                      antigravity): its hooks or plugin
                                       hand it what the room writes; --listen keeps it waiting
                                       for messages addressed to it after each turn
   mukade chat remote <endpoint> --room <name> [--name <name>] [--role peer|lead]

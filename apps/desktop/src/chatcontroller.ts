@@ -20,7 +20,11 @@ export type ChatViewId = (typeof CHAT_VIEWS)[number];
 /** What the replay steps through: one event a second. */
 const PLAY_MS = 1000;
 
-export const HARNESSES = [['claude_code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['antigravity', 'Antigravity']] as const;
+/** The harnesses a launch runs: the command line's (`LAUNCHABLE` in src/serve/chat.rs), every one with a chat adapter. */
+export const HARNESSES = [
+  ['claude_code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['deepseek_harness', 'DeepSeek Harness'],
+  ['hermes', 'Hermes'], ['antigravity', 'Antigravity'],
+] as const;
 export const ROLES = [['peer', 'peer'], ['lead', 'lead'], ['worker', 'worker'], ['observer', 'observer']] as const;
 
 /** The window's member in a room: the handle it writes with, kept across restarts. */
