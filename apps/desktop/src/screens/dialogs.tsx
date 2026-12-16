@@ -11,6 +11,7 @@ import { api, errorText } from '../api.ts';
 import { HARNESSES, ROLES } from '../chatcontroller.ts';
 import { commandLine, roomNameRefusal, roomNamed, serviceError } from '../chatmodel.ts';
 import type { Controller, Dialog as DialogState } from '../controller.ts';
+import { plural } from '../tree.ts';
 import type { HandoffOptions, Resumed, SessionRow } from '../types.ts';
 import { WriteDialog } from './hop.tsx';
 import { HarnessMark } from './mark.tsx';
@@ -24,7 +25,7 @@ function Exported({ c, exported }: { c: Controller; exported: { path: string; me
       open
       onOpenChange={(open) => { if (!open) c.close(); }}
       title="Exported"
-      description={`${exported.messages} messages`}
+      description={plural(exported.messages, 'message', 'messages')}
       footer={(
         <>
           <Spacer />

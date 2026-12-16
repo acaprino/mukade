@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { GROUPS, activeMentions, memberNameRefusal, type Group } from '../chatmodel.ts';
 import { CHAT_VIEWS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
+import { plural } from '../tree.ts';
 import type { Room } from '../types.ts';
 import { Feed, Graph } from './chatviews.tsx';
 import { useController, useStore } from './hooks.ts';
@@ -260,7 +261,7 @@ export function ChatScreen() {
   return (
     <Panel
       title={room.name}
-      subtitle={<>{chat.events.length} events{chat.filtered ? ` · ${shown.length} shown` : ''}{room.closed_at ? ' · closed' : ''}</>}
+      subtitle={<>{plural(chat.events.length, 'event', 'events')}{chat.filtered ? ` · ${shown.length} shown` : ''}{room.closed_at ? ' · closed' : ''}</>}
       actions={(
         <Cluster gap="sm">
           {room.closed_at ? <Badge>closed</Badge> : null}

@@ -13,7 +13,7 @@ import { HarnessController } from './harnesscontroller.ts';
 import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
 import { toTranscript } from './transcript.ts';
-import { ancestors } from './tree.ts';
+import { ancestors, plural } from './tree.ts';
 import type { Exported, Installation, Resumed, SessionRow, Startup, Work } from './types.ts';
 import { canStartIn, workCache } from './work.ts';
 
@@ -281,7 +281,7 @@ export class Controller extends Store {
       state.inventoryRead = { kind: 'ready' };
       state.installations = list.installations;
       const sessions = list.installations.reduce((sum, item) => sum + item.count, 0);
-      state.counts = `${list.installations.length} installations · ${sessions} sessions`;
+      state.counts = `${plural(list.installations.length, 'installation', 'installations')} · ${plural(sessions, 'session', 'sessions')}`;
       const notes = list.scans.filter((scan) => scan.added || scan.stopped_early)
         .map((scan) => `${scan.added} installation(s) in ${scan.dir}${scan.stopped_early ? ' (the scan stopped early: depth or folder budget)' : ''}`);
       const errors = list.installations.filter((item) => item.error).length;
@@ -566,7 +566,7 @@ export class Controller extends Store {
       const exported = await api.export(installation.key, row.id, to);
       state.lastExport = exported.path;
       this.setJob(null);
-      this.report(`Exported ${exported.messages} messages → ${exported.path}`);
+      this.report(`Exported ${plural(exported.messages, 'message', 'messages')} → ${exported.path}`);
       this.open({ kind: 'exported', exported });
     } catch (error) {
       this.setJob(null);

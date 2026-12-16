@@ -9,6 +9,7 @@ import {
 import type { Controller } from '../controller.ts';
 import { formatSize, hasUpdateAvailable, type InstallationRecord } from '../finder.ts';
 import type { FinderController } from '../findercontroller.ts';
+import { plural } from '../tree.ts';
 import type { HarnessView, Installation } from '../types.ts';
 import { useController, useStore } from './hooks.ts';
 import { HarnessMark } from './mark.tsx';
@@ -25,7 +26,7 @@ function More({ c, others }: { c: Controller; others: Installation[] }) {
             key={item.key}
             title={item.label}
             description={item.engine ? `${item.store ?? ''} · engine ${item.engine}` : item.store}
-            meta={item.error ? 'error' : `${item.count} sessions`}
+            meta={item.error ? 'error' : plural(item.count, 'session', 'sessions')}
             disabled={item.count === 0}
             onClick={() => { c.chooseView('sessions'); void c.pickInstallation(item.key); }}
           />
