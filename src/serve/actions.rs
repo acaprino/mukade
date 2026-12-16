@@ -781,7 +781,7 @@ fn handoff_plan(
         data.ok_or_else(|| CmdError::refused("no mukade-data folder beside the executable"))?;
     let path = handoff::note_path(data, source.harness, &info.id);
     handoff::save(note, &path)
-        .map_err(|error| CmdError::failed(format!("{}: {error}", path.display())))?;
+        .map_err(|error| CmdError::failed(format!("{}: {error:#}", path.display())))?;
     let prompt = handoff::first_prompt(&path);
     let command = crate::catalog::interactive_start(dest.harness, &dest.engine(), &prompt)
         .ok_or_else(|| {
@@ -1142,8 +1142,10 @@ mod tests {
         .unwrap();
         assert_eq!(dest.key(), "claude_code");
         assert!(!handed.launched);
-        let saved = crate::handoff::note_path(&data, crate::model::HarnessId::Codex, "h1");
-        assert_eq!(handed.note_path, saved.display().to_string());
+        let saved = PathBuf::from(&handed.note_path);
+        assert_eq!(saved.parent(), Some(data.join("handoffs").as_path()));
+        let name = saved.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("codex-h1-"), "{name}");
         assert_eq!(std::fs::read_to_string(&saved).unwrap(), "my edited note");
         assert_eq!(handed.cwd, folder.display().to_string());
         assert_eq!(

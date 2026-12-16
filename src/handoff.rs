@@ -146,7 +146,9 @@ pub fn note(template: &str, harness: HarnessId, info: &SessionInfo, work: &Work)
     )
 }
 
-/// `<data_dir>/handoffs/<harness>-<id>.md`, the id reduced to `[A-Za-z0-9._-]` (others become `_`).
+/// `<data_dir>/handoffs/<harness>-<id>-<UTC time>-<6 hex>.md`, the id reduced to `[A-Za-z0-9._-]`
+/// (others become `_`): a file of its own for each handoff, so two handoffs of one session (to two
+/// destinations, or with two notes) never point at the same note.
 pub fn note_path(data_dir: &Path, harness: HarnessId, id: &str) -> PathBuf {
     let safe: String = id
         .chars()
@@ -158,17 +160,24 @@ pub fn note_path(data_dir: &Path, harness: HarnessId, id: &str) -> PathBuf {
             }
         })
         .collect();
-    data_dir
-        .join("handoffs")
-        .join(format!("{}-{safe}.md", harness.as_str()))
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let tag = uuid::Uuid::new_v4().simple().to_string();
+    data_dir.join("handoffs").join(format!(
+        "{}-{safe}-{stamp}-{}.md",
+        harness.as_str(),
+        &tag[..6]
+    ))
 }
 
-/// Writes the note, creating its folder.
-pub fn save(text: &str, path: &Path) -> std::io::Result<()> {
+/// Writes the note whole or not at all, creating its folder.
+pub fn save(text: &str, path: &Path) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, text)
+    crate::portable::atomic_replace(path, |file| {
+        std::io::Write::write_all(file, text.as_bytes())?;
+        Ok(())
+    })
 }
 
 /// `Read <path> and continue from it.`
@@ -336,19 +345,44 @@ mod tests {
         assert_eq!(text, PathBuf::from("/work").display().to_string());
     }
 
-    #[test]
-    fn the_note_file_is_in_the_data_folder_named_by_harness_and_id() {
+    /// The file's name, checked to be `<prefix><UTC time>-<6 hex>.md` in `D/handoffs`.
+    fn named(path: &Path, prefix: &str) {
         assert_eq!(
-            note_path(Path::new("D"), HarnessId::Codex, "6b00-ab"),
-            Path::new("D").join("handoffs").join("codex-6b00-ab.md")
+            path.parent(),
+            Some(Path::new("D").join("handoffs").as_path())
+        );
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let rest = name
+            .strip_prefix(prefix)
+            .unwrap_or_else(|| panic!("{name}"));
+        let (stamp, tag) = rest.strip_suffix(".md").unwrap().split_once('-').unwrap();
+        assert!(stamp.len() == 16 && stamp.ends_with('Z'), "{name}");
+        assert!(
+            tag.len() == 6 && tag.chars().all(|c| c.is_ascii_hexdigit()),
+            "{name}"
         );
     }
 
     #[test]
+    fn the_note_file_is_in_the_data_folder_named_by_harness_and_id() {
+        named(
+            &note_path(Path::new("D"), HarnessId::Codex, "6b00-ab"),
+            "codex-6b00-ab-",
+        );
+    }
+
+    #[test]
+    fn each_handoff_of_a_session_has_a_note_of_its_own() {
+        let first = note_path(Path::new("D"), HarnessId::Codex, "x");
+        let second = note_path(Path::new("D"), HarnessId::Codex, "x");
+        assert_ne!(first, second);
+    }
+
+    #[test]
     fn the_note_file_name_keeps_only_safe_characters() {
-        assert_eq!(
-            note_path(Path::new("D"), HarnessId::Codex, "a/b\\c:d..e"),
-            Path::new("D").join("handoffs").join("codex-a_b_c_d..e.md")
+        named(
+            &note_path(Path::new("D"), HarnessId::Codex, "a/b\\c:d..e"),
+            "codex-a_b_c_d..e-",
         );
     }
 
