@@ -21,6 +21,9 @@ vago --identity                             # {"name":"vago","version":…,"targ
   `deepseek_harness`, `antigravity`). `<target>` is a copy's `target` as `vago list --json` gives it.
 - Without `--json` the output is for a person and may change; scripts read the JSON.
 - `--check-updates` and `versions` (without `--offline`) reach the network; the other commands do not.
+- `scan` looks up to six levels under each folder, never inside a copy it found nor in `node_modules`, `.git` or
+  `target`. A marker it cannot use (not JSON, a requirement this `vago` does not know, a harness outside the list
+  above) is a warning, and the folder is not registered.
 - The portable copies `scan` registers are kept in `portables.json`, until `forget` takes them out. It is in Mukade's
   data folder, the one `mukade` uses: `MUKADE_DATA_DIR` if set (an absolute path), else `mukade-data` beside
   `vago.exe` ([where mukade's files go](configuration.md#where-its-files-go)). `VAGO_PORTABLES_FILE` names another

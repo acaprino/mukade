@@ -250,6 +250,12 @@ pub fn parse_marker(json: &str) -> Result<PortableMarker, MarkerError> {
             "portable marker field \"harness\" is empty".to_string(),
         ));
     }
+    if catalog::entry(&marker.harness).is_none() {
+        return Err(MarkerError::InvalidField(format!(
+            "portable marker names an unknown harness: {:?}",
+            marker.harness
+        )));
+    }
     if marker.home.trim().is_empty() {
         return Err(MarkerError::InvalidField(
             "portable marker field \"home\" is empty".to_string(),
@@ -554,11 +560,12 @@ fn walk_scan(dir: &Path, depth: usize, max_depth: usize, platform: &str, state: 
             if !file_type.is_dir() || file_type.is_symlink() {
                 return None;
             }
+            // Package, repository and build trees hold no portable copy. A folder named like a
+            // copy's own (`versions`, `cache`, `tmp`) may: a copy's inside is never entered anyway.
             let name = entry.file_name();
-            let name_str = name.to_string_lossy();
             if matches!(
-                name_str.as_ref(),
-                "node_modules" | ".git" | "target" | "versions" | "cache" | "tmp"
+                name.to_string_lossy().as_ref(),
+                "node_modules" | ".git" | "target"
             ) {
                 return None;
             }
@@ -1241,9 +1248,33 @@ mod tests {
         std::fs::create_dir_all(&corrupt_box).unwrap();
         std::fs::write(corrupt_box.join(MARKER_FILE), "{ not valid json").unwrap();
 
+        let marker_of = |harness: &str| {
+            format!(
+                r#"{{ "schema": "vago.portable/1", "harness": "{harness}", "name": "w",
+                      "home": "home", "program": {{ "source": "npm", "current": "1.0.0" }} }}"#
+            )
+        };
+        let unknown_box = root.0.join("unknown-portable");
+        std::fs::create_dir_all(&unknown_box).unwrap();
+        std::fs::write(unknown_box.join(MARKER_FILE), marker_of("nonesuch")).unwrap();
+
+        // A copy kept under a folder named `cache` is found; one inside a package tree is not.
+        for parent in ["cache", "node_modules"] {
+            let copy = root.0.join(parent).join("claude-work");
+            std::fs::create_dir_all(copy.join("home")).unwrap();
+            std::fs::write(copy.join(MARKER_FILE), marker_of("claude_code")).unwrap();
+        }
+
         let outcome = scan_folders_with_warnings(std::slice::from_ref(&root.0), "linux");
-        assert!(outcome.found.is_empty());
-        assert_eq!(outcome.warnings.len(), 2);
+        assert_eq!(outcome.found.len(), 1, "{:?}", outcome.found);
+        assert!(outcome.found[0].folder.ends_with("cache/claude-work"));
+        assert_eq!(outcome.warnings.len(), 3, "{:?}", outcome.warnings);
+        assert!(
+            outcome
+                .warnings
+                .iter()
+                .any(|w| w.contains("unknown-portable") && w.contains("unknown harness"))
+        );
         assert!(
             outcome
                 .warnings
