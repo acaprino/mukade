@@ -6,7 +6,7 @@
 import { Disclosure, Empty, Note, SearchField } from '@acaprino/sigrid/components';
 import { Panel, SplitPane, useAppShell } from '@acaprino/sigrid/layout';
 import { PromptInput } from '@acaprino/sigrid/assemblies';
-import { Badge, Button, Cell, Checkbox, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
+import { Badge, Button, Cell, Cluster, Column, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
 import { useEffect, useId, useRef, useState } from 'react';
 import { GROUPS, activeMentions, memberNameRefusal, type Group } from '../chatmodel.ts';
@@ -107,19 +107,6 @@ function Composer({ chat, room }: { chat: ChatController; room: Room }) {
   const sending = chat.busy === 'sending';
   return (
     <Column gap="sm">
-      <Cluster gap="md" role="group" aria-label="Recipients">
-        <Text variant="muted">To</Text>
-        <Checkbox label="From message" checked={to.length === 0} disabled={sending} onCheckedChange={() => chat.setRecipients([])} />
-        {others.map((member) => (
-          <Checkbox
-            key={member.member_id}
-            label={member.name}
-            checked={to.includes(member.name)}
-            disabled={sending}
-            onCheckedChange={(on) => chat.setRecipients(on === true ? [...to, member.name] : to.filter((name) => name !== member.name))}
-          />
-        ))}
-      </Cluster>
       <PromptInput
         label="Message"
         describedBy={feedback}
@@ -137,6 +124,27 @@ function Composer({ chat, room }: { chat: ChatController; room: Room }) {
           void chat.send(text);
         }}
         readOnly={sending}
+        tools={(
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" disabled={sending} title="Who the message goes to"><Icon name="contacts" />To: {to.length ? to.join(', ') : 'from the message'}</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuCheckboxItem checked={to.length === 0} closeOnSelect={false} onCheckedChange={() => chat.setRecipients([])}>From the message (@name)</DropdownMenuCheckboxItem>
+              <DropdownMenuSeparator />
+              {others.map((member) => (
+                <DropdownMenuCheckboxItem
+                  key={member.member_id}
+                  checked={to.includes(member.name)}
+                  closeOnSelect={false}
+                  onCheckedChange={(on) => chat.setRecipients(on ? [...to, member.name] : to.filter((name) => name !== member.name))}
+                >
+                  {member.name}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       />
       <Cluster gap="sm">
         {sending ? <Text id={feedback} variant="muted" role="status">Sending message…</Text> : chat.writeError
@@ -266,21 +274,24 @@ export function ChatScreen() {
         </Cluster>
       )}
       tools={(
-        <Column gap="sm">
-          {narrow ? (
-            <Disclosure
-              label="Filter"
-              summary={chat.filtered ? `${shown.length} shown` : undefined}
-              open={filtersOpen}
-              onOpenChange={(open) => { setFiltersOpen(open); if (!open) setFilterAsked(false); }}
-            >
-              {filtersOpen ? <Filters chat={chat} focusNow={filterAsked} /> : null}
-            </Disclosure>
-          ) : <Filters chat={chat} />}
-          {both || chat.view !== 'feed' ? <Replay chat={chat} /> : null}
-          {chat.error ? <Note tone="error" title={chat.error} /> : null}
-          {chat.busy && chat.busy !== 'sending' ? <Text variant="muted" role="status">{chat.busy}…</Text> : null}
-        </Column>
+        // One part that takes the row's whole width, as the foot's.
+        <Cell grow>
+          <Column gap="sm">
+            {narrow ? (
+              <Disclosure
+                label="Filter"
+                summary={chat.filtered ? `${shown.length} shown` : undefined}
+                open={filtersOpen}
+                onOpenChange={(open) => { setFiltersOpen(open); if (!open) setFilterAsked(false); }}
+              >
+                {filtersOpen ? <Filters chat={chat} focusNow={filterAsked} /> : null}
+              </Disclosure>
+            ) : <Filters chat={chat} />}
+            {both || chat.view !== 'feed' ? <Replay chat={chat} /> : null}
+            {chat.error ? <Note tone="error" title={chat.error} /> : null}
+            {chat.busy && chat.busy !== 'sending' ? <Text variant="muted" role="status">{chat.busy}…</Text> : null}
+          </Column>
+        </Cell>
       )}
       footer={<Footer chat={chat} room={room} />}
     >
