@@ -494,10 +494,7 @@ fn find_system_copies(
     for candidate in on_path {
         // On Windows, an old Claude Desktop `Claude.exe` in WindowsApps is not Claude Code; it
         // shadows real Claude Code copies that follow it on PATH.
-        if ctx.platform == "windows"
-            && entry.id == "claude_code"
-            && path_contains_segment_icase(&candidate, "WindowsApps")
-        {
+        if exe::is_desktop_alias(&entry.id, &candidate, &ctx.platform) {
             windows_apps_preceded = true;
             continue;
         }
