@@ -106,3 +106,66 @@ fn serve_names_the_protocol_and_answers_the_chat() {
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The service the window starts and stops is reaped by `--serve`, which runs as long as the
+/// window: no defunct process is left after a stop.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_service_the_window_stops_leaves_no_defunct_process() {
+    use std::io::{BufRead, BufReader};
+    let folder = folder("reaped");
+    let home = folder.join("home");
+    let mut serve = Command::new(env!("CARGO_BIN_EXE_mukade-chat"))
+        .arg("--serve")
+        .env("MUKADE_DATA_DIR", folder.join("data"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("CODEX_HOME", home.join(".codex"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("mukade-chat starts");
+    let mut input = serve.stdin.take().expect("piped");
+    let mut output = BufReader::new(serve.stdout.take().expect("piped")).lines();
+    let mut ask = move |id: u32, op: &str| {
+        writeln!(input, "{{\"id\":{id},\"op\":\"{op}\",\"args\":{{}}}}").unwrap();
+        loop {
+            let line = output.next().expect("an answer").unwrap();
+            if line.starts_with(&format!("{{\"id\":{id},")) {
+                return line;
+            }
+        }
+    };
+    let started = ask(1, "chat_start");
+    assert!(started.contains(r#""ok":true"#), "{started}");
+    let stopped = ask(2, "chat_stop");
+    assert!(stopped.contains(r#""status":"stopped""#), "{stopped}");
+
+    // A child of `--serve` whose state is Z (`<pid> (<name>) <state> <parent pid> …`).
+    let defunct = || {
+        std::fs::read_dir("/proc")
+            .unwrap()
+            .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path().join("stat")).ok())
+            .filter(|stat| {
+                let fields: Vec<&str> = stat
+                    .rsplit_once(')')
+                    .map_or("", |(_, rest)| rest)
+                    .split_whitespace()
+                    .collect();
+                fields.first() == Some(&"Z")
+                    && fields.get(1) == Some(&serve.id().to_string().as_str())
+            })
+            .collect::<Vec<_>>()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !defunct().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let left = defunct();
+    drop(ask);
+    let _ = serve.wait();
+    assert!(left.is_empty(), "{left:?}");
+    let _ = std::fs::remove_dir_all(&folder);
+}

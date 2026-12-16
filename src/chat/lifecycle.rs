@@ -501,6 +501,10 @@ pub async fn start_with_executable(
         match accepted {
             Ok(state) => {
                 drop(child.stdin.take());
+                // Reaped when it ends: a long-lived caller (the window's `--serve`) is left no
+                // defunct process after each stop, and a stop that looks for the process with
+                // `ps` (no /proc) sees it gone.
+                std::thread::spawn(move || child.wait());
                 let mut v = serde_json::to_value(state).unwrap();
                 v["status"] = json!("running");
                 return Ok(v);
