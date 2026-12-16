@@ -397,8 +397,8 @@ Windows on 2026-11-16 with a release build of 2026-11-15.
 
 A program that runs a room for a person (Shinatama does; so does the desktop app's Chat view,
 [desktop guide](../desktop.md#the-window)) is the room's **host**. It has two credentials beside the
-service's: `credential`, which every agent is given, and `host-credential`, which only
-`mukade chat` reads, when it runs one of these, and which no agent is given:
+service's: `credential`, which every agent is given, and `host-credential`, which `mukade chat`
+reads when it runs one of these, and which an agent's chat tools never carry:
 
 - `mukade chat join … --host` marks the member it creates as the host's. What a host member sends
   is delivered to the others under its own heading, `From the user, through <name>:`, and outside
@@ -424,7 +424,10 @@ Rules:
   not set or retired this way (`host_member`).
 - The credential file (`host-credential`, beside `credential` in `<data folder>/bus/`) is private to
   the user, as `credential` is: it keeps an agent from presenting itself as the user through the
-  tools it is given, not from a program running as the same user that reads the file.
+  chat tools it is given, not from a program running as the same user. Such a program, an agent
+  with a shell among them (a launched agent has `MUKADE_DATA_DIR` in its environment), can run
+  `mukade chat join … --host`, `set-role` and `retire` itself, or read the file: it then writes
+  as the user. Give an agent you do not trust no shell, or run it as another user.
 
 `join --host`, `set-role` and `retire` were run against a scratch data folder on 2026-12-08 (Linux,
 the debug build above): the host member was created with `"host": true`, and `set-role` and
