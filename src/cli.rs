@@ -321,12 +321,31 @@ fn forward(program: &str, args: &[String]) -> Result<()> {
     }
     #[cfg(not(unix))]
     {
+        // Ctrl-C and Ctrl-Break reach every process of the console: the program handed over stops
+        // its own way (a remote member leaves its room first), and this one waits for it.
+        #[cfg(windows)]
+        ignore_console_breaks();
         // No job object: `chat start` leaves a service that must outlive this process.
         let status = command
             .status()
             .with_context(|| format!("could not run {}", sibling.display()))?;
         std::process::exit(status.code().unwrap_or(1))
     }
+}
+
+/// Let Ctrl-C and Ctrl-Break pass this process by. A handler of its own that says they were
+/// handled, not `SetConsoleCtrlHandler(NULL, TRUE)`, whose ignoring a child inherits.
+#[cfg(windows)]
+fn ignore_console_breaks() {
+    use windows_sys::Win32::System::Console::{
+        CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler,
+    };
+    unsafe extern "system" fn handled(event: u32) -> windows_sys::core::BOOL {
+        // Closing the console or ending the session still ends this process.
+        i32::from(event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
+    }
+    // SAFETY: `handled` is a plain function that lives as long as the process and touches nothing.
+    unsafe { SetConsoleCtrlHandler(Some(handled), 1) };
 }
 
 pub fn run(args: &[String]) -> Result<()> {
