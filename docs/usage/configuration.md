@@ -67,7 +67,9 @@ The executable variables for Antigravity IDE and VS Code Copilot control which v
 Antigravity IDE and VS Code Copilot require an explicit root, even for standard installations (an
 empty variable is no root). Without one the command is refused
 (exit 2) and names the variable: `not found: CLAUDE_CONFIG_DIR is not set: no Claude Code store to list`
-(`list`), `… store to read` (`overview`, `work`, `handoff`, `dump`, a hop's source),
+(`list`, which then names the default store `mukade harnesses` reads, if the catalog has one:
+``… (the default store, which `mukade harnesses` reads, is <path>: set CLAUDE_CONFIG_DIR to it, or pass --root)``),
+`… store to read` (`overview`, `work`, `handoff`, `dump`, a hop's source),
 `not found: CLAUDE_CONFIG_DIR is not set: nowhere to write the Claude Code session` (a hop's or a
 write's destination).
 

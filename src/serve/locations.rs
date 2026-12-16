@@ -94,18 +94,6 @@ impl From<&Location> for InstallationView {
     }
 }
 
-/// The stores this process's variables name, each missing one at the catalog's default location.
-pub fn standard_roots() -> StoreRoots {
-    let mut roots = StoreRoots::from_env();
-    for harness in crate::harnesses::all() {
-        let root = harness.store_root_mut(&mut roots);
-        if root.is_none() {
-            *root = catalog::store_default(harness.id());
-        }
-    }
-    roots
-}
-
 /// Every harness's standard store, in the catalog's order.
 pub fn standard_locations(roots: &StoreRoots) -> Vec<Location> {
     HarnessId::ALL

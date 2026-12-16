@@ -58,9 +58,15 @@ fn stores(scratch: &Path) -> Vec<(&'static str, PathBuf)> {
 
 impl Serve {
     fn start(scratch: &Path) -> (Self, Value) {
+        Self::start_with(scratch, &[])
+    }
+
+    /// [`Serve::start`], with `overrides` set after the scratch stores.
+    fn start_with(scratch: &Path, overrides: &[(&str, &str)]) -> (Self, Value) {
         let mut child = Command::new(support::BIN)
             .arg("serve")
             .envs(stores(scratch))
+            .envs(overrides.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -226,6 +232,27 @@ fn the_window_lists_reads_and_exports_through_serve() {
     assert_eq!(
         (gone["kind"].clone(), gone["exit_code"].clone()),
         (json!("not_found"), json!(2))
+    );
+}
+
+/// The window reads the stores `mukade harnesses` reads: a relative `OPENCODE_DB` is OpenCode's
+/// own, under its data folder, not one beside the window's working folder.
+#[test]
+fn a_relative_opencode_db_is_read_where_opencode_keeps_it() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-relative-db");
+    let (mut serve, _) = Serve::start_with(&scratch, &[("OPENCODE_DB", "rel.db")]);
+    let harnesses = serve.ask("harness_inventory", json!({}));
+    let opencode = harnesses
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|view| view["id"] == "opencode")
+        .unwrap();
+    let store = Path::new(opencode["store"].as_str().unwrap());
+    assert!(store.is_absolute(), "{opencode}");
+    assert!(
+        store.ends_with(Path::new("opencode").join("rel.db")),
+        "{opencode}"
     );
 }
 

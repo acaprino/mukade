@@ -90,8 +90,10 @@ Antigravity IDE keeps Antigravity CLI's layout: its standard store reads `recogn
 counts ([Antigravity IDE](harnesses/antigravity-ide.md)).
 
 - It reads store files without modifying them and asks a discovered executable for its version.
-- It is the only command that falls back to default store locations: `list`, `overview`, `dump`,
-  `write` and `hop` keep their explicit-root behavior ([Stores](configuration.md#stores)).
+- It is the only command that falls back to default store locations (the desktop app reads the same):
+  `list`, `overview`, `dump`, `write` and `hop` keep their explicit-root behavior
+  ([Stores](configuration.md#stores)); `list` names that default when it refuses. A relative
+  `OPENCODE_DB` is read under OpenCode's data folder, as OpenCode reads it.
 - The locations it consults are the [harness catalog](../reference/harness-catalog.md)
   ([`catalog/harnesses.json`](../../catalog/harnesses.json)), which ships inside the executable.
 - The text form covers every harness. To ask about one harness, use the JSON form:
