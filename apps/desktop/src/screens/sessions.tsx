@@ -9,7 +9,8 @@ import { Empty, Note, SearchField } from '@acaprino/sigrid/components';
 import { Panel, SplitPane, useAppShell } from '@acaprino/sigrid/layout';
 import { Badge, Button, Cluster, Icon, Progress, Text } from '@acaprino/sigrid/primitives';
 import { currentInstallation, selectedRow, visiblePlaces } from '../state.ts';
-import { foldedAfter, mark, nest, openBranches, placed, shortTime, type Nested } from '../tree.ts';
+import { foldedAfter, mark, nest, openBranches, placed, type Nested } from '../tree.ts';
+import { shortTime } from '../time.ts';
 import { isHosted } from '../work.ts';
 import { useAfter, useController } from './hooks.ts';
 import { Reader } from './reader.tsx';
@@ -26,7 +27,7 @@ function nodeOf(item: Nested): TreeNode {
       {row.live ? <Badge tone="success">live</Badge> : null}
       {row.archived ? <Badge variant="secondary">archived</Badge> : null}
       {isHosted(row) ? <Badge variant="secondary" title={row.unreadable}>hosted</Badge> : row.unreadable ? <Badge tone="danger" title={row.unreadable}>unreadable</Badge> : null}
-      <Text variant="muted" title={row.updated ?? ''}>{shortTime(row.updated)}</Text>
+      <Text title={row.updated ?? ''}>{shortTime(row.updated)}</Text>
     </Cluster>
   );
   return {

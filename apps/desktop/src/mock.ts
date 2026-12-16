@@ -298,11 +298,27 @@ const delay = <T>(value: T, ms = 120) => new Promise<T>((resolve) => setTimeout(
 let write: WriteOperation | null = null;
 let writeSequence = 0;
 
-function startWrite(kind: WriteOperation['kind'], args: Pick<HopArgs, 'dest'>, duration: number): WriteOperation {
+const writtenInto = new Set<string>();
+
+function startWrite(kind: WriteOperation['kind'], args: Pick<HopArgs, 'dest' | 'prompt'>, duration: number): WriteOperation {
   if (write) return write;
-  const operation = { id: ++writeSequence, kind, status: 'running' } as const;
+  const operation = { id: ++writeSequence, kind, destination: args.dest, status: 'running' } as const;
   write = operation;
-  setTimeout(() => { write = { ...operation, status: 'completed', receipt: receipt(args) }; }, duration);
+  setTimeout(() => {
+    // A hop with the prompt «?unknown» ends as a write whose outcome is unknown, one with «?failed» fails, and a second write into one
+    // destination is a second copy.
+    if (args.prompt === '?failed') {
+      write = { ...operation, status: 'failed', error: { kind: 'refused', message: 'the destination refused the session' } };
+      return;
+    }
+    if (args.prompt === '?unknown') {
+      write = { ...operation, status: 'unknown', error: { kind: 'outcome_unknown', message: 'Mukade’s background process (mukade) ended unexpectedly (killed by signal 9); the next request starts it again' } };
+      return;
+    }
+    const earlier = writtenInto.has(args.dest) ? { dest_id: '0199a7c2-0000-7000-8000-0000000000e1', location: 'C:\\Users\\me\\.codex\\sessions\\earlier.jsonl', time: ago(30) } : undefined;
+    writtenInto.add(args.dest);
+    write = { ...operation, status: 'completed', receipt: { ...receipt(args), ...(earlier ? { earlier } : {}) } };
+  }, duration);
   return operation;
 }
 
@@ -392,6 +408,7 @@ export async function answer(command: string, args: Record<string, unknown> = {}
     }
     case 'write_status': return write;
     case 'acknowledge_write':
+      if (write?.status === 'unknown' && write.id === args.id && !args.checkedDestination) return Promise.reject({ kind: 'refused', message: 'check the destination for the session before dismissing this write' });
       if (write && write.id === args.id && write.status !== 'running') write = null;
       return;
     case 'hop': return startWrite('hop', args.args as HopArgs, 900);

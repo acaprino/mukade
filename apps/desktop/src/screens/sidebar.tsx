@@ -6,7 +6,7 @@ import { Badge, Button, Count, Icon } from '@acaprino/sigrid/primitives';
 import { NavItem, Sidebar, SidebarGroup, SidebarRow } from '@acaprino/sigrid/layout';
 import { currentInstallation } from '../state.ts';
 import { folders } from '../tree.ts';
-import { shortTime } from '../tree.ts';
+import { shortTime } from '../time.ts';
 import type { Installation } from '../types.ts';
 import { HarnessMark } from './mark.tsx';
 import { useController, useStore } from './hooks.ts';

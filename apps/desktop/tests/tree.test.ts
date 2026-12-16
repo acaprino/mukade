@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ancestors, arrange, branches, byUpdated, childrenText, flatten, folders, inFolder, kindText, mark, nest, openBranches, placed, foldedAfter, search, shortTime, visible } from '../src/tree.ts';
+import { ancestors, arrange, branches, byUpdated, childrenText, flatten, folders, inFolder, kindText, mark, nest, openBranches, placed, foldedAfter, search, visible } from '../src/tree.ts';
 import type { SessionRow } from '../src/types.ts';
 
 const row = (id: string, extra: Partial<SessionRow> = {}): SessionRow => ({ id, title: id, archived: false, path: `${id}.jsonl`, cwd: '/projects/a', ...extra });
@@ -73,15 +73,6 @@ test('marks, kind and children read as the listing gives them', () => {
 test('newest first, timeless rows last', () => {
   const rows = [row('old', { updated: '2026-01-01T00:00:00Z' }), row('none'), row('new', { updated: '2026-11-12T00:00:00Z' })];
   assert.deepEqual(byUpdated(rows).map((r) => r.id), ['new', 'old', 'none']);
-});
-
-test('short times: today, yesterday, a date', () => {
-  const now = new Date(2026, 10, 12, 15, 0);
-  assert.equal(shortTime(new Date(2026, 10, 12, 9, 5).toISOString(), now), '09:05');
-  assert.equal(shortTime(new Date(2026, 10, 11, 9, 5).toISOString(), now), 'yesterday');
-  assert.equal(shortTime(new Date(2026, 10, 3).toISOString(), now), 'Nov 3');
-  assert.equal(shortTime(new Date(2025, 0, 3).toISOString(), now), 'Jan 3 2025');
-  assert.equal(shortTime(undefined, now), '');
 });
 
 test('the tree the list draws: places nested by depth, the branches, and what folding does to them', () => {

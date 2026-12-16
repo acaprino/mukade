@@ -8,7 +8,7 @@ import { api, errorText } from '../api.ts';
 import { chatIndex } from '../chatindex.ts';
 import { matches } from '../chatmodel.ts';
 import type { Controller } from '../controller.ts';
-import { shortTime } from '../tree.ts';
+import { shortTime } from '../time.ts';
 import type { SessionRow } from '../types.ts';
 import { HarnessMark } from './mark.tsx';
 

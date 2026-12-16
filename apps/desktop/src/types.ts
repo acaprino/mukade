@@ -68,6 +68,10 @@ export interface Receipt {
   dest_id: string; dest_label: string; dest_key: string; location: string; headless: string[];
   interactive: string[]; refusal?: string; manifest_path?: string; losses: string[]; children: ChildLine[];
   reply?: string; warning?: string;
+  /** The same, unchanged session was already written into this destination: this receipt's session is a second copy. */
+  earlier?: { dest_id: string; location: string; time: string };
+  /** Why the hop registry could not record this write. */
+  registry_error?: string;
 }
 
 export type WriteOperation = { id: number; kind: 'hop' | 'import'; destination?: string } & (

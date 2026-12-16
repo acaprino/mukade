@@ -13,6 +13,7 @@ import { HarnessController } from './harnesscontroller.ts';
 import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, portableFolders, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
 import { toTranscript } from './transcript.ts';
+import { clockTime } from './time.ts';
 import { ancestors } from './tree.ts';
 import type { Exported, Installation, Resumed, SessionRow, Startup, Work } from './types.ts';
 import { canStartIn, workCache } from './work.ts';
@@ -123,10 +124,10 @@ export class Controller extends Store {
 
   // --- the status row -----------------------------------------------------------------------------
 
-  /** A state of the window: the status row's text only. */
-  summary(text: string): void {
+  /** A state of the window, or a result the page already shows in place (an open dialog, the composer): the status row's text only. */
+  summary(text: string, error = false): void {
     this.state.status = text;
-    this.state.statusError = false;
+    this.state.statusError = error;
     this.changed();
   }
 
@@ -241,6 +242,18 @@ export class Controller extends Store {
   /** Whether a hop or import may start. */
   get canWrite(): boolean { return this.writeChecked && this.state.commandLine === null; }
 
+  /**
+   * A write whose outcome is unknown waits until the person says they checked its destination (Rust keeps it until then, and
+   * answers every new hop or import with it). The write dialog sets it; while it is set, a new hop or import opens that write again.
+   */
+  writeUnknown = false;
+
+  /** Opens the dialog of a new write, or the unknown one that is still waiting. */
+  private openWrite(dialog: Dialog): void {
+    if (!this.canWrite) return;
+    this.open(this.writeUnknown ? { kind: 'recover' } : dialog);
+  }
+
   /** A document dropped on the window opens the import dialog with it. */
   private dropped(paths: string[]): void {
     if (this.dialog !== null) return;
@@ -270,7 +283,8 @@ export class Controller extends Store {
   // --- loading ------------------------------------------------------------------------------------
 
   /** Read every store again, with every folder scanned so far (`state.scan`). */
-  async loadInventory(): Promise<void> {
+  /** Reads every store again. `keepStatus`: the status row keeps the result it says (a write that was just done). */
+  async loadInventory(keepStatus = false): Promise<void> {
     const state = this.state;
     const ticket = ++this.listing;
     state.inventoryRead = { kind: 'loading' };
@@ -288,7 +302,7 @@ export class Controller extends Store {
       const errors = list.installations.filter((item) => item.error).length;
       if (errors) notes.push(`${errors} store(s) could not be read`);
       this.setJob(null);
-      this.summary(notes.join(' · ') || 'Ready');
+      if (!keepStatus) this.summary(notes.join(' · ') || 'Ready');
       const added = list.installations.find((item) => item.scanned && !before.has(item.key) && before.size > 0);
       const keep = list.installations.some((item) => item.key === state.installation);
       const first = added?.key ?? (keep ? state.installation! : list.installations.find((item) => item.count > 0)?.key ?? list.installations[0]?.key);
@@ -488,7 +502,7 @@ export class Controller extends Store {
         const transcript = toTranscript(await api.transcript(mine.key, mine.id, mine.turns, true), mine.transcript?.title ?? mine.id);
         if (this.state.reader !== mine) return;
         mine.transcript = transcript;
-        this.summary(`Live: read again at ${new Date().toLocaleTimeString()}, ${transcript.total_turns} turns`);
+        this.summary(`Live: read again at ${clockTime(new Date().toISOString())}, ${transcript.total_turns} turns`);
       } catch {
         // The next look tries again.
       } finally {
@@ -547,8 +561,7 @@ export class Controller extends Store {
     const row = selectedRow(state);
     if (!row || state.installation === null) { this.report('No session selected', true); return; }
     if (row.unreadable) { this.report(`${row.id} cannot be read: ${row.unreadable}`, true); return; }
-    if (!this.canWrite) return;
-    this.open({ kind: 'hop', key: state.installation, id: row.id });
+    this.openWrite({ kind: 'hop', key: state.installation, id: row.id });
   }
 
   async exportSelected(saveAs: boolean): Promise<void> {
@@ -576,8 +589,7 @@ export class Controller extends Store {
   }
 
   importDocument(document: string | null = this.state.lastExport): void {
-    if (!this.canWrite) return;
-    this.open({ kind: 'import', document, into: this.state.installation });
+    this.openWrite({ kind: 'import', document, into: this.state.installation });
   }
 
   startIn(row: SessionRow | undefined = selectedRow(this.state)): void {

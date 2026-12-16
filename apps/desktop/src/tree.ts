@@ -164,21 +164,6 @@ export function ancestors(rows: SessionRow[], id: string): string[] {
   return out;
 }
 
-/** A short time: hh:mm today, the weekday this week, else the date. */
-export function shortTime(iso: string | undefined, now = new Date()): string {
-  if (!iso) return '';
-  const time = new Date(iso);
-  if (Number.isNaN(time.getTime())) return iso.slice(0, 16);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const sameDay = time.toDateString() === now.toDateString();
-  if (sameDay) return `${pad(time.getHours())}:${pad(time.getMinutes())}`;
-  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
-  if (time.toDateString() === yesterday.toDateString()) return 'yesterday';
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const sameYear = time.getFullYear() === now.getFullYear();
-  return `${months[time.getMonth()]} ${time.getDate()}${sameYear ? '' : ` ${time.getFullYear()}`}`;
-}
-
 /** Newest first, rows without a time last, keeping the listed order between equals. */
 export function byUpdated(rows: SessionRow[]): SessionRow[] {
   return rows

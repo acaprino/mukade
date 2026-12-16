@@ -416,7 +416,8 @@ export class ChatController extends Store {
     if (joined) {
       this.mine[room.room_id] = { member_id: joined.member_id, handle: joined.member_handle, name: joined.name ?? this.joinName, role: joined.role ?? this.joinRole, at: Date.now() };
       save('mukade.chat.members', this.mine);
-      this.app.report(`The window joined ${room.name} as ${this.joinName}`);
+      // The composer in place of the form says it: the status row keeps it, and no notice covers the composer.
+      this.app.summary(`The window joined ${room.name} as ${this.joinName}`);
     }
     await this.poll(true);
     return joined !== null;
@@ -429,7 +430,7 @@ export class ChatController extends Store {
     if (joined) {
       this.mine[room.room_id] = { ...mine, handle: joined.member_handle, at: Date.now() };
       save('mukade.chat.members', this.mine);
-      this.app.report(`The window rejoined ${room.name} as ${mine.name}, with a new handle`);
+      this.app.summary(`The window rejoined ${room.name} as ${mine.name}, with a new handle`);
     }
     await this.poll(true);
   }
@@ -443,7 +444,7 @@ export class ChatController extends Store {
       delete this.mine[room.room_id];
       save('mukade.chat.members', this.mine);
       this.writeError = null;
-      this.app.report(`The window left ${room.name}`);
+      this.app.summary(`The window left ${room.name}`);
     }
     await this.poll(true);
   }

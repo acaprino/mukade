@@ -279,6 +279,7 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
         json!({"source": "claude_code", "id": CLAUDE_FIXTURE}),
     );
     let mut written = Vec::new();
+    let mut into_pi = None;
     for dest in options["destinations"].as_array().unwrap() {
         let args = json!({
             "source": "claude_code", "id": CLAUDE_FIXTURE, "dest": dest["key"],
@@ -294,6 +295,10 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
             assert_eq!(receipt["dest_key"], dest["key"]);
             let manifest = receipt["manifest_path"].as_str().unwrap();
             assert!(Path::new(manifest).is_file(), "{manifest}");
+            assert!(receipt.get("earlier").is_none(), "a first copy: {receipt}");
+            if dest["key"] == "pi" {
+                into_pi = Some(receipt["dest_id"].clone());
+            }
             written.push(dest["label"].clone());
         } else {
             eprintln!("{} refused: {}", dest["label"], answer["error"]);
@@ -301,6 +306,16 @@ fn a_fixture_session_hops_into_every_writable_harness_and_imports() {
         }
     }
     assert!(!written.is_empty(), "no destination took the hop");
+    // The same unchanged session again into Pi: the receipt names the copy written before.
+    let first = into_pi.expect("Pi took the hop");
+    let again = serve.ask(
+        "hop",
+        json!({"args": {"source": "claude_code", "id": CLAUDE_FIXTURE, "dest": "pi",
+            "compaction": "none", "dest_shell": "posix"}}),
+    );
+    assert_ne!(again["dest_id"], first);
+    assert_eq!(again["earlier"]["dest_id"], first, "{again}");
+    assert!(again.get("registry_error").is_none(), "{again}");
     // A summary stands for the branch the source resumes: it does not go with every branch.
     let refused = serve.refusal(
         "hop",

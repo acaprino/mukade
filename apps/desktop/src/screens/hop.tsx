@@ -5,6 +5,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Dialog, DescriptionList, Disclosure, FormField, Note, CopyButton, ResponseStream } from '@acaprino/sigrid/components';
 import { AgentHandoff, type HandoffItem } from '@acaprino/sigrid/assemblies';
+import { longTime } from '../time.ts';
 import { Button, Cell, Checkbox, Cluster, Column, Grid, Icon, Input, Progress, RadioGroup, RadioGroupItem, Section, Select, Spacer, Text, TextList, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { api, errorText } from '../api.ts';
 import { commandLine } from '../chatmodel.ts';
@@ -119,6 +120,12 @@ function ReceiptView({ receipt, source }: { receipt: Receipt; source?: string })
       <Grid min="md" gap="lg">
         <Column gap="md">
           {receipt.warning ? <Note tone="warning" title={receipt.warning} /> : null}
+          {receipt.earlier ? (
+            <Note tone="warning" title="A second copy">
+              The same session, unchanged, was already written into {receipt.dest_label} as <Text mono>{receipt.earlier.dest_id}</Text> on {longTime(receipt.earlier.time)}.
+            </Note>
+          ) : null}
+          {receipt.registry_error ? <Note tone="warning" title="The hop registry was not updated">{receipt.registry_error}. A later hop of the same session will not know about this copy.</Note> : null}
           <DescriptionList
             aria-label="What was written"
             items={[
@@ -197,12 +204,9 @@ function HopForm({ options, choice, setChoice, formId, onSubmit }: {
               ))}
             </RadioGroup>
           </Group>
-          <Group label="Compaction">
-            <ToggleGroup aria-label="Compaction" value={choice.compaction} onValueChange={(compaction) => set({ compaction })}>
-              {compactions.map((name) => <ToggleGroupItem key={name} value={name}>{name}</ToggleGroupItem>)}
-            </ToggleGroup>
-            <Text variant="muted">{COMPACTION_HELP[choice.compaction] ?? ''}</Text>
-          </Group>
+          <FormField label="Compaction" help={COMPACTION_HELP[choice.compaction]}>
+            <Select options={compactions.map((name) => ({ value: name, label: name }))} value={choice.compaction} onValueChange={(compaction) => set({ compaction })} />
+          </FormField>
           {summary ? (
             <Cluster gap="md" align="start">
               <FormField label="Intent"><Select options={options.intents.map((name) => ({ value: name, label: name }))} value={choice.intent ?? options.intents[0] ?? ''} onValueChange={(intent) => set({ intent })} /></FormField>
@@ -349,15 +353,19 @@ export function WriteDialog({ c, kind, hop, importing }: {
       const result: Terminal = await watch.observe(start);
       if (result.status === 'failed') throw result.error;
       if (result.status === 'unknown') {
+        c.writeUnknown = true;
         setPhase({ kind: 'unknown', operation: result });
         return;
       }
       const receipt = result.receipt;
-      c.report(receipt.warning ? `${result.kind} written, with a warning: ${receipt.warning}` : `${result.kind} done → ${receipt.dest_label} · ${receipt.dest_id}`, Boolean(receipt.warning));
+      // The dialog shows the result: the status row keeps it after the dialog, and no notice covers the dialog's buttons.
+      c.summary(receipt.warning ? `${result.kind} written, with a warning: ${receipt.warning}` : `${result.kind} done → ${receipt.dest_label} · ${receipt.dest_id}`, Boolean(receipt.warning));
+      // The new session counts in the sidebar, the status row and Harnesses, whichever button closes the receipt.
+      void c.loadInventory(true);
       setPhase({ kind: 'done', receipt, what: result.kind, source: source ?? (result.kind === 'import' ? 'Document' : 'Source session') });
     } catch (error) {
       const reason = errorText(error);
-      c.report(`${what === 'import' ? 'Import' : 'Hop'} failed: ${reason}`, true);
+      c.summary(`${what === 'import' ? 'Import' : 'Hop'} failed: ${reason}`, true);
       setPhase({ kind: 'failed', reason, what });
     } finally {
       c.setJob(null);
@@ -367,6 +375,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
   async function confirmDestinationChecked(id: number): Promise<void> {
     try {
       await api.acknowledgeWrite(id, true);
+      c.writeUnknown = false;
       c.close();
     } catch (error) {
       c.report(errorText(error), true);
@@ -412,7 +421,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
   let footer;
   if (phase.kind === 'running') {
     body = <Column gap="md"><Text>{phase.label}</Text><Progress aria-label={phase.label} value={null} /></Column>;
-    footer = <Text variant="muted">A hop cannot be stopped once it starts.</Text>;
+    footer = <Text variant="muted">{what === 'import' ? 'An import' : 'A hop'} cannot be stopped once it starts.</Text>;
   } else if (phase.kind === 'done') {
     const receipt = phase.receipt;
     body = <ReceiptView receipt={receipt} source={phase.what === 'hop' ? phase.source : undefined} />;
@@ -449,7 +458,7 @@ export function WriteDialog({ c, kind, hop, importing }: {
       <>
         <Spacer />
         <Button variant="outline" onClick={() => c.close()}>Close</Button>
-        {phase.what === 'import' && kind === 'import' ? <Button variant="default" onClick={() => { void watch.acknowledge(); setPhase({ kind: 'form' }); }}>Try again</Button> : null}
+        {phase.what === kind ? <Button variant="default" onClick={() => { void watch.acknowledge(); setPhase({ kind: 'form' }); }}>Try again</Button> : null}
       </>
     );
   } else if (kind === 'import') {

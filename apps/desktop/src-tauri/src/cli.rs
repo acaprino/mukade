@@ -306,16 +306,17 @@ fn read_answers(
     // waiting for its work to finish.
     std::thread::sleep(Duration::from_millis(50));
     let status = match locked(&child).try_wait() {
-        Ok(Some(status)) => status
-            .code()
-            .map_or_else(|| "stopped".to_string(), |code| format!("exit code {code}")),
+        Ok(Some(status)) => how_it_ended(status),
         Ok(None) => "closed its output".to_string(),
         Err(error) => error.to_string(),
     };
     let said = shared.stderr_tail();
+    // The page shows this to the person: the program's name, not the folder it was started from.
     shared.close(CmdError::failed(format!(
-        "{} ended ({status}){}; the next request starts it again",
-        program.display(),
+        "Mukade's background process ({}) ended unexpectedly ({status}){}; the next request starts it again",
+        program
+            .file_stem()
+            .map_or_else(|| program.display().to_string(), |name| name.to_string_lossy().into_owned()),
         if said.is_empty() {
             String::new()
         } else {
@@ -326,6 +327,18 @@ fn read_answers(
         let _ = locked(&child).kill();
     }
     let _ = locked(&child).wait();
+}
+
+/// How a process ended, in words: its exit code, or on Unix the signal that killed it.
+fn how_it_ended(status: std::process::ExitStatus) -> String {
+    if let Some(code) = status.code() {
+        return format!("exit code {code}");
+    }
+    #[cfg(unix)]
+    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
+        return format!("killed by signal {signal}");
+    }
+    "no exit code".to_string()
 }
 
 struct Connection {
@@ -594,6 +607,7 @@ pub(crate) mod tests {
                     eprintln!("the stand-in gave up");
                     std::process::exit(3);
                 }
+                "abort" => std::process::abort(),
                 "installations" => {
                     inventory = request["args"].clone();
                     json!({"id": id, "ok": true, "result": inventory})
@@ -664,7 +678,23 @@ pub(crate) mod tests {
             "{}",
             gone.message
         );
+        let path = std::env::current_exe().unwrap().display().to_string();
+        assert!(!gone.message.contains(&path), "{}", gone.message);
         assert!(cli.request("echo", json!({})).is_ok(), "started again");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_process_killed_by_a_signal_says_so() {
+        let cli = fake("echo");
+        let Err(RequestError::Unknown(gone)) = cli.exchange("abort", json!({})) else {
+            panic!("a lost reply must preserve the unknown outcome");
+        };
+        assert!(
+            gone.message.contains("killed by signal 6"),
+            "{}",
+            gone.message
+        );
     }
 
     #[test]

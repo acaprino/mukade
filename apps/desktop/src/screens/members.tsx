@@ -7,14 +7,10 @@ import { Badge, Button, Cluster, Column, Section, Text } from '@acaprino/sigrid/
 import { harnessKey, instructions } from '../chatmodel.ts';
 import type { ChatController } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
-import { shortTime } from '../tree.ts';
+import { longTime, shortTime } from '../time.ts';
 import type { Member } from '../types.ts';
 import { useController, useStore } from './hooks.ts';
 import { HarnessMark } from './mark.tsx';
-
-function when(iso: string): string {
-  return new Date(iso).toLocaleString();
-}
 
 function MemberDetails({ c, chat, member, mine }: { c: Controller; chat: ChatController; member: Member; mine: boolean }) {
   const session = member.session;
@@ -26,9 +22,9 @@ function MemberDetails({ c, chat, member, mine }: { c: Controller; chat: ChatCon
           { name: 'Harness', value: member.harness },
           { name: 'Session', value: session ? session.id : 'not bound', code: Boolean(session) },
           session?.cwd ? { name: 'Folder', value: session.cwd, code: true } : null,
-          { name: 'Joined', value: when(member.joined_at) },
-          member.last_command_at ? { name: 'Last command', value: when(member.last_command_at) } : null,
-          member.left_at ? { name: 'Left', value: when(member.left_at) } : null,
+          { name: 'Joined', value: longTime(member.joined_at) },
+          member.last_command_at ? { name: 'Last command', value: longTime(member.last_command_at) } : null,
+          member.left_at ? { name: 'Left', value: longTime(member.left_at) } : null,
         ]}
       />
       <Cluster gap="sm">
