@@ -612,6 +612,23 @@ pub fn portables_paths(platform: &str, vars: &catalog::Vars) -> (Option<PathBuf>
     )
 }
 
+/// Why [`portables_paths`] gave no registry: `vago scan` and `vago forget` refuse with it, and
+/// `vago list` warns with it, rather than keeping no list without a word.
+#[must_use]
+pub fn no_registry_reason() -> String {
+    let what = match std::env::var_os("MUKADE_DATA_DIR") {
+        Some(value) => format!(
+            "MUKADE_DATA_DIR is not an absolute path ({:?})",
+            value.to_string_lossy()
+        ),
+        None => "the folder of the vago program is unknown".to_string(),
+    };
+    format!(
+        "{what}: there is no {PORTABLES_FILE} to keep portable copies in. Set MUKADE_DATA_DIR to \
+         an absolute folder, or VAGO_PORTABLES_FILE to a file"
+    )
+}
+
 /// The registry's name in Mukade's data folder.
 pub const PORTABLES_FILE: &str = "portables.json";
 

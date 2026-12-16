@@ -411,23 +411,21 @@ pub fn describe_target(
 }
 
 /// Scan `folders` for portable copies and Mukade sandboxes, persisting newly found entries in
-/// `portables.json` when `ctx.portables_path` is available.
+/// `portables.json`. Without a place for `portables.json` nothing is scanned: the error says why.
 pub fn scan_and_register(ctx: &FinderContext, folders: &[PathBuf]) -> Result<ScanReport, String> {
-    let outcome = marker::scan_folders_with_warnings(folders, &ctx.platform);
-    let copies = outcome.found;
-    let mut added = 0usize;
-    let registry_path = ctx
+    let reg_path = ctx
         .portables_path
         .as_ref()
-        .map(|p| p.to_string_lossy().into_owned());
+        .ok_or_else(marker::no_registry_reason)?;
+    let outcome = marker::scan_folders_with_warnings(folders, &ctx.platform);
+    let copies = outcome.found;
+    let registry_path = Some(reg_path.to_string_lossy().into_owned());
 
-    if let Some(reg_path) = &ctx.portables_path {
-        let mut reg = load_ctx_registry(ctx, reg_path)?;
-        added = marker::merge_into_registry(&mut reg, &copies, &ctx.platform);
-        if added > 0 {
-            marker::save_registry(reg_path, &reg)
-                .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
-        }
+    let mut reg = load_ctx_registry(ctx, reg_path)?;
+    let added = marker::merge_into_registry(&mut reg, &copies, &ctx.platform);
+    if added > 0 {
+        marker::save_registry(reg_path, &reg)
+            .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
     }
 
     let found = copies
@@ -481,24 +479,22 @@ impl ForgetReport {
 }
 
 /// Take `folders` out of the registry of portable copies. A folder the registry does not hold is
-/// not an error: it is simply not among the `forgotten`.
+/// not an error: it is simply not among the `forgotten`. Without a registry it is an error.
 pub fn forget_registered(ctx: &FinderContext, folders: &[PathBuf]) -> Result<ForgetReport, String> {
-    let mut forgotten = Vec::new();
-    if let Some(reg_path) = &ctx.portables_path {
-        let mut reg = load_ctx_registry(ctx, reg_path)?;
-        forgotten = marker::forget_in_registry(&mut reg, folders, &ctx.platform);
-        if !forgotten.is_empty() {
-            marker::save_registry(reg_path, &reg)
-                .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
-        }
+    let reg_path = ctx
+        .portables_path
+        .as_ref()
+        .ok_or_else(marker::no_registry_reason)?;
+    let mut reg = load_ctx_registry(ctx, reg_path)?;
+    let forgotten = marker::forget_in_registry(&mut reg, folders, &ctx.platform);
+    if !forgotten.is_empty() {
+        marker::save_registry(reg_path, &reg)
+            .map_err(|err| format!("failed to write {}: {err}", reg_path.display()))?;
     }
     Ok(ForgetReport {
         schema: FORGET_SCHEMA.to_string(),
         forgotten,
-        registry_path: ctx
-            .portables_path
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned()),
+        registry_path: Some(reg_path.to_string_lossy().into_owned()),
     })
 }
 
@@ -756,6 +752,7 @@ fn find_portable_copies(
     warnings: &mut Vec<String>,
 ) {
     let Some(reg_path) = &ctx.portables_path else {
+        warnings.push(marker::no_registry_reason());
         return;
     };
     let registry = match load_ctx_registry(ctx, reg_path) {

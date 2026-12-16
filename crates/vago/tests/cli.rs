@@ -354,3 +354,56 @@ fn registry_lives_in_mukade_data_and_carries_over_the_old_one() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_relative_mukade_data_dir_keeps_no_list_and_says_so() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("vago-cli-rel-{}-{stamp}", std::process::id()));
+    let copy = root.join("box");
+    std::fs::create_dir_all(copy.join("home")).unwrap();
+    std::fs::write(
+        copy.join("vago-portable.json"),
+        r#"{ "schema": "vago.portable/1", "harness": "claude_code", "name": "c", "home": "home",
+              "program": { "source": "npm", "current": "2.1.332" } }"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_vago"))
+            .args(args)
+            .current_dir(&root)
+            .env("HOME", &root)
+            .env("USERPROFILE", &root)
+            .env("LOCALAPPDATA", root.join("Local"))
+            .env("APPDATA", root.join("Roaming"))
+            .env("PATH", "")
+            .env("SHELL", "")
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("VAGO_PORTABLES_FILE")
+            .env("MUKADE_DATA_DIR", "relative-data")
+            .output()
+            .expect("vago binary should execute")
+    };
+    let root_str = root.to_string_lossy().into_owned();
+    for args in [["scan", root_str.as_str()], ["forget", root_str.as_str()]] {
+        let output = run(&args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_ne!(output.status.code(), Some(0), "{args:?} refuses");
+        assert!(
+            stderr.contains("MUKADE_DATA_DIR is not an absolute path"),
+            "{args:?}: {stderr}"
+        );
+    }
+    let listed = run(&["list", "--json"]);
+    assert_eq!(listed.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&listed.stdout);
+    assert!(
+        stdout.contains("MUKADE_DATA_DIR is not an absolute path"),
+        "{stdout}"
+    );
+    assert!(!root.join("relative-data").exists(), "nothing written");
+    let _ = std::fs::remove_dir_all(&root);
+}
