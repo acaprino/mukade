@@ -5,6 +5,8 @@ version the files hold is the release's notes on GitHub; the pull request into m
 
 ## 0.1.8
 
+- Open **Harnesses** or run `vago` to install, update, repair, clean, reset or uninstall a supported harness. Preview the changes first. Reset permanently erases the selected profile, including sessions and local logins. Uninstalling a portable copy deletes its folder and profile. Portable copies can also roll back to the previous program version.
+- In **Plugins**, enable **Keep syncing in the system tray** to continue hourly checks for selected plugins after closing the window. Automatic sync is off by default. Choose **Quit Mukade** to stop background checks.
 - Use `mukade ask remote --mcp … --vision` to let a vision-capable model see PNG and JPEG images returned by your tools. This works with OpenAI Chat Completions, OpenAI Responses and Anthropic Messages. Without `--vision`, the model continues to receive text placeholders.
 - Images go to the selected endpoint on the next turn only. Mukade keeps the tool history and checks the file format, dimensions and size before sending an image. Use `--max-vision-bytes` to lower the 128 MiB limit for a run. Mask sensitive pixels and remove private metadata before returning screenshots.
 - Mukade blocks recognizable image data in text and reasoning, keeps raw images out of SDK traces and preserves unrelated structured fields. Large captions no longer delay cancellation.
