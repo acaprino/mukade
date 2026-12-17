@@ -32,7 +32,7 @@ export function PluginTools({ plugin, busy }: { plugin: Plugin; busy: boolean })
   }
   if (project) return (
     <Column gap="sm">
-      <Text as="p" variant="note">To change this plugin or its instructions, open its .mp file in Projects.</Text>
+      <Text as="p" variant="note">To change this plugin or its instructions, open its .mp file in Plugin Synthesis.</Text>
       <Cluster><Button type="button" variant="outline" disabled={busy} onClick={() => setExporting(true)}>Export a build…</Button></Cluster>
       <ExtractDialog action="extract_plugin" id={plugin.id} name={plugin.name} digest={project.digest} harnesses={project.harnesses} open={exporting} onOpenChange={setExporting} />
     </Column>

@@ -185,13 +185,13 @@ Each harness gets a temporary installation, Git marketplace, project, settings, 
 
 `--latest` refreshes the record automatically. Use `--update-docs` on a pinned verification run to refresh the [compatibility record](verification/harness-support.md). The machine-readable report keeps the stage reached by a failed attempt. The [hops and chat runner](#live-tests-mukade-against-real-harnesses) tests native history and model requests separately.
 
-From the same checkout, after `npm ci` in Mukade, run Sessions, Harnesses and Projects in Chromium:
+From the same checkout, after `npm ci` in Mukade, run Sessions, Harnesses and Plugin Synthesis in Chromium:
 
 ```sh
 CHROMIUM=/usr/bin/chromium python3 tests/live/processes.py node tests/live/gui.mjs .. target/debug/mukade
 ```
 
-The Linux runner adopts and reaps orphaned descendants, including browser helpers. A living descendant after the shutdown grace period fails the test. The test holds a backend request open and checks that navigation and keyboard input still work in the common Imago/Sigrid shell. It also checks that a subsequent refresh completes. Projects recovers from an injected read error by retrying through the real CLI against a temporary registry. The other two views use its browser development transport.
+The Linux runner adopts and reaps orphaned descendants, including browser helpers. A living descendant after the shutdown grace period fails the test. The test holds a backend request open and checks that navigation and keyboard input still work in the common Imago/Sigrid shell. It also checks that a subsequent refresh completes. Plugin Synthesis recovers from an injected read error by retrying through the real CLI against a temporary registry. The other two views use its browser development transport.
 
 The compatibility JSON records both the last attempt and the highest version that passed with a fresh installation. Concurrent single-host runs can update the same record. A run with `--bin` reports its results while keeping the fresh-install version history. Linux browser coverage and native Windows window coverage are tracked separately.
 

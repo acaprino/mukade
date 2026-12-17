@@ -1,7 +1,7 @@
 # Keep a list of plugins in sync
 
 Open **Plugins** in Mukade. Each row is a plugin you chose. Each column is a harness profile you manage.
-Open a local `.mp` file or use a repository with a project at its root. Choose `#name.mp` when several files are present. See [Projects](projects.md) for authoring and migration.
+Open a local `.mp` file or use a repository with a project at its root. Choose `#name.mp` when several files are present. See [Plugin Synthesis](projects.md) for authoring and migration.
 A repository can provide several variants of one plugin. A store can offer many different plugins.
 Selecting one row never subscribes you to the rest of the store.
 

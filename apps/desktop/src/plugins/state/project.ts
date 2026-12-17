@@ -2,7 +2,7 @@ import { obj, text } from '../model.ts';
 import { readOutcome } from '../pages/project/graph-model.ts';
 import type { Outcome } from '../pages/project/graph-model.ts';
 
-/** The open project of the Projects tab, as plain data: which project, which panel of the workspace is shown, what the inspector shows and the simulation of a request.
+/** The open project of the Plugin Synthesis tab, as plain data: which project, which panel of the workspace is shown, what the inspector shows and the simulation of a request.
  * Pure (no React), so the rules are tested under Node. It survives a reload of the page, as the old window's project page did: in the session, never in a file.
  * What a reload brings back is read for what it is: a record this page did not write is no record, and a simulation that was waiting for the AI never comes back as waiting. */
 

@@ -1,4 +1,4 @@
-// The Activity page: what Mukade did and why. At the top the AI run that is going, if one is (the card of the Projects page, with its Cancel, which here asks first: a run cannot be resumed);
+// The Activity page: what Mukade did and why. At the top the AI run that is going, if one is (the card of the Plugin Synthesis page, with its Cancel, which here asks first: a run cannot be resumed);
 // under it the history, newest first, with the filter in the head of its section: the events the service and the background worker wrote, and the AI runs that are over. The page sends nothing
 // but the cancel: the events are the registry's (`useRegistry`), read again when the page opens because the worker writes them while the window is elsewhere, and the runs are the runtime's
 // (`useJobs`), which already says by itself when one ends, so this page does not notify it again. Sigrid has no timeline: each entry is a row of its own parts (RunsPanel does the same).

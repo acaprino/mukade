@@ -22,7 +22,7 @@ interface ExtractDialogProps {
   onContinueInBackground?(): void;
 }
 
-/** Projects and Sync export one installable harness folder with the same controls. A resolved Sync plugin knows exactly which harnesses its file carries. */
+/** Plugin Synthesis and Sync export one installable harness folder with the same controls. A resolved Sync plugin knows exactly which harnesses its file carries. */
 export function ExtractDialog({ id, name, action, harnesses = EXTRACT_HARNESSES, digest, unavailableReason, open, onOpenChange, onExported, onContinueInBackground }: ExtractDialogProps) {
   const { request } = useRegistry();
   const notify = useNotify();

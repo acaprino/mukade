@@ -14,7 +14,7 @@
 //   autostartUnsupported         autostart answers supported:false
 //   instructionFiles, instructionStale   the custom-instructions state of every plugin
 //   staleSettings (n)            the next n settings requests are refused as the service refuses a stale revision
-//   Projects: pickPath           what the shell's file dialog answers (a path, or null for a cancelled dialog)
+//   Plugin Synthesis: pickPath   what the shell's file dialog answers (a path, or null for a cancelled dialog)
 //             noShellActions     pick_file and open_folder fail as a shell that does not know them yet (the service's "Unknown registry action")
 //             rejectInstall      install_project fails ("no build for <harness>"); installLeavesTargets: it builds the plugin but leaves its targets alone (a runtime older than the window)
 //             projectChanged     every plan blocks the plugin of a project on each harness it is on with "Project file changed: open the project again" (the registry's words for a build older than its file); an install_project clears it

@@ -20,7 +20,7 @@ const fileOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 const filesKey = (projects: readonly ProjectFile[]): string =>
   projects.map(p => JSON.stringify([p.id, p.path])).sort().join('\n');
 
-/** The Projects tab: the list of project files, and the workspace of the open one. The list reads `projects`, a project `project {id}`; a file is added through the
+/** The Plugin Synthesis tab: the list of project files, and the workspace of the open one. The list reads `projects`, a project `project {id}`; a file is added through the
  * shell's file dialog (`pick_file`, then `open_project`) and taken off the list with `remove_project` (the entry only, never the file). A new project is made by an AI run
  * (`NewProjectDialog`, followed by the job card above the list) and a project is deleted, file and all, after asking (`DeleteDialog`). The open project is the
  * session's (`state/project.ts`): leaving the tab, or a reload, brings it back. */
@@ -157,11 +157,11 @@ function ProjectList({ list, error, loadList, showOpened }: {
   const openButton = noPicker ? null : <Button variant="outline" loading={opening !== null && !opening.projectId}
     disabled={!!opening?.projectId} loadingText="Opening the project file…" onClick={() => void openFile()}>Open project file…</Button>;
   let body: React.ReactNode;
-  if (list === null && error) body = <Empty title="Projects could not be read" description={error} action={<Button variant="outline" onClick={() => void loadList()}>Try again</Button>} />;
+  if (list === null && error) body = <Empty title="Could not read plugin projects" description={error} action={<Button variant="outline" onClick={() => void loadList()}>Try again</Button>} />;
   else if (list === null) body = <Text as="p" variant="muted" role="status">Reading the projects…</Text>;
-  else if (!list.length) body = <Empty title="No project yet" description="Make one from the plugins and skills you want in it, or open a project file to add it here." action={newProject} />;
+  else if (!list.length) body = <Empty title="No plugin projects yet" description="Create a project from skills and plugins or open an existing .mp file." action={newProject} />;
   else body = (
-    <Table aria-label="Projects">
+    <Table aria-label="Plugin projects">
       <TableHeader>
         <TableRow>
           <TableHead>Project</TableHead>
@@ -196,8 +196,8 @@ function ProjectList({ list, error, loadList, showOpened }: {
     <Page>
       <Split>
         <Column gap="xs">
-          <Heading ref={heading} tabIndex={-1} level={1}>Projects</Heading>
-          <Text as="p" variant="muted">A project turns plugins and skills into one plugin, harmonized by the AI, for every harness.</Text>
+          <Heading ref={heading} tabIndex={-1} level={1}>Plugin Synthesis</Heading>
+          <Text as="p" variant="muted">Use AI to combine skills and plugins, resolve overlaps and build one plugin for your harnesses.</Text>
         </Column>
         <Cluster>
           {openButton}
@@ -219,7 +219,7 @@ function ProjectList({ list, error, loadList, showOpened }: {
         open={removal.open}
         onOpenChange={open => { if (!open && !removing) setRemoval(r => ({ ...r, open: false })); }}
         title={asked ? `Remove ${nameOf(asked)} from your list?` : 'Remove from your list?'}
-        description={asked?.missing ? 'Remove the saved path from Projects. Sync manages the installed plugin separately.'
+        description={asked?.missing ? 'Remove the saved path from Plugin Synthesis. Sync manages the installed plugin separately.'
           : asked ? `Only the entry goes: the file stays where it is (${asked.path}) and you can open it again.${installed ? ' Its installed plugin stays as it is; Sync shows it as changed until the project is in your list again.' : ''}` : undefined}
         footer={asked ? (
           <>

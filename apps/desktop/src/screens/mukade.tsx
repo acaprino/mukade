@@ -1,13 +1,14 @@
-// The window of Mukade: Imago's `AppWindow` with Mukade's three views, and in its regions what each view says. The controllers
+// The window of Mukade: Imago's `AppWindow` with Mukade's views, and in its regions what each view says. The controllers
 // (src/controller.ts, chatcontroller.ts, harnesscontroller.ts) hold what the page remembers and ask Rust; this file puts them in the
 // shell's regions and tells the window what the shell cannot know: the view in its title. Sessions has the installations and the
 // folders in its sidebar and the details of the session in its inspector; Chat the rooms and the members, and only while the service
 // runs; Harnesses is a page of cards with the details of the chosen copy in its inspector. Settings are a dialog of the palette, not a view.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, ScreenBoundary, useNotify, useWindow, type AppView } from '@acaprino/imago';
+import { useMedia } from '@acaprino/sigrid';
 import { Note } from '@acaprino/sigrid/components';
 import { Button, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Icon } from '@acaprino/sigrid/primitives';
-import { useAppShell } from '@acaprino/sigrid/layout';
+import { APP_SHELL_STEPS, useAppShell } from '@acaprino/sigrid/layout';
 import { Controller } from '../controller.ts';
 import { FOOTER } from '../keys.ts';
 import type { ViewId } from '../state.ts';
@@ -39,9 +40,11 @@ const VIEWS: AppView<ViewId>[] = [
   { id: 'sessions', label: 'Sessions', icon: 'history', command: 'Go to Sessions' },
   { id: 'chat', label: 'Chat', icon: 'threads', command: 'Go to Chat' },
   { id: 'harnesses', label: 'Harnesses', icon: 'package', command: 'Go to Harnesses' },
-  { id: 'projects', label: 'Projects', icon: 'structure', command: 'Go to Projects' },
+  { id: 'projects', label: 'Plugin Synthesis', icon: 'structure', command: 'Go to Plugin Synthesis' },
   { id: 'plugins', label: 'Plugins', icon: 'refresh', command: 'Go to Plugins' },
 ];
+// In Imago's stacked tabs, “Plugin…” would be hard to distinguish from the adjacent “Plugins”.
+const STACKED_VIEWS = VIEWS.map(view => view.id === 'projects' ? { ...view, label: 'Synthesis' } : view);
 
 /** The four actions of every view. On a narrow frame they fold into one menu, so that the view keeps its height. */
 function Actions({ c }: { c: Controller }) {
@@ -106,15 +109,17 @@ function Window() {
     if (view === 'chat') chat.show(); else chat.hide();
     return () => chat.hide();
   }, [chat, view]);
-  // The title of the window says the view (Alt+Tab and screen readers tell Sessions from Chat).
-  useEffect(() => { window_.setTitle(`${VIEWS.find((one) => one.id === view)!.label} - Mukade`); }, [window_, view]);
+  // Keep the full name for Alt+Tab and screen readers even when the visible tab is shortened.
+  const stacked = useMedia(`(width < ${APP_SHELL_STEPS.rail}px)`);
+  const viewLabel = VIEWS.find(one => one.id === view)!.label;
+  useEffect(() => { window_.setTitle(`${viewLabel} - Mukade`); }, [window_, viewLabel]);
 
   const chatOn = view === 'chat' && chat.running;
   let screen;
   if (view === 'sessions') screen = <SessionsScreen field={field} />;
   else if (view === 'chat') screen = <ChatScreen />;
   else if (view === 'projects') screen = error
-    ? <Note tone="error" title="Could not read projects" actions={<Button onAction={reload}>Retry</Button>}>{error}</Note>
+    ? <Note tone="error" title="Could not read plugin projects" actions={<Button onAction={reload}>Retry</Button>}>{error}</Note>
     : <Projects />;
   else if (view === 'plugins') screen = <PluginsScreen field={field} entry={entry} onEntered={() => setEntry(undefined)} />;
   else screen = <HarnessesScreen />;
@@ -138,8 +143,9 @@ function Window() {
 
   return (
     <AppWindow
-      views={VIEWS}
+      views={stacked ? STACKED_VIEWS : VIEWS}
       view={view}
+      contentLabel={viewLabel}
       onView={(next) => c.chooseView(next)}
       search={view === 'sessions' || view === 'plugins'
         ? () => field.current?.focus()

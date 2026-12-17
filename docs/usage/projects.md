@@ -1,12 +1,13 @@
 # Create a plugin and keep it current
 
-**Projects** opens existing Muro project files and creates new ones. One `.mp` contains the pinned inputs,
-decisions, owner instructions, history, tests and built variants. Back up these files before migrating.
+In **Plugin Synthesis** (**Synthesis** in a narrow window), combine skills and plugins into one plugin
+or open an existing Muro project. Each `.mp` file contains the pinned inputs, decisions, owner instructions,
+history, tests and built variants. Back up these files before migrating.
 Removing a project from the list leaves the file in place. **Delete** removes the file.
 
 ## From inputs to an installed build
 
-1. Open **Projects → AI settings**. Choose Claude Code, OpenCode or Hermes Agent for authoring. Install
+1. Open **Plugin Synthesis → AI settings**. Choose Claude Code, OpenCode or Hermes Agent for authoring. Install
    and sign into the agent first. Mukade finds the active executable through its harness inventory.
    Claude Code accepts a spending limit. OpenCode and Hermes have no dollar cap. Agents run with your
    permissions, including access to the filesystem. Use trusted inputs and review what the agent writes.

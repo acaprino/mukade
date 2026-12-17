@@ -640,7 +640,7 @@ pub fn start(data: &Path, payload: &Value) -> Result<Value> {
     );
     ensure!(
         plugin["resolved_project"].is_null(),
-        "Use Projects to harmonize an .mp source"
+        "Use Plugin Synthesis to harmonize an .mp source"
     );
     let root = repository_root(&plugin)?;
     if plugin["upstream_version"] == "local" {

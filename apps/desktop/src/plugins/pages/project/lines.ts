@@ -4,7 +4,7 @@ import type { ProjectInfo, ProjectSummary } from '../../types.ts';
 import { day, money, plural, took } from '../../format.ts';
 import type { Who } from './graph-model.ts';
 
-/** The lines the Projects tab writes from data: the engine a free-text request uses and what it may cost, who answered one, what a listed project holds, and the details
+/** The lines the Plugin Synthesis tab writes from data: the engine a free-text request uses and what it may cost, who answered one, what a listed project holds, and the details
  * of an open project. Pure: no React, no Sigrid, so it runs under plain Node (tests/project-data.test.ts). */
 
 /** A harness by the name the window gives it, or its id when the window has none; an id that names something of every object (`constructor`) is no name either. */
