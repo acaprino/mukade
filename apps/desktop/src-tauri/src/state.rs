@@ -6,7 +6,7 @@ use crate::cli::Cli;
 use crate::error::{CmdError, CmdResult, RequestError};
 use serde::Serialize;
 use serde_json::Value;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub struct Inner {
     cli: Cli,
@@ -15,7 +15,6 @@ pub struct Inner {
     /// `vago`, the harness finder, run once per request.
     finder: crate::vago::Cli,
     writes: Mutex<Writes>,
-    write_finished: Condvar,
 }
 
 #[derive(Clone)]
@@ -28,7 +27,6 @@ impl AppState {
             chat,
             finder: crate::vago::Cli::beside_this_program(),
             writes: Mutex::new(Writes::default()),
-            write_finished: Condvar::new(),
         }))
     }
 
@@ -74,13 +72,10 @@ impl AppState {
         kind: WriteKind,
         destination: Option<String>,
         schedule: impl FnOnce(u64),
-    ) -> CmdResult<WriteOperation> {
+    ) -> WriteOperation {
         let mut writes = Self::locked(&self.0.writes);
-        if writes.exiting {
-            return Err(CmdError::refused("Mukade is closing"));
-        }
         if let Some(current) = &writes.current {
-            return Ok(current.clone());
+            return current.clone();
         }
         writes.sequence += 1;
         let operation = WriteOperation {
@@ -92,7 +87,7 @@ impl AppState {
         writes.current = Some(operation.clone());
         drop(writes);
         schedule(operation.id);
-        Ok(operation)
+        operation
     }
 
     /// The receipt of the write (`mukade serve`'s answer to `hop` or `import`), or its error.
@@ -111,7 +106,6 @@ impl AppState {
                 }
                 Err(RequestError::Unknown(error)) => WriteOutcome::Unknown { error },
             };
-            self.0.write_finished.notify_all();
         }
     }
 
@@ -138,25 +132,12 @@ impl AppState {
     pub fn writes_running(&self) -> usize {
         usize::from(Self::locked(&self.0.writes).running())
     }
-
-    /// Used off the UI thread after window recovery has failed.
-    pub fn drain_writes_for_exit(&self) {
-        let mut writes = Self::locked(&self.0.writes);
-        writes.exiting = true;
-        drop(
-            self.0
-                .write_finished
-                .wait_while(writes, |writes| writes.running())
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
-    }
 }
 
 #[derive(Default)]
 struct Writes {
     sequence: u64,
     current: Option<WriteOperation>,
-    exiting: bool,
 }
 
 impl Writes {
@@ -230,14 +211,12 @@ mod tests {
     #[test]
     fn a_reconnected_renderer_attaches_until_the_result_is_dismissed() {
         let state = state();
-        let write = state.start_write(WriteKind::Import, None, |_| {}).unwrap();
+        let write = state.start_write(WriteKind::Import, None, |_| {});
         state.acknowledge_write(write.id, false).unwrap();
         assert_eq!(state.writes_running(), 1);
         let another = state.clone();
         assert_eq!(
-            another
-                .start_write(WriteKind::Hop, None, |_| panic!("second writer"))
-                .unwrap(),
+            another.start_write(WriteKind::Hop, None, |_| panic!("second writer")),
             write
         );
 
@@ -254,15 +233,13 @@ mod tests {
             })
         );
         assert_eq!(
-            another
-                .start_write(WriteKind::Import, None, |_| panic!("lost outcome"))
-                .unwrap(),
+            another.start_write(WriteKind::Import, None, |_| panic!("lost outcome")),
             finished
         );
         assert_eq!(state.writes_running(), 0);
         another.acknowledge_write(write.id, false).unwrap();
         assert!(state.write_status().is_none());
-        let next = state.start_write(WriteKind::Hop, None, |_| {}).unwrap();
+        let next = state.start_write(WriteKind::Hop, None, |_| {});
         assert_ne!(write.id, next.id);
         state.acknowledge_write(write.id, false).unwrap();
         assert_eq!(state.write_status(), Some(next));
@@ -271,7 +248,7 @@ mod tests {
     #[test]
     fn a_completed_write_carries_the_receipt_the_command_line_answered() {
         let state = state();
-        let write = state.start_write(WriteKind::Hop, None, |_| {}).unwrap();
+        let write = state.start_write(WriteKind::Hop, None, |_| {});
         let receipt = serde_json::json!({"dest_id": "new", "dest_key": "pi"});
         state.finish_write(write.id, Ok(receipt.clone()));
         assert_eq!(
@@ -283,9 +260,7 @@ mod tests {
     #[test]
     fn a_lost_reply_keeps_the_destination_and_blocks_resubmitting_until_checked() {
         let state = state();
-        let write = state
-            .start_write(WriteKind::Import, Some("pi".into()), |_| {})
-            .unwrap();
+        let write = state.start_write(WriteKind::Import, Some("pi".into()), |_| {});
         state.finish_write(
             write.id,
             Err(RequestError::Unknown(CmdError::failed(
@@ -303,37 +278,10 @@ mod tests {
         );
         assert!(reconnected.acknowledge_write(write.id, false).is_err());
         assert_eq!(
-            reconnected
-                .start_write(WriteKind::Import, None, |_| panic!("blind retry"))
-                .unwrap(),
+            reconnected.start_write(WriteKind::Import, None, |_| panic!("blind retry")),
             unknown
         );
         reconnected.acknowledge_write(write.id, true).unwrap();
         assert!(reconnected.write_status().is_none());
-    }
-
-    #[test]
-    fn recovery_exit_keeps_the_worker_alive_and_closes_admission() {
-        let state = state();
-        let pending = state.start_write(WriteKind::Import, None, |_| {}).unwrap();
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                state.drain_writes_for_exit();
-                assert_eq!(state.writes_running(), 0);
-            });
-            // Observe the admission decision under the same lock as a submit.
-            while !AppState::locked(&state.0.writes).exiting {
-                std::thread::yield_now();
-            }
-            let late = state.start_write(WriteKind::Hop, None, |_| {});
-            state.finish_write(pending.id, Err(CmdError::failed("stopped").into()));
-            assert!(late.is_err());
-        });
-        state.acknowledge_write(pending.id, false).unwrap();
-        assert!(
-            state
-                .start_write(WriteKind::Hop, None, |_| panic!("writer after drain"))
-                .is_err()
-        );
     }
 }

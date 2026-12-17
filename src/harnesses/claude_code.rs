@@ -23,6 +23,11 @@ const NO_TOOLS_ENV: [(&str, &str); 2] = [
     ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "1"),
 ];
 
+/// What `--no-tools` denies in mukade's own settings. `--tools ""` takes the tools from the model,
+/// but Claude Code still expands an `@path` in the prompt before the request, reading a file with
+/// its Read tool and a folder with Bash (`ls`): the denial stops that, so `@~/.ssh/id_rsa` stays text.
+const NO_TOOLS_DENY: [&str; 4] = ["Read", "Bash", "Glob", "Grep"];
+
 /// Claude Code's managed (policy) settings outrank mukade's `--settings`: their `env` can give
 /// the model a tool again (`CLAUDE_CODE_EXTRA_BODY`, the advisor), and a policy helper computes
 /// more of them at start. With `--no-tools`, the sources mukade can read are checked, and a run
@@ -519,7 +524,10 @@ impl Harness for ClaudeCode {
                 .iter()
                 .map(|(name, value)| (name.to_string(), Value::from(*value)))
                 .collect();
-            files.push((settings.clone(), json!({"env": variables}).to_string()));
+            files.push((
+                settings.clone(),
+                json!({"env": variables, "permissions": {"deny": NO_TOOLS_DENY}}).to_string(),
+            ));
             env.extend(NO_TOOLS_ENV.map(|(name, value)| (name.into(), value.into())));
             args.extend([
                 "--strict-mcp-config".into(),

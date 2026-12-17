@@ -177,7 +177,7 @@ user, 4 failed and nothing changed, 5 failed and recovery needed; `HopError::exi
 | `VerifyFailed` | 5 | the source is there but could not be read |
 | `WriteUncertain` | 5 | an external import may have written; the error carries its ID and destination |
 | `ResumeFailed` | 5 | written; the error carries its receipt and manifest |
-| `ChildWriteFailed` | 5 | `children`: the session is written, a subagent session was not; the error carries its receipt and manifest (§6.4) |
+| `ChildWriteFailed` | 5 | `children`: the session is written, a subagent session was not, or has an unknown outcome (`uncertain`: check the destination for it); the error carries its receipt and manifest (§6.4) |
 
 Host-supplied OpenCode IDs and metadata are checked in the explicitly selected destination after
 import (`src/writer/opencode.rs` `confirm_import()`, read-only); reconcile an unconfirmed result

@@ -54,7 +54,7 @@ pub fn list_cached(roots: &StoreRoots, cache: Option<&Path>) -> Result<Vec<Sessi
         .into());
     };
     let files = session_files(&projects)?;
-    let table = crate::cache::table_name("claude-list-3", &projects.to_string_lossy());
+    let table = crate::cache::table_name("claude-list-4", &projects.to_string_lossy());
     let mut out = peek_files(&files, &table, cache);
     add_what_the_transcripts_do_not_say(&mut out, config);
     out.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.id.cmp(&b.id)));
@@ -91,7 +91,7 @@ pub fn list_all_cached(roots: &StoreRoots, cache: Option<&Path>) -> Result<Vec<S
     };
     let transcripts = subagents::transcripts(&projects)?;
     let files: Vec<PathBuf> = transcripts.iter().map(|(file, _)| file.clone()).collect();
-    let table = crate::cache::table_name("claude-subagents-3", &projects.to_string_lossy());
+    let table = crate::cache::table_name("claude-subagents-4", &projects.to_string_lossy());
     let metas = agent_metas(&files, &projects, cache);
     for ((mut info, (file, session)), meta) in peek_files(&files, &table, cache)
         .into_iter()
@@ -240,7 +240,7 @@ fn peek_files(files: &[PathBuf], table_name: &str, cache: Option<&Path>) -> Vec<
     out
 }
 
-/// What the cache keeps of a session file: its stamp, and the four things a peek found.
+/// What the cache keeps of a session file: its stamp, and what a peek found.
 fn to_entry(size: u64, modified: u64, info: &SessionInfo) -> serde_json::Value {
     let mut entry = serde_json::Map::new();
     entry.insert("s".into(), size.into());
@@ -251,6 +251,7 @@ fn to_entry(size: u64, modified: u64, info: &SessionInfo) -> serde_json::Value {
         ("c", info.cwd.as_ref()),
         ("u", info.updated.as_ref()),
         ("p", info.parent.as_ref()),
+        ("x", info.unreadable.as_ref()),
     ] {
         if let Some(value) = value.filter(|value| !value.is_empty()) {
             entry.insert(key.into(), value.clone().into());
@@ -283,6 +284,7 @@ fn from_entry(entry: &serde_json::Value, (size, modified): Stamp) -> Option<Sess
         updated: text("u"),
         parent,
         parent_kind,
+        unreadable: text("x"),
         ..Default::default()
     })
 }
@@ -1908,7 +1910,7 @@ fn peek(file: &Path) -> SessionInfo {
             }
             titles.observe(&row);
         };
-        super::json::peek_ends(file, &mut into);
+        info.unreadable = super::json::peek_ends(file, &mut into);
     }
     info.title = titles.pick();
     // A fork's last copied row can sit between the two ends a peek reads: what the copy holds is

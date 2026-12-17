@@ -490,7 +490,10 @@ Rules:
 - **A child that cannot be written** stops the children there: the session stays written, that child
   is the line `child <id>: not written: <error>`, the later children are lost lines
   (`child <id>: not written, an earlier child failed`), the receipt is printed, `--manifest` is saved
-  and the exit code is 5.
+  and the exit code is 5. A child whose write has an unknown outcome (an import the destination
+  did not finish in time) may be in the destination: its line is `child <id>: may be written, check
+  the destination: write outcome unknown for session <dest-id> …`, and the error begins `a subagent
+  session may be written, check the destination:`. Look for `<dest-id>` there before hopping again.
 - **A child that inherits context** (a Claude `fork` agent, a Codex thread forked from its parent) is
   written with what its own file holds; its entry has `inherits_context: true`.
 - **A child's own losses** are lines of the session's `losses`, prefixed `child <id>: `.

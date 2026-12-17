@@ -52,7 +52,8 @@ pub fn status_from(value: &Value) -> ChatStatus {
             .get("data_dir")
             .and_then(Value::as_str)
             .map(str::to_string),
-        message: None,
+        // A service of another version than this program says so.
+        message: text("message"),
     }
 }
 
@@ -117,14 +118,27 @@ fn command_line() -> CmdResult<PathBuf> {
     std::env::current_exe().map_err(|error| CmdError::failed(error.to_string()))
 }
 
-/// Start the service with this program, as `mukade chat start` does. It blocks while the service
-/// comes up: the request's own thread waits for it.
-pub async fn start() -> CmdResult<Value> {
+/// Start the service with this program, as `mukade chat start` does, on `port` when one is given
+/// (`0`: a free one, for a service whose port another program took). It blocks while the service
+/// comes up: the request's own thread waits for it. A failure says its code, as a write's does.
+pub async fn start(port: Option<u16>) -> CmdResult<Value> {
     let paths = paths()?;
     let cli = command_line()?;
-    lifecycle::start_with_executable(&paths, None, &cli)
+    let port = match port {
+        Some(0) => Some(free_port()?),
+        port => port,
+    };
+    lifecycle::start_with_executable(&paths, port, &cli)
         .await
-        .map_err(|error| CmdError::failed(error.to_string()))
+        .map_err(|error| CmdError::failed(format!("{}: {}", error.code, error.message)))
+}
+
+/// A loopback port no program listens on now.
+fn free_port() -> CmdResult<u16> {
+    std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .map_err(|error| CmdError::failed(format!("no free loopback port: {error}")))
 }
 
 /// Stop the service; its rooms and messages stay.
@@ -135,8 +149,18 @@ pub async fn stop() -> CmdResult<Value> {
         .map_err(|error| CmdError::failed(error.to_string()))
 }
 
-/// The harnesses `mukade chat launch` runs.
-pub const LAUNCHABLE: [&str; 5] = ["claude_code", "codex", "opencode", "pi", "antigravity"];
+/// The harnesses `mukade chat launch` runs: every one with a chat adapter. Codex runs the launch
+/// hooks only once they are trusted, and Hermes joins only through the plugin that trusting it
+/// installs (`mukade chat trust <harness>`).
+pub const LAUNCHABLE: [&str; 7] = [
+    "claude_code",
+    "codex",
+    "opencode",
+    "pi",
+    "deepseek_harness",
+    "hermes",
+    "antigravity",
+];
 const ROLES: [&str; 4] = ["peer", "lead", "worker", "observer"];
 /// The longest a launched agent listens between turns, as the command line allows.
 const MAX_LISTEN: u64 = 3600;
@@ -177,6 +201,18 @@ pub fn launch_command(
     ])
 }
 
+/// The folder a launch runs in: none given (or an empty one), the terminal's own; one given that
+/// is not a folder is refused, so a mistyped one never starts the agent somewhere else.
+fn launch_folder(cwd: Option<&str>) -> CmdResult<Option<&Path>> {
+    match cwd.filter(|cwd| !cwd.is_empty()).map(Path::new) {
+        Some(cwd) if !cwd.is_dir() => Err(CmdError::refused(format!(
+            "{} is not a folder",
+            cwd.display()
+        ))),
+        cwd => Ok(cwd),
+    }
+}
+
 /// Run an agent in a room, in a new terminal in `cwd`; returns the command it runs. The window
 /// does not join for it: the agent's member appears at a poll.
 pub fn launch(
@@ -187,7 +223,7 @@ pub fn launch(
     cwd: Option<&str>,
 ) -> CmdResult<Vec<String>> {
     let argv = launch_command(&command_line()?, harness, room, role, listen)?;
-    let cwd = cwd.map(Path::new).filter(|cwd| cwd.is_dir());
+    let cwd = launch_folder(cwd)?;
     // The launched command line must find this window's data folder, so its service.
     let env: Vec<(OsString, Option<OsString>)> = std::env::var_os("MUKADE_DATA_DIR")
         .map(|dir| (OsString::from("MUKADE_DATA_DIR"), Some(dir)))
@@ -232,6 +268,8 @@ mod tests {
             ("stopped", None)
         );
         assert_eq!(status_from(&json!({})).state, "unreachable");
+        let older = status_from(&json!({"status": "running", "message": "version 0.0.1"}));
+        assert_eq!(older.message.as_deref(), Some("version 0.0.1"));
     }
 
     #[test]
@@ -244,10 +282,60 @@ mod tests {
                 "--listen", "300"
             ]
         );
-        assert!(launch_command(cli, "hermes", "design", "peer", 0).is_err());
+        assert!(launch_command(cli, "antigravity_ide", "design", "peer", 0).is_err());
         assert!(launch_command(cli, "codex", "design", "host", 0).is_err());
         assert!(launch_command(cli, "codex", "design", "peer", 3601).is_err());
         assert!(launch_command(cli, "codex", "", "peer", 0).is_err());
+    }
+
+    #[test]
+    fn a_free_port_is_one_nobody_listens_on() {
+        let port = free_port().unwrap();
+        assert_ne!(port, 0);
+        std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).unwrap();
+    }
+
+    /// A launch runs in the folder given; one that is not a folder is refused, not dropped.
+    #[test]
+    fn a_launch_refuses_a_folder_that_is_not_one() {
+        let here = std::env::temp_dir();
+        let folder = here.to_str().unwrap();
+        assert_eq!(launch_folder(Some(folder)).unwrap(), Some(here.as_path()));
+        assert_eq!(launch_folder(None).unwrap(), None);
+        assert_eq!(launch_folder(Some("")).unwrap(), None);
+        let missing = here.join("mukade-no-such-folder-3f1c");
+        let refused = launch_folder(missing.to_str()).unwrap_err();
+        assert_eq!(refused.kind, "refused");
+        assert!(
+            refused.message.ends_with("is not a folder"),
+            "{}",
+            refused.message
+        );
+        let file = here.join(format!("mukade-launch-file-{}", std::process::id()));
+        std::fs::write(&file, b"").unwrap();
+        let refused = launch_folder(file.to_str());
+        std::fs::remove_file(&file).unwrap();
+        assert!(refused.is_err());
+    }
+
+    /// The window offers every harness the command line launches, and no other.
+    #[test]
+    fn the_launchable_harnesses_are_those_with_a_chat_adapter() {
+        use crate::chat::adapter::{Delivery, Event};
+        let adapted: Vec<&str> = crate::harnesses::all()
+            .iter()
+            .filter(|harness| {
+                harness
+                    .chat_hook_output(Event::Stop, &Delivery::Continue(String::new()))
+                    .is_some()
+            })
+            .map(|harness| harness.id().as_str())
+            .collect();
+        let mut launchable = LAUNCHABLE.to_vec();
+        launchable.sort_unstable();
+        let mut adapted = adapted;
+        adapted.sort_unstable();
+        assert_eq!(launchable, adapted);
     }
 
     #[test]

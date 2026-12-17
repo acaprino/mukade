@@ -6,7 +6,8 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { AppWindow, ScreenBoundary, useNotify, useWindow, type AppView } from '@acaprino/imago';
 import { Note } from '@acaprino/sigrid/components';
-import { Button, Cluster, Column, Icon } from '@acaprino/sigrid/primitives';
+import { Button, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Icon } from '@acaprino/sigrid/primitives';
+import { useAppShell } from '@acaprino/sigrid/layout';
 import { Controller } from '../controller.ts';
 import { FOOTER } from '../keys.ts';
 import type { ViewId } from '../state.ts';
@@ -32,6 +33,35 @@ const VIEWS: AppView<ViewId>[] = [
   { id: 'harnesses', label: 'Harnesses', icon: 'package', command: 'Go to Harnesses' },
   { id: 'plugins', label: 'Plugins', icon: 'refresh', command: 'Go to Plugins' },
 ];
+
+/** The four actions of every view. On a narrow frame they fold into one menu, so that the view keeps its height. */
+function Actions({ c }: { c: Controller }) {
+  const actions = [
+    { icon: 'folder', label: 'Scan folder', title: 'Look for portable or custom installations in a folder', run: () => void c.scanFolder() },
+    { icon: 'upload', label: 'Import', title: 'Write a dump document into an installation', run: () => c.importDocument() },
+    { icon: 'refresh', label: 'Reload', title: 'Read every store again', run: () => void c.reload() },
+    { icon: 'search', label: 'Search everything', title: 'Search rooms, members, messages and sessions', run: () => c.open({ kind: 'search' }) },
+  ] as const;
+  if (useAppShell().sidebar === 'drawer') {
+    return (
+      <Cluster justify="end">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline"><Icon name="more" />Actions</Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {actions.map((one) => <DropdownMenuItem key={one.label} onSelect={one.run}><Icon name={one.icon} />{one.label}</DropdownMenuItem>)}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Cluster>
+    );
+  }
+  return (
+    <Cluster gap="sm" justify="end">
+      {actions.map((one) => <Button key={one.label} variant="outline" onClick={one.run} title={one.title}><Icon name={one.icon} />{one.label}</Button>)}
+    </Cluster>
+  );
+}
 
 function Window() {
   const c = useController();
@@ -66,8 +96,10 @@ function Window() {
   else if (view === 'plugins') screen = <PluginsScreen field={field} />;
   else screen = <HarnessesScreen />;
   const place = view === 'sessions' && s.reader ? 'reader' : view;
-  // Without the command line nothing can be read or written: the view gives its place to why, said once, with Retry.
-  if (s.commandLine) {
+  // Without the command line nothing can be read or written: the view gives its place to why, said once, with Retry. The Harnesses
+  // page says it itself, above the copies the finder (a program of its own) still lists.
+  const blocked = s.commandLine !== null && view !== 'harnesses';
+  if (blocked) {
     screen = (
       <Column gap="lg" pad="lg">
         <Note
@@ -90,21 +122,14 @@ function Window() {
         ? () => field.current?.focus()
         : view === 'chat'
           ? () => c.focusChatFilter()
-          : () => c.open({ kind: 'search' })}
+          : () => c.focusHarnessFilter()}
       status={view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
-      sidebar={s.commandLine ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
-      inspector={s.commandLine ? undefined : view === 'sessions'
+      sidebar={blocked ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
+      inspector={blocked ? undefined : view === 'sessions'
         ? <ScreenBoundary of={s.selected}><SessionInspector /></ScreenBoundary>
         : chatOn ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary>
           : view === 'harnesses' ? <ScreenBoundary of={c.finder.selected}><InstallationInspector /></ScreenBoundary> : undefined}
-      actions={view === 'plugins' ? <SyncActions /> : (
-        <Cluster gap="sm" justify="end">
-          <Button variant="outline" onClick={() => void c.scanFolder()} title="Look for portable or custom installations in a folder"><Icon name="folder" />Scan folder</Button>
-          <Button variant="outline" onClick={() => c.importDocument()} title="Write a dump document into an installation"><Icon name="upload" />Import</Button>
-          <Button variant="outline" onClick={() => void c.loadInventory()} title="Read every store again"><Icon name="refresh" />Reload</Button>
-          <Button variant="outline" onClick={() => c.open({ kind: 'search' })} title="Search rooms, members, messages and sessions"><Icon name="search" />Search everything</Button>
-        </Cluster>
-      )}
+      actions={view === 'plugins' ? <SyncActions /> : <Actions c={c} />}
       hints={FOOTER[place]}
     >
       {screen}

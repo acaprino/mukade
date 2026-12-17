@@ -57,7 +57,7 @@ remote = ["chat", "dep:genai", "dep:tracing", "dep:base64", "dep:png", "dep:zune
 
 [target.'cfg(windows)'.dependencies]
 process-wrap = { version = "11.1", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Threading"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -82,7 +82,8 @@ resolver = "3"
 # The CLI stays the default build: `cargo build` and `cargo test` never pull the desktop app's
 # dependencies. The desktop app builds with npm (docs/desktop.md).
 
-# The binary is one file that is copied around: small and fast matter more than build time.
+# The programs are files that are copied around (the release's four stay in one folder): small and
+# fast matter more than build time.
 [profile.release]
 opt-level = 3
 lto = true

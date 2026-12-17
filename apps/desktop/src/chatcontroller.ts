@@ -6,7 +6,7 @@
 
 import { api, errorKind, errorText } from './api.ts';
 import {
-  GROUPS, commandLine, memberNameRefusal, mergeEvents, passes, requestId, roomNameRefusal, roomNamed, sendRefusal,
+  GROUPS, commandLine, memberNameRefusal, mergeEvents, passes, requestId, roomNameRefusal, roomNamed, sendRefusal, serviceError,
   type Filter, type Group,
 } from './chatmodel.ts';
 import type { Controller } from './controller.ts';
@@ -20,13 +20,20 @@ export type ChatViewId = (typeof CHAT_VIEWS)[number];
 /** What the replay steps through: one event a second. */
 const PLAY_MS = 1000;
 
-export const HARNESSES = [['claude_code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['antigravity', 'Antigravity']] as const;
+/** The harnesses a launch runs: the command line's (`LAUNCHABLE` in src/serve/chat.rs), every one with a chat adapter. */
+export const HARNESSES = [
+  ['claude_code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['deepseek_harness', 'DeepSeek Harness'],
+  ['hermes', 'Hermes'], ['antigravity', 'Antigravity'],
+] as const;
 export const ROLES = [['peer', 'peer'], ['lead', 'lead'], ['worker', 'worker'], ['observer', 'observer']] as const;
 
 /** The window's member in a room: the handle it writes with, kept across restarts. */
 export interface Mine { member_id: string; handle: string; name: string; role: string; /** When it joined (ms). */ at?: number }
 /** What is being written in a room, kept across rooms and restarts. */
 export interface Draft { text: string; to: string[] }
+
+/** A failure as the person reads it: the service's message, without its code. */
+const said = (error: unknown): string => serviceError(errorText(error)).text;
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -61,10 +68,13 @@ export class ChatController extends Store {
   mine: Record<string, Mine> = load('mukade.chat.members', {});
   drafts: Record<string, Draft> = load('mukade.chat.drafts', {});
   busy: string | null = null;
+  /** Why the last write failed, as the service said it (`code: message`); `writeText` is what the person reads. */
   writeError: string | null = null;
   joinName = 'desk';
   joinRole: 'peer' | 'lead' = 'peer';
   error: string | null = null;
+  /** The last start failed because another program listens on the service's port. */
+  portTaken = false;
   playing = false;
   /** The event to scroll the feed to, once (a search result). */
   scrollTo: string | null = null;
@@ -97,6 +107,9 @@ export class ChatController extends Store {
 
   get running(): boolean { return this.status?.state === 'running'; }
 
+  /** Why the last write failed, in words, without the service's code. */
+  get writeText(): string | null { return this.writeError === null ? null : serviceError(this.writeError).text; }
+
   // --- reading ------------------------------------------------------------------------------------
 
   async poll(force = false): Promise<void> {
@@ -113,7 +126,7 @@ export class ChatController extends Store {
       }
       this.error = null;
     } catch (error) {
-      this.error = errorText(error);
+      this.error = said(error);
     } finally {
       this.polling = false;
     }
@@ -402,7 +415,7 @@ export class ChatController extends Store {
   /** A room's administration: a failure goes to the status row, not to the composer. */
   private async administer(what: string, operation: string, room: Room, args: Record<string, unknown> = {}, undo?: () => Promise<void>): Promise<boolean> {
     const done = await this.write(what, operation, { room_id: room.room_id, ...args });
-    if (done === null) { this.app.report(`${what} ${room.name} failed: ${this.writeError}`, true); this.writeError = null; }
+    if (done === null) { this.app.report(`${what} ${room.name} failed: ${this.writeText}`, true); this.writeError = null; }
     else this.app.report(`${operation === 'close' ? 'Closed' : operation === 'reopen' ? 'Reopened' : 'Deleted'} ${room.name}`, false, undo);
     await this.poll(true);
     return done !== null;
@@ -416,7 +429,8 @@ export class ChatController extends Store {
     if (joined) {
       this.mine[room.room_id] = { member_id: joined.member_id, handle: joined.member_handle, name: joined.name ?? this.joinName, role: joined.role ?? this.joinRole, at: Date.now() };
       save('mukade.chat.members', this.mine);
-      this.app.report(`The window joined ${room.name} as ${this.joinName}`);
+      // The composer in place of the form says it: the status row keeps it, and no notice covers the composer.
+      this.app.summary(`The window joined ${room.name} as ${this.joinName}`);
     }
     await this.poll(true);
     return joined !== null;
@@ -429,7 +443,7 @@ export class ChatController extends Store {
     if (joined) {
       this.mine[room.room_id] = { ...mine, handle: joined.member_handle, at: Date.now() };
       save('mukade.chat.members', this.mine);
-      this.app.report(`The window rejoined ${room.name} as ${mine.name}, with a new handle`);
+      this.app.summary(`The window rejoined ${room.name} as ${mine.name}, with a new handle`);
     }
     await this.poll(true);
   }
@@ -443,7 +457,7 @@ export class ChatController extends Store {
       delete this.mine[room.room_id];
       save('mukade.chat.members', this.mine);
       this.writeError = null;
-      this.app.report(`The window left ${room.name}`);
+      this.app.summary(`The window left ${room.name}`);
     }
     await this.poll(true);
   }
@@ -511,7 +525,7 @@ export class ChatController extends Store {
   /** Delete asks with the room's summary from the service, and deletes that revision only. */
   async deleteRoom(room: Room): Promise<void> {
     let fresh: Room | undefined;
-    try { fresh = (await this.allRooms()).find((one) => one.room_id === room.room_id); } catch (error) { this.app.report(errorText(error), true); return; }
+    try { fresh = (await this.allRooms()).find((one) => one.room_id === room.room_id); } catch (error) { this.app.report(said(error), true); return; }
     if (!fresh) { await this.poll(true); return; }
     const summary = `${fresh.members} member${fresh.members === 1 ? '' : 's'} and ${fresh.events} event${fresh.events === 1 ? '' : 's'} go with it, for good (revision ${fresh.revision}).`;
     const target = fresh;
@@ -520,15 +534,19 @@ export class ChatController extends Store {
 
   // --- the service and launches -------------------------------------------------------------------
 
-  async startService(): Promise<void> {
+  /** Starts the service; `newPort`: on a free port, when another program took the one it used. */
+  async startService(newPort = false): Promise<void> {
     if (this.busy) return;
     this.busy = 'starting the service';
     this.changed();
     try {
-      await api.chatStart();
-      this.app.report('Chat service started');
+      await api.chatStart(newPort ? 0 : undefined);
+      this.portTaken = false;
+      this.app.report(newPort ? 'Chat service started on a new port' : 'Chat service started');
     } catch (error) {
-      this.app.report(`The chat service did not start: ${errorText(error)}`, true);
+      const failure = serviceError(errorText(error));
+      this.portTaken = failure.code === 'port_unavailable';
+      this.app.report(this.portTaken ? 'The chat service did not start: another program uses its port' : `The chat service did not start: ${failure.text}`, true);
     } finally {
       this.busy = null;
     }
@@ -550,7 +568,7 @@ export class ChatController extends Store {
       await api.chatStop();
       this.app.report('Chat service stopped');
     } catch (error) {
-      this.app.report(`The chat service did not stop: ${errorText(error)}`, true);
+      this.app.report(`The chat service did not stop: ${said(error)}`, true);
     } finally {
       this.busy = null;
     }

@@ -187,6 +187,13 @@ export const harnessKey = (harness: string): string => (harness === 'claude' || 
 export const matches = (text: string | null | undefined, query: string): boolean =>
   Boolean(text) && text!.toLowerCase().includes(query.trim().toLowerCase());
 
+/** A failure of the chat service reads `code: message`: the code, for the window to act on, and the message, for the person. Any
+ *  other text is a message with no code. */
+export function serviceError(text: string): { code: string | null; text: string } {
+  const said = /^([a-z][a-z_]*): ([\s\S]+)$/.exec(text);
+  return said ? { code: said[1]!, text: said[2]! } : { code: null, text };
+}
+
 /** A command line as one shell-ish line, each part quoted when it holds a space or a quote. */
 export function commandLine(argv: string[]): string {
   return argv.map((part) => (/[\s"']/.test(part) || part === '' ? `"${part.replace(/"/g, '\\"')}"` : part)).join(' ');

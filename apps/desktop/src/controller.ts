@@ -4,14 +4,17 @@
 // controllers of their own (chatcontroller.ts, harnesscontroller.ts); this holds the other two beside the window's state, which
 // `state.ts` defines and node tests.
 
+import { focusCurrent } from '@acaprino/sigrid';
+import { focusContent } from '@acaprino/imago';
 import { api, errorText, onCloseBlocked, onFilesDropped } from './api.ts';
 import { ChatController } from './chatcontroller.ts';
 import { FinderController } from './findercontroller.ts';
 import { HarnessController } from './harnesscontroller.ts';
-import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
+import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, portableFolders, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
 import { toTranscript } from './transcript.ts';
-import { ancestors } from './tree.ts';
+import { clockTime } from './time.ts';
+import { ancestors, plural } from './tree.ts';
 import type { Exported, Installation, Resumed, SessionRow, Startup, Work } from './types.ts';
 import { canStartIn, workCache } from './work.ts';
 
@@ -58,12 +61,14 @@ export class Controller extends Store {
   onView: (view: ViewId) => void = () => {};
   /** The transcript is drawn and may take the focus (the reader sets it). */
   focusReader: () => void = () => {};
-  /** The inspector is docked beside the content (the width says so): the details open by themselves. Set by the inspectors as they draw. */
+  /** The inspector is docked beside the content (the width says so): the details open by themselves. Set by the inspectors once drawn (`useDocked`). */
   docked = true;
   /** The list of sessions takes the focus on its selected row (the list sets it). */
   focusList: () => void = () => {};
   /** The filter of the chat takes the focus (the chat sets it while it is on the page). */
   focusChatFilter: () => void = () => {};
+  /** Ctrl+F on the Harnesses page: its filter takes the focus (screens/harnesses.tsx sets it while drawn). */
+  focusHarnessFilter: () => void = () => {};
   /** What the keys do to the conversation drawn (the reader sets it while it is on the page). */
   readerKeys: { top(): void; end(): void; by(pixels: number): void } | null = null;
   private startupScan: string[] = [];
@@ -85,7 +90,13 @@ export class Controller extends Store {
 
   // --- the dialog ---------------------------------------------------------------------------------
 
+  // What had the focus when the first dialog opened: a dialog is drawn from state, so nothing gives it back.
+  private opener: HTMLElement | null = null;
+
   open(dialog: Dialog): void {
+    if (this.dialog === null && typeof document !== 'undefined') {
+      this.opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    }
     this.dialog = dialog;
     this.changed();
   }
@@ -94,6 +105,16 @@ export class Controller extends Store {
     if (this.dialog === null) return;
     this.dialog = null;
     this.changed();
+    const opener = this.opener;
+    this.opener = null;
+    if (typeof requestAnimationFrame === 'undefined') return;
+    // Once the dialog is gone and the window is no longer inert: back to what opened it, else the current row.
+    requestAnimationFrame(() => {
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (!lost || this.dialog !== null) return;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      else if (!focusCurrent()) focusContent();
+    });
   }
 
   /** Asks before something that cannot be taken back; the window draws it as a `ConfirmDialog`. */
@@ -103,10 +124,10 @@ export class Controller extends Store {
 
   // --- the status row -----------------------------------------------------------------------------
 
-  /** A state of the window: the status row's text only. */
-  summary(text: string): void {
+  /** A state of the window, or a result the page already shows in place (an open dialog, the composer): the status row's text only. */
+  summary(text: string, error = false): void {
     this.state.status = text;
-    this.state.statusError = false;
+    this.state.statusError = error;
     this.changed();
   }
 
@@ -156,7 +177,7 @@ export class Controller extends Store {
     this.state.defaultTurns = startup.turns;
     this.startupScan = [...startup.scan];
     const storage = typeof localStorage !== 'undefined' ? localStorage : null;
-    const { kept, warning } = migrateLegacyScanFolders(storage, SCAN_KEY, SANDBOX_MIGRATED_KEY, startup.migrated_scan);
+    const { kept, warning } = migrateLegacyScanFolders(storage, SCAN_KEY, SANDBOX_MIGRATED_KEY, startup.migrated_scan, startup.migration_warning);
     const seen = new Set<string>();
     const combined: string[] = [];
     for (const dir of [...startup.scan, ...kept]) {
@@ -168,8 +189,7 @@ export class Controller extends Store {
     }
     this.state.scan = combined;
     this.programVersion = startup.version;
-    const migrationNotice = startup.migration_warning ?? warning;
-    if (migrationNotice) this.report(migrationNotice, true);
+    if (warning) this.report(warning, true);
   }
 
   /** Whether the command line cannot be used: the page then says why once, in place of the view, and reads nothing. */
@@ -222,6 +242,18 @@ export class Controller extends Store {
   /** Whether a hop or import may start. */
   get canWrite(): boolean { return this.writeChecked && this.state.commandLine === null; }
 
+  /**
+   * A write whose outcome is unknown waits until the person says they checked its destination (Rust keeps it until then, and
+   * answers every new hop or import with it). The write dialog sets it; while it is set, a new hop or import opens that write again.
+   */
+  writeUnknown = false;
+
+  /** Opens the dialog of a new write, or the unknown one that is still waiting. */
+  private openWrite(dialog: Dialog): void {
+    if (!this.canWrite) return;
+    this.open(this.writeUnknown ? { kind: 'recover' } : dialog);
+  }
+
   /** A document dropped on the window opens the import dialog with it. */
   private dropped(paths: string[]): void {
     if (this.dialog !== null) return;
@@ -251,7 +283,8 @@ export class Controller extends Store {
   // --- loading ------------------------------------------------------------------------------------
 
   /** Read every store again, with every folder scanned so far (`state.scan`). */
-  async loadInventory(): Promise<void> {
+  /** Reads every store again. `keepStatus`: the status row keeps the result it says (a write that was just done). */
+  async loadInventory(keepStatus = false): Promise<void> {
     const state = this.state;
     const ticket = ++this.listing;
     state.inventoryRead = { kind: 'loading' };
@@ -263,13 +296,13 @@ export class Controller extends Store {
       state.inventoryRead = { kind: 'ready' };
       state.installations = list.installations;
       const sessions = list.installations.reduce((sum, item) => sum + item.count, 0);
-      state.counts = `${list.installations.length} installations · ${sessions} sessions`;
+      state.counts = `${plural(list.installations.length, 'installation', 'installations')} · ${plural(sessions, 'session', 'sessions')}`;
       const notes = list.scans.filter((scan) => scan.added || scan.stopped_early)
         .map((scan) => `${scan.added} installation(s) in ${scan.dir}${scan.stopped_early ? ' (the scan stopped early: depth or folder budget)' : ''}`);
       const errors = list.installations.filter((item) => item.error).length;
       if (errors) notes.push(`${errors} store(s) could not be read`);
       this.setJob(null);
-      this.summary(notes.join(' · ') || 'Ready');
+      if (!keepStatus) this.summary(notes.join(' · ') || 'Ready');
       const added = list.installations.find((item) => item.scanned && !before.has(item.key) && before.size > 0);
       const keep = list.installations.some((item) => item.key === state.installation);
       const first = added?.key ?? (keep ? state.installation! : list.installations.find((item) => item.count > 0)?.key ?? list.installations[0]?.key);
@@ -469,7 +502,7 @@ export class Controller extends Store {
         const transcript = toTranscript(await api.transcript(mine.key, mine.id, mine.turns, true), mine.transcript?.title ?? mine.id);
         if (this.state.reader !== mine) return;
         mine.transcript = transcript;
-        this.summary(`Live: read again at ${new Date().toLocaleTimeString()}, ${transcript.total_turns} turns`);
+        this.summary(`Live: read again at ${clockTime(new Date().toISOString())}, ${transcript.total_turns} turns`);
       } catch {
         // The next look tries again.
       } finally {
@@ -528,8 +561,7 @@ export class Controller extends Store {
     const row = selectedRow(state);
     if (!row || state.installation === null) { this.report('No session selected', true); return; }
     if (row.unreadable) { this.report(`${row.id} cannot be read: ${row.unreadable}`, true); return; }
-    if (!this.canWrite) return;
-    this.open({ kind: 'hop', key: state.installation, id: row.id });
+    this.openWrite({ kind: 'hop', key: state.installation, id: row.id });
   }
 
   async exportSelected(saveAs: boolean): Promise<void> {
@@ -548,7 +580,7 @@ export class Controller extends Store {
       const exported = await api.export(installation.key, row.id, to);
       state.lastExport = exported.path;
       this.setJob(null);
-      this.report(`Exported ${exported.messages} messages → ${exported.path}`);
+      this.report(`Exported ${plural(exported.messages, 'message', 'messages')} → ${exported.path}`);
       this.open({ kind: 'exported', exported });
     } catch (error) {
       this.setJob(null);
@@ -557,8 +589,7 @@ export class Controller extends Store {
   }
 
   importDocument(document: string | null = this.state.lastExport): void {
-    if (!this.canWrite) return;
-    this.open({ kind: 'import', document, into: this.state.installation });
+    this.openWrite({ kind: 'import', document, into: this.state.installation });
   }
 
   startIn(row: SessionRow | undefined = selectedRow(this.state)): void {
@@ -615,8 +646,16 @@ export class Controller extends Store {
   async scanFolder(): Promise<void> {
     const dir = await api.pick('folder').catch((error) => { this.report(errorText(error), true); return null; });
     if (!dir) return;
+    // Mukade's own walk names the portable folders it holds, which `vago` registers with its own walk of `dir`.
+    const scanned = await api.scanFolder(dir).catch(() => null);
     await this.addFolders([dir]);
-    await this.finder.register(dir);
+    await this.finder.register([dir, ...portableFolders(scanned?.found ?? [])], dir);
+  }
+
+  /** R: every store again, and on the Harnesses page the binaries and the copies too. */
+  reload(): void {
+    void this.loadInventory();
+    if (this.state.view === 'harnesses') { void this.harnesses.refresh(); void this.finder.refresh(); }
   }
 
   /** The installations a harness page lists, for the screens that need them. */

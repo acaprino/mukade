@@ -25,13 +25,28 @@
   moves the pins to their latest releases (the tarball addresses and their lockfile entries, the tag of `imago-shell` and
   its commit), commits them to `develop` and starts the checks `.github/suite.json` names. A lockfile is never refreshed by an install on the owner's computer.
 
+## Vago, now in Mukade (the owner, 2026-12-16)
+
+Vago, the inventory of the harnesses installed on this computer, is part of Mukade: `crates/vago-core` (the library),
+`crates/vago` (the `vago` command line, released as `vago.exe` beside `mukade.exe`) and the Harnesses page of the window.
+Its rules came with it.
+
+- The design is `docs/vago/superpowers/specs/2026-12-08-harness-app-design.md`, and what is known of each harness is
+  `docs/vago/superpowers/specs/2026-12-08-vago-harness-facts.md`.
+- A fact marked `[U]` there is unverified: the code takes no step that rests on it, and refuses the operation that needs
+  that step, until a recorded run under `docs/vago/verification/` verifies it.
+- `crates/vago-core` keeps its own `LICENSE` beside its `Cargo.toml` and declares `license = "Apache-2.0"`, so that a
+  dependency check downstream finds the licence inside the crate's folder.
+- `vago`'s JSON schemas (`vago.installations/1` and the others) and its marker `vago-portable.json` are read by other
+  programs: a change to them is a new schema version, never an edit of the old one.
+
 ## Verify on develop is minimal (the owner's rule, 2026-12-04)
 
 "In develop i test devono essere minimi, sia in termini di tempo che di risorse che di soldi, di costo." Verify
-(`.github/verify.json`) runs two jobs. `checks`, on `ubuntu-latest`: `imago-check`, `sigrid-check`, the type check,
-`npm test`, and the Rust tests of `mukade` and `mukade-desktop`; it keeps the `mukade` it built as the artifact
-`mukade-Linux` for the live tests (`docs/live-tests.md`). `windows`: only `cargo clippy` on the workspace, for the
-code only Windows compiles (rusqlite's bundled SQLite cannot be compiled for Windows on Linux). No browser, no window,
+(`.github/verify.json`) runs two jobs. `checks`, on `ubuntu-latest`: the format of the Rust code, `imago-check`, `sigrid-check`, the type check,
+`npm test`, and the Rust tests of `mukade`, `mukade-desktop`, `mukade-chat`, `vago` and `vago-core`; it keeps the `mukade` it built as the artifact
+`mukade-Linux` for the live tests (`docs/live-tests.md`). `windows`: only `cargo clippy` on the workspace and on the `mukade` the release builds (without the chat), a
+warning failing it, for the code only Windows compiles (rusqlite's bundled SQLite cannot be compiled for Windows on Linux). No browser, no window,
 no build of the page or the app: the Playwright smoke test and the launch of the window under xvfb were deleted, and
 the program is built only by the release. A new heavy check goes to the release if it proves the published program,
 otherwise nowhere.

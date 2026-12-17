@@ -641,12 +641,12 @@ One Cargo workspace:
 | consumer | takes | how |
 |---|---|---|
 | Mukade | `vago-core` | a Cargo dependency on the tag of a published Vago release that holds it, moved by hand on `develop` once Mukade has adapted; while a move is under way, a full `rev` of Vago's `develop`, replaced by the tag before Mukade's release pull request. Mukade keeps `HarnessId` (its nine ids), `mukade::catalog` (its store half), `mukade::harnesses`, `harness_json` and `mukade.harnesses/1`, and re-exports the `vago-core` it was built with as `mukade::vago` |
-| Muro | the `vago` command line | bundled as it bundles `mukade.exe` today (Muro ADR-0023), in place of Mukade: Vago's latest production release, never a pre-release, run only for read-only commands |
+| Muro | the `vago` command line | bundled as it bundles `mukade.exe` today (Muro ADR-0023), in place of Mukade: from Mukade's latest production release (`Mukade-<version>-windows-x64.zip`), never a pre-release, run only for read-only commands |
 
 The repository is public, like Mukade and Muro: Mukade's Verify fetches `vago-core` from git without credentials, and
-Muro's build downloads Vago's release. `vago-core` is not a suite library: `.github/scripts/suite.mjs` does not move
-it (it moves Sigrid, Imago and `imago-shell` only, and is the same file in every app), and Mukade moves its pin by
-hand.
+Muro's build downloads `vago.exe` from Mukade's release. `vago-core` is not a suite library:
+`.github/scripts/suite.mjs` does not move it (it moves Sigrid, Imago and `imago-shell` only, and is the same file in
+every app), and Mukade moves its pin by hand.
 
 ## What moves out of Mukade
 
@@ -685,8 +685,8 @@ hand.
   makes `save_target` fail for every target, Muro `service.rs:1016-1038`).
 - **Muro's bundled Vago.** The known portable copies are a per-user file (`%LOCALAPPDATA%\Vago\portables.json` on
   Windows) that every `vago` reads, whatever its data folder, and Muro runs its bundled `vago` only for read-only
-  commands: it lists the user's portable copies and writes nothing of theirs. Muro's build takes Vago's latest
-  production release, never a pre-release, as ADR-0023 does for Mukade: from `Vago-<version>-windows-x64.zip` only
+  commands: it lists the user's portable copies and writes nothing of theirs. Muro's build takes Mukade's latest
+  production release, never a pre-release, as ADR-0023 does for `mukade.exe`: from `Mukade-<version>-windows-x64.zip`
   `vago.exe` and `LICENSE` (Muro runs no operation, so it needs no launcher, window or Node), checked with
   `vago --identity` and with `vago list claude_code --json` answering `vago.installations/1`. These changes to Muro
   are listed in phase 8.
@@ -757,7 +757,7 @@ not the owner's daily one.
    runs after each reset passes; reset and clean are refused while a Claude Code session, the Codex desktop app or an
    IDE extension uses the home.
 5. **Portable copies of Claude Code, then Codex.** The launcher, the marker, Vago's Node (the release its catalog
-   pins, fetched from nodejs.org on first need and checked against its SHA-256; Vago's release carries none), update,
+   pins, fetched from nodejs.org on first need and checked against its SHA-256; the release carries none), update,
    rollback, repair, clean, reset, remove; Mukade's hop into a portable, released first. Gate: make one on another
    drive, one release behind the latest so that every update channel has something to do; the ACL lists only the
    user; sign in, restart, `auth status`; hop a session in with Mukade, from its window and with `--dest-root`, and
@@ -790,18 +790,19 @@ not the owner's daily one.
    rests on a [U] fact stays refused until such a run verifies it: a Windows managed Pi (its `shellPath`), Hermes
    (whether it starts on the emptied home after `hermes pm repair`), DeepSeek Harness (whether a running `dsh` is
    detected).
-8. **Muro and Mukade.** Muro bundles Vago in place of Mukade; its build takes Vago's latest production release, never
-   a pre-release, and checks that it answers `vago.installations/1`. Muro's discovery reads that schema; Add harness
-   offers every record, keyed by `executable.path`; `resolve_executable` and `config_default` take the first
-   `kind: "system"` record that is not bundled, preferring `active`, never a portable or a bundled copy, else the
-   single placeholder record; a portable copy is an ordinary target (executable its launcher, root its
-   `config.path`), and one whose folder is gone is shown as missing and skipped by the overlap check; Muro runs the
-   bundled `vago` only for read-only commands, which list the user's portable copies whatever the data folder; Muro
-   updates its tagline and docs from "Harness manager" to "Harness plugin manager and harmonizer". Mukade
-   drops its install dialog, its sandboxes (adopted by Vago, each folder first added to the kept scan folders of
-   Mukade's window so that it stays a hop destination), `sandbox_install` and `system_install_command` with their
-   serve requests, Tauri commands and Harnesses-page controls; `tests/live_table.rs` compares the live runner's table
-   with Mukade's store half instead of `sandbox_install`; and Mukade corrects `docs/usage.md:72-73`.
+8. **Muro and Mukade.** Muro bundles `vago` in place of Mukade; its build takes `vago.exe` from Mukade's latest
+   production release (`Mukade-<version>-windows-x64.zip`), never a pre-release, and checks that it answers
+   `vago.installations/1`. Muro's discovery reads that schema; Add harness offers every record, keyed by
+   `executable.path`; `resolve_executable` and `config_default` take the first `kind: "system"` record that is not
+   bundled, preferring `active`, never a portable or a bundled copy, else the single placeholder record; a portable
+   copy is an ordinary target (executable its launcher, root its `config.path`), and one whose folder is gone is shown
+   as missing and skipped by the overlap check; Muro runs the bundled `vago` only for read-only commands, which list
+   the user's portable copies whatever the data folder; Muro updates its tagline and docs from "Harness manager" to
+   "Harness plugin manager and harmonizer". Mukade drops its install dialog, its sandboxes (adopted by Vago, each
+   folder first added to the kept scan folders of Mukade's window so that it stays a hop destination),
+   `sandbox_install` and `system_install_command` with their serve requests, Tauri commands and Harnesses-page
+   controls; `tests/live_table.rs` compares the live runner's table with Mukade's store half instead of
+   `sandbox_install`; and Mukade corrects `docs/usage.md:72-73`.
 
 ## Risks
 

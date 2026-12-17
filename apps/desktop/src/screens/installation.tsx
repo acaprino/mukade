@@ -142,6 +142,11 @@ export function InstallationInspector() {
       onOpenChange={(open) => finder.setDetailsOpen(open)}
       footer={active ? (
         <Cluster gap="sm" justify="end">
+          {active.kind === 'portable' && active.status === 'missing' && active.folder ? (
+            <Button variant="outline" size="sm" title="Its folder is gone: stop listing this copy" onAction={() => finder.forget(active)}>
+              <Icon name="clearFilter" />Forget copy
+            </Button>
+          ) : null}
           <Button variant="ghost" size="sm" onAction={() => finder.describe()} loading={describeStatus === 'loading'} loadingText="Reading…">
             <Icon name="refresh" />Read again
           </Button>
