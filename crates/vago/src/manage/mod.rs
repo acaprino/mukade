@@ -122,6 +122,9 @@ struct Plan {
     fingerprint: String,
     #[serde(skip)]
     program: Option<system::Program>,
+    // The npm package a change replaces: a program running from it is in use with any profile.
+    #[serde(skip)]
+    package: Option<PathBuf>,
     #[serde(skip)]
     tools: Vec<PathBuf>,
     #[serde(skip)]
@@ -230,6 +233,9 @@ fn make(req: &Request, ctx: &FinderContext) -> Result<Plan> {
         return Ok(p);
     }
     if !create && req.action != "install" {
+        if p.method == "npm" && matches!(p.action.as_str(), "update" | "repair" | "uninstall") {
+            p.package = exe::package_info(p.exe()?).map(|i| marker::canonicalize_clean(&i.dir));
+        }
         guard::idle(&mut p, &desc)?;
     }
     let destructive = matches!(p.action.as_str(), "reset" | "clean")

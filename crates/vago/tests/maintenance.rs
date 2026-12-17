@@ -187,6 +187,30 @@ fn system_npm_install_update_repair_reset_and_uninstall() {
 }
 
 #[test]
+fn a_system_program_in_use_with_another_profile_is_not_replaced() {
+    let h = Host::new();
+    h.config();
+    h.apply(&["install", "codex", "--method", "npm"]);
+    let waiting = h.path("lib/node_modules/@openai/codex/bin/wait");
+    fs::write(&waiting, "read -r line").unwrap();
+    let mut running = Command::new("/bin/sh")
+        .arg(&waiting)
+        .env("CODEX_HOME", h.path("another profile"))
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    for action in ["update", "repair", "uninstall"] {
+        let said = h.refused(&[action, "codex", "--dry-run"]);
+        assert!(said.contains(&running.id().to_string()), "{action}: {said}");
+    }
+    // It does not hold the selected profile.
+    h.preview(&["reset", "codex"]);
+    drop(running.stdin.take());
+    running.wait().unwrap();
+    h.preview(&["uninstall", "codex"]);
+}
+
+#[test]
 fn portable_launcher_updates_rolls_back_and_rejects_a_broken_build() {
     let h = Host::new();
     let system = h.config();

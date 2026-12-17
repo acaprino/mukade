@@ -922,7 +922,9 @@ pub fn canonicalize_clean(path: &Path) -> PathBuf {
     strip_verbatim_prefix(&resolved)
 }
 
-fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+/// `path` without the Windows `\\?\` prefix. Nothing is looked up on disk.
+#[must_use]
+pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{unc}"));

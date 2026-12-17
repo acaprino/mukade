@@ -378,12 +378,12 @@ fn references(p: &Plan, image: &str, arguments: impl IntoIterator<Item = impl As
             .strip_prefix("--")
             .and_then(|v| v.split_once('='))
             .map_or(arg, |(_, v)| v);
-        let path = Path::new(value.trim_matches('"'));
-        [Some(&p.home), p.folder.as_ref()]
+        let path = marker::strip_verbatim_prefix(Path::new(value.trim_matches('"')));
+        [Some(&p.home), p.folder.as_ref(), p.package.as_ref()]
             .into_iter()
             .flatten()
             .chain(&p.remove)
-            .any(|candidate| under(path, candidate))
+            .any(|candidate| under(&path, candidate))
     };
     matches(image) || arguments.into_iter().any(|a| matches(a.as_ref()))
 }
@@ -604,9 +604,11 @@ fn stamp(path: &Path, hash: &mut Sha256, removal: bool) -> Result<()> {
     #[cfg(windows)]
     if removal && meta.is_file() && plain(path).is_ok() {
         use std::os::windows::fs::OpenOptionsExt;
-        // An exclusive, read-only open catches owners outside the process catalog.
+        const DELETE: u32 = 0x0001_0000;
+        // An exclusive open catches owners outside the process catalog. It asks only for the
+        // right to delete: a read makes the antivirus scan every file, minutes on a Pi copy.
         File::options()
-            .read(true)
+            .access_mode(DELETE)
             .share_mode(0)
             .open(path)
             .with_context(|| format!("{} is in use or inaccessible", path.display()))?;
@@ -854,6 +856,12 @@ mod tests {
             assert!(matches_windows_home(&p, |_| None));
             let arg = format!("--profile={}", p.home.display());
             assert!(references(&p, "node.exe", [arg]));
+            for arg in [
+                format!(r"\\?\{}", p.home.join("sessions/a (1).jsonl").display()),
+                format!(r"--file=\\?\{}", p.home.display()),
+            ] {
+                assert!(references(&p, "node.exe", [arg]));
+            }
             assert!(!references(
                 &p,
                 "node.exe",
