@@ -8,7 +8,7 @@ import type { ProjectInfo } from '../../types.ts';
 import { harnessNames, text } from '../../model.ts';
 import { PANELS, sameSelected } from '../../state/project.ts';
 import type { Panel } from '../../state/project.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from '../../registry.tsx';
 import { useProject } from '../../state/useProject.tsx';
 import type { ProjectDialog } from '../../state/useProject.tsx';

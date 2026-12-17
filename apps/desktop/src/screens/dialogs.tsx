@@ -4,7 +4,7 @@ import { AiEngineSettings } from '../plugins/pages/AiEngineSettings.tsx';
 // launched into a room, and the confirmations. The hop, the import and their receipt are hop.tsx; the
 // search of everything is search.tsx. The focus goes to the first control, and Escape closes: Sigrid's.
 import { useEffect, useState, type FormEvent } from 'react';
-import { useGlass, useMotionChoice, useSoundChoice, useWindow } from '@acaprino/imago';
+import { useGlass, useMotionChoice, useSoundChoice, useWindow } from '@acaprino/sigrid/shell';
 import { MotionChoice, SoundSettings, useCommandPalette, useCommands } from '@acaprino/sigrid/assemblies';
 import { ConfirmDialog, CopyButton, Dialog, DescriptionList, FormField, Note, SettingRow } from '@acaprino/sigrid/components';
 import { Button, Cell, Cluster, Column, Icon, Input, Progress, Section, Select, Spacer, Switch, Text, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';

@@ -5,7 +5,7 @@
 // `state.ts` defines and node tests.
 
 import { focusCurrent } from '@acaprino/sigrid';
-import { focusContent } from '@acaprino/imago';
+import { focusContent } from '@acaprino/sigrid/shell';
 import { api, errorText, onCloseBlocked, onFilesDropped } from './api.ts';
 import { ChatController } from './chatcontroller.ts';
 import { FinderController } from './findercontroller.ts';

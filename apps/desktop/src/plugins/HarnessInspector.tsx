@@ -4,7 +4,7 @@ import { Dialog, FormField, Note, SettingRow } from '@acaprino/sigrid/components
 import { OverlayInspector } from './OverlayInspector.tsx';
 import type { InstalledPlugin, Snapshot, Target } from './types.ts';
 import { adoptionRow, currentPlan, filesMissing, harnessNames, harnessState, inList, replacementFor, stamp } from './model.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from './registry.tsx';
 import { message, plainPath, plural } from './format.ts';
 import { NotSaved, RefusalLine } from './errors.tsx';

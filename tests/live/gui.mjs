@@ -94,7 +94,7 @@ try {
         await button(action).click();
       }
       await page.waitForFunction(() => typeof window.releaseRequest === 'function');
-      if (app === 'projects') await button('Projects').click();
+      if (app === 'projects') await button('Plugin Synthesis').click();
       const started = Date.now();
       await button('Commands').click();
       const input = page.getByRole('combobox').or(page.getByRole('textbox')).first();
@@ -114,6 +114,11 @@ try {
         await button('Retry').click();
         await page.waitForFunction(() => window.registryRecovered === true);
         await page.getByText('Temporary registry read failure').waitFor({ state: 'hidden' });
+        // At the minimum desktop width the stacked tab keeps the distinctive word beside Plugins.
+        await page.setViewportSize({ width: 500, height: 720 });
+        await button('Synthesis').waitFor();
+        await page.getByRole('main', { name: 'Plugin Synthesis', exact: true }).waitFor();
+        await page.getByRole('heading', { name: 'Plugin Synthesis', exact: true }).waitFor();
         await button('New project…').click();
         await page.getByLabel('Plugin id').first().waitFor();
         await page.keyboard.press('Escape');

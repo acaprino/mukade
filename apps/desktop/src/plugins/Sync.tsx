@@ -34,7 +34,7 @@ import { Unlisted } from './Unlisted.tsx';
 
 import { HarnessInspector } from './HarnessInspector.tsx';
 import { registryWrite } from './registryWrite.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 
 export function PluginStatus() {
   const { snapshot } = useRegistry();

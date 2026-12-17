@@ -1,5 +1,5 @@
 import { ConfirmDialog } from '@acaprino/sigrid/components';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { harnessNames, text } from '../../../model.ts';
 import { message } from '../../../format.ts';
 import { exporterUpgrade, rebuildPayload } from './jobs.ts';

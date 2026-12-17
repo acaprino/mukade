@@ -396,7 +396,7 @@ async function makeProject(invoke) {
   await page.reload();
   await page.waitForSelector('[data-window-control="close"]', { state: 'attached' });
   await measureKeys();
-  await button('Projects').click();
+  await button('Plugin Synthesis').click();
   await button('AI settings').click();
   const agent = page.getByRole('combobox', { name: 'Coding agent' });
   await agent.click();
@@ -414,7 +414,7 @@ async function makeProject(invoke) {
   writeFileSync(join(input, 'SKILL.md'), '---\nname: demo-skill\ndescription: A demo skill for the test.\n---\nSay hello.\n');
   const folder = dir('projects');
   const make = async (slug) => {
-    await button('Projects').click();
+    await button('Plugin Synthesis').click();
     await page.getByRole('button', { name: /New project/ }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();
@@ -449,7 +449,7 @@ async function makeProject(invoke) {
   assert.equal(started.budget_usd ?? null, null, 'the run records no budget');
   step('the model receives the task with the project and its input', { bytes: asked.bytes, phase: started.phase });
   step('the window answers while the run is held', await responsive('held project run'));
-  await button('Projects').click();
+  await button('Plugin Synthesis').click();
   const t0 = now();
   await button('Cancel').click();
   await waitFor('the run to be cancelled', async () => (await job('demo-held'))?.status === 'cancelled', 60);

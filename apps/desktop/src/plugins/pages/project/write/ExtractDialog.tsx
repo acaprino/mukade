@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Button, Cell, Column, Input, Select, Text } from '@acaprino/sigrid/primitives';
 import { Dialog, FormField } from '@acaprino/sigrid/components';
 import type { ProjectExtract } from '../../../types.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from '../../../registry.tsx';
 import { harnessNames } from '../../../model.ts';
 import { message, unknownTo } from '../../../format.ts';
@@ -22,7 +22,7 @@ interface ExtractDialogProps {
   onContinueInBackground?(): void;
 }
 
-/** Projects and Sync export one installable harness folder with the same controls. A resolved Sync plugin knows exactly which harnesses its file carries. */
+/** Plugin Synthesis and Sync export one installable harness folder with the same controls. A resolved Sync plugin knows exactly which harnesses its file carries. */
 export function ExtractDialog({ id, name, action, harnesses = EXTRACT_HARNESSES, digest, unavailableReason, open, onOpenChange, onExported, onContinueInBackground }: ExtractDialogProps) {
   const { request } = useRegistry();
   const notify = useNotify();

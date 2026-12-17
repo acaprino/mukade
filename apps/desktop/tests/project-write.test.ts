@@ -23,7 +23,7 @@ const keys = (value: object): string[] => Object.keys(value).sort();
 const CHANGE_OPERATIONS = ['harmonize', 'add_input', 'remove_input', 'move_pin', 'instructions'] as const;
 const DIGEST = 'a'.repeat(64);
 
-test('Sync and Projects match an existing project plugin by source, legacy link or verified archive', () => {
+test('Sync and Plugin Synthesis match an existing project plugin by source, legacy link or verified archive', () => {
   const plugin: Plugin = { id: 'registered', name: 'Registered', policy: 'stable', source: 'https://github.com/example/store', targets: [], distributions: [], pinned_version: '' };
   const project = { id: 'local', path: 'D:/Projects/Fieldnotes/Fieldnotes.mp' };
   const source = { ...plugin, source: String.raw`\\?\D:\projects\fieldnotes\fieldnotes.mp` };

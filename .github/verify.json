@@ -12,7 +12,6 @@
       ],
       "checks": [
         "cargo fmt --all --check",
-        "npx imago-check",
         "npx --no sigrid-check apps/desktop/src",
         "npx tsc --noEmit",
         "npm test",

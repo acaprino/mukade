@@ -26,7 +26,7 @@ fn keep_icon(enabled: bool, visible: bool) -> bool {
 }
 
 pub fn show(app: &AppHandle) {
-    imago_shell::show_main(app);
+    tauri_plugin_sigrid::shell::show_main(app);
     if let Some(window) = app.get_webview_window("main") {
         if !keep_icon(active(app), window.is_visible().unwrap_or(false)) {
             app.remove_tray_by_id(ID);

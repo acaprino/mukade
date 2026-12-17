@@ -192,3 +192,16 @@ def test_a_real_relative_dependency_that_is_not_packaged_still_stops_the_build(r
     project = _helper_project(tmp_path, root, ["kit/**"])
     with pytest.raises(ValueError, match=f"Missing helper dependency.*{missing}"):
         build_release(project / "sources.json", project, tmp_path / "out")
+
+
+@pytest.mark.parametrize("loader", ["require", "import"])
+def test_only_commonjs_resolves_a_relative_js_file_without_its_extension(repo, tmp_path, loader):
+    root, _ = repo
+    _commit_helpers(root, {"hooks/activate.js": f"{loader}('./runtime');\n", "hooks/runtime.js": "module.exports = {};\n"})
+    package = _helper_project(tmp_path, root, ["hooks"])
+    if loader == "require":
+        built = build_release(package / "sources.json", package, tmp_path / "out")
+        assert (built / "scripts/demo/hooks/runtime.js").is_file()
+    else:
+        with pytest.raises(ValueError, match="Missing helper dependency.*runtime"):
+            build_release(package / "sources.json", package, tmp_path / "out")

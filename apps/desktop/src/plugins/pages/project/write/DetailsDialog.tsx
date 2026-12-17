@@ -3,7 +3,7 @@ import { Button, Cluster, Column, Input, Text, Textarea } from '@acaprino/sigrid
 import { Dialog, FormField, Note } from '@acaprino/sigrid/components';
 import type { ProjectInfo, ProjectRepository } from '../../../types.ts';
 import { text } from '../../../model.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from '../../../registry.tsx';
 import { message } from '../../../format.ts';
 import { REPOSITORY_FIELDS, checkRepository, checkText, editPayload, repositoryOf } from './jobs.ts';

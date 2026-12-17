@@ -166,6 +166,17 @@ def test_the_factory_script_reaches_the_command_without_a_manifest(tmp_path):
     found = run(root)
     assert found.returncode == 0 and found.stderr == ""
     assert json.loads(found.stdout) == {"licenses": [{"path": "LICENSE", "license": "MIT"}]}
-    refused = run(empty)
-    assert refused.returncode == 1 and refused.stdout == ""
-    assert refused.stderr == NONE_FOUND + "\n"
+    absent = run(empty)
+    assert absent.returncode == 0 and absent.stderr == ""
+    assert json.loads(absent.stdout) == {"licenses": []}
+
+
+def test_an_unreadable_license_is_not_absent(tmp_path, capsys, monkeypatch):
+    root = folder_with(tmp_path, {"LICENSE": MIT})
+
+    def denied(path):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_bytes", denied)
+    assert run_command(monkeypatch, "license-check", str(root)) == 1
+    assert capsys.readouterr().err == NONE_FOUND + "\n"

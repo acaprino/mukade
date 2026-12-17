@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { focusContent } from '@acaprino/imago';
+import { focusContent } from '@acaprino/sigrid/shell';
 import { Badge, Button, Cluster, Column, Heading, Icon, Text } from '@acaprino/sigrid/primitives';
 import { Dialog } from '@acaprino/sigrid/components';
 import type { Operation, Review } from './types.ts';

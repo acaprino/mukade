@@ -5,7 +5,7 @@ import { Button, Cell, Checkbox, Cluster, Column, Icon, Input, RadioGroup, Radio
 import { Dialog, Disclosure, FormField } from '@acaprino/sigrid/components';
 import type { Distribution, Plan, Plugin, Snapshot, Target, Transport } from './types.ts';
 import { harnessNames, PLUGIN_HARNESSES } from './model.ts';
-import { focusContent, useNotify } from '@acaprino/imago';
+import { focusContent, useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from './registry.tsx';
 import { message } from './format.ts';
 import { NotSaved, RefusalLine } from './errors.tsx';

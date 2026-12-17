@@ -3,7 +3,7 @@ import { Button, Cell, Column, Input, Text, Textarea } from '@acaprino/sigrid/pr
 import { Dialog, Disclosure, FormField } from '@acaprino/sigrid/components';
 import { focusInvalid } from '@acaprino/sigrid';
 import type { ProjectRepository, ProjectSummary } from '../../../types.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { engineOf, modelLine } from '../../../model.ts';
 import { useRegistry } from '../../../registry.tsx';
 import { message, unknownTo } from '../../../format.ts';

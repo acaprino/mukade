@@ -1784,21 +1784,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "imago-shell"
-version = "0.0.8"
-source = "git+https://github.com/acaprino/imago?tag=v0.0.8#a03a6eb132571fd370def4f77a63dc7df6da93b9"
-dependencies = [
- "serde",
- "serde_json",
- "tauri",
- "tauri-plugin",
- "tauri-winrt-notification",
- "webview2-com",
- "windows-core 0.62.2",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "indexmap"
 version = "1.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2248,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "mukade"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "axum",
@@ -2285,7 +2270,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-chat"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "embed-resource",
  "mukade",
@@ -2294,9 +2279,8 @@ dependencies = [
 
 [[package]]
 name = "mukade-desktop"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
- "imago-shell",
  "libc",
  "process-wrap",
  "serde",
@@ -2304,6 +2288,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-sigrid",
  "tempfile",
  "vago-core",
  "winreg",
@@ -4281,6 +4266,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-sigrid"
+version = "0.0.55"
+source = "git+https://github.com/acaprino/sigrid?tag=v0.0.55#2abb597104dd739f386bc0464d7cc3640ccd373b"
+dependencies = [
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tauri-winrt-notification",
+ "thiserror 2.0.21",
+ "webview2-com",
+ "windows-core 0.62.2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "tauri-runtime"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4895,7 +4897,7 @@ dependencies = [
 
 [[package]]
 name = "vago"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -4913,7 +4915,7 @@ dependencies = [
 
 [[package]]
 name = "vago-core"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "libc",
  "process-wrap",

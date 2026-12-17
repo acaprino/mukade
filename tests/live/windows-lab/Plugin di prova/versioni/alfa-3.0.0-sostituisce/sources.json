@@ -1,0 +1,7 @@
+{
+  "plugin": {
+    "replaces": [
+      "plugin-estraneo"
+    ]
+  }
+}

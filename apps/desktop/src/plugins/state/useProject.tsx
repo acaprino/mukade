@@ -7,7 +7,7 @@ import { useRegistry } from '../registry.tsx';
 /** The dialogs of a project: the ones its actions open, and the ones its header and its panel open. */
 export type ProjectDialog = 'add' | 'harmonize' | 'pin' | 'instructions' | 'details' | 'release' | 'extract' | 'prompt' | 'rebuild';
 
-/** The open project of the Projects tab, for the workspace and for the window's inspector.
+/** The open project of the Plugin Synthesis tab, for the workspace and for the window's inspector.
  * The state is `state/project.ts`'s; this only holds it in React and writes it to the
  * session at every change, so a reload, or leaving the tab and coming back, finds the same project, panel, selection and request. A free-text request still waited
  * for when the project is closed, another one is opened or the tab is left is stopped (`cancel_simulation`): nobody would see its answer, and the AI would go on. */
@@ -32,7 +32,7 @@ export interface ProjectApi {
   current(): ProjectView | null;
   open(id: string): void;
   close(): void;
-  /** The Projects tab was left: a request waited for is stopped, and the project is as the session keeps it. */
+  /** The Plugin Synthesis tab was left: a request waited for is stopped, and the project is as the session keeps it. */
   leave(): void;
   setPanel(panel: Panel): void;
   /** A new selection, or a function of the one there is (to clear only what an inspector was showing). */

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { Button, Cluster, Column, Icon, Input, Section, Select, Text } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
 import type { AgentModel, AiSettings, Snapshot } from '../types.ts';
@@ -49,7 +49,7 @@ export function AiEngineSettings() {
       </FormField>
       <FormField
         label="Coding agent"
-        help="Projects use Claude Code, Hermes Agent or OpenCode. Only Claude Code supports a spending limit and plugin adaptation. Simulations use Claude Code, Codex or the API."
+        help="Plugin Synthesis uses Claude Code, Hermes Agent or OpenCode. Only Claude Code supports a spending limit and plugin adaptation. Simulations use Claude Code, Codex or the API."
       >
         <Select aria-label="Coding agent" options={options} groups={groups} value={ai.harness} disabled={saving} onValueChange={value => {
           const unsupported = syncOnly.find(o => o.value === value);

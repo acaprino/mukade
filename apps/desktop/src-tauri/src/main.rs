@@ -12,8 +12,10 @@ mod login;
 mod state;
 mod vago;
 
-use imago_shell::{DARK_GROUND, LIGHT_GROUND, Material, Options, on_run_event, open_main, plugin};
 use tauri::{Emitter, Manager};
+use tauri_plugin_sigrid::shell::{
+    DARK_GROUND, LIGHT_GROUND, Material, Options, on_run_event, open_main, plugin,
+};
 
 /// Whether a reload of the page may go ahead. A reload the person asked for (the item of the window menu) waits while a hop or an
 /// import writes, so that the page that comes back finds the write in progress and not a half of it; a reload after the page was
@@ -24,9 +26,9 @@ fn reload_allowed(writes_running: usize, asked_by_the_person: bool) -> bool {
 }
 
 fn main() {
-    use imago_shell::single_instance::{self, Launch};
+    use tauri_plugin_sigrid::shell::single_instance::{self, Launch};
     let Some(folder) = vago_core::data::data_dir() else {
-        imago_shell::message::tell("Mukade", "Choose an absolute MUKADE_DATA_DIR.");
+        tauri_plugin_sigrid::shell::message::tell("Mukade", "Choose an absolute MUKADE_DATA_DIR.");
         return;
     };
     let folder = vago_core::marker::canonicalize_clean(&folder);
@@ -35,11 +37,14 @@ fn main() {
         Ok(Launch::First(instance)) => instance,
         Ok(Launch::Running) => return,
         Ok(Launch::Closing) => {
-            imago_shell::message::tell("Mukade", "Mukade is still closing. Try again shortly.");
+            tauri_plugin_sigrid::shell::message::tell(
+                "Mukade",
+                "Mukade is still closing. Try again shortly.",
+            );
             return;
         }
         Err(error) => {
-            imago_shell::message::tell(
+            tauri_plugin_sigrid::shell::message::tell(
                 "Mukade",
                 &format!("Cannot check for an existing window: {error}"),
             );
