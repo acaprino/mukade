@@ -40,7 +40,7 @@ export async function checkWindowsProfiles(exe) {
       mkdirSync(dirname(script), { recursive: true });
       write(join(module, 'package.json'), { name: pkg, version: '1.0.0', bin: { [bin]: entry } });
       writeFileSync(script, "require('node:fs').writeFileSync(require('node:path').join(process.env[" + JSON.stringify(key) +
-        "], 'inventory-probe'), process.argv.slice(2).join(' ')); console.log(" + JSON.stringify(answer) + ");");
+        "], 'inventory-probe'), process.argv.slice(2).join(' ')); console.log(JSON.stringify(" + JSON.stringify(answer) + "));");
       const executable = join(prefix, bin + '.cmd');
       writeFileSync(executable, '@echo off\r\nnode "%~dp0\\node_modules\\' + pkg + '\\' + entry + '" %*\r\n');
       const root = folder(harness);
@@ -101,7 +101,6 @@ export async function checkWindowsProfiles(exe) {
     const sentinel = join(cache, 'sentinel');
     writeFileSync(sentinel, 'keep');
     write(join(pi, 'settings.json'), {});
-    const args = ['clean', 'pi', '--dry-run', '--json'];
     const hold = join(home, 'pi.js');
     writeFileSync(hold, "process.stdout.write('ready'); setInterval(() => {}, 1000);");
     const agent = join(folder('node_modules', '@earendil-works', 'pi-coding-agent', 'dist'), 'cli.js');
@@ -120,16 +119,18 @@ export async function checkWindowsProfiles(exe) {
       const closed = once(child, 'close');
       try {
         await Promise.race([once(child.stdout, 'data'), closed.then(() => { throw new Error('helper stopped'); })]);
-        const out = spawnSync(exe('vago'), args, options);
-        assert.ifError(out.error);
-        if (blocked) {
-          assert.notEqual(out.status, 0, caseName);
-          assert.ok((out.stderr + out.stdout).includes('PID ' + child.pid + ')'), caseName + ': ' + out.stderr + out.stdout);
-        } else {
-          assert.equal(out.status, 0, caseName + ': ' + out.stderr + out.stdout);
+        for (const action of caseName === 'cwd' ? ['clean', 'reset'] : ['clean']) {
+          const out = spawnSync(exe('vago'), [action, 'pi', '--dry-run', '--json'], options);
+          assert.ifError(out.error);
+          if (blocked) {
+            assert.notEqual(out.status, 0, caseName);
+            assert.ok((out.stderr + out.stdout).includes('PID ' + child.pid + ')'), caseName + ': ' + out.stderr + out.stdout);
+          } else {
+            assert.equal(out.status, 0, caseName + ': ' + out.stderr + out.stdout);
+          }
+          assert.equal(read(sentinel), 'keep');
+          console.log('ok  Vago ' + action + ' process guard: ' + caseName);
         }
-        assert.equal(read(sentinel), 'keep');
-        console.log('ok  Vago process guard: ' + caseName);
       } finally {
         child.kill();
         await closed;

@@ -83,6 +83,12 @@ one update, left one entry at 2.0.0 on disk and produced an empty next plan. Sim
 Codex and Claude Code inventories verified adoption of both copies into one row and two
 updates without ownership conflicts. These fixtures did not run the vendors' models.
 
+The Linux binaries from Verify for 0df4b70 and bc200d1 also completed the forward
+upgrade for both configuration adapters, with the original folder and after a move.
+The artifact digests and CLI identities were checked first. In a separate mixed-version
+trial, switching back to the old binary on an already upgraded registry caused an
+extra operation after a move. Keep comparison data separate.
+
 The Vago tests exercised a launcher that had already changed the recorded location,
 the Repair warning and recovery, removal of the obsolete registry entry, and the
 OpenCode session_v2 and project paths in a temporary SQLite database. The desktop

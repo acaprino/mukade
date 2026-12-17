@@ -57,6 +57,8 @@ when another installation takes its old place. For a profile saved in 0.1.8, Muk
 uses the local Vago receipt to recognize the original launcher and profile together.
 Keep the existing profile row. If Vago recommends **Repair**, complete that step before
 refreshing the inventory. The next update can then replace the installed version in place.
+Keep a backup before upgrading. Use separate data folders when comparing releases. An older
+Mukade opening a moved profile after the upgrade can propose a second installation.
 
 Changing the harness type or configuration folder starts a new installation inventory.
 The row selections stay in place. Copies in the new profile require their own adoption
