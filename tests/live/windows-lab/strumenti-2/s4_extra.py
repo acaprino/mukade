@@ -48,6 +48,7 @@ def riuso(nuova="opencode"):
     foto_b = lab.foto([copia(k, B) / HOME[k] for k in H4])
     u = conferma(f"{E} uninstall nuova", env, "uninstall", copia(h, A) / ESEGUIBILE[h]); tutte = installazioni(E)
     verifica("4.12", f"{h}: disinstallata la copia nuova, le quattro di B restano", u["exit"] == 0 and not copia(h, A).exists() and len(tutte) == 4 and {i["status"] for i in tutte} == {"ok"} and not any(lab.confronta(foto_b, lab.foto([copia(k, B) / HOME[k] for k in H4])).values()), breve({"uninstall": [u["exit"], u["stderr"][-300:]], "resta A": copia(h, A).exists(), "voci": [(i["harness"], i["status"]) for i in tutte], "deseleziona": r["stderr"][:150], "togli profilo": r2["stderr"][:150]}))
+    muk(E, env, "sync_now"); piano(E, env, applica=False)  # la riga beta è stata risalvata senza build: il primo controllo la completa e riscrive registry.json
     plugin_a("4.12", E + " fine", B, "2.0.0", None)
     togli(A)
 
