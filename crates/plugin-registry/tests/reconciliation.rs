@@ -498,7 +498,7 @@ fn a_profile_whose_folder_is_away_is_turned_off_without_losing_its_plugins() {
     fs::rename(&away, &list.profile).unwrap();
     list.edit("save_target", target("", true));
     assert_eq!(read(&list.data.join("receipts.json")), receipts);
-    assert_eq!(list.sync()["applied"], 0);
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
 }
 
 #[cfg(unix)]
