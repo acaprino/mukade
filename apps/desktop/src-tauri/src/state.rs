@@ -6,7 +6,7 @@ use crate::cli::Cli;
 use crate::error::{CmdError, CmdResult, RequestError};
 use serde::Serialize;
 use serde_json::Value;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub struct Inner {
     cli: Cli,
@@ -15,7 +15,6 @@ pub struct Inner {
     /// `vago`, the harness finder, run once per request.
     finder: crate::vago::Cli,
     writes: Mutex<Writes>,
-    write_finished: Condvar,
 }
 
 #[derive(Clone)]
@@ -28,7 +27,6 @@ impl AppState {
             chat,
             finder: crate::vago::Cli::beside_this_program(),
             writes: Mutex::new(Writes::default()),
-            write_finished: Condvar::new(),
         }))
     }
 
@@ -76,9 +74,6 @@ impl AppState {
         schedule: impl FnOnce(u64),
     ) -> CmdResult<WriteOperation> {
         let mut writes = Self::locked(&self.0.writes);
-        if writes.exiting {
-            return Err(CmdError::refused("Mukade is closing"));
-        }
         if writes.maintenance {
             return Err(CmdError::refused("Wait for harness maintenance to finish"));
         }
@@ -114,7 +109,6 @@ impl AppState {
                 }
                 Err(RequestError::Unknown(error)) => WriteOutcome::Unknown { error },
             };
-            self.0.write_finished.notify_all();
         }
     }
 
@@ -141,7 +135,7 @@ impl AppState {
     pub fn maintain<T>(&self, work: impl FnOnce() -> CmdResult<T>) -> CmdResult<T> {
         {
             let mut writes = Self::locked(&self.0.writes);
-            if writes.exiting || writes.running() {
+            if writes.running() {
                 return Err(CmdError::refused(
                     "Wait for the current operation to finish",
                 ));
@@ -152,7 +146,6 @@ impl AppState {
         impl Drop for Guard<'_> {
             fn drop(&mut self) {
                 AppState::locked(&self.0.writes).maintenance = false;
-                self.0.write_finished.notify_all();
             }
         }
         let _guard = Guard(&self.0);
@@ -165,25 +158,12 @@ impl AppState {
     pub fn writes_running(&self) -> usize {
         usize::from(Self::locked(&self.0.writes).running())
     }
-
-    /// Used off the UI thread after window recovery has failed.
-    pub fn drain_writes_for_exit(&self) {
-        let mut writes = Self::locked(&self.0.writes);
-        writes.exiting = true;
-        drop(
-            self.0
-                .write_finished
-                .wait_while(writes, |writes| writes.running())
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
-    }
 }
 
 #[derive(Default)]
 struct Writes {
     sequence: u64,
     current: Option<WriteOperation>,
-    exiting: bool,
     maintenance: bool,
 }
 
@@ -362,30 +342,5 @@ mod tests {
         );
         reconnected.acknowledge_write(write.id, true).unwrap();
         assert!(reconnected.write_status().is_none());
-    }
-
-    #[test]
-    fn recovery_exit_keeps_the_worker_alive_and_closes_admission() {
-        let state = state();
-        let pending = state.start_write(WriteKind::Import, None, |_| {}).unwrap();
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                state.drain_writes_for_exit();
-                assert_eq!(state.writes_running(), 0);
-            });
-            // Observe the admission decision under the same lock as a submit.
-            while !AppState::locked(&state.0.writes).exiting {
-                std::thread::yield_now();
-            }
-            let late = state.start_write(WriteKind::Hop, None, |_| {});
-            state.finish_write(pending.id, Err(CmdError::failed("stopped").into()));
-            assert!(late.is_err());
-        });
-        state.acknowledge_write(pending.id, false).unwrap();
-        assert!(
-            state
-                .start_write(WriteKind::Hop, None, |_| panic!("writer after drain"))
-                .is_err()
-        );
     }
 }

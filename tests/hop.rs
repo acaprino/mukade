@@ -863,6 +863,33 @@ fn a_resume_prompt_that_looks_like_an_option_is_refused_before_the_write() {
     );
 }
 
+/// agy cannot be pointed at a store other than its own: a resume prompt into one would run in
+/// agy's own store and miss the conversation, so it is refused before anything is written.
+#[test]
+fn a_resume_prompt_into_a_store_agy_cannot_reach_is_refused_before_the_write() {
+    let source = support::read_source(HarnessId::Pi);
+    let scratch = support::scratch(HarnessId::Antigravity, "hop-resume-agy-store");
+    let opts = support::import_opts(
+        &support::opts(HarnessId::Antigravity, &scratch),
+        &source,
+        Some(ResumePrompt::new("continue")),
+    );
+    let error = hop::import(HarnessId::Antigravity, &source, &opts).expect_err("another store");
+    assert!(matches!(error, HopError::Unsupported(_)), "{error:?}");
+    assert!(
+        error.to_string().contains("no variable moves it"),
+        "{error}"
+    );
+    assert!(
+        !scratch
+            .join("home")
+            .join("agy")
+            .join("conversations")
+            .exists(),
+        "nothing was written"
+    );
+}
+
 /// Rust refuses to pass a line break to a `.cmd` launcher; that is known before the write.
 #[cfg(windows)]
 #[test]

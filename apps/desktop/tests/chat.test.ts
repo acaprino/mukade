@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { commandLine, eventLine, mergeEvents } from '../src/chatmodel.ts';
+import { commandLine, eventLine, mergeEvents, serviceError } from '../src/chatmodel.ts';
 import type { ChatEvent } from '../src/types.ts';
 
 const event = (id: string, kind: string, payload: Record<string, unknown> = {}, recipients: string[] = []): ChatEvent => ({
@@ -21,6 +21,13 @@ test('polled pages merge by event id, oldest first', () => {
   const merged = mergeEvents([event('2', 'message'), event('10', 'message')], [event('10', 'message', { text: 'edited' }), event('3', 'message')]);
   assert.deepEqual(merged.map((e) => e.event_id), ['2', '3', '10']);
   assert.equal(merged[2].payload.text, 'edited');
+});
+
+test('a failure of the service is read without its code, which stays for the window', () => {
+  assert.deepEqual(serviceError('secret_refused: Text contains a recognized credential: nothing was written'),
+    { code: 'secret_refused', text: 'Text contains a recognized credential: nothing was written' });
+  assert.deepEqual(serviceError('Chat service is not running'), { code: null, text: 'Chat service is not running' });
+  assert.deepEqual(serviceError('C:\\work is not a folder'), { code: null, text: 'C:\\work is not a folder' });
 });
 
 test('a receipt command reads as one line, quoting what needs it', () => {

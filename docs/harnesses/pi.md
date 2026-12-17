@@ -83,7 +83,7 @@ pi --session '<the receipt location>'                    # the same, interactive
 
 | | |
 |---|---|
-| Store, executable | `PI_CODING_AGENT_DIR` or `--root` / `--dest-root`, required by every command; `--pi-exe` → `MUKADE_PI_EXE` → `pi` on `PATH` (with `PATHEXT`) → managed launcher → npm's launcher on Windows → bare `pi` (`src/exe.rs` `resolve()`, [usage §7](../usage/configuration.md#stores-and-executables)). Only `mukade harnesses` falls back to `~/.pi/agent`, read-only (`src/cli.rs` `inventory_roots()`) |
+| Store, executable | `PI_CODING_AGENT_DIR` or `--root` / `--dest-root`, required by every command; `--pi-exe` → `MUKADE_PI_EXE` → `pi` on `PATH` (with `PATHEXT`) → managed launcher → npm's launcher on Windows → bare `pi` (`src/exe.rs` `resolve()`, [usage §7](../usage/configuration.md#stores-and-executables)). Only `mukade harnesses` and the desktop app fall back to `~/.pi/agent`, read-only (`src/roots.rs` `StoreRoots::standard()`); `list` refuses without the variable and names that default |
 | Beside a portable store | `bin/pi.cmd` or `pi.cmd` (Windows), `bin/pi` or `pi` (macOS, Linux): what `scan` reports and `--dest-root` uses |
 | Store detection (`detect`, `scan`, `--root`) | `sessions/--*--/*.jsonl`, and a `models.json` holding a `providers` object (`src/detect/pi.rs` `PiLayout`) |
 | Inventory | `mukade harnesses`: the one executable it resolves (not every copy on disk), its version, the session count and the fork count (headers that name a `parentSession`) |
@@ -394,7 +394,7 @@ In sources 36 to 52, read on 2026-11-01, `<pkg>` is the same folder holding Pi 1
 28. `docs/tool-conversion-tables.md`; `src/harnesses/pi.rs` (`offered`, `translate`, `multi_edit`); `src/tools.rs`.
 29. `src/reader/pi.rs`; `src/reader/json.rs` (`peek_ends`, `PEEK_HEAD_BYTES`, `PEEK_TAIL_BYTES`, `title_line`); `src/hop.rs` (`export_all_branches`). Checked 2026-11-11.
 30. `src/writer/pi.rs`; `src/writer/plan.rs` (`provider_id`, `model_id`, `protocol_name`); `src/policy.rs` (`payload_fits`, `destination_protocol`); `src/hop.rs` (`Compaction::DestinationNative`, `select`). Checked 2026-11-11.
-31. `src/harnesses/pi.rs` (the adapter), `src/exe.rs`, `src/roots.rs`, `src/cli.rs` (usage text, `inventory_roots`), `src/detect/pi.rs`, `catalog/harnesses.json`. Checked 2026-11-11.
+31. `src/harnesses/pi.rs` (the adapter), `src/exe.rs`, `src/roots.rs`, `src/cli.rs` (usage text), `src/roots.rs` (`StoreRoots::standard`), `src/detect/pi.rs`, `catalog/harnesses.json`. Checked 2026-11-11.
 32. `README.md`, `docs/usage/`.
 33. `src/model/tool.rs` (`CanonicalTool::from_pi`).
 34. `docs/verification/source-model-summary-live.md`: the live check of 2026-10-28 (throwaway sessions, source hashed before and after; Codex against a local mock); `src/summary.rs` (`summary_command`, `model_args`).

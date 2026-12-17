@@ -148,7 +148,9 @@ const receipt = (args: { dest: string }): Receipt => ({
 
 // The chat service, kept in memory: what the window writes (open, join, send…) changes it, as the
 // running service would, so every flow can be driven on `npm run dev`.
-let chatRunning = true;
+// `?mock=port-taken`: the chat service is stopped, and another program holds its port.
+let portTaken = new URLSearchParams(location.search).get('mock') === 'port-taken';
+let chatRunning = !portTaken;
 const chatRooms: Room[] = [
   { room_id: 'r-hop', name: 'hop-review', opened_at: ago(40), closed_at: null, opened_by: 'claude-a', kept: true, members: 0, events: 0, last_activity: null, revision: '0' },
   { room_id: 'r-spec', name: 'desktop-spec', opened_at: ago(300), closed_at: null, opened_by: 'claude-a', kept: true, members: 0, events: 0, last_activity: null, revision: '0' },
@@ -299,15 +301,32 @@ const delay = <T>(value: T, ms = 120) => new Promise<T>((resolve) => setTimeout(
 let write: WriteOperation | null = null;
 let writeSequence = 0;
 
-function startWrite(kind: WriteOperation['kind'], args: Pick<HopArgs, 'dest'>, duration: number): WriteOperation {
+const writtenInto = new Set<string>();
+
+function startWrite(kind: WriteOperation['kind'], args: Pick<HopArgs, 'dest' | 'prompt'>, duration: number): WriteOperation {
   if (write) return write;
-  const operation = { id: ++writeSequence, kind, status: 'running' } as const;
+  const operation = { id: ++writeSequence, kind, destination: args.dest, status: 'running' } as const;
   write = operation;
-  setTimeout(() => { write = { ...operation, status: 'completed', receipt: receipt(args) }; }, duration);
+  setTimeout(() => {
+    // A hop with the prompt «?unknown» ends as a write whose outcome is unknown, one with «?failed» fails, and a second write into one
+    // destination is a second copy.
+    if (args.prompt === '?failed') {
+      write = { ...operation, status: 'failed', error: { kind: 'refused', message: 'the destination refused the session' } };
+      return;
+    }
+    if (args.prompt === '?unknown') {
+      write = { ...operation, status: 'unknown', error: { kind: 'outcome_unknown', message: 'Mukade’s background process (mukade) ended unexpectedly (killed by signal 9); the next request starts it again' } };
+      return;
+    }
+    const earlier = writtenInto.has(args.dest) ? { dest_id: '0199a7c2-0000-7000-8000-0000000000e1', location: 'C:\\Users\\me\\.codex\\sessions\\earlier.jsonl', time: ago(30) } : undefined;
+    writtenInto.add(args.dest);
+    write = { ...operation, status: 'completed', receipt: { ...receipt(args), ...(earlier ? { earlier } : {}) } };
+  }, duration);
   return operation;
 }
 
-/** What `vago list` would answer: a system copy of each harness that is found, and one portable copy of Claude Code. */
+/** What `vago list` would answer: a system copy of each harness that is found, portable copies of Claude Code and Hermes, one whose
+ *  folder is gone and one whose marker names no harness. */
 function finderRecords(checkUpdates: boolean): InstallationRecord[] {
   const found = installations.filter((item) => !item.scanned && item.destination);
   const system = found.map((item, i): InstallationRecord => {
@@ -317,7 +336,8 @@ function finderRecords(checkUpdates: boolean): InstallationRecord[] {
       target: item.harness, harness: item.harness, display: item.label, kind: 'system', bundled: false, method: missing ? 'unknown' : i === 0 ? 'native' : 'npm',
       name: item.label, folder: null, executable: missing ? null : { path: `C:\\Users\\me\\AppData\\Roaming\\npm\\${item.harness}.cmd` },
       version, latest_version: checkUpdates && version ? (i === 1 ? '1.2.0' : version) : null,
-      home: { path: `C:\\Users\\me\\.${item.harness}`, source: 'default', conflicts: [], exists: !missing, size_bytes: 18_432_000 + i * 1_000_000, login_present: !missing },
+      // The program of the fifth is gone, its home left behind.
+      home: { path: `C:\\Users\\me\\.${item.harness}`, source: 'default', conflicts: [], exists: true, size_bytes: 18_432_000 + i * 1_000_000, login_present: !missing },
       config: null, active: !missing, status: missing ? 'not_found' : 'ok', origin: 'system', moved: false,
     };
   });
@@ -327,8 +347,31 @@ function finderRecords(checkUpdates: boolean): InstallationRecord[] {
     home: { path: 'D:\\boxes\\claude-lab\\home', source: 'marker', conflicts: [], exists: true, size_bytes: 4_800_000, login_present: true },
     config: null, active: false, status: 'ok', origin: 'vago_portable', moved: false,
   };
-  return [...system, portable];
+  // A portable copy whose folder was deleted: listed as missing until it is forgotten.
+  const gone: InstallationRecord = {
+    target: 'D:\\boxes\\codex-old', harness: 'codex', display: 'Codex CLI', kind: 'portable', bundled: false, method: 'npm', name: 'codex-old',
+    folder: 'D:\\boxes\\codex-old', executable: null, version: null, latest_version: null,
+    home: { path: 'D:\\boxes\\codex-old\\home', source: 'marker', conflicts: [], exists: false, size_bytes: 0, login_present: false },
+    config: null, active: false, status: 'missing', origin: 'vago_portable', moved: false,
+  };
+  // A portable copy of the harness Mukade finds no binary for: the card says Mukade runs none of its copies.
+  const hermesBox: InstallationRecord = {
+    target: 'D:\\boxes\\hermes-box', harness: 'hermes', display: 'Hermes', kind: 'portable', bundled: false, method: 'pip', name: 'hermes-box',
+    folder: 'D:\\boxes\\hermes-box', executable: { path: 'D:\\boxes\\hermes-box\\hermes.exe' }, version: '0.9.1', latest_version: null,
+    home: { path: 'D:\\boxes\\hermes-box\\home', source: 'marker', conflicts: [], exists: true, size_bytes: 2_200_000, login_present: true },
+    config: null, active: false, status: 'ok', origin: 'vago_portable', moved: false,
+  };
+  // A registered folder whose marker no longer says which harness it holds: no card of its own.
+  const unknown: InstallationRecord = {
+    target: 'D:\\boxes\\agent-x', harness: 'unknown', display: 'unknown', kind: 'portable', bundled: false, method: 'unknown', name: 'agent-x',
+    folder: 'D:\\boxes\\agent-x', executable: null, version: null, latest_version: null,
+    home: { path: null, source: 'marker', conflicts: [], exists: false, size_bytes: 0, login_present: false },
+    config: null, active: false, status: 'broken', origin: 'vago_portable', moved: false, marker_error: 'unsupported schema vago.portable/2',
+  };
+  return [...system, portable, hermesBox, ...(forgotten.has(gone.folder ?? '') ? [] : [gone]), unknown];
 }
+
+const forgotten = new Set<string>();
 
 export async function answer(command: string, args: Record<string, unknown> = {}): Promise<unknown> {
   const key = String(args.installation ?? args.source ?? 'claude_code');
@@ -369,6 +412,7 @@ export async function answer(command: string, args: Record<string, unknown> = {}
     }
     case 'write_status': return write;
     case 'acknowledge_write':
+      if (write?.status === 'unknown' && write.id === args.id && !args.checkedDestination) return Promise.reject({ kind: 'refused', message: 'check the destination for the session before dismissing this write' });
       if (write && write.id === args.id && write.status !== 'running') write = null;
       return;
     case 'hop': return startWrite('hop', args.args as HopArgs, 900);
@@ -407,7 +451,9 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       return delay({ items: text ? items.filter((one) => String(one.payload.text ?? '').toLowerCase().includes(text)) : items, next_cursor: null });
     }
     case 'chat_write': return delay(chatWrite(String(args.operation), args.args as Record<string, unknown>), 160);
-    case 'chat_start': chatRunning = true; return delay({ status: 'running' }, 400);
+    case 'chat_start':
+      if (portTaken && args.port !== 0) return delay(null, 400).then(() => { throw { kind: 'failed', message: 'port_unavailable: Chat loopback port is unavailable; stop the conflicting listener or explicitly choose --port' }; });
+      portTaken = false; chatRunning = true; return delay({ status: 'running' }, 400);
     case 'chat_stop': chatRunning = false; return delay({ status: 'stopped' }, 300);
     case 'chat_launch': {
       const room = chatRooms.find((one) => one.name === args.room);
@@ -442,7 +488,11 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       } });
     }
     case 'finder_startup': return delay({ cli_path: 'C:\\work\\mukade\\vago.exe', identity: { name: 'vago', version: '0.1.0', target: 'preview' } }, 60);
-    case 'finder_list': return delay({ schema: 'vago.installations/1', installations: finderRecords(Boolean(args.checkUpdates)), warnings: [] }, 350);
+    case 'finder_list': return delay({
+      schema: 'vago.installations/1', installations: finderRecords(Boolean(args.checkUpdates)), warnings: [],
+      // Pi's feed cannot be reached: its card says so, what curl answered behind a disclosure.
+      ...(args.checkUpdates ? { update_errors: { pi: 'request to https://registry.npmjs.org/@mariozechner/pi-coding-agent failed: curl: (6) Could not resolve host: registry.npmjs.org' } } : {}),
+    }, 350);
     case 'finder_describe': {
       const record = finderRecords(false).find((one) => one.target === args.target);
       if (!record) throw { kind: 'failed', message: `no installation matches ${String(args.target)}` };
@@ -460,7 +510,13 @@ export async function answer(command: string, args: Record<string, unknown> = {}
         versions_kept: record.kind === 'portable' ? ['2.1.330', '2.1.332'] : [],
       }, 300);
     }
-    case 'finder_scan': return delay({ schema: 'vago.scan/1', scanned_folders: [String(args.folder)], found: [], added: 0, registry_path: null }, 300);
+    case 'finder_forget': forgotten.add(String(args.folder)); return delay({ schema: 'vago.forget/1', forgotten: [{ folder: String(args.folder) }], registry_path: null }, 200);
+    case 'finder_scan': {
+      const folders = (args.folders as string[]).map(String);
+      // D:\apps holds a portable copy whose marker is damaged: the scan says it skipped it.
+      const warnings = folders.includes('D:\\apps') ? ['D:\\apps\\claude-old\\vago-portable.json: missing field `name` at line 1 column 53'] : [];
+      return delay({ schema: 'vago.scan/1', scanned_folders: folders, found: [], added: 0, registry_path: null, warnings }, 300);
+    }
     case 'quit': return undefined;
     default: throw { kind: 'failed', message: `no mock for ${command}` };
   }

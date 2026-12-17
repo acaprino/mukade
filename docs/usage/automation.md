@@ -81,8 +81,9 @@ left out where there is none.
 
 - The process keeps what it listed and the session it read last, so a large session is read once
   for its transcript, its turn limits and its raw pages.
-- Requests run at the same time, each on a thread of its own. Send a request that needs the result
-  of another only after reading that answer.
+- Requests run at the same time, each on a thread of its own, at most 32 at once: the next line is
+  read when one of them ends. Send a request that needs the result of another only after reading
+  that answer.
 - `installations` lists every installation's sessions, and `sessions` lists one installation's when
   `installations` has not. `sessions` answers from that listing: ask `installations` again to see a
   session written since.
@@ -90,11 +91,14 @@ left out where there is none.
   session among the sessions this process listed: list its installation first. Otherwise the
   answer is `not_found`, `<id> is not listed in <installation>: reload the list`. `resume` also
   finds a session not listed yet, such as one a `hop` just wrote.
-- A line that is not a request is answered with the id `null`; an empty line is skipped.
+- A line that is not a request is refused with its `id` when that is a number, else with the id
+  `null`; an empty line is skipped. A line longer than 16 MiB is not read: it is refused with the
+  id `null`.
 - An argument an operation does not take is refused before anything is done.
 - An unknown operation is refused, with the list of the operations it knows.
 - An operation that stops unexpectedly is answered `failed`, `<operation> stopped unexpectedly`;
-  the process goes on.
+  the process goes on. A `hop` or an `import` that stops so is answered `outcome_unknown` instead:
+  the session may already be written, so check the destination before writing it again.
 - In a `mukade` built without the chat service (the cargo feature `chat`, below), every `chat_`
   operation is refused: `this mukade was built without the chat service`.
 - The arguments are the operation's, by name; the forms of the results are the window's
@@ -119,9 +123,9 @@ Every argument in these tables is required unless it is marked optional.
 | operation | arguments | answers |
 |---|---|---|
 | `hop_options` | `source`, `id` | the destinations, compactions, intents, subagents and forks of a hop, and whether the source can carry every branch (`all_branches_supported`) |
-| `hop` | `args`: `source`, `id`, `dest`, `compaction`, and the options of the hop dialog (optional): `children`, `all_branches`, `reasoning`, `dest_shell`, `prompt` (the resume prompt), `intent`, `summary_model`, `keep_turns`, `context_window` (required with `native`), `max_output_tokens`, `model`, `model_provider`, `without_tools`, `interrupted` | the receipt, with a `warning` when the session was written but its resume prompt or a subagent session failed; the manifest is saved under `mukade-data/manifests/` |
+| `hop` | `args`: `source`, `id`, `dest`, `compaction`, and the options of the hop dialog (optional): `children`, `all_branches`, `reasoning`, `dest_shell`, `prompt` (the resume prompt), `intent`, `summary_model`, `keep_turns`, `context_window` (required with `native`), `max_output_tokens`, `model`, `model_provider`, `dest_version`, `cwd` (a full path: the folder the session is written for, instead of the source's), `without_tools`, `interrupted` | the receipt, with a `warning` when the session was written but its resume prompt or a subagent session failed, or its manifest or registry record was not kept, `earlier` (`dest_id`, `location`, `time`) when the hop registry knows the same unchanged session was already written into this destination (this write is a second copy), and `registry_error` when the registry could not record the write; the manifest is saved under `mukade-data/manifests/` |
 | `export` | `installation`, `id`, `to` (optional; none: `mukade-data/exports/`) | the path and the message count from a fresh read of the native store |
-| `import` | `document`, `into`, `prompt` (optional) | the receipt |
+| `import` | `document`, `into`, and optional: `prompt`, `cwd` (a full path, instead of the document's), `model`, `model_provider`, `dest_version` (the command line's `--cwd`, `--model`, `--model-provider`, `--dest-version`) | the receipt, with `earlier` and `registry_error` as for `hop` |
 | `resume` | `installation`, `id` | opens the interactive resume in a new terminal; with a refusal, the command that continues it instead |
 | `work` | `installation`, `id` | [`mukade work`](work-and-handoff.md#mukade-work) as JSON |
 | `handoff_options` | `installation`, `id` | the destinations and the composed note, or why not |
@@ -143,8 +147,9 @@ Every argument in these tables is required unless it is marked optional.
 | `chat_status` | none | the chat service: `running`, `stopped` or `unreachable` |
 | `chat_rooms`, `chat_members`, `chat_ledger` | `cursor` (optional); `room_id`; `room_id`, and `cursor`, `since`, `text` (optional) | a page of the service's answer |
 | `chat_write` | `operation` (open, close, reopen, delete, join, rejoin, leave, send), `args` (optional) | the service's answer, written as the room's host; any other operation is refused |
-| `chat_start`, `chat_stop` | none | starts the service with this `mukade`, or stops it |
-| `chat_launch` | `harness`, `room`, `role`, `listen`, `cwd` (optional) | runs `mukade chat launch` in a new terminal; answers its command |
+| `chat_start` | `port` (optional; `0`: a free one) | starts the service with this `mukade`; a failure reads `<code>: <message>`, `port_unavailable` when another program took the port |
+| `chat_stop` | none | stops the service |
+| `chat_launch` | `harness`, `room`, `role`, `listen`, `cwd` (optional: without it the terminal opens in `serve`'s own folder; one that is not a folder is refused) | runs `mukade chat launch` in a new terminal, in `cwd`; answers its command |
 
 ### An exchange
 

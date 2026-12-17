@@ -45,7 +45,10 @@ macro_rules! requests {
         pub const REQUESTS: &[(&str, &[&str])] = &[
             $( (stringify!($name), &[$(stringify!($arg)),*]) ),*,
             ("hop", &["args"]),
-            ("import", &["document", "into", "prompt"]),
+            (
+                "import",
+                &["document", "into", "prompt", "cwd", "model", "model_provider", "dest_version"],
+            ),
             ("chat_status", &[]),
         ];
     };
@@ -72,7 +75,8 @@ requests! {
     /// A write in a room, passed through to the service; `args` carry the window's own request
     /// id, so a repeated click or a lost answer cannot write twice.
     fn chat_write(operation: String, args: Value);
-    fn chat_start();
+    /// `port` 0: a free one, for a service whose port another program took.
+    fn chat_start(port: Option<u16>);
     fn chat_stop();
     fn chat_launch(harness: String, room: String, role: String, listen: u64, cwd: Option<String>);
     /// Every harness: its binary as the window would run it, its version, its standard store.
@@ -110,11 +114,18 @@ pub async fn finder_describe(state: State<'_, AppState>, target: String) -> CmdR
     blocking(move || finder.describe_installation(&target)).await
 }
 
-/// The portable copies under `folder`, registered (`vago scan`, `vago.scan/1`).
+/// The portable copies under each of `folders`, registered (`vago scan`, `vago.scan/1`).
 #[tauri::command]
-pub async fn finder_scan(state: State<'_, AppState>, folder: String) -> CmdResult<Value> {
+pub async fn finder_scan(state: State<'_, AppState>, folders: Vec<String>) -> CmdResult<Value> {
     let finder = state.finder();
-    blocking(move || finder.scan_folder(&folder)).await
+    blocking(move || finder.scan_folders(&folders)).await
+}
+
+/// A registered portable folder, taken out of the list (`vago forget`, `vago.forget/1`).
+#[tauri::command]
+pub async fn finder_forget(state: State<'_, AppState>, folder: String) -> CmdResult<Value> {
+    let finder = state.finder();
+    blocking(move || finder.forget_folder(&folder)).await
 }
 
 /// What the command line asked for: `--turns N` and each `--scan <dir>`; any legacy sandbox
@@ -331,19 +342,29 @@ pub fn hop(state: State<'_, AppState>, args: Value) -> CmdResult<WriteOperation>
     )
 }
 
+/// A document into an installation; `cwd`, the model, its provider and the destination's version
+/// are what the person states over what Mukade reads.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn import(
     state: State<'_, AppState>,
     document: String,
     into: String,
     prompt: Option<String>,
+    cwd: Option<String>,
+    model: Option<String>,
+    model_provider: Option<String>,
+    dest_version: Option<String>,
 ) -> CmdResult<WriteOperation> {
     start_write(
         &state,
         WriteKind::Import,
         Some(into.clone()),
         "import",
-        json!({ "document": document, "into": into, "prompt": prompt }),
+        json!({
+            "document": document, "into": into, "prompt": prompt, "cwd": cwd, "model": model,
+            "model_provider": model_provider, "dest_version": dest_version,
+        }),
     )
 }
 

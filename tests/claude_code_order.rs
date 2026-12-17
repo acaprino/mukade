@@ -234,7 +234,14 @@ fn a_chain_row_whose_parent_the_file_lacks_is_read_after_the_row_before_it() {
     let relinked: Vec<&Entry> = session
         .entries
         .iter()
-        .filter(|e| matches!(e.kind, Kind::Meta { kind: MetaKind::Relinked }))
+        .filter(|e| {
+            matches!(
+                e.kind,
+                Kind::Meta {
+                    kind: MetaKind::Relinked
+                }
+            )
+        })
         .collect();
     assert_eq!(relinked.len(), 1);
     assert_eq!(relinked[0].raw[0]["uuid"], "c2");

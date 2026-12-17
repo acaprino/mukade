@@ -1,12 +1,12 @@
 // The harness finder's part of the Harnesses page (state, no screen): every copy of a harness `vago list` finds on this computer, the
-// one selected and what `vago describe` says of it, the upstream versions when asked, and the registering of the portable copies a
-// scanned folder holds. screens/harnesses.tsx draws the copies and screens/installation.tsx the details.
+// one selected and what `vago describe` says of it, the upstream versions when asked, the filter of the page, and the registering
+// of the portable copies a scan finds. screens/harnesses.tsx draws the copies and screens/installation.tsx the details.
 
 import { api, errorText } from './api.ts';
 import type { Controller } from './controller.ts';
 import {
-  feedErrorsOfCopies, hasUpdateAvailable, keepLatestVersions, registeredText,
-  type FinderStartup, type InstallationDescription, type InstallationRecord,
+  feedErrorsOfCopies, groupCopies, hasUpdateAvailable, isListed, keepLatestVersions, scanNotice,
+  type CopyGroup, type FinderStartup, type InstallationDescription, type InstallationRecord,
 } from './finder.ts';
 import { Store } from './store.ts';
 
@@ -15,6 +15,8 @@ export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 export class FinderController extends Store {
   /** The `vago` beside the window, once it has answered `--identity`. */
   startup: FinderStartup | null = null;
+  /** Why `vago --identity` failed, for About. */
+  startupError: string | null = null;
   records: readonly InstallationRecord[] = [];
   status: LoadStatus = 'idle';
   error: string | null = null;
@@ -22,6 +24,10 @@ export class FinderController extends Store {
   /** Why a harness's upstream feed could not be read, by harness id. */
   updateErrors: Readonly<Record<string, string>> = {};
   checkingUpdates = false;
+  /** When the feeds were last asked. */
+  checkedAt: Date | null = null;
+  /** The filter of the page, over the harnesses and their copies. */
+  query = '';
   selected: string | null = null;
   detailsOpen = false;
   description: InstallationDescription | null = null;
@@ -31,16 +37,43 @@ export class FinderController extends Store {
   private listRun = 0;
   private describeRun = 0;
 
-  constructor(private readonly app: Controller) { super(); }
+  private readonly app: Pick<Controller, 'report' | 'setJob'>;
+
+  constructor(app: Pick<Controller, 'report' | 'setJob'>) {
+    super();
+    this.app = app;
+  }
 
   /** The page was opened: the copies are read once. */
   async show(): Promise<void> {
     if (this.status === 'idle') await this.refresh();
   }
 
-  /** The copies of `harness`, in the order `vago list` gives them. */
+  /** The copies of `harness`, in the order `vago list` gives them, and the home a program left behind. */
   copiesOf(harness: string): InstallationRecord[] {
-    return this.records.filter((record) => record.harness === harness && record.status !== 'not_found');
+    return this.records.filter((record) => record.harness === harness && isListed(record));
+  }
+
+  /** The copies of the harnesses that have no card of their own (`known`), one group per harness. */
+  groupsOutside(known: ReadonlySet<string>): CopyGroup[] {
+    return groupCopies(this.records, known);
+  }
+
+  setQuery(query: string): void {
+    this.query = query;
+    this.changed();
+  }
+
+  /** Which `vago` answers, for About: asked once. */
+  async identify(): Promise<void> {
+    if (this.startup) return;
+    try {
+      this.startup = await api.finderStartup();
+      this.startupError = null;
+    } catch (error) {
+      this.startupError = errorText(error);
+    }
+    this.changed();
   }
 
   get selectedRecord(): InstallationRecord | null {
@@ -51,16 +84,22 @@ export class FinderController extends Store {
   async refresh(checkUpdates = false): Promise<void> {
     const run = ++this.listRun;
     this.status = 'loading';
+    // A check this reading takes the place of is no longer running: its job goes, or its finally, dropped as stale, would leave it.
+    if (this.checkingUpdates && !checkUpdates) this.app.setJob(null);
     this.checkingUpdates = checkUpdates;
+    if (checkUpdates) this.app.setJob('Asking the release feeds for the latest versions…');
     this.changed();
     try {
-      this.startup ??= await api.finderStartup();
+      await this.identify();
       const list = await api.finderList(checkUpdates);
       if (run !== this.listRun) return;
       // Only a check asks the feeds: any other reading keeps what the last check said.
       this.records = checkUpdates ? list.installations : keepLatestVersions(list.installations, this.records);
       this.warnings = list.warnings ?? [];
-      if (checkUpdates) this.updateErrors = feedErrorsOfCopies(list.update_errors ?? {}, list.installations);
+      if (checkUpdates) {
+        this.updateErrors = feedErrorsOfCopies(list.update_errors ?? {}, list.installations);
+        this.checkedAt = new Date();
+      }
       this.status = 'ready';
       this.error = null;
       if (this.selected && !this.selectedRecord) this.selected = null;
@@ -74,7 +113,10 @@ export class FinderController extends Store {
       this.error = errorText(error);
       if (checkUpdates) this.app.report(this.error, true);
     } finally {
-      if (run === this.listRun) this.checkingUpdates = false;
+      if (run === this.listRun) {
+        if (this.checkingUpdates) this.app.setJob(null);
+        this.checkingUpdates = false;
+      }
       this.changed();
     }
   }
@@ -128,16 +170,36 @@ export class FinderController extends Store {
     this.changed();
   }
 
-  /** A folder was scanned for stores: the portable copies it holds are registered with `vago` too, so they stay listed. */
-  async register(folder: string): Promise<void> {
+  /** Takes a missing portable copy out of the list (`vago forget`); scanning its folder lists it again if it comes back. */
+  async forget(record: InstallationRecord): Promise<boolean> {
+    if (!record.folder) return false;
     try {
-      const report = await api.finderScan(folder);
-      const said = registeredText(report.found.length, report.added, folder);
+      await api.finderForget(record.folder);
+    } catch (error) {
+      this.app.report(`${record.name} could not be forgotten: ${errorText(error)}`, true);
+      return false;
+    }
+    if (this.selected === record.target) {
+      this.selected = null;
+      this.description = null;
+      this.detailsOpen = false;
+    }
+    this.app.report(`${record.name} is no longer listed. Scan its folder again if it comes back.`);
+    await this.refresh();
+    return true;
+  }
+
+  /** A scan of `place` found these folders: `vago` registers the portable copies in them, and in the portable folders Mukade's own
+   *  scan found there (its walk goes deeper and into folders `vago`'s skips), so they stay listed. A marker it cannot read is said. */
+  async register(folders: readonly string[], place: string): Promise<void> {
+    if (folders.length === 0) return;
+    try {
+      const said = scanNotice(await api.finderScan([...folders]), place);
       if (!said) return;
-      this.app.report(said);
+      this.app.report(said.text, said.error);
       if (this.status !== 'idle') await this.refresh();
     } catch (error) {
-      this.app.report(`The portable copies in ${folder} could not be registered: ${errorText(error)}`, true);
+      this.app.report(`The portable copies in ${place} could not be registered: ${errorText(error)}`, true);
     }
   }
 }

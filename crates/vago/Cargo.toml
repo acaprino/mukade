@@ -1,6 +1,6 @@
 [package]
 name = "vago"
-description = "Find, install, repair, clean, reset and run portable copies of coding-agent harnesses."
+description = "Find and inspect the copies of coding-agent harnesses on this computer, system and portable, and read their upstream versions."
 version = "0.1.7"
 edition = "2024"
 license = "Apache-2.0"
@@ -14,3 +14,9 @@ semver = "1"
 sha2 = "0.10"
 tempfile = "3"
 vago-core = { path = "../vago-core" }
+
+[dev-dependencies]
+serde_json = "1"
+
+[build-dependencies]
+embed-resource = "3"

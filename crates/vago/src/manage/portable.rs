@@ -553,14 +553,15 @@ pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
         .portables_path
         .as_ref()
         .context("Missing portable registry")?;
-    let mut list = marker::load_registry(registry)?;
+    marker::load_registry_carried_over(registry, ctx.legacy_portables_path.as_deref())?;
     if p.action == "uninstall" {
         j.note("step", &format!("Remove portable {}", root.display()))?;
         let proof = receipt(ctx, root)?;
         fs::remove_dir_all(root)?;
         fs::remove_file(proof)?;
-        list.portables.retain(|r| Path::new(&r.folder) != root);
-        marker::save_registry(registry, &list)?;
+        marker::update_registry(registry, |list| {
+            list.portables.retain(|r| Path::new(&r.folder) != root);
+        })?;
         return Ok(());
     }
     if p.action != "install" {
@@ -590,8 +591,9 @@ pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
         return Err(e);
     }
     let copy = marker::read_portable(root, &ctx.platform)?;
-    marker::merge_into_registry(&mut list, &[copy], &ctx.platform);
-    marker::save_registry(registry, &list)?;
+    marker::update_registry(registry, |list| {
+        marker::merge_into_registry(list, std::slice::from_ref(&copy), &ctx.platform)
+    })?;
     Ok(())
 }
 

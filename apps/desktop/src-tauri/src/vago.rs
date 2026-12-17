@@ -39,6 +39,7 @@ const DRAIN_AFTER_EXIT: Duration = Duration::from_secs(1);
 const INSTALLATIONS_SCHEMA: &str = "vago.installations/1";
 const DESCRIPTION_SCHEMA: &str = "vago.description/1";
 const SCAN_SCHEMA: &str = "vago.scan/1";
+const FORGET_SCHEMA: &str = "vago.forget/1";
 
 /// Machine-readable identity returned by `vago --identity`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -368,21 +369,43 @@ impl Cli {
         parse_schema_json(&stdout, &launcher.program, "describe", DESCRIPTION_SCHEMA)
     }
 
-    /// Run `vago scan --json -- <folder>` and return the `vago.scan/1` JSON.
-    pub fn scan_folder(&self, folder: &str) -> CmdResult<Value> {
-        let trimmed = strip_outer_quotes(folder.trim());
-        if trimmed.is_empty() {
+    /// Run `vago scan --json -- <folder>...` and return the `vago.scan/1` JSON.
+    pub fn scan_folders(&self, folders: &[String]) -> CmdResult<Value> {
+        let folders: Vec<&str> = folders
+            .iter()
+            .map(|folder| strip_outer_quotes(folder.trim()))
+            .filter(|folder| !folder.is_empty())
+            .collect();
+        if folders.is_empty() {
             return Err(CmdError::refused("Enter a folder path to scan."));
         }
-        let args = vec![
+        let mut args = vec![
             OsString::from("scan"),
+            OsString::from("--json"),
+            OsString::from("--"),
+        ];
+        args.extend(folders.into_iter().map(OsString::from));
+        let launcher = (self.launcher)(args)?;
+        let stdout = launcher.run(self.read_timeout)?;
+        parse_schema_json(&stdout, &launcher.program, "scan", SCAN_SCHEMA)
+    }
+
+    /// Take a registered portable folder out of the list (`vago forget`): a copy deleted or moved
+    /// otherwise stays listed as missing.
+    pub fn forget_folder(&self, folder: &str) -> CmdResult<Value> {
+        let trimmed = strip_outer_quotes(folder.trim());
+        if trimmed.is_empty() {
+            return Err(CmdError::refused("Name the folder to forget."));
+        }
+        let args = vec![
+            OsString::from("forget"),
             OsString::from("--json"),
             OsString::from("--"),
             OsString::from(trimmed),
         ];
         let launcher = (self.launcher)(args)?;
         let stdout = launcher.run(self.read_timeout)?;
-        parse_schema_json(&stdout, &launcher.program, "scan", SCAN_SCHEMA)
+        parse_schema_json(&stdout, &launcher.program, "forget", FORGET_SCHEMA)
     }
 }
 
@@ -481,6 +504,7 @@ mod tests {
             "scan_ok" => {
                 r#"printf '%s\n' '{"schema":"vago.scan/1","scanned_folders":[],"found":[],"added":0}'"#
             }
+            "forget_ok" => r#"printf '%s\n' '{"schema":"vago.forget/1","forgotten":[]}'"#,
             "wrong_schema" => r#"printf '%s\n' '{"schema":"vago.other/99"}'"#,
             "bad_json" => "printf 'not-json\\n'",
             "fail" => "printf 'simulated refusal\\n' >&2; exit 2",
@@ -556,6 +580,7 @@ mod tests {
             "scan_ok" => {
                 r#"echo {"schema":"vago.scan/1","scanned_folders":[],"found":[],"added":0}"#
             }
+            "forget_ok" => r#"echo {"schema":"vago.forget/1","forgotten":[]}"#,
             "wrong_schema" => r#"echo {"schema":"vago.other/99"}"#,
             "bad_json" => "echo not-json",
             "fail" => "echo simulated refusal 1>&2 & exit /b 2",
@@ -695,7 +720,9 @@ mod tests {
         );
 
         let (scan_cli, scan_seen) = fake_cli("scan_ok", PROBE_TIMEOUT);
-        let scanned = scan_cli.scan_folder(" \"D:\\Portables\" ").unwrap();
+        let scanned = scan_cli
+            .scan_folders(&[" \"D:\\Portables\" ".into(), "  ".into(), "E:\\Lab".into()])
+            .unwrap();
         assert_eq!(scanned["schema"], SCAN_SCHEMA);
         assert_eq!(
             scan_seen.lock().unwrap().as_slice(),
@@ -704,8 +731,23 @@ mod tests {
                 OsString::from("--json"),
                 OsString::from("--"),
                 OsString::from("D:\\Portables"),
+                OsString::from("E:\\Lab"),
             ]]
         );
+
+        let (forget_cli, forget_seen) = fake_cli("forget_ok", PROBE_TIMEOUT);
+        let forgotten = forget_cli.forget_folder(" \"D:\\Gone\" ").unwrap();
+        assert_eq!(forgotten["schema"], FORGET_SCHEMA);
+        assert_eq!(
+            forget_seen.lock().unwrap().as_slice(),
+            &[vec![
+                OsString::from("forget"),
+                OsString::from("--json"),
+                OsString::from("--"),
+                OsString::from("D:\\Gone"),
+            ]]
+        );
+        assert_eq!(forget_cli.forget_folder("  ").unwrap_err().kind, "refused");
     }
 
     #[test]
@@ -715,8 +757,13 @@ mod tests {
             cli.describe_installation("   ").unwrap_err().kind,
             "refused"
         );
-        assert_eq!(cli.scan_folder("").unwrap_err().kind, "refused");
-        assert_eq!(cli.scan_folder(" \"\" ").unwrap_err().kind, "refused");
+        assert_eq!(cli.scan_folders(&[]).unwrap_err().kind, "refused");
+        assert_eq!(
+            cli.scan_folders(&["".into(), " \"\" ".into()])
+                .unwrap_err()
+                .kind,
+            "refused"
+        );
         assert_eq!(
             cli.list_installations(Some("--bad"), false)
                 .unwrap_err()
@@ -730,6 +777,133 @@ mod tests {
             "{}",
             mismatch.message
         );
+    }
+
+    /// The `vago` the workspace built (`cargo build -p vago`, which Verify runs before these tests),
+    /// in the profile folder above this test.
+    #[cfg(unix)]
+    fn built_vago() -> PathBuf {
+        let exe = std::env::current_exe().unwrap();
+        exe.ancestors()
+            .skip(1)
+            .take(5)
+            .map(|folder| folder.join(executable_name()))
+            .find(|cli| cli.is_file())
+            .unwrap_or_else(|| {
+                panic!(
+                    "no vago above {}: run `cargo build -p vago --bin vago` first",
+                    exe.display()
+                )
+            })
+    }
+
+    /// Every path of keys in `value` (`installations[].home.path`), the elements of an array
+    /// merged: the shape the page reads, without the values.
+    #[cfg(unix)]
+    fn key_paths(value: &Value, prefix: &str, paths: &mut std::collections::BTreeSet<String>) {
+        match value {
+            Value::Object(map) => {
+                for (key, inner) in map {
+                    let path = format!("{prefix}.{key}");
+                    key_paths(inner, &path, paths);
+                    paths.insert(path);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    key_paths(item, &format!("{prefix}[]"), paths);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The window and the real `vago` agree on what `list`, `describe` and `scan` say: run over a
+    /// scratch home with a Claude Code on `PATH`, a portable copy and a damaged marker, each answer
+    /// has the keys of the fixture apps/desktop/tests/finder.test.ts reads as the page does. A
+    /// field `vago` renames, adds or drops fails here; the fixture is then written again from the
+    /// real answer, and the page's types follow it.
+    #[cfg(unix)]
+    #[test]
+    fn the_real_vago_answers_with_the_fields_the_page_reads() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join("claude"),
+            "#!/bin/sh\necho \"2.1.300 (Claude Code)\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        std::fs::create_dir_all(root.join("home/.claude")).unwrap();
+        std::fs::write(root.join("home/.claude/settings.json"), "{}\n").unwrap();
+        std::fs::create_dir_all(root.join("box/lab/home")).unwrap();
+        std::fs::create_dir_all(root.join("box/bad")).unwrap();
+        let program = r#""program":{"source":"npm","current":"2.1.200"}"#;
+        std::fs::write(
+            root.join("box/lab/vago-portable.json"),
+            format!(
+                r#"{{"schema":"vago.portable/1","harness":"claude_code","name":"lab","home":"home",{program}}}"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("box/bad/vago-portable.json"),
+            format!(
+                r#"{{"schema":"vago.portable/1","harness":"claude_code","home":"home",{program}}}"#
+            ),
+        )
+        .unwrap();
+        // Nothing of this process's environment reaches it: only the scratch home and PATH.
+        let vago = built_vago();
+        let env: Vec<OsString> = vec![
+            "-i".into(),
+            format!("PATH={}", bin.display()).into(),
+            format!("HOME={}", root.join("home").display()).into(),
+            format!(
+                "VAGO_PORTABLES_FILE={}",
+                root.join("portables.json").display()
+            )
+            .into(),
+            vago.into_os_string(),
+        ];
+        let cli = Cli::with_launcher(
+            move |args| {
+                Ok(Launcher {
+                    program: PathBuf::from("env"),
+                    args: env.iter().cloned().chain(args).collect(),
+                    env: Vec::new(),
+                })
+            },
+            READ_TIMEOUT,
+        );
+        let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures"));
+        let lab = root.join("box/lab").display().to_string();
+        let answers = [
+            (
+                "scan",
+                cli.scan_folders(&[root.join("box").display().to_string()])
+                    .unwrap(),
+            ),
+            ("list", cli.list_installations(None, false).unwrap()),
+            ("describe", cli.describe_installation(&lab).unwrap()),
+        ];
+        for (command, answer) in answers {
+            let fixture: Value = serde_json::from_str(
+                &std::fs::read_to_string(fixtures.join(format!("vago-{command}.json"))).unwrap(),
+            )
+            .unwrap();
+            let (mut live, mut kept) = (Default::default(), Default::default());
+            key_paths(&answer, "", &mut live);
+            key_paths(&fixture, "", &mut kept);
+            assert_eq!(
+                live, kept,
+                "`vago {command}` and apps/desktop/tests/fixtures/vago-{command}.json differ"
+            );
+        }
     }
 }
 

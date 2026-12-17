@@ -795,7 +795,9 @@ fn conversations(roots: &StoreRoots, harness: HarnessId, what: &str) -> Result<P
             "Antigravity CLI",
         ),
     };
-    dir.ok_or_else(|| Lookup::NoStore(format!("{env} is not set: no {label} store to {what}")).into())
+    dir.ok_or_else(|| {
+        Lookup::NoStore(format!("{env} is not set: no {label} store to {what}")).into()
+    })
 }
 
 /// The conversation files of `dir`: each database, and each legacy `.pb` with no database.
@@ -931,7 +933,10 @@ impl Reader for Antigravity {
 
     fn read(&self, id: &str, roots: &StoreRoots) -> Result<Session> {
         let dir = conversations(roots, HarnessId::Antigravity, "read")?;
-        read_file_for(&resolve(&dir, id, "Antigravity CLI")?, HarnessId::Antigravity)
+        read_file_for(
+            &resolve(&dir, id, "Antigravity CLI")?,
+            HarnessId::Antigravity,
+        )
     }
 }
 

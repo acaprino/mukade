@@ -21,5 +21,6 @@ pub use store::Bus;
 
 pub use chat_domain::ChatError;
 pub(crate) use chat_observe::read_opencode as read_opencode_bound;
+#[cfg(feature = "chat")]
 pub(crate) use chat_tools::require_authority;
 pub use chat_tools::{chat_host_tool_definitions, chat_tool_definitions};

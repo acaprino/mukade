@@ -151,7 +151,7 @@ fn walk<'a>(
         Value::Object(map) => {
             for (key, child) in map.iter_mut() {
                 path.push(key.as_str());
-                if !keep.iter().any(|kept| *kept == path.as_slice()) {
+                if !keep.contains(&path.as_slice()) {
                     walk(child, max, keep, path, tally);
                 }
                 path.pop();

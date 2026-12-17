@@ -329,6 +329,25 @@ mod tests {
     }
 
     #[test]
+    fn a_marker_of_a_harness_only_mukade_knows_is_recognized() {
+        // vago's catalog has no IDE store; its scan refuses such a marker, Mukade reads it.
+        let box_dir = scratch("portable-copilot").join("copilot-box");
+        std::fs::create_dir_all(box_dir.join("home")).unwrap();
+        let marker = serde_json::json!({
+            "schema": "vago.portable/1",
+            "harness": "vscode_copilot",
+            "name": "copilot-box",
+            "home": "home",
+            "program": { "source": "manifest", "current": "1.0.0" }
+        });
+        std::fs::write(box_dir.join(MARKER_FILE), marker.to_string()).unwrap();
+
+        let found = portable_installation(&box_dir).expect("the copy is recognized");
+        assert_eq!(found.harness, HarnessId::VsCodeCopilot);
+        assert_eq!(found.root, Some(canonicalize_clean(&box_dir)));
+    }
+
+    #[test]
     fn legacy_mukade_sandbox_is_recognized_even_before_first_session() {
         let dir = scratch("portable-legacy-sandbox");
         let box_dir = dir.join("claude_code-try");

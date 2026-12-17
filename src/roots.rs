@@ -49,6 +49,23 @@ impl StoreRoots {
         roots
     }
 
+    /// The stores the inventory (`mukade harnesses`) and the desktop app read: each harness's own
+    /// variable when this process sets a non-empty one, else the catalog's default location for
+    /// this platform, a relative path resolved as the harness resolves it (OpenCode's
+    /// `OPENCODE_DB` under its data folder). The other commands keep to [`StoreRoots::from_env`].
+    pub fn standard() -> Self {
+        let vars = crate::catalog::Vars::from_env();
+        let mut roots = StoreRoots::from_env();
+        for harness in crate::harnesses::all() {
+            let root = harness.store_root_mut(&mut roots);
+            *root = root
+                .take()
+                .or_else(|| crate::catalog::store_default_with(harness.id(), &vars))
+                .map(|path| harness.resolve_store_path(path, &vars));
+        }
+        roots
+    }
+
     /// Claude Code's `projects/` directory, where one folder per project holds the session files.
     pub fn claude_projects(&self) -> Option<PathBuf> {
         self.claude_config_dir

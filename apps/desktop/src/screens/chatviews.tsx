@@ -12,12 +12,13 @@ import type { ChatController } from '../chatcontroller.ts';
 import {
   actorOf, eventLine, instructions, linesUpTo, mentionRanges, presentAt, recipientsOf, segments, type Segment,
 } from '../chatmodel.ts';
+import { clockTime } from '../time.ts';
 import type { ChatEvent, Member } from '../types.ts';
 import { HarnessMark, logoOf } from './mark.tsx';
 
 const nameOf = (id: string | null, members: Member[]): string => members.find((member) => member.member_id === id)?.name ?? id ?? 'someone';
 const actorName = (event: ChatEvent): string => (event.actor.type === 'member' ? event.actor.name : 'local admin');
-const clock = (event: ChatEvent): string => new Date(event.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const clock = (event: ChatEvent): string => clockTime(event.timestamp);
 const namesOf = (members: Member[]): Map<string, string> => new Map(members.map((member) => [member.member_id, member.name]));
 
 // --- the feed ----------------------------------------------------------------------------------------

@@ -535,14 +535,12 @@ fn store_stats_count_the_fixture_store() {
             .sessions
             .unwrap_or_else(|error| panic!("{id}: {error}"));
         assert!(sessions >= 1, "{id}: {sessions}");
-        match id {
-            // Every one of these records forks, and counts them.
-            _ => assert!(
-                matches!(stats.forks, Some(Ok(_))),
-                "{id}: {:?}",
-                stats.forks
-            ),
-        }
+        // Every one of these records forks, and counts them.
+        assert!(
+            matches!(stats.forks, Some(Ok(_))),
+            "{id}: {:?}",
+            stats.forks
+        );
     }
     let scratch = support::scratch(HarnessId::OpenCode, "adapter-stats");
     let stats = get(HarnessId::OpenCode).store_stats(&support::roots(&scratch));

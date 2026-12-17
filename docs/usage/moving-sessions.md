@@ -311,7 +311,9 @@ later hop or write:
 - A record is used only while its destination file is still there: a deleted copy is forgotten.
 - It is best effort: a registry that cannot be written is a warning on stderr
   (`mukade: the hop registry was not updated (<why>); set MUKADE_REGISTRY=off to turn it off`) and
-  `manifest.registry.error`, never a failed hop.
+  `manifest.registry.error`, never a failed hop; in the window it is the receipt's warning. A
+  registry file that is not one (cut short, edited by hand) is kept as `source-<hash>.corrupt` beside
+  a new one, so it does not stop the registry of that session.
 - `MUKADE_REGISTRY=off` (or `0`, `false`) turns it off: nothing is read or written, no fork is linked.
 - It holds ids and paths of sessions on this machine, nothing of their content but fingerprints: one
   file per source session, `mukade-data/registry/<source harness>/source-<hash>.json`, at most 32

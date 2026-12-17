@@ -1,6 +1,6 @@
 // The packaged Windows apps in their real WebView2 window. Run it under processes.py, whose Job Object holds the
 // app, its CLI, the harnesses it starts and the WebView2 engine, and fails the run when any of them outlives it:
-//   python tests/live/processes.py node tests/live/desktop.mjs --app vago --release <folder of the portable zip>
+//   python tests/live/processes.py node tests/live/desktop.mjs --app mukade --release <folder of the portable zip>
 // For Muro, --opencode <opencode.exe> also makes a project with OpenCode against the local mock model (mock-model.mjs):
 // the dialog's words before the run, the task the model receives, the window while the run is held, Cancel, and a
 // run that fails.
@@ -35,20 +35,17 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const now = () => performance.now();
 
 // What each app is, and how a person makes it read its harnesses again.
+// Mukade's Harnesses page reads the copies of the harnesses from the harness finder (`finder`, the vago beside the
+// window): it was Vago's own window (vago-ui.exe) before Vago came into Mukade.
 const APPS = {
-  vago: {
-    exe: 'vago-ui.exe', cli: 'vago.exe', cliVar: 'VAGO_CLI', id: 'dev.vago.desktop', tray: false,
-    views: ['Harnesses', 'History'], refresh: 'Refresh installations', retry: 'Retry',
-    listCall: 'list_installations', error: 'Could not discover harness installations',
-  },
   mukade: {
     exe: 'mukade-ui.exe', cli: 'mukade.exe', cliVar: 'MUKADE_CLI', dataVar: 'MUKADE_DATA_DIR', id: 'dev.mukade.desktop', tray: false,
-    views: ['Harnesses', 'Sessions'], refresh: null, retry: 'Retry',
-    listCall: null, error: null,
+    views: ['Harnesses', 'Sessions'], retry: 'Retry',
+    finder: { cli: 'vago.exe', cliVar: 'VAGO_CLI', listCall: 'finder_list' },
   },
   muro: {
     exe: 'Muro.exe', cli: null, dataVar: 'MURO_DATA_DIR', id: 'dev.muro.registry', tray: true,
-    views: ['Projects'], refresh: null, retry: 'Try again', listCall: null, error: 'Registry not available',
+    views: ['Projects'], retry: 'Try again',
   },
 };
 const app = APPS[opts.app];
@@ -141,6 +138,11 @@ const cli = app.cli && join(paths.bin, app.cli);
 if (cli) env[app.cliVar] = cli;
 const installCli = () => copyFileSync(join(release, app.cli), cli);
 const breakCli = () => writeFileSync(cli, 'not a program');
+// The finder the window runs once per request, from the same temporary folder.
+const finderCli = app.finder && join(paths.bin, app.finder.cli);
+if (finderCli) env[app.finder.cliVar] = finderCli;
+const installFinder = () => copyFileSync(join(release, app.finder.cli), finderCli);
+const breakFinder = () => writeFileSync(finderCli, 'not a program');
 
 // The person's own files of this app in the known Roaming folder, kept aside and put back.
 const personal = join(process.env.APPDATA, app.id);
@@ -279,71 +281,68 @@ async function quit(how) {
   return child.exitCodeSeen;
 }
 
-async function vago() {
-  installCli();
-  writeFileSync(hold, '');
+// The harness finder on the Harnesses page: a broken vago is said there and Retry recovers; an update check held by
+// the network leaves the window answering, times out at curl's 10 s, is said, and ends every process it started; with
+// the network back it succeeds; a close during a held check ends everything.
+async function finder() {
+  const { listCall } = app.finder;
+  breakFinder();
   await launch();
-  results.versions.cli = execFileSync(cli, ['--version'], { env, encoding: 'utf8' }).trim();
-  await waitFor('the held scan', () => fakeStarts() >= 1, 30);
-  step('a scan is held open by a slow harness');
-  step('the window answers while it is held', await responsive('held scan'));
-  rmSync(hold);
-  await waitFor('the scan to finish', async () => (await calls(app.listCall)).some((c) => c.status === 200), 20);
-  await page.getByText('Claude Code').first().waitFor();
-  step('released, the scan finishes and lists the harness', { calls: await calls(app.listCall) });
-
-  breakCli();
-  await palette(app.refresh);
-  await page.getByText("Vago's command line is not available").first().waitFor({ timeout: 20000 });
-  step('a broken command line is said in the window');
-  installCli();
+  results.versions.finder = execFileSync(join(release, app.finder.cli), ['--version'], { env, encoding: 'utf8' }).trim();
+  await button('Harnesses').click();
+  const broken = page.getByText('The harness finder (vago) could not list the copies on this computer').first();
+  await broken.waitFor({ timeout: 30000 });
+  step('a broken vago is said on the Harnesses page');
+  installFinder();
   await button(app.retry).click();
-  await page.getByText("Vago's command line is not available").first().waitFor({ state: 'hidden', timeout: 20000 });
-  await page.getByText('Claude Code').first().waitFor();
-  step('Retry recovers once the command line is back');
+  await broken.waitFor({ state: 'hidden', timeout: 30000 });
+  const copies = page.getByText(/^Copies on this computer · [1-9]/).first();
+  await copies.waitFor({ timeout: 30000 });
+  step('Retry recovers once vago is back, and the copies are listed', { calls: await calls(listCall) });
 
+  // The button is the page's own (not a command of the palette); it waits while a reading of the copies runs.
+  const check = async () => {
+    const ready = page.getByRole('button', { name: 'Check for updates', exact: true, disabled: false }).first();
+    await ready.waitFor({ timeout: 70000 });
+    await ready.click();
+  };
   const asked = proxy.connects;
   const t0 = Date.now();
-  const closedMs = await palette('Check for updates', { held: true });
+  await check();
   await waitFor('the update request to reach the proxy', () => proxy.connects > asked, 20);
   assert.ok(proxy.held.size > 0, 'the requests were no longer held when the window was tried');
-  step('an update check is held open by the network', { heldConnections: proxy.held.size, paletteClosedMs: closedMs });
+  step('an update check is held open by the network', { heldConnections: proxy.held.size });
   await responsive('held update check');
-  const failed = page.getByText(/Could not check updates|feeds? failed/).first();
+  // A feed that cannot be read is said in a notice; a vago that the window had to end, in the page's note.
+  const failed = page.getByText(/Updates not checked|release feed of .+ could not be read|could not list the copies/).first();
   await failed.waitFor({ timeout: 70000 });
   const waited = Math.round((Date.now() - t0) / 1000);
   const said = await failed.textContent();
   const log = proxy.log.splice(0);
   assert.ok(waited >= 9, `the held check ended after ${waited} s, before curl's 10 s: "${said}" ${JSON.stringify(log)}`);
-  const curls = await waitFor('the timed-out requests to end', () => {
-    const left = descendants(child.pid).filter((p) => !/msedgewebview2/i.test(p.name));
-    return left.length === 0 ? [] : null;
-  }, 15).catch(() => descendants(child.pid));
-  assert.deepEqual(curls, [], `the timed-out check left ${JSON.stringify(curls)}`);
+  const finderProcesses = () => descendants(child.pid).filter((p) => /^(vago|curl)\.exe$/i.test(p.name));
+  const leftover = await waitFor('the timed-out requests to end', () => (finderProcesses().length === 0 ? [] : null), 15)
+    .catch(() => finderProcesses());
+  assert.deepEqual(leftover, [], `the timed-out check left ${JSON.stringify(leftover)}`);
   step('the held check times out, is said, and its processes are ended', { seconds: waited, said, requests: log });
 
   proxy.mode = 'tunnel';
-  await palette('Check for updates');
-  const ok = page.getByText(/up to date|updates? available/).first();
+  await check();
+  const ok = page.getByText(/Every harness found is up to date|\d+ updates? available/).first();
   await ok.waitFor({ timeout: 70000 });
   const answered = await ok.textContent();
-  assert.ok(!/failed|Could not/.test(answered), answered);
+  assert.ok(!/not checked|could not/i.test(answered), answered);
   step('the next check, with the network back, succeeds', { said: answered, requests: proxy.log.splice(0) });
 
   proxy.mode = 'hold';
   const again = proxy.connects;
-  await palette('Check for updates', { held: true });
+  await check();
   await waitFor('a second held check', () => proxy.connects > again, 20);
-  const code = await quit('close');
-  step('closing the window during a held check ends Vago and everything it started', { exitCode: code });
-
-  await launch();
-  await page.getByText('Claude Code').first().waitFor({ timeout: 30000 });
-  step('a second start lists the harness');
-  step('a normal close ends Vago', { exitCode: await quit('close') });
+  step('closing the window during a held update check ends Mukade, vago and everything they started', { exitCode: await quit('close') });
 }
 
 async function mukade() {
+  installFinder();
   // Started with a command line that is not a program: the window says so, and Retry finds the real one.
   breakCli();
   await launch();
@@ -383,6 +382,7 @@ async function mukade() {
   await page.getByText('Claude Code').first().waitFor({ timeout: 30000 });
   step('a second start lists the harness');
   step('a normal close ends Mukade', { exitCode: await quit('close') });
+  await finder();
 }
 
 async function muro() {
@@ -508,8 +508,7 @@ try {
   results.versions.app = basename(release);
   const baseline = ours();
   assert.deepEqual(baseline, [], `processes of this release are already running: ${JSON.stringify(baseline)}`);
-  if (opts.app === 'vago') await vago();
-  else if (opts.app === 'mukade') await mukade();
+  if (opts.app === 'mukade') await mukade();
   else if (opts.app === 'muro') await muro();
   else throw new Error(`${opts.app}: not written yet`);
   results.status = 'passed';

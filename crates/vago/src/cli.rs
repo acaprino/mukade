@@ -12,12 +12,13 @@ use vago_core::finder::{
 use vago_core::versions::{self, FeedKind, VERSIONS_SCHEMA, VersionsReport};
 
 const USAGE: &str = "\
-vago: find, install and keep coding-agent harnesses
+vago: find the copies of the coding-agent harnesses on this computer
 
 Usage:
   vago list [<harness>] [--check-updates] [--json]
   vago describe <target> [--json]
   vago scan <folder>... [--json]
+  vago forget <folder>... [--json]
   vago versions <harness> [--offline] [--json]
   vago install <harness> [--method npm|native|standalone|script|winget] [--portable <new-folder>]
   vago update|repair|rollback|reset|uninstall|recover <target>
@@ -104,6 +105,7 @@ pub(crate) fn run<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliErr
         "list" => cmd_list(rest, out),
         "describe" => cmd_describe(rest, out),
         "scan" => cmd_scan(rest, out),
+        "forget" => cmd_forget(rest, out),
         "versions" => cmd_versions(rest, out),
         "install" | "update" | "repair" | "rollback" | "clean" | "reset" | "uninstall" | "run"
         | "history" | "recover" => crate::manage::command(command, rest, out)
@@ -250,7 +252,6 @@ fn cmd_scan<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError> {
         }
     }
 
-    let _guard = vago_core::maintenance_lock(true).map_err(CliError::Failed)?;
     let report = finder::scan_and_register(&ctx, &folders).map_err(CliError::Failed)?;
 
     if json {
@@ -260,6 +261,59 @@ fn cmd_scan<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError> {
         write_stdout(out, format_args!("{serialized}\n"))
     } else {
         write_stdout(out, format_args!("{}", format_scan_text(&report)))
+    }
+}
+
+/// Take registered portable folders out of `portables.json`, whether they still exist or not.
+fn cmd_forget<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError> {
+    let ctx = FinderContext::for_scan();
+    let home = ctx.vars.home.as_deref();
+    let mut folders: Vec<PathBuf> = Vec::new();
+    let mut json = false;
+    let mut end_of_options = false;
+    for raw in args {
+        if !end_of_options && let Some(arg) = raw.to_str() {
+            if arg == "--" {
+                end_of_options = true;
+                continue;
+            }
+            if arg == "--json" {
+                json = true;
+                continue;
+            }
+            if arg.starts_with('-') {
+                return Err(CliError::InvalidUsage(format!(
+                    "unknown option for forget: {arg}"
+                )));
+            }
+        }
+        folders.push(expand_tilde(raw, home));
+    }
+    if folders.is_empty() {
+        return Err(CliError::InvalidUsage(
+            "Usage: vago forget <folder>... [--json]".to_string(),
+        ));
+    }
+    let report = finder::forget_registered(&ctx, &folders).map_err(CliError::Failed)?;
+    if json {
+        let serialized = report
+            .to_json_pretty()
+            .map_err(|err| CliError::Failed(format!("JSON serialization failed: {err}")))?;
+        write_stdout(out, format_args!("{serialized}\n"))
+    } else {
+        let mut text = format!(
+            "Forgot {} portable cop{}.\n",
+            report.forgotten.len(),
+            if report.forgotten.len() == 1 {
+                "y"
+            } else {
+                "ies"
+            }
+        );
+        for entry in &report.forgotten {
+            text.push_str(&format!("  {}\n", entry.folder));
+        }
+        write_stdout(out, format_args!("{text}"))
     }
 }
 
@@ -342,18 +396,26 @@ fn cmd_versions<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliError
 fn accept_header_for(kind: FeedKind) -> &'static str {
     match kind {
         FeedKind::NpmRegistry => "application/vnd.npm.install-v1+json, application/json",
-        FeedKind::GithubTags | FeedKind::AntigravityManifest => "application/json",
+        FeedKind::NpmDistTags | FeedKind::GithubTags | FeedKind::AntigravityManifest => {
+            "application/json"
+        }
     }
 }
 
-fn attach_latest_versions(platform: &str, list: &mut InstallationList) {
-    let unique_harnesses: Vec<String> = list
-        .installations
+/// The harnesses with a copy on this computer, once each: a `not_found` placeholder fetches no feed.
+fn harnesses_with_a_copy(list: &InstallationList) -> Vec<String> {
+    list.installations
         .iter()
+        .filter(|rec| rec.status != "not_found")
         .map(|rec| rec.harness.clone())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .collect();
+        .collect()
+}
+
+/// Read the latest version of each harness with a copy on this computer.
+fn attach_latest_versions(platform: &str, list: &mut InstallationList) {
+    let unique_harnesses = harnesses_with_a_copy(list);
 
     let results: Vec<(String, Result<Option<String>, String>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = unique_harnesses
@@ -361,7 +423,7 @@ fn attach_latest_versions(platform: &str, list: &mut InstallationList) {
             .map(|harness| {
                 let harness = harness.clone();
                 scope.spawn(move || {
-                    let Some(source) = versions::source_for(&harness, platform) else {
+                    let Some(source) = versions::latest_source_for(&harness, platform) else {
                         return (harness, Ok(None));
                     };
                     let outcome = http::fetch_text(&source.url, accept_header_for(source.kind))
@@ -390,6 +452,9 @@ fn attach_latest_versions(platform: &str, list: &mut InstallationList) {
     }
 
     for record in &mut list.installations {
+        if record.status == "not_found" {
+            continue;
+        }
         if let Some(latest) = latest_by_harness.get(&record.harness) {
             record.latest_version = latest.clone();
         }
@@ -692,6 +757,42 @@ fn write_stdout<W: Write>(out: &mut W, args: fmt::Arguments<'_>) -> Result<(), C
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_updates_reads_feeds_only_for_harnesses_with_a_copy() {
+        let root = std::env::temp_dir().join(format!("vago-feeds-{}", std::process::id()));
+        let ctx = FinderContext {
+            platform: "linux".to_string(),
+            vars: catalog::Vars {
+                home: Some(root.clone()),
+                app_data: None,
+                local_app_data: None,
+                xdg_data_home: None,
+                xdg_config_home: None,
+            },
+            path_env: Some(OsString::new()),
+            env: vago_core::home::EnvSnapshot::default(),
+            pids: vago_core::home::PidTable::from_pids([]),
+            portables_path: None,
+            legacy_portables_path: None,
+            vago_data_dir: None,
+            probe_versions: false,
+            version_timeout: std::time::Duration::from_secs(1),
+            size_budget: None,
+        };
+        let mut list = finder::find_installations(&ctx, None);
+        assert!(
+            list.installations
+                .iter()
+                .all(|rec| rec.status == "not_found")
+        );
+        assert!(harnesses_with_a_copy(&list).is_empty());
+        list.installations[0].status = "missing".to_string();
+        assert_eq!(
+            harnesses_with_a_copy(&list),
+            [list.installations[0].harness.clone()]
+        );
+    }
 
     struct FailingWriter {
         write_error: Option<io::ErrorKind>,

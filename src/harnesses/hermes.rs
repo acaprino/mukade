@@ -335,6 +335,13 @@ impl Harness for Hermes {
             ));
         }
         if opts.no_tools {
+            if let Some(reference) = context_reference(prompt) {
+                return Err(AskError::invalid(format!(
+                    "Hermes expands {reference} in the prompt before the turn, whatever the toolsets \
+                     (`@file:`, `@folder:`, `@git:`, `@url:`, `@diff` and `@staged` read files, run git \
+                     or fetch a page): with --no-tools such a prompt is refused; write it without the `@`"
+                )));
+            }
             check_no_tools_setup(opts, roots)?;
         }
         let mut args: Vec<String> = [
@@ -473,6 +480,41 @@ const NO_TOOLS_READ: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The variable that sends a Hermes run to a gateway elsewhere (`hermes_cli/gateway_client.py`).
 const REMOTE_GATEWAY: &str = "HERMES_TUI_GATEWAY_URL";
+
+/// The first context reference Hermes's turn would expand in `prompt`: `REFERENCE_PATTERN` of
+/// Hermes 0.23.5's `agent/context_references.py`, an `@` not after a word character or `/`, then
+/// `diff` or `staged` as a word, or `file:`, `folder:`, `git:` or `url:` and a value. Plugins'
+/// prefixes need no check: `--no-tools` refuses a home with a plugin that is not Hermes's own.
+fn context_reference(prompt: &str) -> Option<&str> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    for (at, _) in prompt.match_indices('@') {
+        if prompt[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| word(c) || c == '/')
+        {
+            continue;
+        }
+        let rest = &prompt[at + 1..];
+        for simple in ["diff", "staged"] {
+            if rest
+                .strip_prefix(simple)
+                .is_some_and(|after| !after.chars().next().is_some_and(word))
+            {
+                return Some(&prompt[at..=at + simple.len()]);
+            }
+        }
+        for kind in ["file:", "folder:", "git:", "url:"] {
+            if rest
+                .strip_prefix(kind)
+                .is_some_and(|after| after.chars().next().is_some_and(|c| !c.is_whitespace()))
+            {
+                return Some(&prompt[at..=at + kind.len()]);
+            }
+        }
+    }
+    None
+}
 
 /// What `--toolsets=` does not take away, read before the run as the run would see it (its folder,
 /// its store), and refused: a plugin that is not Hermes's own, installed at all (one can add tools
@@ -1140,5 +1182,29 @@ mod chat_tests {
         for name in CHAT_ENV {
             assert!(code.contains(name), "{name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::context_reference;
+
+    #[test]
+    fn context_references_are_found_as_hermes_reads_them() {
+        assert_eq!(context_reference("read @file:secret.txt"), Some("@file:"));
+        assert_eq!(context_reference("@url:https://x.test"), Some("@url:"));
+        assert_eq!(context_reference("see (@folder:\"a b\")"), Some("@folder:"));
+        assert_eq!(context_reference("what changed? @diff."), Some("@diff"));
+        assert_eq!(context_reference("@staged"), Some("@staged"));
+        assert_eq!(context_reference("@git:3"), Some("@git:"));
+        // Not references: after a word character or `/`, another word, no value, plain mentions.
+        assert_eq!(context_reference("mail me@file:x"), None);
+        assert_eq!(context_reference("path/@file:x"), None);
+        assert_eq!(context_reference("@different @stagedx @file: x"), None);
+        assert_eq!(
+            context_reference("@user said @File:x and @~/notes.txt"),
+            None
+        );
+        assert_eq!(context_reference("café@diff"), None);
     }
 }

@@ -8,6 +8,22 @@ Its step numbers are in brackets below.
 
 ---
 
+## Open from the harness finder (Vago, in Mukade since 2026-12-15)
+
+The [design](docs/vago/superpowers/specs/2026-12-08-harness-app-design.md#phases) has phases 1 to 3 built (`vago list`,
+`describe`, `scan`, `forget`, `versions`) and part of phase 6 (the Harnesses page reads and inspects the copies and
+checks for updates). Still to do here, each behind the gate the design names:
+
+- Phase 4: the system operations for Claude Code and Codex (install, update, repair, clean, reset, uninstall, run,
+  the journal).
+- Phase 5: portable copies of Claude Code, then Codex (the launcher, the marker, Vago's Node); Codex only if its gate
+  passes.
+- Phase 6, the rest: the window's actions, each with its plan, confirmation and refusal.
+- Phase 7: OpenCode, Pi and DeepSeek Harness, system and portable; then Hermes and Antigravity CLI. A step that rests
+  on a **[U]** fact stays refused until a recorded run under `docs/vago/verification/` verifies it.
+- Phase 8: Muro bundles the `vago.exe` of Mukade's release; Mukade drops its install dialog and sandboxes, adopted as
+  portable copies.
+
 ## Open from `mukade ask` and `mukade models` (2026-12-08)
 
 - Antigravity CLI: `agy --output-format json -p <prompt>` without `--conversation`, and a model switch, not seen

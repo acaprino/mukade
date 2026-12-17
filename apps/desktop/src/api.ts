@@ -5,9 +5,9 @@ import type { Entry, Operation, Review } from './maintenance.ts';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
-import type { CopyList, FinderStartup, InstallationDescription, ScanReport } from './finder.ts';
+import type { CopyList, FinderStartup, ForgetReport, InstallationDescription, ScanReport } from './finder.ts';
 import type {
-  ChatEvent, ChatStatus, CmdError, Exported, FolderScan, HandedOff, HandoffOptions, HarnessView, HopArgs, HopOptions, InstallationList,
+  ChatEvent, ChatStatus, CmdError, Exported, FolderScan, HandedOff, HandoffOptions, HarnessView, HopArgs, HopOptions, InstallationList, Stated,
   Member, Page, RawPage, WriteOperation, Resumed, Room, SessionRow, Startup, TranscriptView, Work,
 } from './types.ts';
 
@@ -50,7 +50,9 @@ export const api = {
   hopOptions: (source: string, id: string) => invoke<HopOptions>('hop_options', { source, id }),
   hop: (args: HopArgs) => invoke<WriteOperation>('hop', { args }),
   export: (installation: string, id: string, to?: string) => invoke<Exported>('export', { installation, id, to }),
-  import: (document: string, into: string, prompt?: string) => invoke<WriteOperation>('import', { document, into, prompt }),
+  import: (document: string, into: string, prompt?: string, stated: Stated = {}) => invoke<WriteOperation>('import', {
+    document, into, prompt, cwd: stated.cwd, model: stated.model, modelProvider: stated.model_provider, destVersion: stated.dest_version,
+  }),
   resume: (installation: string, id: string) => invoke<Resumed>('resume', { installation, id }),
   /** The git work in the session's folder, read-only. */
   work: (installation: string, id: string) => invoke<Work>('work', { installation, id }),
@@ -66,7 +68,8 @@ export const api = {
   /** One write as the room's host: open, close, reopen, delete, join, rejoin, leave, send. `args`
    *  are the service's own, `request_id` included. */
   chatWrite: <T = Record<string, unknown>>(operation: string, args: Record<string, unknown>) => invoke<T>('chat_write', { operation, args }),
-  chatStart: () => invoke<unknown>('chat_start'),
+  /** Start the chat service; `port` 0: on a free port, for a service whose port another program took. */
+  chatStart: (port?: number) => invoke<unknown>('chat_start', { port }),
   chatStop: () => invoke<unknown>('chat_stop'),
   /** Run an agent in a room in a new terminal; answers the command it runs. */
   chatLaunch: (harness: string, room: string, role: string, listen: number, cwd?: string) =>
@@ -83,8 +86,10 @@ export const api = {
   /** Every copy of a harness on this computer (`vago list`); `checkUpdates` reads the upstream feeds too. */
   finderList: (checkUpdates = false) => invoke<CopyList>('finder_list', { checkUpdates }),
   finderDescribe: (target: string) => invoke<InstallationDescription>('finder_describe', { target }),
-  /** Registers the portable copies under `folder` (`vago scan`). */
-  finderScan: (folder: string) => invoke<ScanReport>('finder_scan', { folder }),
+  /** Registers the portable copies under each folder (`vago scan`). */
+  finderScan: (folders: string[]) => invoke<ScanReport>('finder_scan', { folders }),
+  /** Takes a registered portable folder out of the list (`vago forget`): a deleted or moved copy is otherwise listed as missing. */
+  finderForget: (folder: string) => invoke<ForgetReport>('finder_forget', { folder }),
   quit: () => invoke<void>('quit'),
 };
 

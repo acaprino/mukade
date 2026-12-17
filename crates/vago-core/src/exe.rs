@@ -69,7 +69,26 @@ pub fn resolve_source(
     let well_known = catalog::binary_candidates(harness)
         .into_iter()
         .find(|path| path.is_file());
-    Some(pick_source(explicit, env, on_path(name), well_known, name))
+    let platform = if cfg!(windows) { "windows" } else { "other" };
+    let found_on_path = std::env::var_os("PATH").and_then(|path| {
+        on_path_all_in(name, &path)
+            .into_iter()
+            .find(|found| !is_desktop_alias(harness, found, platform))
+    });
+    Some(pick_source(explicit, env, found_on_path, well_known, name))
+}
+
+/// Whether `path` is Claude Desktop's `Claude.exe` in a `WindowsApps` folder, which answers to
+/// `claude` on `PATH` but is not Claude Code: whoever runs Claude Code takes the next one.
+#[must_use]
+pub fn is_desktop_alias(harness: &str, path: &Path, platform: &str) -> bool {
+    platform == "windows"
+        && harness == "claude_code"
+        && path.components().any(|part| {
+            part.as_os_str()
+                .to_str()
+                .is_some_and(|part| part.eq_ignore_ascii_case("WindowsApps"))
+        })
 }
 
 /// Deterministic variant of [`resolve_source`] that reads no process environment.
@@ -91,7 +110,11 @@ pub fn resolve_source_with(
     } else {
         &[""]
     };
-    let found_on_path = path_env.and_then(|path| on_path_with_extensions(name, path, extensions));
+    let found_on_path = path_env.and_then(|path| {
+        on_path_all_with_extensions(name, path, extensions)
+            .into_iter()
+            .find(|found| !is_desktop_alias(harness, found, platform))
+    });
     let well_known = catalog::binary_candidates_with(harness, platform, vars)
         .into_iter()
         .find(|path| path.is_file());
@@ -945,6 +968,43 @@ mod tests {
         assert!(on_path_in("sub/fake", &path).is_none());
         assert!(on_path_in(".", &path).is_none());
         assert!(on_path_in("", &path).is_none());
+    }
+
+    #[test]
+    fn resolve_source_with_skips_the_claude_desktop_alias_in_windows_apps() {
+        let dir = TempDir::new("resolve-windows-apps");
+        let apps = dir.join("Local").join("Microsoft").join("WindowsApps");
+        let real = dir.join("bin");
+        std::fs::create_dir_all(&apps).expect("create WindowsApps");
+        std::fs::create_dir_all(&real).expect("create bin");
+        std::fs::write(apps.join("claude.EXE"), "").expect("write alias");
+        std::fs::write(real.join("claude.EXE"), "").expect("write real");
+        let path_env = std::env::join_paths([&apps, &real]).expect("join path");
+        let vars = catalog::Vars::default();
+
+        let (found, source) = resolve_source_with(
+            "claude_code",
+            None,
+            None,
+            Some(path_env.as_os_str()),
+            "windows",
+            &vars,
+        )
+        .expect("resolve past the alias");
+        assert_eq!(PathBuf::from(found), real.join("claude.EXE"));
+        assert_eq!(source, Source::Path);
+
+        // Elsewhere, and for another harness, WindowsApps is a folder like any other.
+        assert!(!is_desktop_alias(
+            "claude_code",
+            &apps.join("claude.EXE"),
+            "linux"
+        ));
+        assert!(!is_desktop_alias(
+            "codex",
+            &apps.join("codex.EXE"),
+            "windows"
+        ));
     }
 
     #[test]

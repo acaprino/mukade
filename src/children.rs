@@ -604,9 +604,10 @@ fn import_children(
                     landed[index] = Some((imported.written.id, imported.spawn_calls));
                 }
                 Err(error) => {
-                    done.losses
-                        .push(format!("child {source_id}: not written: {error}"));
+                    let (loss, uncertain) = child_failed(source_id, &error);
+                    done.losses.push(loss);
                     done.failure = Some(format!("child {source_id}: {error}"));
+                    done.uncertain = uncertain;
                 }
             }
         }
@@ -624,4 +625,40 @@ fn import_children(
         Some(&mut step),
     )
     .map(|imported| imported.receipt)
+}
+
+/// The loss line of a child whose write failed, and whether it may have been written all the same:
+/// a write with an unknown outcome names the session to look for in the destination.
+fn child_failed(source_id: &str, error: &HopError) -> (String, bool) {
+    match error {
+        HopError::WriteUncertain { .. } => (
+            format!("child {source_id}: may be written, check the destination: {error}"),
+            true,
+        ),
+        _ => (format!("child {source_id}: not written: {error}"), false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_child_with_an_unknown_outcome_is_not_said_to_be_unwritten() {
+        let uncertain = HopError::WriteUncertain {
+            reason: "the import timed out".into(),
+            dest_id: "ses_child".into(),
+            location: None,
+        };
+        let (loss, maybe) = child_failed("c1", &uncertain);
+        assert!(maybe);
+        assert!(!loss.contains("not written"), "{loss}");
+        assert!(
+            loss.contains("check the destination") && loss.contains("ses_child"),
+            "{loss}"
+        );
+        let (loss, maybe) = child_failed("c1", &HopError::WriteFailed("disk full".into()));
+        assert!(!maybe);
+        assert!(loss.starts_with("child c1: not written: "), "{loss}");
+    }
 }

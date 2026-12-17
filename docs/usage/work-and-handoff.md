@@ -159,10 +159,12 @@ command from the session's folder, or add `--run`. The time and the work are ill
 - Its tokens are `{title}`, `{harness}`, `{id}`, `{updated}`, `{reason}`, `{folder}` and `{work}`.
   A session with no title gets its id; an unknown time reads `unknown`; a session that can be read
   has the reason `it was not read`.
-- **The note file** is `mukade-data/handoffs/<harness>-<id>.md`, where `<harness>` is the session's
-  harness and `<id>` its id with anything but letters, digits, `.`, `_` and `-` turned into `_`. It is
-  in mukade's data folder ([Where its files go](configuration.md#where-its-files-go)), never in the
-  project folder, and a second run for the same session replaces it.
+- **The note file** is `mukade-data/handoffs/<harness>-<id>-<time>-<tag>.md`, where `<harness>` is
+  the session's harness, `<id>` its id with anything but letters, digits, `.`, `_` and `-` turned
+  into `_`, `<time>` the UTC time of the handoff (`20261216T143000Z`) and `<tag>` six hex digits. It
+  is in mukade's data folder ([Where its files go](configuration.md#where-its-files-go)), never in
+  the project folder. Each handoff writes a note of its own, whole or not at all, so two handoffs of
+  one session (to two destinations, or with two notes) never read each other's.
 - The note is saved even when the destination is not started.
 
 ### The destinations
