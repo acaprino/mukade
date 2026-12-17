@@ -9,14 +9,13 @@ window and concurrency, 62 on what each harness has of its own, and 9 for the up
 
 The cases on maintenance and plugins ran on 17 December 2026 on native Windows, with the official 0.1.9 and the pre-release
 `dev-d3a79bc`, on Codex 0.178.0, Claude Code 2.1.351, Pi 1.10.0 and OpenCode 2.5.1 and 2.6.0. The others come from earlier
-records, named beside each case. Those on native compaction, live hops and Codex reasoning do not name the system: they are
-counted as Windows, like the others of the same days. Both zips were checked against the asset's digest and their identity: 0.1.9 is commit
+records, named beside each case. Both zips were checked against the asset's digest and their identity: 0.1.9 is commit
 `8a7bbd5a10eb`, SHA-256 `dd982ae3…2514631`; the pre-release is commit `d3a79bccc86f`, SHA-256 `17a696a3…7be2ad4`.
 
-Two commits came after both builds. `66c0300` brought projects, builds, cleanup and the shared rules of the built plugins.
-`e508ea3` brought the local monitor and the start at sign-in. Both changed the code of plugin sync, and the second the tray.
-The new functions have never run on a real harness, and the marks of group E and of the tray say nothing about the next
-build.
+Other commits came after both builds. Of these `66c0300` brought projects, builds, cleanup and the shared rules of the built
+plugins, and `e508ea3` the local monitor and the start at sign-in. Both changed the code of plugin sync, and the second the
+tray. The new functions have never run on a real harness, and the marks of group E and of the tray say nothing about the
+next build.
 
 ## When to run what
 
@@ -44,7 +43,8 @@ build.
 |---|---|
 | W | Passed on Windows with the real program |
 | L | Passed on Linux with the real program. No run on Windows is recorded |
-| W\*, L\* | The same, for a part of the case only. The record beside it says which |
+| R | Passed with the real program. The record does not name the system |
+| W\*, L\*, R\* | The same, for a part of the case only. See [Cases proved in part](#cases-proved-in-part) |
 | CI | Only automatic tests cover it, in whole or in part, with a stand-in program or a recorded session. [What each one checks](#what-ci-covers) |
 | new | Never tried |
 | fixed | Failed on 0.1.9 and passed on Windows with `dev-d3a79bc` |
@@ -59,13 +59,13 @@ What is left of the basic cases, by harness:
 
 | Harness | Proved with the program | Proved in part | Open | Only an automatic test | Never tried | The ones never tried |
 |---|---|---|---|---|---|---|
-| Codex | 51 of 124 (13 on Linux only) | 8 | 0 | 32 | 33 | A.7, B.6, B.10 to B.12, C.6, C.14, D.3 to D.6, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, F.12, I.5, K.1, K.2, L.1, L.3, L.9 |
-| Claude Code | 51 of 127 (13 on Linux only) | 11 | 1 | 19 | 45 | A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, J.1, L.1 to L.5, L.9, L.10 |
-| Pi | 53 of 117 (13 on Linux only) | 4 | 0 | 21 | 39 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.9 to C.15, D.4, D.5, E.12, E.16, E.18, E.20 to E.22, E.28, F.11, G.8, H.10, I.5, I.6, J.1, K.1, L.2, L.3, L.5 |
-| OpenCode | 43 of 121 (12 on Linux only) | 9 | 0 | 18 | 51 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.11, C.13 to C.15, D.4 to D.7, E.3, E.5, E.6, E.15, E.16, E.18 to E.25, E.27, E.28, F.4, F.10 to F.12, H.9, H.10, I.5, I.6, J.1, K.1, K.2, L.2, L.4, L.5, L.7 |
-| Hermes | 24 of 112 (10 on Linux only) | 7 | 0 | 17 | 64 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.20, E.22 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
-| DeepSeek | 20 of 112 (8 on Linux only) | 10 | 0 | 13 | 69 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.22 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, L.1 to L.5 |
-| Antigravity | 12 of 110 | 11 | 0 | 22 | 65 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.19, E.22 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, L.2 |
+| Codex | 51 of 124: 35 on Windows, 14 on Linux, 2 with no system named | 8 | 0 | 32 | 33 | A.7, B.6, B.10 to B.12, C.6, C.14, D.3 to D.6, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, F.12, I.5, K.1, K.2, L.1, L.3, L.9 |
+| Claude Code | 51 of 127: 36 on Windows, 14 on Linux, 1 with no system named | 10 | 1 | 19 | 46 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, J.1, L.1 to L.5, L.9, L.10 |
+| Pi | 53 of 117: 38 on Windows, 13 on Linux, 2 with no system named | 4 | 0 | 22 | 38 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.9 to C.15, D.4, D.5, E.12, E.16, E.18, E.20 to E.22, E.28, F.11, G.8, H.10, I.5, J.1, K.1, L.2, L.3, L.5 |
+| OpenCode | 43 of 121: 28 on Windows, 12 on Linux, 3 with no system named | 9 | 0 | 18 | 51 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.11, C.13 to C.15, D.4 to D.7, E.3, E.5, E.6, E.15, E.16, E.18 to E.25, E.27, E.28, F.4, F.10 to F.12, H.9, H.10, I.5, I.6, J.1, K.1, K.2, L.2, L.4, L.5, L.7 |
+| Hermes | 24 of 112: 14 on Windows, 10 on Linux | 6 | 0 | 17 | 65 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
+| DeepSeek | 20 of 112: 12 on Windows, 8 on Linux | 7 | 0 | 14 | 71 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, L.1 to L.5 |
+| Antigravity | 12 of 110: 12 on Windows | 7 | 0 | 24 | 67 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, L.2 |
 
 ## First round
 
@@ -95,7 +95,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 |---|---|---|---|---|---|---|---|---|---|
 | A.1 | The launcher starts the program, and `--version` prints the installed version | W | W | W | W | W | W | W | 1.1, [lifecycle] |
 | A.2 | The interactive screen opens on an empty test profile | W | W\* | W | W | W | n/a | W | [lifecycle], [windows checklist] |
-| A.3 | It closes on its own command or on Ctrl+C, and none of its processes is left | W\* | W\* | W\* | W\* | W | W | W\* | [lifecycle], [cross-application] |
+| A.3 | It closes on its own command or on Ctrl+C, and none of its processes is left | W\* | new | W\* | W\* | W | W | W\* | [lifecycle], [cross-application] |
 | A.4 | A prompt given on the command line prints the model's answer and exits with 0 | W | W | W | W | L | W | W | 1.4, [no tools], [dsh writer], [agy chat] |
 | A.5 | It works when the paths of project and profile have spaces, parentheses and non-ASCII letters | W | W | W | W | W\* | W\* | new | 1.3, 1.4, [cross-application] |
 | A.6 | A prompt with quotes, `&`, `$` and line breaks reaches the model unchanged | L | L | L | L | L | L | CI | [ask] |
@@ -168,15 +168,15 @@ About 12 minutes for each harness when its programs are already installed, from 
 | E.10 | After an update only the new version is left | W | W | W | W | new | new | new | 1.4, 4.9 |
 | E.11 | A pinned version stays when the source moves on | new | new | CI | CI | new | new | new |  |
 | E.12 | Pinned to an earlier version, it goes back and only that one is left | new | new | new | CI | new | new | new |  |
-| E.13 | Turned off in the harness, its skill does not reach the model and Mukade says it is off | W | W | n/a | n/a | new | L\* | new | 1.Y, [cross-application] |
+| E.13 | Turned off in the harness, its skill does not reach the model and Mukade says it is off | W | W | n/a | n/a | new | CI | new | 1.Y |
 | E.14 | Turned on again, its skill reaches the model | new | new | n/a | n/a | new | new | new |  |
 | E.15 | Deselected with cleanup off, the copy stays and is shown as still installed | new | new | W | new | new | new | new | 3.7 |
 | E.16 | Removed from the harness, its files, settings entry and skill are gone, the other settings stay, and Mukade sees it | new | new | new | new | new | new | new |  |
 | E.17 | Installed again on an emptied profile, there is one copy and it works | W | W | W | W | new | new | new | 2.R |
 | E.18 | Two plugins installed in one sync both reach the model | new | new | new | new | new | new | new |  |
 | E.19 | With cleanup off, a plugin the person installed by hand stays as it is | CI | CI | W | new | new | CI | new | 3.3 |
-| E.20 | The tool of a plugin with an MCP server is offered to the model | new | new | new | new | new | L\* | W\* | [cross-application], [agy hooks] |
-| E.21 | The hook of a plugin runs | new | new | new | new | W\* | W\* | W\* | [cross-application], [agy hooks] |
+| E.20 | The tool of a plugin with an MCP server is offered to the model | new | new | new | new | new | new | new |  |
+| E.21 | The hook of a plugin runs | new | new | new | new | new | new | new |  |
 | E.22 | The command or agent of a plugin can be used | new | new | new | new | new | new | new |  |
 | E.23 | A plugin with no build for this harness is said, and nothing is installed | new | new | CI | new | new | new | new |  |
 | E.24 | When the source cannot be reached, the installed copy stays and the reason is shown | new | new | CI | new | new | new | new |  |
@@ -194,7 +194,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 | F.3 | A tool call and its result are read together | W | W\* | W\* | W\* | CI | CI | CI | [Windows, November], [dsh writer], [Pi sessions] |
 | F.4 | Images and attachments are read | CI | W\* | CI | new | CI | CI | new | [Windows, November] |
 | F.5 | A compacted session is read, with its summary | CI | W | CI | CI | CI | CI | new | [Windows, November] |
-| F.6 | The sessions of its subagents are listed under their parent | W | W | n/a | W\* | CI | CI | CI | [Windows, November], [opencode] |
+| F.6 | The sessions of its subagents are listed under their parent | W | W | n/a | R\* | CI | CI | CI | [Windows, November], [opencode] |
 | F.7 | Forks and branches are read | CI | W | W\* | CI | CI | CI | CI | [forks], [Pi sessions] |
 | F.8 | Archived sessions are marked | CI | n/a | n/a | CI | CI | n/a | n/a |  |
 | F.9 | A session in progress is marked as live | n/a | W | n/a | n/a | n/a | n/a | n/a | [listing] |
@@ -211,14 +211,14 @@ About 12 minutes for each harness when its programs are already installed, from 
 | G.1 | A session of each other harness can be written into it | L | L | L | L | L | L | W | [cross-application] |
 | G.2 | The written session is read back with the same messages | L\* | L\* | W | L\* | W | W\* | W\* | [cross-application], [Pi sessions], [hermes writer], [dsh writer] |
 | G.3 | The harness lists or opens the written session with its own command | W | W | W | W | W | W | W | [cross-application] |
-| G.4 | When the written session is resumed, the model receives the earlier messages | W | W | W | W | new | W | W | [Codex reasoning], [live hops], [Pi sessions], [dsh writer], [agy writer] |
+| G.4 | When the written session is resumed, the model receives the earlier messages | L | L | W | R | new | W | W | [live runner], [Pi sessions], [live hops], [dsh writer], [agy writer] |
 | G.5 | Its sessions can be written into each other harness | L | L | L | L | L\* | L\* | W | [cross-application], [hermes agent], [deepseek harness] |
 | G.6 | Tool calls are translated, or travel as text when there is no such tool | W\* | W | W | W\* | W | W | W | [Windows, November], [reasoning], [hermes writer], [dsh writer], [agy writer] |
 | G.7 | Reasoning of another provider is left out, and the result says so | CI | new | W | CI | W | CI | W | [Windows, November], [hermes writer], [agy writer] |
-| G.8 | The subagent sessions travel when asked | CI | W | new | W | new | new | CI | [Windows, November], [opencode] |
-| G.9 | Native compaction is written, or refused with a reason | W | W | W | W | CI | CI | CI | [native compaction] |
+| G.8 | The subagent sessions travel when asked | CI | W | new | R | new | new | CI | [Windows, November], [opencode] |
+| G.9 | Native compaction is written, or refused with a reason | R | R | R | R | CI | CI | CI | [native compaction] |
 | G.10 | An id that is already taken is refused before anything is written | CI | CI | CI | CI | n/a | CI | CI |  |
-| G.11 | A session exported to a file is imported from it | W | W | W | W\* | new | new | new | [Codex reasoning], [Windows, November], [live hops] |
+| G.11 | A session exported to a file is imported from it | R | W | R | R\* | new | new | new | [Codex reasoning], [Windows, November], [live hops] |
 | G.12 | The source session stays the same, byte by byte | W | W | W | W | new | new | new | [summary] |
 
 ### H. Ask and models
@@ -231,7 +231,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 | H.4 | The chosen effort reaches the provider | L | L | L | CI | L | n/a | n/a | [ask] |
 | H.5 | An ephemeral question leaves the store as it was | L | L | L | L | n/a | n/a | n/a | [ask] |
 | H.6 | With `--no-tools` no tool is offered to the model | L\* | L | L | L | L | L | n/a | [no tools] |
-| H.7 | An option it cannot honour is refused before the harness starts | L | L | L | L | L | L | L\* | [no tools], [ask] |
+| H.7 | An option it cannot honour is refused before the harness starts | L | L | L | L | L | L | CI | [no tools], [ask] |
 | H.8 | `mukade models` lists its models | L | L | L | L | n/a | n/a | n/a | [ask] |
 | H.9 | At the deadline the harness and its child processes are stopped | L | new | CI | new | L\* | new | new | [ask] |
 | H.10 | A missing program is reported as such | CI | new | new | new | new | new | new |  |
@@ -245,14 +245,14 @@ About 12 minutes for each harness when its programs are already installed, from 
 | I.3 | It sends a line to the room | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
 | I.4 | A new line wakes it | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
 | I.5 | Ctrl+C closes it and leaves no process | new | new | new | new | W | W | new | [cross-application] |
-| I.6 | Connect adds Mukade to its MCP settings, and disconnect puts them back | W\* | W\* | new | new | n/a | n/a | W\* | [chat], [agy chat] |
+| I.6 | Connect adds Mukade to its MCP settings, and disconnect puts them back | W\* | W\* | CI | new | n/a | n/a | W\* | [chat], [agy chat] |
 
 ### J. Work and handoff
 
 | ID | Case | Codex | Claude Code | Pi | OpenCode | Hermes | DeepSeek | Antigravity | Proved by |
 |---|---|---|---|---|---|---|---|---|---|
 | J.1 | `mukade work` reads the folder, the branch and the changed files of a session | W | new | new | new | new | new | new | [hosted chats] |
-| J.2 | `mukade handoff` prints the command that opens it with the prompt, and `--run` starts it | CI | W\* | n/a | n/a | n/a | n/a | W\* | [hosted chats], [agy chat] |
+| J.2 | `mukade handoff` prints the command that opens it with the prompt, and `--run` starts it | CI | W\* | n/a | n/a | n/a | n/a | CI | [hosted chats] |
 
 ### K. In the window
 
@@ -276,6 +276,46 @@ About 12 minutes for each harness when its programs are already installed, from 
 | L.8 | A simulated request gets its answer | CI | CI | n/a | n/a | n/a | n/a | n/a |  |
 | L.9 | The factory's MCP server is added to a profile on request, answers, and is removed | new | new | n/a | n/a | n/a | n/a | n/a |  |
 | L.10 | A listed plugin is adapted to the person's instructions. When the source or the instructions change, it asks for it again | n/a | new | n/a | n/a | n/a | n/a | n/a |  |
+
+### Cases proved in part
+
+| Case | Harness | What was seen, and what was not |
+|---|---|---|
+| A.2 | Claude Code | An empty profile opens its first-run setup, a session was not opened there |
+| A.3 | Codex, Pi, OpenCode, Antigravity | Closed with its terminal or by SIGTERM, not by Ctrl+C |
+| A.5 | Hermes, DeepSeek | Folders with spaces only |
+| B.1 | Antigravity | The program is named, version and store are not recorded |
+| B.2 | Hermes, DeepSeek, Antigravity | Only the program's name in `vago list` is recorded |
+| D.1 | Hermes, DeepSeek | Its store was listed, the record does not say no variable was set |
+| F.1 | Codex | Title and folder recorded, date not |
+| F.1 | Claude Code | 303 sessions counted, title and date not recorded |
+| F.1 | OpenCode | 137 sessions counted, title and date not recorded |
+| F.1 | Hermes | Title recorded, folder null, date not mentioned |
+| F.1 | DeepSeek | Title recorded, folder and date not |
+| F.1 | Antigravity | Conversation named, title, folder and date not recorded |
+| F.2 | Codex, Claude Code, OpenCode | Recorded session, its whole conversation reached Pi's model request |
+| F.2 | DeepSeek | Read back, order and completeness not recorded |
+| F.2 | Antigravity | A recorded conversation, its messages were not compared |
+| F.3 | Claude Code | Recorded session, dsh rebuilt its two calls with results |
+| F.3 | Pi, OpenCode | Recorded session with two calls, their results are not named |
+| F.4 | Claude Code | An image was read, other attachments not tried |
+| F.6 | OpenCode | Children that Mukade wrote, not OpenCode's own, OS not named there |
+| F.7 | Pi | Hand-built branches, a real `/tree` session was not tried |
+| F.12 | Claude Code | 132 MB read in 1.0 s, memory not recorded |
+| F.13 | Codex | No store named, an empty one was not tried |
+| F.14 | Claude Code, Pi | Only the source file was compared, not the whole store |
+| F.14 | OpenCode | Rows compared, not the file, a fork was made and deleted |
+| G.2 | Codex, Claude Code, OpenCode, DeepSeek, Antigravity | Read back, the messages were not compared |
+| G.5 | Hermes | A database seeded from a fixture, not Hermes's own session |
+| G.5 | DeepSeek | A synthetic log, one that dsh itself wrote was not tried |
+| G.6 | Codex | A Codex call written back into Codex, none from another harness |
+| G.6 | OpenCode | JanuraCode's OpenCode, a synthetic OpenCode history |
+| G.11 | OpenCode | The file came from Pi, no OpenCode session was exported |
+| H.6 | Codex | None with the mock model, other models still get `apply_patch` |
+| H.9 | Hermes | Stopped at the deadline, child processes not mentioned |
+| I.6 | Codex, Claude Code | The same entry was used, `connect` itself was not run |
+| I.6 | Antigravity | Disconnect left an empty `mcpServers` in a file that was empty |
+| J.2 | Claude Code | Command and note printed, `--run` was not run |
 
 ## Copies, profiles and moves
 
@@ -803,10 +843,28 @@ checked against the run on commit `8d41a81`.
 | H.9 | Codex | `preflights_and_the_run_share_one_deadline` | Ends at the 3 s deadline; its processes are not checked |
 | H.10 | Codex | `a_harness_that_is_not_there_is_a_spawn_error` | A program that is not there is a spawn error, exit 4 |
 | H.10 | Codex | `a_listing_command_that_cannot_start_is_a_spawn_error` | The error names the missing program, exit 4 |
+| I.1 | Claude Code | `a_launch_writes_hooks_that_run_mukade_chat_and_join_the_room` | A stand-in is launched; the start hook it was given, run, joins the room |
+| I.1 | Claude Code | `the_first_hook_joins_once_and_introduces_the_member` | The start hook joins one member and gives the model its name and rules |
+| I.1 | Pi | `the_pi_extension_keeps_a_session_in_the_room` | Its extension, run by Node, joins a real service's room at session start |
+| I.1 | OpenCode | `the_opencode_plugin_keeps_a_session_in_the_room` | Its plugin, run by Node, joins at the first prompt, not before it |
+| I.1 | Antigravity | `the_antigravity_hooks_join_the_projects_own` | The start hook that would join is in the project's hooks; it isn't run |
+| I.3 | Claude Code | `a_worker_signal_reaches_its_lead_as_one_line` | Sent by the test with its member's handle, an instruction is in the room |
+| I.3 | None | `two_sdk_clients_discover_manifest_replay_and_wake` | Two MCP clients, no harness: a line one sends ends the other's wait |
+| I.4 | Claude Code | `a_listening_instance_goes_on_when_a_message_for_it_arrives` | Waiting at its stop hook, it goes on with a line addressed to it |
+| I.4 | Codex, Claude Code | `claude_code_reads_the_hook_answers_in_its_own_format` | The stop hook's answer with a line has the format that keeps it going |
+| I.4 | Codex | `the_codex_launch_is_configuration_overrides_and_keeps_the_credential_off_the_command_line` | Its launch has the stop hook that waits, with its time; it isn't run |
+| I.4 | Pi | `the_pi_extension_keeps_a_session_in_the_room` | Its extension, run by Node, goes on with a line addressed to it |
+| I.4 | OpenCode | `the_opencode_plugin_keeps_a_session_in_the_room` | Its plugin, run by Node, goes on with a line addressed to it |
+| I.4 | Pi, OpenCode, Hermes, DeepSeek | `the_plugin_kits_read_the_hook_answers_in_the_plugin_format` | The stop hook's answer, as its plugin reads it; no wait is run |
+| I.4 | Antigravity | `the_antigravity_hooks_join_the_projects_own` | Its stop hook and the answer that keeps it going; no wait is run |
+| I.6 | Codex | `toml_keeps_comments_and_other_tables` | One table added, comments kept; after disconnect the file is as it was |
+| I.6 | Pi | `connect_twice_changes_nothing_and_disconnect_removes_only_ours` | One entry added; disconnect takes it out and leaves the other servers |
+| I.6 | Claude Code | `connect_adds_one_entry_and_keeps_everything_else` | One entry added, everything else and its order kept; disconnect is not run |
 | J.1 | Codex | `the_work_of_an_unreadable_session_is_reported` | The session's folder is named, and that it holds no git repository |
 | J.1 | None | `a_linked_worktree_is_listed_with_its_own_branch_and_changes` | A repository's worktrees have their branch and number of changed paths |
 | J.1 | None | `uncommitted_paths_count_tracked_changes_and_untracked_files` | Changed and new files are counted, ignored ones are not; no names |
 | J.1 | None | `the_lines_say_what_the_note_needs` | The printed lines have repository, branch, upstream and number of uncommitted paths |
+| J.1 | None | `the line names branch, upstream, unpushed commits and uncommitted paths` | The window's line has branch, upstream and number of uncommitted paths |
 | J.2 | Antigravity | `a_session_is_handed_to_agy_with_its_note_as_first_prompt` | `mukade handoff` prints `agy -i` with the note's path; `--run` is not tried |
 | J.2 | Claude Code | `a_handoff_saves_the_edited_note_and_points_the_destination_at_it` | In the window's service the command ends with the prompt; not launched |
 | J.2 | Codex, Claude Code, Antigravity | `claude_code_codex_and_antigravity_start_with_a_prompt_and_no_other_harness_does` | The command that opens each one with a prompt; nothing is started |
@@ -939,7 +997,6 @@ cases need the desktop in use.
 [Pi sessions]: pi-session-and-reasoning-verification.md
 [Windows, November]: windows-2026-11-12.md
 [agy chat]: 2026-11-29-agy-chat-live.md
-[agy hooks]: 2026-11-29-agy-hooks.md
 [agy store]: 2026-11-29-agy-writer-question.md
 [agy writer]: 2026-11-29-agy-writer-live.md
 [ask]: ask-and-models-live.md
