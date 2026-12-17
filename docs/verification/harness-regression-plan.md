@@ -14,8 +14,9 @@ records, named beside each case. Both zips were checked against the asset's dige
 
 Other commits came after both builds. Of these `66c0300` brought projects, builds, cleanup and the shared rules of the built
 plugins, `e508ea3` the local monitor and the start at sign-in, and `2dc4049` a plugin folder for each Claude Code profile.
-All three changed the code of plugin sync, and the second the tray. The new functions have never run on a real harness, and
-the marks of group E and of the tray say nothing about the next build.
+All three changed the code of plugin sync, and the second the tray. They are in 0.1.10, commit `3478d29`. The new
+functions have never run on a real harness, and the marks of group E and of the tray say nothing about 0.1.10: no case of this
+plan has run on it, nor on the pre-release `dev-3ddc4a7`.
 
 ## When to run what
 
@@ -64,7 +65,7 @@ the marks of group E and of the tray say nothing about the next build.
 | CI | Only automatic tests cover it, in whole or in part, with a stand-in program or a recorded session. [What each one checks](#what-ci-covers) |
 | new | Never tried |
 | fixed | Failed on 0.1.9 and passed on Windows with `dev-d3a79bc` |
-| to confirm | Failed on 0.1.9 or on `dev-d3a79bc`, and corrected on `develop`. Not yet tried on an official build |
+| to confirm | Failed on 0.1.9 or on `dev-d3a79bc`, and corrected in 0.1.10. Not yet tried on it |
 | **open** | Fails today |
 | n/a | The harness has no such thing, or Mukade refuses it and says why |
 
@@ -217,7 +218,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 | F.10 | A session written while it is read gives no broken message | CI | CI | CI | new | new | CI | CI |  |
 | F.11 | A record of an unknown type does not stop the reading | CI | CI | new | new | new | n/a | CI |  |
 | F.12 | A very large session is read without filling the memory | new | W\* | CI | new | new | new | new | [Windows, November] |
-| F.13 | With an empty store Mukade says so. With none, `list` prints nothing and exits with 0, and a reading command names the missing folder | W\* | CI | CI | CI | CI | CI | CI | [hosted chats] |
+| F.13 | With an empty store Mukade says so. With none, `list` prints nothing and exits with 0 | W\* | CI | CI | CI | CI | CI | CI | [hosted chats] |
 | F.14 | Reading changes no file of the store | W | W\* | W\* | W\* | CI | CI | CI | [summary] |
 
 ### G. Move sessions
@@ -954,7 +955,8 @@ The tests of the other cases:
    uninstall` and `install`. The [documentation](https://code.claude.com/docs/en/plugins/cli-reference) says that
    uninstalling a plugin also deletes its options, its secrets and its data folder, and that removing its marketplace does
    the same. CL.9 is the case. `claude plugin update` is the correction to try, after it has been run on a test profile.
-2. **The cases to confirm**, on the next official build.
+2. **The cases to confirm**, on 0.1.10. 1.J and CL.8 go first: every Claude Code profile that already has a plugin takes that
+   path at its first update. Then 1.I and 4.Q on Claude Code.
 3. **2.9, one refusal (P3).** With an unrelated `pi.exe` running, the preview of Reset answered "Cannot check running
    harnesses" in its one run on `dev-d3a79bc`: the list of processes of Windows could not be read. Nothing was changed. The
    case is to be repeated with no other test running.
@@ -987,15 +989,17 @@ drives (4.14); a second hour in 3.Dc.
 
 ## Scripts
 
-The scripts are in the test folder, outside the repository. A harness is named `codex`, `claude_code`, `pi` or `opencode`.
-`PROGRAMMA` is the folder of the build under test. Windows open on a separate, invisible desktop (`nascosta.py`). The tray
-cases need the desktop in use.
+The first rows are in [`tests/live/windows-lab`](../../tests/live/windows-lab/README.md), with the plugins they install. They
+run from a copy outside the repository, which its README says how to prepare. A harness is named `codex`, `claude_code`, `pi`
+or `opencode`. `PROGRAMMA` is the folder of the build under test. Windows open on a separate, invisible desktop
+(`nascosta.py`). The tray cases need the desktop in use.
 
 | Cases | Script |
 |---|---|
 | A.1, A.4, A.5, A.9, B.2, B.5, E.2, E.7 to E.10, 1.4b to 1.11 | `s1.py npm`, `s1.py invalidi`, `s1.py nativo`, `s1.py portabili` |
 | B.3, C.2, E.1, 1.Vb, 2.U | `s1_vuoto.py <harness>` |
 | 1.I | `isolamento.py <harness>` |
+| 1.J, CL.8, CL.9 | `condivisa.py`, never run |
 | D.7, 1.V | `cartella_assente.py` |
 | 1.X, 4.Q | `tolta_rimessa.py <harness>`, `tolta_rimessa.py copiato <harness>` |
 | E.13, 1.Y | `spenta.py <harness>` |
