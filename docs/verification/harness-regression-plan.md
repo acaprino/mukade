@@ -5,7 +5,9 @@ bring back a solved problem. It covers Vago and plugin sync on native Windows.
 
 The results are those of 17 December 2026, on the official 0.1.9 and on the pre-release `dev-d3a79bc`, with Codex
 0.178.0, Claude Code 2.1.351, Pi 1.10.0 and OpenCode 2.5.1 and 2.6.0. The
-[record of 0.1.8](2026-12-17-vago-plugins-windows.md) has the earlier ones.
+[record of 0.1.8](2026-12-17-vago-plugins-windows.md) has the earlier ones. Both zips were checked against the asset's
+digest and their identity: 0.1.9 is commit `8a7bbd5a10eb`, SHA-256 `dd982ae3…2514631`; the pre-release is commit
+`d3a79bccc86f`, SHA-256 `17a696a3…7be2ad4`.
 
 ## When to run what
 
@@ -79,6 +81,21 @@ Rules the four harnesses share:
 | 2.10 | A file held open stops the operation | Passed |
 | 4.R | 0.1.8 is opened on data already used by 0.1.9 | It changes nothing by itself. Sync pressed there adds a second copy on Pi and OpenCode. Going back needs a backup of the data folder |
 
+## Corrections after 0.1.9
+
+| ID | Severity | Cause | Commit | On `dev-d3a79bc` |
+|---|---|---|---|---|
+| 1.X, 4.P, 4.Q | P1 | A copy installed for an earlier row or folder was not recognized: a second one was added, or the update was held | `c740853` | Passed, except 4.Q on Claude Code |
+| 2.U | P1 | The check on running programs compared the profile and not the npm program being replaced | `07a26a6` | Not run |
+| 4.A | P2 | An adopted Claude Code copy had no rollback copy, so it was not updated. On Pi and OpenCode a second copy was proposed without a warning | `c740853` | Not run |
+| 4.2b | P2 | The first start after a move held a lock that the other starts did not wait for | `c740853` | Not run |
+| 1.Y | P2 | These harnesses switch a plugin on when they update it | `d3a79bc` | Passed |
+| 2.C | P2 | The preview opened every file for reading | `07a26a6` | Passed |
+| 2.3, 2.4 | P2 | A path written with `\\?\` was not recognized among the arguments of a program | `07a26a6` | Passed |
+| 1.V | P2 | Saving checked the program and the folder even to rename a profile or turn it off | `8faf72a` | Passed on Codex and Pi |
+| 1.4b | P3 | Saving did not check that the program exists | `8faf72a` | Passed |
+| 1.U | P3 | Saved and found paths were compared as text, one of them with `\\?\` | `1d30fad` | Passed |
+
 ## Tray, window and concurrency
 
 | ID | Case | Result on 0.1.9 |
@@ -106,7 +123,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 
 ## What Mukade relies on, by harness
 
-Each row is a behaviour of the harness that Mukade does not control. After an upgrade the case in the second column
+Each row is a behavior of the harness that Mukade does not control. After an upgrade the case in the second column
 says whether it still holds.
 
 With two versions of a plugin configured, Claude Code, Pi and OpenCode gave the model the older one. This is why one
@@ -133,7 +150,7 @@ version must be left (1.X and 4.9).
 | `CLAUDE_CONFIG_DIR` moves the whole profile | 1.11 |
 | `claude plugin list --json` says whether a plugin is on. `plugins/installed_plugins.json` has its version, folder and scope `user` | 1.4, 1.Y |
 | `claude plugin install`, `uninstall` and `enable` with `--scope user`, and `claude plugin marketplace add`, `remove`, `update` and `list --json` with `path` or `installLocation` | 1.4, 4.P |
-| Where a plugin of a local marketplace is loaded from. On 2.1.351 the model received the version of the marketplace folder, not the one in the cache of the profile | 1.I, 4.Q |
+| Where a plugin of a local marketplace is loaded from. On 2.1.351 the model received the version of the marketplace folder, not the one in the cache of the profile (seen once, in 4.Q) | 1.I, 4.Q |
 | `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES` stop the updates of a portable copy | U.6 |
 | A session in `projects` reopens after a move without being rewritten | 4.7 |
 | An ordinary session is told apart from a background one | 2.1: the message names the program to close |
@@ -188,29 +205,35 @@ None of these cases has been run yet.
 ## What CI covers
 
 Verify runs these tests on Linux with fixtures in place of the vendors' programs. They protect Mukade's side, not the
-behaviour of a new harness version.
+behavior of a new harness version. Most of them use one harness only.
 
-| Case | Test |
-|---|---|
-| 1.3, 2.R | `system_npm_install_update_repair_reset_and_uninstall`, `reset_requires_the_exact_review_and_preserves_programs` |
-| 1.4b | `unsupported_shims_are_refused_before_saving_any_profile`, `a_chosen_program_must_exist_and_its_profile_is_turned_off_after_it_is_uninstalled` |
-| 1.6 to 1.10 | `finds_multiple_path_copies_shadowing_bundled_and_portables`, `portable_on_path_is_never_a_system_copy_and_recovery_initializes_it` |
-| 1.11 | `changed_files_are_detected_and_repaired_without_touching_other_profiles` |
-| 1.U | `a saved Windows profile is the one found again, and is shown without its prefix` |
-| 1.V | `a_profile_whose_folder_is_away_is_turned_off_without_losing_its_plugins` |
-| 1.X, 4.P, 4.Q | `a_copy_left_by_an_earlier_row_or_folder_is_adopted_and_never_doubled`, `a_second_copy_of_a_plugin_from_elsewhere_waits_for_review` |
-| 1.Y, 4.A | `an_adopted_claude_copy_stays_off_is_updated_comes_back_on_failure_and_follows_a_moved_profile`, `a_second_adoption_preserves_the_original_profile_and_row` |
-| 2.1 to 2.9 | `same_harness_different_windows_profile`, `windows_argv_preserves_quoted_paths`, `unrelated_program_working_under_the_profile_blocks_maintenance`, `node_does_not_own_pi_just_because_of_a_filename_or_an_argument` |
-| 2.C | `clean_only_touches_verified_data_and_rejects_links` |
-| 2.U | `a_system_program_in_use_with_another_profile_is_not_replaced` |
-| 3.E | `a_tray_request_needs_both_settings_at_the_time_of_the_write` |
-| 4.2, 4.2b | `moved_portable_runs_before_rescan_and_refuses_deleting_unrelated_files`, `launches_started_together_after_a_move_all_run` |
-| 4.3 | `old_launcher_move_keeps_repair_visible_and_retires_the_missing_location` |
-| 4.6, 4.7 | `portable_move_rebases_internal_paths_and_preserves_outside_projects`, `opencode_v2_moves_only_internal_projects_and_keeps_forward_slashes` |
-| 4.8, 4.9 | `legacy_portables_keep_their_receipts_across_save_scan_and_upgrade` |
+| Case | Harness in the test | Test |
+|---|---|---|
+| 1.3, 2.R | Codex | `system_npm_install_update_repair_reset_and_uninstall`, `reset_requires_the_exact_review_and_preserves_programs` |
+| 1.4b | Codex, Claude Code | `unsupported_shims_are_refused_before_saving_any_profile` |
+| 1.4b, 1.V | All four | `a_chosen_program_must_exist_and_its_profile_is_turned_off_after_it_is_uninstalled` |
+| 1.6, 1.7 | Claude Code | `finds_multiple_path_copies_shadowing_bundled_and_portables` |
+| 1.8 to 1.10 | Codex | `portable_on_path_is_never_a_system_copy_and_recovery_initializes_it` |
+| 1.11 | Pi | `changed_files_are_detected_and_repaired_without_touching_other_profiles` |
+| 1.U | None | `a saved Windows profile is the one found again, and is shown without its prefix` |
+| 1.V | Pi | `a_profile_whose_folder_is_away_is_turned_off_without_losing_its_plugins` |
+| 1.X, 4.P | Pi | `a_copy_left_by_an_earlier_row_or_folder_is_adopted_and_never_doubled` |
+| 1.Y, 4.A, 4.P | Claude Code | `an_adopted_claude_copy_stays_off_is_updated_comes_back_on_failure_and_follows_a_moved_profile` |
+| 2.1 to 2.4 | All four | `same_harness_different_windows_profile` |
+| 2.3 | None | `windows_argv_preserves_quoted_paths`, compiled for Windows only: Verify does not run it |
+| 2.5 | None | `unrelated_program_working_under_the_profile_blocks_maintenance` |
+| 2.9 | Pi | `node_does_not_own_pi_just_because_of_a_filename_or_an_argument` |
+| 2.U | Codex | `a_system_program_in_use_with_another_profile_is_not_replaced` |
+| 3.E | Pi | `a_tray_request_needs_both_settings_at_the_time_of_the_write` |
+| 4.2, 4.2b, 4.3 | Codex | `moved_portable_runs_before_rescan_and_refuses_deleting_unrelated_files`, `launches_started_together_after_a_move_all_run`, `old_launcher_move_keeps_repair_visible_and_retires_the_missing_location` |
+| 4.6, 4.7 | Codex | `portable_move_rebases_internal_paths_and_preserves_outside_projects` |
+| 4.6, 4.7 | OpenCode | `opencode_v2_moves_only_internal_projects_and_keeps_forward_slashes` |
+| 4.8, 4.9 | Pi, OpenCode | `legacy_portables_keep_their_receipts_across_save_scan_and_upgrade` |
+| 4.A | Codex, Claude Code | `an_unowned_native_copy_can_be_adopted_on_codex_then_claude_without_replacing_the_row` |
+| 4.A | Pi | `a_second_adoption_preserves_the_original_profile_and_row` |
+| U.4 | Codex | `portable_launcher_updates_rolls_back_and_rejects_a_broken_build` |
 
-The cases that are not in this table, 1.I among them, have no test of their own and are checked by hand. So is the time the
-preview of 2.C takes.
+For a case or a harness that is not in this table, the check by hand is the only one known. 1.I is the first test to add.
 
 ## Open points
 
@@ -220,8 +243,9 @@ preview of 2.C takes.
    there. 0.1.9 uses the same folder, but the minimal case was not run on it. A folder for each profile is the fix to try,
    with 1.I as its test.
 2. **The cases marked To confirm**, on the next official build.
-3. **2.9, one refusal (P3).** "Cannot check running harnesses" came back once in 74 checks: Windows did not return the list
-   of processes. Nothing was changed. The case is to be repeated with no other test running.
+3. **2.9, one refusal (P3).** With an unrelated `pi.exe` running, the preview of Reset answered "Cannot check running
+   harnesses" in its one run on `dev-d3a79bc`: the list of processes of Windows could not be read. Nothing was changed. The
+   case is to be repeated with no other test running.
 4. **Pi, spelling of the data folder (P3).** The same data folder written with `/` in place of `\` registers the copy again:
    one more operation, and still one copy.
 5. **Empty program file (P3).** An empty `.exe` is accepted when the harness is saved, by choice. The check that follows
