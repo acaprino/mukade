@@ -94,6 +94,11 @@ pub fn safe_root(ctx: &FinderContext, root: &Path) -> Result<()> {
         ".local",
         ".config",
         ".cache",
+        ".cargo",
+        ".aws",
+        ".kube",
+        ".npm",
+        ".vscode",
     ] {
         ensure!(
             marker::canonicalize_clean(&user.join(folder)) != root,
@@ -184,6 +189,38 @@ pub fn home(p: &Plan, ctx: &FinderContext, d: &InstallationDescription) -> Resul
             }
         }
     }
+    // A generic file name such as config.toml or settings.json is not
+    // evidence that an arbitrary project directory belongs to a harness.
+    if p.folder.is_none()
+        && p.action == "reset"
+        && catalog::home_default_on(&p.harness, &ctx.platform, &ctx.vars).as_ref() != Some(&p.home)
+    {
+        let specific = match p.harness.as_str() {
+            "codex" => &[
+                "state_5.sqlite",
+                "session_index.jsonl",
+                "packages/standalone",
+                "sessions",
+            ][..],
+            "claude_code" => &[".credentials.json", "projects", "history.jsonl"][..],
+            "opencode" => &["opencode.db"][..],
+            "pi" => &["sessions"][..],
+            "antigravity" => &["conversation_summaries.db"][..],
+            _ => &[][..],
+        };
+        ensure!(
+            specific.iter().any(|name| {
+                let path = p.home.join(name);
+                contained(&p.home, &path).is_ok()
+                    && (path.is_file()
+                        || (path.is_dir()
+                            && path
+                                .read_dir()
+                                .is_ok_and(|mut entries| entries.next().is_some())))
+            }),
+            "Cannot verify ownership of this custom profile. Refusing to erase it."
+        );
+    }
     plain(&p.home)?;
     let evidence = d.inspection.parts.iter().any(|e| {
         let entry = Path::new(&e.path);
@@ -197,6 +234,81 @@ pub fn home(p: &Plan, ctx: &FinderContext, d: &InstallationDescription) -> Resul
         evidence,
         "No verified harness configuration, login or session store in this folder"
     );
+    Ok(())
+}
+
+// Apply the same exclusions to sidecars, XDG subfolders, native program
+// directories and recovery as to the main home. Resolve links only in
+// parents of deletion targets: unlinking a launcher preserves its target.
+fn under(path: &Path, root: &Path) -> bool {
+    if cfg!(windows) {
+        Path::new(&path.to_string_lossy().to_lowercase())
+            .starts_with(root.to_string_lossy().to_lowercase())
+    } else {
+        path.starts_with(root)
+    }
+}
+
+pub fn protect(ctx: &FinderContext, p: &Plan) -> Result<()> {
+    let mut roots = p.remove.clone();
+    if p.action == "reset" {
+        roots.push(p.home.clone());
+    }
+    if roots.is_empty() {
+        return Ok(());
+    }
+    let mut protected = Vec::new();
+    for &id in catalog::HARNESS_IDS {
+        if id == p.harness && p.folder.is_none() && p.action != "uninstall" {
+            continue;
+        }
+        let other =
+            home::resolve_system_home_with_budget(id, &ctx.platform, &ctx.vars, &ctx.env, None);
+        if let Some(path) = other.path {
+            protected.push(PathBuf::from(path));
+        }
+        if let Some(path) = catalog::home_default_on(id, &ctx.platform, &ctx.vars) {
+            protected.push(path);
+        }
+        if let Some(path) =
+            home::resolve_system_config(id, &ctx.platform, &ctx.vars, &ctx.env).and_then(|c| c.path)
+        {
+            protected.push(PathBuf::from(path));
+        }
+    }
+    if p.action == "uninstall" && p.folder.is_none() {
+        protected.push(p.home.clone());
+    }
+    if let Some(path) = ctx.portables_path.as_deref() {
+        for entry in marker::load_registry_carried_over(path, ctx.legacy_portables_path.as_deref())?
+            .portables
+        {
+            let folder = marker::canonicalize_clean(Path::new(&entry.folder));
+            if p.folder.as_ref() != Some(&folder) && folder.is_dir() {
+                protected.push(folder);
+            }
+        }
+    }
+    for root in roots {
+        if root.is_dir() && plain(&root).is_ok() {
+            safe_root(ctx, &root)?;
+        }
+        for other in &protected {
+            let path = marker::canonicalize_clean(other);
+            // A standalone Codex stores its program under its own home.
+            let own_program = p.action == "uninstall"
+                && p.method == "standalone"
+                && p.harness == "codex"
+                && path == p.home
+                && root == p.home.join("packages/standalone");
+            ensure!(
+                own_program || (!under(&path, &root) && !under(&root, &path)),
+                "Refusing to remove {} because it overlaps the protected profile or installation {}",
+                root.display(),
+                path.display()
+            );
+        }
+    }
     Ok(())
 }
 
@@ -232,6 +344,50 @@ pub fn idle(p: &mut Plan, d: &InstallationDescription) -> Result<()> {
     check_processes(p, &stopping)
 }
 
+#[cfg(windows)]
+fn windows_arguments(line: &str) -> Result<Vec<String>> {
+    use windows_sys::Win32::{Foundation::LocalFree, UI::Shell::CommandLineToArgvW};
+    if line.trim().is_empty() {
+        return Ok(vec![]);
+    }
+    let wide: Vec<_> = line.encode_utf16().chain([0]).collect();
+    let mut count = 0;
+    // SAFETY: the command line is NUL-terminated. Windows returns a single
+    // LocalAlloc block of count pointers to NUL-terminated UTF-16 strings.
+    unsafe {
+        let argv = CommandLineToArgvW(wide.as_ptr(), &mut count);
+        ensure!(!argv.is_null(), "Cannot read Windows command arguments");
+        let args = std::slice::from_raw_parts(argv, count as usize)
+            .iter()
+            .map(|&ptr| {
+                let mut n = 0;
+                while *ptr.add(n) != 0 {
+                    n += 1;
+                }
+                String::from_utf16_lossy(std::slice::from_raw_parts(ptr, n))
+            })
+            .collect();
+        LocalFree(argv.cast());
+        Ok(args)
+    }
+}
+
+fn references(p: &Plan, image: &str, arguments: impl IntoIterator<Item = impl AsRef<str>>) -> bool {
+    let matches = |arg: &str| {
+        let value = arg
+            .strip_prefix("--")
+            .and_then(|v| v.split_once('='))
+            .map_or(arg, |(_, v)| v);
+        let path = Path::new(value.trim_matches('"'));
+        [Some(&p.home), p.folder.as_ref()]
+            .into_iter()
+            .flatten()
+            .chain(&p.remove)
+            .any(|candidate| under(path, candidate))
+    };
+    matches(image) || arguments.into_iter().any(|a| matches(a.as_ref()))
+}
+
 fn busy(p: &Plan, image: &str, command: &str, pid: u32) -> bool {
     let name = image
         .rsplit(['/', '\\'])
@@ -248,16 +404,12 @@ fn busy(p: &Plan, image: &str, command: &str, pid: u32) -> bool {
         _ => false,
     };
 
-    if [Some(&p.home), p.folder.as_ref(), p.executable.as_ref()]
-        .into_iter()
-        .flatten()
-        .any(|path| {
-            Path::new(image).starts_with(path)
-                || command
-                    .split_whitespace()
-                    .any(|arg| Path::new(arg.trim_matches('"')).starts_with(path))
-        })
-    {
+    #[cfg(target_os = "linux")]
+    if references(p, image, command.split('\0')) {
+        return true;
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    if references(p, image, command.split_whitespace()) {
         return true;
     }
     if name == binary || tenant {
@@ -265,14 +417,14 @@ fn busy(p: &Plan, image: &str, command: &str, pid: u32) -> bool {
     }
     if name.starts_with("node") || name.starts_with("python") || name == "bun" {
         let cmd = command.replace('\\', "/");
-        return same_profile(p, pid)
-            && (catalog::entry(&p.harness)
-                .unwrap()
-                .npm_package
-                .as_ref()
-                .is_some_and(|pkg| cmd.contains(pkg))
-                || cmd.contains(&format!("/{binary}.js"))
-                || (p.harness == "hermes" && cmd.contains("hermes")));
+        return (catalog::entry(&p.harness)
+            .unwrap()
+            .npm_package
+            .as_ref()
+            .is_some_and(|pkg| cmd.contains(pkg))
+            || cmd.contains(&format!("/{binary}.js"))
+            || (p.harness == "hermes" && cmd.contains("hermes")))
+            && same_profile(p, pid);
     }
     false
 }
@@ -312,7 +464,7 @@ fn linux_owner(p: &Plan, except: &[u32]) -> Result<Option<(u32, PathBuf)>> {
             .take(4)
             .map(String::from_utf8_lossy)
             .collect::<Vec<_>>()
-            .join(" ");
+            .join("\0");
         let root = p.folder.as_ref().unwrap_or(&p.home);
         let holds = |path: PathBuf| {
             fs::read_link(path).is_ok_and(|f| {
@@ -330,12 +482,50 @@ fn linux_owner(p: &Plan, except: &[u32]) -> Result<Option<(u32, PathBuf)>> {
     Ok(None)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 pub fn check_processes(p: &Plan, except: &[u32]) -> Result<()> {
-    #[cfg(windows)]
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Process {
+        process_id: u32,
+        name: String,
+        executable_path: Option<String>,
+        command_line: Option<String>,
+    }
     let list=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",
-        "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId,$_.Name,$_.CommandLine }"]).output()?;
-    #[cfg(not(windows))]
+        "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $rows=@(Get-CimInstance Win32_Process | Select-Object ProcessId,Name,ExecutablePath,CommandLine); ConvertTo-Json -Compress -InputObject $rows"]).output()?;
+    ensure!(list.status.success(), "Cannot check running harnesses");
+    let rows: Vec<Process> =
+        serde_json::from_slice(&list.stdout).context("Unreadable Windows process table")?;
+    ensure!(!rows.is_empty(), "Cannot check running harnesses");
+    for row in rows {
+        let pid = row.process_id;
+        if pid == std::process::id() || except.contains(&pid) {
+            continue;
+        }
+        let image = row.executable_path.as_deref().unwrap_or(&row.name);
+        let line = row.command_line.as_deref().unwrap_or_default();
+        let args = windows_arguments(line)?;
+        let direct = references(p, image, args.iter());
+        // A portable launcher inherits the caller's environment, then
+        // switches homes in its child. Its own location is authoritative.
+        if !direct && !busy(p, image, line, pid) {
+            continue;
+        }
+        let other_portable = Path::new(image).ancestors().skip(1).take(6).any(|dir| {
+            dir.join(marker::MARKER_FILE).is_file()
+                && marker::read_portable(dir, "windows")
+                    .is_ok_and(|copy| copy.harness == p.harness && !under(&p.home, &copy.folder))
+        });
+        if direct || !other_portable {
+            bail!("Close {} (PID {pid}) before continuing", row.name);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn check_processes(p: &Plan, except: &[u32]) -> Result<()> {
     let list = Command::new("ps")
         .args(["-axo", "pid=,comm=,args="])
         .output()?;
@@ -373,10 +563,10 @@ pub fn check_processes(p: &Plan, except: &[u32]) -> Result<()> {
 
 // Bind the confirmation to the selected files, including descendants. Hash
 // metadata, never read credentials or follow a link when taking the inventory.
-fn stamp(path: &Path, hash: &mut Sha256) -> Result<()> {
+fn stamp(path: &Path, hash: &mut Sha256, removal: bool) -> Result<()> {
     let meta = fs::symlink_metadata(path)?;
     #[cfg(windows)]
-    if meta.is_file() && plain(path).is_ok() {
+    if removal && meta.is_file() && plain(path).is_ok() {
         use std::os::windows::fs::OpenOptionsExt;
         // An exclusive, read-only open catches owners outside the process catalog.
         File::options()
@@ -407,7 +597,14 @@ fn stamp(path: &Path, hash: &mut Sha256) -> Result<()> {
                     "Refusing to cross a mounted filesystem"
                 );
             }
-            stamp(&child, hash)?;
+            if removal && child.is_dir() && plain(&child).is_ok() {
+                ensure!(
+                    !child.join(marker::MARKER_FILE).try_exists()?,
+                    "Nested portable installation in {}. Move it out first.",
+                    child.display()
+                );
+            }
+            stamp(&child, hash, removal)?;
         }
     }
     Ok(())
@@ -418,18 +615,38 @@ pub fn fingerprint(p: &mut Plan) -> Result<()> {
     if let Some(exe) = &p.executable
         && exe.is_file()
     {
-        stamp(exe, &mut hash)?;
+        stamp(exe, &mut hash, false)?;
     }
     if let Some(folder) = &p.folder
         && p.action != "install"
     {
-        stamp(&folder.join(marker::MARKER_FILE), &mut hash)?;
+        stamp(&folder.join(marker::MARKER_FILE), &mut hash, false)?;
+    }
+    for file in &p.tools {
+        stamp(file, &mut hash, false)?;
+        let actual = fs::canonicalize(file)?;
+        if actual != *file {
+            stamp(&actual, &mut hash, false)?;
+        }
+    }
+    if let Some(program) = &p.program {
+        stamp(&program.file, &mut hash, false)?;
+        let actual = fs::canonicalize(&program.file)?;
+        if actual != program.file {
+            stamp(&actual, &mut hash, false)?;
+        }
     }
     if p.action == "reset" {
-        stamp(&p.home, &mut hash)?;
+        stamp(&p.home, &mut hash, true)?;
     }
     for path in &p.remove {
-        stamp(path, &mut hash)?;
+        if path.is_dir() && plain(path).is_ok() && p.folder.as_ref() != Some(path) {
+            ensure!(
+                !path.join(marker::MARKER_FILE).try_exists()?,
+                "Refusing to remove a portable installation"
+            );
+        }
+        stamp(path, &mut hash, true)?;
     }
     p.fingerprint = format!("{:x}", hash.finalize());
     Ok(())
@@ -460,7 +677,129 @@ fn same_profile(p: &Plan, pid: u32) -> bool {
     dir.is_none_or(|dir| marker::canonicalize_clean(&dir) == p.home)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(windows, test))]
+fn matches_windows_home(p: &Plan, get: impl Fn(&str) -> Option<PathBuf>) -> bool {
+    let vars = catalog::Vars {
+        home: get("USERPROFILE").or_else(|| get("HOME")),
+        xdg_data_home: get("XDG_DATA_HOME"),
+        local_app_data: get("LOCALAPPDATA"),
+        app_data: get("APPDATA"),
+        xdg_config_home: get("XDG_CONFIG_HOME"),
+    };
+    let home = if p.harness == "opencode" {
+        vars.xdg_data_home.as_ref().map(|dir| dir.join("opencode"))
+    } else {
+        catalog::home_env(&p.harness).and_then(&get)
+    }
+    .or_else(|| catalog::home_default_on(&p.harness, "windows", &vars));
+    let Some(home) = home.filter(|dir| dir.is_absolute()) else {
+        return true;
+    };
+    let home = marker::canonicalize_clean(&home);
+    if under(&home, &p.home) || under(&p.home, &home) {
+        return true;
+    }
+    // OpenCode's cache/config/state roots can be shared even with different data homes.
+    if p.harness == "opencode" {
+        for (key, default) in [
+            ("XDG_CACHE_HOME", ".cache"),
+            ("XDG_CONFIG_HOME", ".config"),
+            ("XDG_STATE_HOME", ".local/state"),
+        ] {
+            if let Some(dir) = get(key).or_else(|| vars.home.as_ref().map(|h| h.join(default))) {
+                let other = marker::canonicalize_clean(&dir.join("opencode"));
+                if p.remove
+                    .iter()
+                    .any(|r| under(&other, r) || under(r, &other))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+fn same_profile(p: &Plan, pid: u32) -> bool {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    // Only query the matched harness PID. No process environment goes to
+    // the journal, IPC or error messages. Unknown ownership remains busy.
+    let Ok(mut system) = System::new() else {
+        return true;
+    };
+    let pid = Pid::from_u32(pid);
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
+    );
+    let Some(process) = system.process(pid) else {
+        return true;
+    };
+    matches_windows_home(p, |key| {
+        process.environ().iter().find_map(|pair| {
+            let (name, value) = pair.to_str()?.split_once('=')?;
+            (name.eq_ignore_ascii_case(key) && !value.is_empty()).then(|| PathBuf::from(value))
+        })
+    })
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn same_profile(_p: &Plan, _pid: u32) -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn same_harness_different_windows_profile() {
+        let base = tempfile::tempdir().unwrap();
+        let a = base.path().join("Box A (日本語)");
+        let b = base.path().join("Box B");
+        for (h, key, tail) in [
+            ("pi", "PI_CODING_AGENT_DIR", ""),
+            ("codex", "CODEX_HOME", ""),
+            ("claude_code", "CLAUDE_CONFIG_DIR", ""),
+            ("opencode", "XDG_DATA_HOME", "opencode"),
+        ] {
+            let p = Plan {
+                home: if tail.is_empty() {
+                    a.clone()
+                } else {
+                    a.join(tail)
+                },
+                harness: h.into(),
+                ..Default::default()
+            };
+            assert!(matches_windows_home(&p, |name| (name == key).then(|| a.clone())));
+            assert!(!matches_windows_home(&p, |name| (name == key).then(|| b.clone())));
+            assert!(matches_windows_home(&p, |_| None));
+            let arg = format!("--profile={}", p.home.display());
+            assert!(references(&p, "node.exe", [arg]));
+            assert!(!references(
+                &p,
+                "node.exe",
+                [format!("{}-other", p.home.display())]
+            ));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_argv_preserves_quoted_paths() {
+        let args = windows_arguments(
+            r#""C:\Program Files\node.exe" "--profile=D:\Mukade Test (È)\日本語" "a b""#,
+        )
+        .unwrap();
+        assert_eq!(
+            args,
+            [
+                r"C:\Program Files\node.exe",
+                r"--profile=D:\Mukade Test (È)\日本語",
+                "a b"
+            ]
+        );
+    }
 }

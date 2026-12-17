@@ -96,12 +96,32 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
     planRef.current = held;
     setHeldPlan(held);
   }, []);
-  const show = React.useCallback((next: Review | null) => {
-    reviewRef.current = next;
-    setReview(next);
-  }, []);
   const report = React.useCallback((e: unknown) => {
     say.current(`That did not complete: ${message(e)}`, { kind: 'error' });
+  }, []);
+
+  // A hidden WebView may be suspended. Reserve the review in the native
+  // process before displaying it, and hold it through a confirmed apply.
+  const gate = React.useRef(Promise.resolve());
+  const reserve = React.useCallback((open: boolean) => {
+    const next = gate.current.then(async () => {
+      if (inTauri) await invoke('plugin_review', { open });
+    });
+    gate.current = next.catch(report);
+    return next;
+  }, [report]);
+  React.useEffect(() => {
+    // A replacement WebView cannot resume the previous sheet.
+    void reserve(false);
+  }, [reserve]);
+  const show = React.useCallback(async (next: Review): Promise<void> => {
+    try { await reserve(true); } catch { return; }
+    reviewRef.current = next;
+    setReview(next);
+  }, [reserve]);
+  const hide = React.useCallback(() => {
+    reviewRef.current = null;
+    setReview(null);
   }, []);
 
   /** One request of the person's at a time. Resolves with what `flow` returned, or undefined when another request was running or `flow` failed (and was reported). */
@@ -220,14 +240,14 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
     async (options: ReviewOptions = {}): Promise<void> => {
       if (options.plan) {
         if (progress) return;
-        show({ plan: options.plan, target_id: null, plugin_id: options.pluginId, reinstall: options.pluginId });
+        await show({ plan: options.plan, target_id: null, plugin_id: options.pluginId, reinstall: options.pluginId });
         return;
       }
       const target = options.targetId ? snapshotRef.current?.registry.targets.find(t => t.id === options.targetId) : undefined;
       if (options.targetId && !target) return;
       const fresh = await attempt(() => (target ? send.current<Plan>('plan', { target_id: target.id }) : refreshPlan()));
       if (!fresh) return;
-      show({ plan: fresh, target_id: target?.id ?? null });
+      await show({ plan: fresh, target_id: target?.id ?? null });
     },
     [attempt, progress, refreshPlan, show],
   );
@@ -260,8 +280,9 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
   }, []);
 
   const closeReview = React.useCallback((): void => {
-    show(null);
-  }, [show]);
+    hide();
+    void reserve(false);
+  }, [hide, reserve]);
 
   const refreshAfterRefusal = React.useCallback(
     async (refusal: string, scope?: ApplyScope): Promise<boolean> => {
@@ -282,7 +303,7 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
               'plan',
               scope.reinstall ? { reinstall: scope.reinstall, plugin_id: scope.reinstall } : { target_id: scope.target_id },
             );
-      show({ ...scope, plan, refusal });
+      await show({ ...scope, plan, refusal });
       return true;
     },
     [adopt, hold, make, pluginPlan, show],
@@ -293,7 +314,8 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
       const sent = applyRequest(planned, choice);
       if (!sent) return;
       await attempt(async () => {
-        show(null);
+        await reserve(true);
+        hide();
         setProgress(sent.progress);
         try {
           let answer: Snapshot;
@@ -315,10 +337,11 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
           say.current(appliedMessage(planned, answer), answer.status === 'failed' ? { kind: 'error' } : undefined);
         } finally {
           setProgress(null);
+          if (!reviewRef.current) await reserve(false);
         }
       });
     },
-    [attempt, adopt, hold, show, make, refreshAfterRefusal],
+    [attempt, adopt, hold, hide, reserve, make, refreshAfterRefusal],
   );
 
   const apply = React.useCallback(
@@ -340,7 +363,7 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
       });
       if (!fresh) return;
       const scope = { plugin_id: pluginId, target_id: targetId };
-      if (mustReview(shownPlan, fresh, shown)) show({ plan: fresh, ...scope });
+      if (mustReview(shownPlan, fresh, shown)) await show({ plan: fresh, ...scope });
       else await applyPlan(fresh, 'confirm', scope);
     },
     [attempt, pluginPlan, adopt, applyPlan, show],
@@ -352,7 +375,7 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
     const shown = displayedPlan(snapshotRef.current, planRef.current);
     const fresh = await attempt(refreshPlan);
     if (!fresh) return;
-    if (mustReview(shown, fresh)) show({ plan: fresh, target_id: null });
+    if (mustReview(shown, fresh)) await show({ plan: fresh, target_id: null });
     else await applyPlan(fresh, 'confirm');
   }, [attempt, refreshPlan, show, applyPlan]);
 

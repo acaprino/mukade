@@ -47,6 +47,7 @@ pub fn plan(p: &mut Plan) -> Result<()> {
     if use_system() {
         let node = system::tool("node")?;
         let npm = system::tool("npm")?;
+        p.tools.extend([node.clone(), npm.clone()]);
         p.steps.push(format!(
             "Use local tools {} and {}",
             node.display(),

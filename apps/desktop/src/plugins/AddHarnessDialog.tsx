@@ -16,7 +16,7 @@ export interface AddHarnessDialogProps {
   onOpenChange(open: boolean): void;
 }
 
-const keyOf = (d: Discovered): string => `${d.harness}|${d.config_root ?? ''}`;
+const keyOf = (d: Discovered): string => `${d.harness}|${d.config_root ?? ''}|${d.executable}`;
 const flat = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 /** The same folder, whatever the slashes, the case or a slash at the end. */
 const samePath = (a: string, b: string): boolean => flat(a) === flat(b);

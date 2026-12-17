@@ -468,7 +468,9 @@ pub fn probe_command(mut command: Command, timeout: Duration) -> VersionProbe {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Ok(cwd) = std::env::current_dir() {
+    if command.get_current_dir().is_none()
+        && let Ok(cwd) = std::env::current_dir()
+    {
         command.current_dir(cwd);
     }
     #[cfg(unix)]
@@ -644,6 +646,35 @@ impl DrainedPipe {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
+}
+
+/// Keep the stable installer-managed launcher in the plugin registry. Older
+/// releases stored the resolved version directory, which the updater prunes.
+pub fn stable_codex_launcher(program: &Path) -> PathBuf {
+    let release = |path: &Path| {
+        path.parent()
+            .filter(|p| p.ends_with("bin"))
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .filter(|p| p.ends_with("packages/standalone/releases"))
+            .map(Path::to_owned)
+    };
+    let Some(releases) = release(program) else {
+        return program.to_owned();
+    };
+    let launcher = crate::catalog::binary_candidates("codex")
+        .into_iter()
+        .find(|candidate| {
+            let real = crate::marker::canonicalize_clean(candidate);
+            candidate.is_file()
+                && real.file_name() == program.file_name()
+                && release(&real).as_ref() == Some(&releases)
+                && real
+                    .parent()
+                    .and_then(Path::parent)
+                    .is_some_and(|dir| dir.join("codex-package.json").is_file())
+        });
+    launcher.unwrap_or_else(|| program.to_owned())
 }
 
 #[cfg(test)]

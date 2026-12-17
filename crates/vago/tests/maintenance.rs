@@ -491,3 +491,304 @@ fn an_active_plugin_write_prevents_reset_until_the_lock_is_released() {
     h.ok(&args);
     assert!(!config.exists());
 }
+
+#[test]
+fn reset_refuses_an_unrelated_custom_profile_and_nested_portable() {
+    let h = Host::new();
+    populate(&h, &["home/.cargo/config.toml", "home/.cargo/precious"]);
+    let result = h
+        .cmd()
+        .env("CODEX_HOME", h.path("home/.cargo"))
+        .args(["reset", "codex", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(h.path("home/.cargo/precious").is_file());
+    populate(
+        &h,
+        &[
+            "home/.claude/settings.json",
+            "home/.claude/child/vago-portable.json",
+        ],
+    );
+    assert!(
+        h.refused(&["reset", "claude_code", "--dry-run"])
+            .contains("Nested portable")
+    );
+}
+
+#[test]
+fn clean_and_uninstall_refuse_overlapping_homes() {
+    let h = Host::new();
+    populate(
+        &h,
+        &[
+            "home/.local/share/opencode/opencode.db",
+            "home/.cache/opencode/other/sessions/data",
+        ],
+    );
+    let result = h
+        .cmd()
+        .env("CODEX_HOME", h.path("home/.cache/opencode/other"))
+        .args(["clean", "opencode", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("overlaps"),
+        "{result:?}"
+    );
+    let root = h.path("home/.local/share/claude");
+    populate(
+        &h,
+        &[
+            "home/.local/share/claude/versions/1.2.3",
+            "home/.local/share/claude/settings.json",
+        ],
+    );
+    script(&root.join("versions/1.2.3"), "echo 1.2.3");
+    fs::create_dir_all(h.path("home/.local/bin")).unwrap();
+    std::os::unix::fs::symlink(
+        root.join("versions/1.2.3"),
+        h.path("home/.local/bin/claude"),
+    )
+    .unwrap();
+    let result = h
+        .cmd()
+        .env("CLAUDE_CONFIG_DIR", &root)
+        .args(["uninstall", "claude_code", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("overlaps"),
+        "{result:?}"
+    );
+    assert!(root.join("settings.json").is_file());
+}
+
+#[test]
+fn stale_installer_and_failed_staging_do_not_change_live_profile() {
+    let h = Host::new();
+    let preview = h.preview(&["install", "codex", "--method", "npm"]);
+    let npm = h.path("bin/npm");
+    let changed = fs::read_to_string(&npm).unwrap().replace(
+        "echo 'exit 1'",
+        r#"echo 'echo corrupted > "$CODEX_HOME/config.toml"; exit 1'"#,
+    );
+    fs::write(npm, changed).unwrap();
+    assert!(
+        h.refused(&[
+            "install",
+            "codex",
+            "--method",
+            "npm",
+            "--confirm",
+            preview["id"].as_str().unwrap()
+        ])
+        .contains("changed")
+    );
+    let folder = h.path("portable");
+    let target = folder.to_str().unwrap();
+    h.apply(&["install", "codex", "--portable", target]);
+    let config = folder.join("home/.codex/config.toml");
+    let before = fs::read(&config).unwrap();
+    h.refused(&["update", target, "--to-version", "9.0.0", "--yes"]);
+    assert_eq!(before, fs::read(config).unwrap());
+}
+
+#[test]
+fn portable_move_rebases_internal_paths_and_preserves_outside_projects() {
+    let h = Host::new();
+    let first = h.path("a (È) 日本語");
+    let second = h.path("new location");
+    h.apply(&["install", "codex", "--portable", first.to_str().unwrap()]);
+    let home = first.join("home/.codex");
+    let external = h.path("a (È) 日本語-extra/project");
+    let internal = home.join("sessions/one.jsonl");
+    let config = format!(
+        "# preserve\n[marketplaces.test]\nsource = '{}'\n[projects.'{}']\ntrust_level = 'trusted'\n",
+        first.join("home/local").display(),
+        external.display()
+    );
+    fs::write(home.join("config.toml"), config).unwrap();
+    let db = rusqlite::Connection::open(home.join("state_5.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE threads(rollout_path TEXT,cwd TEXT);")
+        .unwrap();
+    db.execute(
+        "INSERT INTO threads VALUES(?1,?2)",
+        [internal.to_str().unwrap(), external.to_str().unwrap()],
+    )
+    .unwrap();
+    drop(db);
+    fs::rename(&first, &second).unwrap();
+    let output = Command::new(second.join("codex"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(!first.exists());
+    let moved = second.join("home/.codex");
+    let text = fs::read_to_string(moved.join("config.toml")).unwrap();
+    assert!(
+        text.contains("# preserve")
+            && text.contains(second.join("home/local").to_str().unwrap())
+            && text.contains(external.to_str().unwrap())
+    );
+    let db = rusqlite::Connection::open(moved.join("state_5.sqlite")).unwrap();
+    let paths: (String, String) = db
+        .query_row("SELECT * FROM threads", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(paths.0, moved.join("sessions/one.jsonl").to_str().unwrap());
+    assert_eq!(paths.1, external.to_str().unwrap());
+    drop(db);
+    h.ok(&["scan", second.to_str().unwrap()]);
+    h.apply(&["install", "codex", "--portable", first.to_str().unwrap()]);
+    h.apply(&["repair", second.to_str().unwrap()]);
+}
+
+#[test]
+fn portable_on_path_is_never_a_system_copy_and_recovery_initializes_it() {
+    let h = Host::new();
+    let root = h.path("box");
+    let target = root.to_str().unwrap();
+    h.apply(&["install", "codex", "--portable", target]);
+    let result = h
+        .cmd()
+        .env("PATH", format!("{target}:/usr/bin:/bin"))
+        .args(["list", "codex", "--json"])
+        .output()
+        .unwrap();
+    let list: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let copies = list["installations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| !r["executable"].is_null())
+        .collect::<Vec<_>>();
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0]["kind"], "portable");
+    let home = root.join("home/.codex");
+    let nonce = "f".repeat(64);
+    let old = home.with_file_name(format!(".vago-deleting-{nonce}"));
+    fs::rename(&home, &old).unwrap();
+    fs::create_dir(&home).unwrap();
+    fs::create_dir_all(h.path("data/locks")).unwrap();
+    fs::write(h.path("data/locks/codex.lock"),serde_json::json!({"pid":9999999,"operation":"reset","home":home,"keep":[],"folder":root,"nonce":nonce}).to_string()).unwrap();
+    assert!(h.ok(&["describe", target])["installation"]["interrupted_operation"].is_string());
+    h.refused(&["run", target, "--dry-run"]);
+    h.apply(&["recover", "codex"]);
+    assert!(home.join("config.toml").is_file() && !old.exists());
+}
+
+#[test]
+fn listing_an_interrupted_reset_does_not_recreate_the_home() {
+    let h = Host::new();
+    let home = h.path("home/.local/share/opencode");
+    fs::create_dir_all(h.path("data/locks")).unwrap();
+    let nonce = "d".repeat(64);
+    fs::write(
+        h.path("data/locks/opencode.lock"),
+        serde_json::json!({"pid":9999999,"operation":"reset","home":home,"keep":[],"nonce":nonce})
+            .to_string(),
+    )
+    .unwrap();
+    script(
+        &h.path("bin/opencode"),
+        r#"mkdir -p "$HOME/.local/share/opencode"; echo 2.5.1"#,
+    );
+    let list = h.ok(&["list", "opencode"]);
+    assert!(list["installations"][0]["interrupted_operation"].is_string());
+    assert!(!home.exists());
+}
+
+#[test]
+fn service_stop_cannot_expand_a_confirmed_removal() {
+    let h = Host::new();
+    populate(
+        &h,
+        &[
+            "home/.local/share/opencode/opencode.db",
+            "home/.local/share/opencode/log/old",
+            "home/.local/state/opencode/service.json",
+        ],
+    );
+    fs::write(
+        h.path("home/.local/state/opencode/service.json"),
+        serde_json::json!({"pid":std::process::id()}).to_string(),
+    )
+    .unwrap();
+    script(
+        &h.path("bin/opencode"),
+        r#"
+if [ "$1" = service ]; then
+ mv "$HOME/.local/state/opencode/service.json" "$HOME/stopped"
+ echo new > "$HOME/.local/share/opencode/log/new"
+fi
+echo 2.5.1"#,
+    );
+    let args = ["clean", "opencode"];
+    let preview = h.preview(&args);
+    let err = h.refused(&[
+        "clean",
+        "opencode",
+        "--confirm",
+        preview["id"].as_str().unwrap(),
+    ]);
+    assert!(err.contains("changed"), "{err}");
+    assert!(h.path("home/.local/share/opencode/log/new").exists());
+    assert!(h.path("home/.local/share/opencode/log/old").exists());
+}
+
+#[test]
+fn a_broken_standalone_can_be_repaired_without_resetting_its_data() {
+    let h = Host::new();
+    h.config();
+    let release = h.path("home/.codex/packages/standalone/releases/0.172.0-target");
+    let bin = h.path("home/.local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(release.join("bin")).unwrap();
+    fs::write(
+        release.join("codex-package.json"),
+        r#"{"version":"0.172.0"}"#,
+    )
+    .unwrap();
+    script(&release.join("bin/codex"), "exit 1");
+    std::os::unix::fs::symlink(release.join("bin/codex"), bin.join("codex")).unwrap();
+    assert_eq!(
+        h.preview(&["repair", "codex"])["plan"]["requested_version"],
+        "0.172.0"
+    );
+    assert_eq!(
+        h.preview(&["update", "codex", "--to-version", "0.178.0"])["plan"]["requested_version"],
+        "0.178.0"
+    );
+    let reset = h.preview(&["reset", "codex"]);
+    assert!(
+        h.refused(&["reset", "codex", "--confirm", reset["id"].as_str().unwrap()])
+            .contains("version check")
+    );
+    assert!(h.path("home/.codex/config.toml").is_file());
+    assert!(!h.path("data/locks/codex.lock").exists());
+}
+
+#[test]
+fn script_opencode_removes_only_the_program() {
+    let h = Host::new();
+    let path = h.path("home/.opencode/bin/opencode");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    script(&path, "exit 1");
+    populate(
+        &h,
+        &[
+            "home/.cache/opencode/keep",
+            "home/.local/share/opencode/keep",
+            "home/.config/opencode/keep",
+        ],
+    );
+    h.apply(&["uninstall", "opencode"]);
+    assert!(!path.exists());
+    for name in [".cache", ".local/share", ".config"] {
+        assert!(h.path(&format!("home/{name}/opencode/keep")).exists());
+    }
+}

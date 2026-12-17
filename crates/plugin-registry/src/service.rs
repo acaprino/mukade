@@ -55,6 +55,17 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
         return display_snapshot(data_dir);
     }
     let (_lock, mut registry) = locked_registry(data_dir)?;
+    let auto_disabled = action == "sync_now"
+        && payload["automatic"] == true
+        && (registry["settings"]["auto_sync"] != true
+            || (payload["background"] == true && registry["settings"]["background_sync"] != true));
+    if matches!(action, "scan" | "check" | "sync_now")
+        && !auto_disabled
+        && follow_moved_copies(&mut registry)?
+    {
+        sync_status::invalidate_plan(data_dir, true)?;
+        save_registry(data_dir, &mut registry)?;
+    }
     let mut receipts = load_receipts(data_dir, &registry)?;
     match action {
         "registry" => Ok(registry),
@@ -188,7 +199,17 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                 }
                 "save_target" => {
                     let mut t = payload["target"].clone();
+                    if let Some(fields) = t.as_object_mut() {
+                        fields.remove("portable_id");
+                    }
                     let canonical = validate_target(&t, &registry)?;
+                    let exe = native::target_program(&t)?;
+                    if let Some(id) = vago_core::marker::canonicalize_clean(&exe)
+                        .parent()
+                        .and_then(native::managed_id)
+                    {
+                        t["portable_id"] = json!(id);
+                    }
                     t["root"] = json!(canonical);
                     let tid = str_field(&payload["target"], "id")?;
                     let previous = registry["targets"]
@@ -525,7 +546,61 @@ fn revision(reg: &Value, payload: &Value) -> Result<()> {
     );
     Ok(())
 }
+// A scan is allowed to follow a known installation, never an arbitrary
+// folder with a similar name. Require a single match, a verified local
+// receipt and a completed launcher migration. Preserve row selections.
+fn follow_moved_copies(registry: &mut Value) -> Result<bool> {
+    use vago_core::{finder::FinderContext, marker};
+    let targets = registry["targets"].as_array().context("targets")?;
+    let missing: Vec<_> = targets
+        .iter()
+        .enumerate()
+        .filter_map(|(i, target)| {
+            let id = target["portable_id"].as_str()?;
+            let exe = Path::new(target["executable"].as_str()?);
+            (exe.parent().and_then(native::managed_id).as_deref() != Some(id))
+                .then(|| (i, id.to_owned()))
+        })
+        .collect();
+    if missing.is_empty() {
+        return Ok(false);
+    }
+    let ctx = FinderContext::for_scan();
+    let Some(path) = ctx.portables_path else {
+        return Ok(false);
+    };
+    let registered = marker::load_registry(&path)?;
+    let mut changed = false;
+    for (index, id) in missing {
+        let mut matches = registered
+            .portables
+            .iter()
+            .map(|r| Path::new(&r.folder))
+            .filter(|dir| native::managed_id(dir).as_ref() == Some(&id));
+        let Some(dir) = matches.next() else { continue };
+        if matches.next().is_some() {
+            continue;
+        }
+        let copy = marker::read_portable(dir, &ctx.platform)?;
+        if copy.moved || !copy.launcher.is_file() {
+            continue;
+        }
+        let mut next = registry["targets"][index].clone();
+        next["root"] = json!(copy.config.unwrap_or(copy.home));
+        next["executable"] = json!(copy.launcher);
+        if let Ok(canonical) = validate_target(&next, registry) {
+            next["root"] = json!(canonical);
+            registry["targets"][index] = next;
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
 fn profile_identity(target: &Value) -> String {
+    if let Some(id) = target["portable_id"].as_str() {
+        return hash(&json!([target["id"], target["harness"], "portable", id]));
+    }
     hash(&json!([target["id"], target["harness"], target["root"]]))
 }
 
@@ -760,6 +835,7 @@ fn validate_target(t: &Value, reg: &Value) -> Result<std::path::PathBuf> {
     if harness == "antigravity" {
         native::antigravity_home(root)?;
     }
+    native::target_program(t)?;
     let canonical = root.canonicalize()?;
     for other in reg["targets"].as_array().context("targets")? {
         if other["id"] == t["id"] {
@@ -2647,6 +2723,7 @@ fn verify_operation_inputs(op: &Value) -> Result<()> {
 }
 
 fn execute_operation(root: &Path, target: &Value, receipts: &mut Value, op: &Value) -> Result<()> {
+    native::target_program(target)?;
     let mut next = receipts.clone();
     let mut install = None;
     match str_field(op, "kind")? {

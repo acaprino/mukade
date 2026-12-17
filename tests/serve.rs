@@ -897,3 +897,80 @@ fn a_pinned_plugin_keeps_its_external_commit_and_ignores_local_shorthand_collisi
         "{latest}"
     );
 }
+
+#[test]
+#[cfg(feature = "plugins")]
+fn a_managed_plugin_target_follows_the_scanned_identity_and_never_a_reused_folder() {
+    use std::fs;
+    let lab = support::scratch(HarnessId::Pi, "managed-move");
+    let a = lab.join("old copy");
+    let b = lab.join("new (È) copy");
+    let managed = lab.join("managed");
+    fs::create_dir_all(&managed).unwrap();
+    let marker = json!({"schema":"vago.portable/1","harness":"pi","name":"demo","home":"home/.pi/agent",
+        "made_by":"mukade/vago-npm-1","program":{"source":"npm","current":"1.0.0"}});
+    let id = "a".repeat(32);
+    let launcher = format!("pi{}", std::env::consts::EXE_SUFFIX);
+    let create = |root: &Path, id: &str| {
+        fs::create_dir_all(root.join("home/.pi/agent")).unwrap();
+        fs::create_dir_all(root.join(".vago")).unwrap();
+        fs::write(root.join(".vago/id"), id).unwrap();
+        fs::write(root.join(&launcher), "").unwrap();
+        fs::write(root.join("vago-portable.json"), marker.to_string()).unwrap();
+        fs::write(
+            managed.join(id),
+            json!({"harness":"pi","folder":root}).to_string(),
+        )
+        .unwrap();
+    };
+    create(&a, &id);
+    let reg = lab.join("portables.json");
+    let request = |op: &str, input: Value| {
+        let file = lab.join("in.json");
+        fs::write(&file, input.to_string()).unwrap();
+        Command::new(support::BIN)
+            .args(["plugins", op, "--input"])
+            .arg(file)
+            .env("VAGO_PORTABLES_FILE", &reg)
+            .env("MUKADE_DATA_DIR", lab.join("data"))
+            .output()
+            .unwrap()
+    };
+    let profile = a.join("home/.pi/agent");
+    let target = |root: &Path| json!({"revision":0,"target":{"id":"desk","harness":"pi","name":"Pi","root":root,"executable":a.join(&launcher),"enabled":true}});
+    let mismatch = request("save_target", target(&lab));
+    assert!(
+        !mismatch.status.success()
+            && String::from_utf8_lossy(&mismatch.stderr).contains("different profile")
+    );
+    let saved = request("save_target", target(&profile));
+    assert!(saved.status.success(), "{saved:?}");
+    fs::rename(&a, &b).unwrap();
+    create(&a, &"b".repeat(32));
+    let register = |folders: Vec<&Path>| {
+        let rows: Vec<_> = folders
+            .into_iter()
+            .map(|dir| json!({"folder":dir,"origin":"vago_portable","harness":"pi","name":"demo"}))
+            .collect();
+        fs::write(
+            &reg,
+            json!({"schema":"vago.portables/1","portables":rows}).to_string(),
+        )
+        .unwrap();
+    };
+    register(vec![&a]);
+    let scan = || {
+        let result = request("scan", json!({}));
+        assert!(result.status.success(), "{result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    assert_eq!(scan()["inventory"][0]["complete"], false);
+    register(vec![&a, &b]);
+    let next = scan();
+    assert_eq!(
+        next["registry"]["targets"][0]["root"],
+        json!(b.join("home/.pi/agent").canonicalize().unwrap())
+    );
+    assert_eq!(next["registry"]["targets"][0]["id"], "desk");
+    assert_eq!(next["inventory"][0]["complete"], true);
+}

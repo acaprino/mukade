@@ -132,6 +132,28 @@ impl AppState {
         Ok(())
     }
 
+    pub fn plugin_review(&self, open: bool) -> CmdResult<()> {
+        let mut writes = Self::locked(&self.0.writes);
+        if open && writes.maintenance {
+            return Err(CmdError::refused(
+                "Wait for the current operation before reviewing plugin changes",
+            ));
+        }
+        writes.plugin_review = open;
+        Ok(())
+    }
+
+    pub fn background_sync<T>(&self, work: impl FnOnce() -> CmdResult<T>) -> CmdResult<Option<T>> {
+        // Reserve maintenance first. Opening a review uses the same mutex,
+        // so neither side can slip between the check and the write.
+        self.maintain(|| {
+            if Self::locked(&self.0.writes).plugin_review {
+                return Ok(None);
+            }
+            work().map(Some)
+        })
+    }
+
     pub fn maintain<T>(&self, work: impl FnOnce() -> CmdResult<T>) -> CmdResult<T> {
         {
             let mut writes = Self::locked(&self.0.writes);
@@ -165,6 +187,7 @@ struct Writes {
     sequence: u64,
     current: Option<WriteOperation>,
     maintenance: bool,
+    plugin_review: bool,
 }
 
 impl Writes {
@@ -235,6 +258,27 @@ mod tests {
             panic!("a write that could not start is refused before it is sent");
         };
         assert_eq!(error.message, "mukade");
+    }
+
+    #[test]
+    fn native_timer_respects_a_manual_review_and_excludes_a_concurrent_review() {
+        let state = state();
+        state.plugin_review(true).unwrap();
+        let skipped: Option<()> = state
+            .background_sync(|| panic!("applied while reviewing"))
+            .unwrap();
+        assert_eq!(skipped, None);
+        state.plugin_review(false).unwrap();
+        assert_eq!(
+            state
+                .background_sync(|| {
+                    assert!(state.plugin_review(true).is_err());
+                    Ok(1)
+                })
+                .unwrap(),
+            Some(1)
+        );
+        assert!(state.plugin_review(true).is_ok());
     }
 
     #[test]

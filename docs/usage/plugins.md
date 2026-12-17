@@ -32,6 +32,9 @@ while Mukade is open. Enable **Keep syncing in the system tray** to continue hou
 the window. **Open Mukade** brings the window back. **Quit Mukade** stops the background checks
 until you launch Mukade again. This setting leaves your system startup preferences unchanged.
 
+An open review pauses automatic changes, including while the window is hidden in the tray.
+Finish or dismiss the review to allow the next automatic check.
+
 Automatic sync installs and updates selected plugins on enabled profiles. It leaves removals,
 replacements of unowned copies and plans with warnings for review. Only add sources you trust.
 Plugins can run code in the harnesses where you install them.
@@ -39,6 +42,13 @@ Plugins can run code in the harnesses where you install them.
 Removing a row stops tracking its copies and leaves them installed. The section **Installed, not in
 your list** lets you adopt a local copy. To follow upstream updates for an adopted plugin, edit
 its source and check again.
+
+On Windows, you can choose a recognized npm launcher for Codex or Claude Code. Mukade
+checks the package and runs its entry point directly. If several copies share the same
+profile, choose the executable you want Mukade to run. A portable launcher always uses
+its own profile. After moving a managed copy, launch it, scan its new folder and refresh
+the plugin inventory. A saved installation identifier lets Mukade follow that copy even
+when another installation takes its old place.
 
 Changing the harness type or configuration folder starts a new installation inventory.
 The row selections stay in place. Copies in the new profile require their own adoption

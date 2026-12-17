@@ -4,6 +4,7 @@ mod guard;
 mod node;
 mod portable;
 mod profiles;
+mod relocate;
 mod reset;
 mod system;
 
@@ -100,7 +101,7 @@ fn parse(action: &str, args: &[OsString]) -> Result<(Request, Options)> {
     Ok((req, opt))
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize, Clone)]
 struct Plan {
     action: String,
     target: String,
@@ -121,6 +122,8 @@ struct Plan {
     fingerprint: String,
     #[serde(skip)]
     program: Option<system::Program>,
+    #[serde(skip)]
+    tools: Vec<PathBuf>,
     #[serde(skip)]
     stops: Vec<Vec<String>>,
 }
@@ -206,6 +209,10 @@ fn make(req: &Request, ctx: &FinderContext) -> Result<Plan> {
         executable: r.executable.as_ref().map(|e| PathBuf::from(&e.path)),
         ..Default::default()
     };
+    ensure!(
+        !reset::pending(ctx, &p.harness)?.try_exists()?,
+        "An interrupted reset needs recovery first"
+    );
     if create {
         portable::creation(&mut p, req, ctx)?;
     } else {
@@ -222,7 +229,7 @@ fn make(req: &Request, ctx: &FinderContext) -> Result<Plan> {
         p.steps.push(format!("Run {}", p.exe()?.display()));
         return Ok(p);
     }
-    if !create {
+    if !create && req.action != "install" {
         guard::idle(&mut p, &desc)?;
     }
     let destructive = matches!(p.action.as_str(), "reset" | "clean")
@@ -279,6 +286,7 @@ fn make(req: &Request, ctx: &FinderContext) -> Result<Plan> {
                 .collect::<Vec<_>>(),
         )?;
     }
+    guard::protect(ctx, &p)?;
     guard::fingerprint(&mut p)?;
     Ok(p)
 }
@@ -349,6 +357,14 @@ fn execute(ctx: &FinderContext, p: &Plan, journal: &mut Journal) -> Result<()> {
             "Service is still running"
         );
         guard::check_processes(p, &[])?;
+        let mut after = p.clone();
+        guard::protect(&fresh, &after)?;
+        guard::fingerprint(&mut after)
+            .context("Files changed while stopping the service. Review the plan again.")?;
+        ensure!(
+            after.fingerprint == p.fingerprint,
+            "Files changed while stopping the service. Review the plan again."
+        );
     }
     match p.action.as_str() {
         "recover" => reset::recover(ctx, p, journal),

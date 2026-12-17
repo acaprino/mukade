@@ -57,6 +57,11 @@ fn install(app: &AppHandle) -> tauri::Result<()> {
 }
 
 #[tauri::command]
+pub fn plugin_review(state: tauri::State<'_, AppState>, open: bool) -> CmdResult<()> {
+    state.plugin_review(open)
+}
+
+#[tauri::command]
 pub fn plugin_background(app: AppHandle, enabled: bool) -> CmdResult<()> {
     if active(&app) == enabled {
         return Ok(());
@@ -82,7 +87,7 @@ pub fn plugin_background(app: AppHandle, enabled: bool) -> CmdResult<()> {
                 continue;
             }
             let state = app.state::<AppState>();
-            let result = state.maintain(|| {
+            let result = state.background_sync(|| {
                 state.ask(
                     "plugins",
                     json!({
@@ -90,6 +95,9 @@ pub fn plugin_background(app: AppHandle, enabled: bool) -> CmdResult<()> {
                     }),
                 )
             });
+            if matches!(result, Ok(None)) {
+                continue;
+            }
             if let Err(e) = result {
                 let _ = window.emit("plugin-sync-error", e.message);
             }

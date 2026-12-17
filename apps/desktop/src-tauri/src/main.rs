@@ -81,6 +81,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             background::plugin_background,
+            background::plugin_review,
             commands::startup,
             commands::installations,
             commands::sessions,

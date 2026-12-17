@@ -544,6 +544,13 @@ fn find_system_copies(
             continue;
         }
         let canon = canonicalize_clean(&candidate);
+        if canon
+            .parent()
+            .is_some_and(|parent| parent.join(marker::MARKER_FILE).is_file())
+        {
+            // A portable launcher always selects its own profile, even on PATH.
+            continue;
+        }
         let key = normalized_key(&canon, &ctx.platform);
         if seen.insert(key) && first_of_installation(&candidate) {
             system_copies.push((candidate, true, false, windows_apps_preceded));
@@ -555,6 +562,13 @@ fn find_system_copies(
             continue;
         }
         let canon = canonicalize_clean(&candidate);
+        if canon
+            .parent()
+            .is_some_and(|parent| parent.join(marker::MARKER_FILE).is_file())
+        {
+            // A portable launcher always selects its own profile, even on PATH.
+            continue;
+        }
         let key = normalized_key(&canon, &ctx.platform);
         if seen.insert(key) && first_of_installation(&candidate) {
             system_copies.push((candidate, false, false, windows_apps_preceded));
@@ -921,7 +935,8 @@ fn record_from_portable(
         },
         default: false,
     });
-    let interrupted = check_lock_file(&copy.folder.join(".vago").join("lock"), &ctx.pids);
+    let interrupted = check_system_interrupted_lock(ctx, &copy.harness)
+        .or_else(|| check_lock_file(&copy.folder.join(".vago").join("lock"), &ctx.pids));
     let running = opts.check_running
         && home::has_running_service(&copy.harness, &ctx.vars, Some(&copy.home), &ctx.pids);
     let launcher_exists = copy.launcher.is_file();
@@ -1210,7 +1225,14 @@ fn probe_copy_version(
     {
         return (Some(info.version), false);
     }
-    if !ctx.probe_versions {
+    if !ctx.probe_versions
+        || ctx.vago_data_dir.as_ref().is_some_and(|data| {
+            data.join("locks")
+                .join(format!("{harness}.lock"))
+                .try_exists()
+                .unwrap_or(true)
+        })
+    {
         return (None, false);
     }
     let env = home::probe_env_for_home(harness, home_path);

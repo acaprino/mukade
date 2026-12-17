@@ -20,7 +20,10 @@ under **Copies on this computer**. Check the program, profile, login and other a
 For Claude Code, you can explicitly include plans, todos, backups and downloads in **Clean**
 with the extra checkbox or `vago clean claude_code --deep`. Review the paths before confirming.
 
-Close any sessions using that profile. A service that the plan lists for shutdown stays stopped.
+Close any sessions using that profile. On Windows, Vago checks the running program's
+profile settings. If it cannot identify the profile safely, close the process named in the message.
+A service that the plan lists for shutdown stays stopped. If shutting it down changes the files
+selected for removal, preview the operation again.
 Review the paths and warnings before approving changes. A shared profile affects every program
 that uses it. Reset of a default Claude Code profile also removes its adjacent `.claude.json`.
 OpenCode uses its own subfolders for data, configuration, state and cache. Check all the paths.
@@ -53,10 +56,15 @@ release. It verifies the archive against the published SHA-256 digest and keeps 
 for future installs. Set `VAGO_USE_SYSTEM_NODE=1` to use your own Node.js and npm instead.
 
 Launch the program from the portable folder and sign in there. Keep this folder private.
-After a move, use **Scan folder** to register the new location. The launcher finds its runtime
-and profile relative to itself. Check absolute paths in plugin settings and session databases
-after a move. Scanning an arbitrary folder does not authorize removal. Management requires
-the receipt on the computer that created the portable copy.
+Before moving an older copy, use **Repair** to refresh its launcher. Close the program,
+move the entire folder, then launch it from its new location and use **Scan folder**.
+The launcher updates internal paths in supported configuration files and in the Codex and
+OpenCode session databases. External projects and transcripts stay unchanged. Check custom
+scripts and settings that may still refer to the old location. If migration fails, close
+the harness and try opening it again. The launcher records the new location after migration.
+
+Management requires the receipt on the computer that created the copy. If an installation
+fails, inspect the destination before retrying. It can contain files added during setup.
 
 ## From the command line
 

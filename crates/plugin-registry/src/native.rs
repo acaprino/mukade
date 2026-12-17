@@ -330,6 +330,132 @@ fn native_arg(value: &str) -> String {
         .unwrap_or(value)
         .to_owned()
 }
+/// Resolve recognized npm shims without passing the shim or any plugin
+/// arguments to cmd.exe. The package, command and entry must agree.
+#[cfg(any(windows, test))]
+fn npm_entry(shim: &Path, harness: &str) -> Result<PathBuf> {
+    let (binary, package) = match harness {
+        "codex" => ("codex", "@openai/codex"),
+        "claude-code" => ("claude", "@anthropic-ai/claude-code"),
+        "deepseek" => ("dsh", "@deepseek-ai/dsh"),
+        _ => bail!("Unsupported npm launcher"),
+    };
+    ensure!(
+        shim.file_name()
+            .and_then(|v| v.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case(&format!("{binary}.cmd"))),
+        "Unexpected npm launcher name"
+    );
+    let bin = shim.parent().context("Missing npm binary directory")?;
+    let modules = if bin.ends_with(".bin") {
+        bin.parent().context("Missing npm installation")?.to_owned()
+    } else {
+        bin.join("node_modules")
+    };
+    let pkg = modules.join(package);
+    let meta = read(&pkg.join("package.json"))?;
+    let entry = meta["bin"][binary]
+        .as_str()
+        .or_else(|| meta["bin"].as_str())
+        .context("Missing npm executable")?;
+    let entry = entry.strip_prefix("./").unwrap_or(entry);
+    let expected = match harness {
+        "codex" => entry == "bin/codex.js",
+        "claude-code" => matches!(
+            entry,
+            "cli.js" | "bin/claude.exe" | "bin/claude.js" | "bin/claude"
+        ),
+        "deepseek" => entry == "lib/bin.js",
+        _ => false,
+    };
+    ensure!(
+        expected && meta["name"] == package,
+        "Unrecognized npm package or entry"
+    );
+    let contents = fs::read_to_string(shim)?
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+    ensure!(
+        contents.contains(&format!("/{package}/{entry}")),
+        "npm shim does not point at the expected entry"
+    );
+    let file = pkg.join(entry).canonicalize()?;
+    ensure!(
+        file.is_file()
+            && file.starts_with(pkg.canonicalize()?)
+            && pkg.canonicalize()?.starts_with(modules.canonicalize()?),
+        "npm entry outside package"
+    );
+    Ok(file)
+}
+
+/// Preserve the private installation identity when a path is reused.
+/// Only managed copies created here have a matching local receipt.
+pub(crate) fn managed_id(dir: &Path) -> Option<String> {
+    let identity = dir.join(".vago/id");
+    if !dir.join(vago_core::marker::MARKER_FILE).is_file() || identity.metadata().ok()?.len() != 32
+    {
+        return None;
+    }
+    let id = fs::read_to_string(identity).ok()?;
+    if !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let ctx = vago_core::finder::FinderContext::for_scan();
+    let proof = read(&ctx.vago_data_dir?.join("managed").join(&id)).ok()?;
+    let copy = vago_core::marker::read_portable(dir, &ctx.platform).ok()?;
+    (proof["harness"] == copy.harness).then_some(id)
+}
+
+pub(crate) fn target_program(target: &Value) -> Result<PathBuf> {
+    use vago_core::{catalog, exe, marker};
+    let h = str_field(target, "harness")?;
+    let root = Path::new(str_field(target, "root")?);
+    let harness = match h {
+        "claude-code" => "claude_code",
+        "deepseek" => "deepseek_harness",
+        id => id,
+    };
+    if supported(h)
+        && let Some(data) = vago_core::finder::FinderContext::for_scan().vago_data_dir
+    {
+        ensure!(
+            !data
+                .join("locks")
+                .join(format!("{harness}.lock"))
+                .try_exists()?,
+            "Finish the interrupted harness reset before reading this profile."
+        );
+    }
+    let supplied = target["executable"].as_str().unwrap_or_default();
+    let mut path = PathBuf::from(exe::spawnable(supplied));
+    if h == "codex" {
+        path = exe::stable_codex_launcher(&path);
+    }
+    let actual = marker::canonicalize_clean(&path);
+    if let Some(id) = target["portable_id"].as_str() {
+        ensure!(
+            actual.parent().and_then(managed_id).as_deref() == Some(id),
+            "This portable copy moved or was replaced. Scan its new folder before syncing."
+        );
+    }
+    if let Some(dir) = actual
+        .parent()
+        .filter(|dir| dir.join(marker::MARKER_FILE).is_file())
+    {
+        let copy = marker::read_portable(dir, catalog::platform())
+            .context("Unreadable portable launcher metadata")?;
+        let profile = copy.config.as_deref().unwrap_or(&copy.home);
+        ensure!(
+            copy.harness == harness
+                && marker::canonicalize_clean(&copy.launcher) == actual
+                && marker::canonicalize_clean(profile) == marker::canonicalize_clean(root),
+            "The portable launcher uses a different profile. Choose the matching installation."
+        );
+    }
+    Ok(path)
+}
+
 fn run(target: &Value, args: &[String]) -> Result<String> {
     let h = str_field(target, "harness")?;
     let root = str_field(target, "root")?;
@@ -349,47 +475,47 @@ fn run(target: &Value, args: &[String]) -> Result<String> {
         }
         _ => bail!("No command adapter for {h}"),
     };
+    let program = target_program(target)?;
     #[cfg(windows)]
-    if h == "deepseek" {
-        let shim = Path::new(str_field(target, "executable")?);
-        if shim
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.eq_ignore_ascii_case("dsh.cmd"))
+    if program
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd"))
+    {
+        let entry = npm_entry(&program, h)?;
+        if entry
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("js"))
         {
-            let bin = shim.parent().context("Missing dsh launcher directory")?;
-            let modules = if bin.ends_with(".bin") {
-                bin.parent().context("Missing npm installation")?.to_owned()
-            } else {
-                bin.join("node_modules")
-            };
-            let package = modules.join("@deepseek-ai/dsh");
-            let manifest = read(&package.join("package.json"))?;
-            ensure!(
-                manifest["name"] == "@deepseek-ai/dsh" && manifest["bin"]["dsh"] == "lib/bin.js",
-                "Unrecognized DeepSeek npm launcher"
-            );
-            let entry = package.join("lib/bin.js").canonicalize()?;
-            ensure!(
-                entry.starts_with(package.canonicalize()?),
-                "DeepSeek entry outside package"
-            );
-            let mut argv = vec![entry.to_string_lossy().into_owned()];
-            argv.extend_from_slice(args);
+            let bin = program.parent().context("Missing npm binary directory")?;
             let node = bin.join("node.exe");
+            let node = if node.is_file() {
+                node
+            } else {
+                vago_core::exe::on_path("node.exe")
+                    .context("Node.js is required for npm plugins")?
+            };
+            let mut argv = vec![entry.to_str().context("Invalid npm path")?.to_owned()];
+            argv.extend_from_slice(args);
             return command(
-                if node.is_file() {
-                    node.to_str().context("Invalid node path")?
-                } else {
-                    "node.exe"
-                },
+                node.to_str().context("Invalid node path")?,
                 &argv,
                 &env,
                 None,
             );
         }
+        return command(
+            entry.to_str().context("Invalid npm executable")?,
+            args,
+            &env,
+            None,
+        );
     }
-    command(str_field(target, "executable")?, args, &env, None)
+    command(
+        program.to_str().context("Invalid program path")?,
+        args,
+        &env,
+        None,
+    )
 }
 pub fn inventory(target: &Value, receipts: &Value) -> Value {
     let tid = target["id"].as_str().unwrap_or("");
@@ -446,6 +572,7 @@ pub(crate) fn bind_receipts(inventory: &mut Value, target_id: &str, receipts: &V
 /// plugins the harness has configured from it. The inventory carries them as `broken`, and their
 /// sentences as `warnings`.
 fn scan(target: &Value) -> Result<(Vec<Value>, String, Vec<Value>)> {
+    target_program(target)?;
     let h = str_field(target, "harness")?;
     ensure!(
         supported(h),
@@ -2380,5 +2507,53 @@ enabled = true
             words(&install_commands("codex", "ay@mukade-p1", None)),
             vec![("plugin add ay@mukade-p1".to_owned(), false)]
         );
+    }
+}
+
+#[cfg(test)]
+mod launcher_tests {
+    use super::*;
+    #[test]
+    fn only_known_entries_of_the_named_npm_package_are_launched() {
+        let temp = tempfile::tempdir().unwrap();
+        let prefix = temp.path().join("npm Test (È) 日本語");
+        for (h, bin, pkg, entry) in [
+            ("codex", "codex", "@openai/codex", "bin/codex.js"),
+            (
+                "claude-code",
+                "claude",
+                "@anthropic-ai/claude-code",
+                "bin/claude.exe",
+            ),
+            (
+                "claude-code",
+                "claude",
+                "@anthropic-ai/claude-code",
+                "cli.js",
+            ),
+            ("deepseek", "dsh", "@deepseek-ai/dsh", "lib/bin.js"),
+        ] {
+            let dir = prefix.join("node_modules").join(pkg);
+            let path = dir.join(entry);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "").unwrap();
+            let shim = prefix.join(format!("{bin}.cmd"));
+            let manifest = dir.join("package.json");
+            fs::write(
+                &shim,
+                format!(
+                    r#""%dp0%\node_modules\{}\{}" %*"#,
+                    pkg.replace('/', "\\"),
+                    entry.replace('/', "\\")
+                ),
+            )
+            .unwrap();
+            write(&manifest, &json!({"name":pkg,"bin":{(bin):entry}})).unwrap();
+            assert_eq!(npm_entry(&shim, h).unwrap(), path.canonicalize().unwrap());
+            write(&manifest, &json!({"name":"wrong","bin":{(bin):entry}})).unwrap();
+            assert!(npm_entry(&shim, h).is_err());
+            write(&manifest, &json!({"name":pkg,"bin":{(bin):"../escape.js"}})).unwrap();
+            assert!(npm_entry(&shim, h).is_err());
+        }
     }
 }
