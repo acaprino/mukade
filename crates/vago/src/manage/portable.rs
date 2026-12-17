@@ -215,6 +215,10 @@ fn relocate_if_needed(root: &Path, m: &mut PortableMarker) -> Result<()> {
         relocate::migrate(root, old, m)
             .context("Could not migrate portable settings. Close the harness and retry.")?;
     }
+    let mut stamp = tempfile::NamedTempFile::new_in(root.join(".vago"))?;
+    stamp.write_all(root.to_string_lossy().as_bytes())?;
+    stamp.as_file().sync_all()?;
+    stamp.persist(root.join(".vago/relocated"))?;
     m.last_location = Some(root.display().to_string());
     write_marker(root, m)
 }
@@ -674,7 +678,13 @@ pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
         j.note("step", &format!("Remove portable {}", root.display()))?;
         let proof = receipt(ctx, root)?;
         fs::remove_dir_all(root)?;
-        fs::remove_file(proof)?;
+        fs::remove_file(&proof)?;
+        if let Some(id) = proof.file_name() {
+            let original = data(ctx)?.join("managed-original").join(id);
+            if original.is_file() {
+                fs::remove_file(original)?;
+            }
+        }
         marker::update_registry(registry, |list| {
             list.portables.retain(|r| Path::new(&r.folder) != root);
         })?;
@@ -685,17 +695,25 @@ pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
         // A 0.1.8 launcher may already have changed last_location without
         // rebasing any settings. Its installation receipt still names the
         // previous folder. Only use that fallback on an explicit repair.
-        if p.action == "repair" {
-            let proof: Value = serde_json::from_slice(&fs::read(&path)?)?;
-            let old = Path::new(
-                proof["folder"]
-                    .as_str()
-                    .context("Missing portable receipt folder")?,
+        let copy = marker::read_portable(root, &ctx.platform)?;
+        let managed =
+            marker::managed_copy(data(ctx)?, &copy).context("Missing portable receipt")?;
+        if marker::needs_repair(&copy, &managed) {
+            ensure!(
+                p.action == "repair",
+                "Use Repair to migrate this moved profile first."
             );
-            let m = read(root)?;
-            if old != root && m.last_location.as_deref().map(Path::new) == Some(root) {
-                relocate::migrate(root, old, &m)?;
-            }
+            relocate::migrate(root, &managed.folder, &read(root)?)?;
+        }
+        // Keep the original local proof so a 0.1.8 plugin registry can
+        // still identify the old profile even when Repair ran first.
+        if managed.folder != *root && managed.original.is_none() {
+            let dir = data(ctx)?.join("managed-original");
+            fs::create_dir_all(&dir)?;
+            let mut original = tempfile::NamedTempFile::new_in(&dir)?;
+            original.write_all(&fs::read(&path)?)?;
+            original.as_file().sync_all()?;
+            original.persist_noclobber(dir.join(&managed.id))?;
         }
         activate(root, p, j)?;
         let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;

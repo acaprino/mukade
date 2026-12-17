@@ -6,7 +6,7 @@ use crate::{
     state::AppState,
 };
 use serde_json::json;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{
     AppHandle, Emitter, Manager,
@@ -17,17 +17,24 @@ use tauri::{
 const ID: &str = "plugin-sync";
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-fn show(app: &AppHandle) {
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+fn keep_icon(enabled: bool, visible: bool) -> bool {
+    enabled || !visible
+}
+
+pub fn show(app: &AppHandle) {
+    imago_shell::show_main(app);
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+        if !keep_icon(active(app), window.is_visible().unwrap_or(false)) {
+            app.remove_tray_by_id(ID);
+        }
         let _ = window.emit("plugin-inventory", ());
     }
 }
 
-pub fn active(app: &AppHandle) -> bool {
-    app.tray_by_id(ID).is_some()
+pub fn active(_app: &AppHandle) -> bool {
+    ENABLED.load(Ordering::SeqCst)
 }
 
 fn install(app: &AppHandle) -> tauri::Result<()> {
@@ -68,11 +75,23 @@ pub fn plugin_background(app: AppHandle, enabled: bool) -> CmdResult<()> {
     }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     if !enabled {
-        show(&app);
-        app.remove_tray_by_id(ID);
+        ENABLED.store(false, Ordering::SeqCst);
+        let visible = app
+            .get_webview_window("main")
+            .is_some_and(|w| w.is_visible().unwrap_or(false));
+        if !keep_icon(false, visible) {
+            app.remove_tray_by_id(ID);
+        } else if let Some(icon) = app.tray_by_id(ID) {
+            let _ = icon.set_tooltip(Some("Mukade · Sync paused"));
+        }
         return Ok(());
     }
-    install(&app).map_err(|e| CmdError::failed(format!("Cannot enable the tray: {e}")))?;
+    if let Some(icon) = app.tray_by_id(ID) {
+        let _ = icon.set_tooltip(Some("Mukade · Automatic plugin sync"));
+    } else {
+        install(&app).map_err(|e| CmdError::failed(format!("Cannot enable the tray: {e}")))?;
+    }
+    ENABLED.store(true, Ordering::SeqCst);
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(3600));
@@ -105,4 +124,16 @@ pub fn plugin_background(app: AppHandle, enabled: bool) -> CmdResult<()> {
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn disabling_sync_while_hidden_keeps_a_way_back_until_opened() {
+        assert!(keep_icon(true, false));
+        assert!(keep_icon(false, false));
+        assert!(!keep_icon(false, true));
+        assert!(keep_icon(true, true));
+    }
 }

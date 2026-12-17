@@ -1,13 +1,13 @@
-# Vago and plugin sync on native Windows, 17 December 2026 (partial)
+# Vago and plugin sync on native Windows, 17 December 2026
 
 A functional check of how Mukade manages harnesses with Vago and keeps the selected plugins in sync, with the real
-programs, real processes and the real file system. It only observes: no source file was changed. This record holds what
-is finished; what is still running is listed at the end.
+programs, real processes and the real file system. The native observations below refer to the released
+0.1.8 binaries. The follow-up checks of the fixes have a separate scope at the end.
 
 Windows 11 Home 26H2, build 26300.9974, AMD64; PowerShell 7.7.0; WebView2 158.0.4370.61 and 159.0.4402.55; Node 24.14.1;
 npm 11.11.0. Mukade and Vago 0.1.8 are the portable zip of the release GitHub Actions built, its SHA-256 checked against
 the asset's digest; the tree of its commit `1faeb91` is that of `develop` at `0df4b70`. Nothing was compiled on the
-machine. Codex 0.178.0, Claude Code 2.1.351, OpenCode 2.5.1 and Pi 1.10.0 were installed with npm into a prefix of the
+machine. Codex 0.178.0, Claude Code 2.1.351, OpenCode 2.5.1 (2.6.0 in the portable copy) and Pi 1.10.0 were installed with npm into a prefix of the
 test; the portable copies were made by Vago. Requests went to the mock of `tests/live/mock-model.mjs`: no credentials.
 
 The run had neither a virtual machine nor an account of its own. The home, configuration, data and npm folders of every
@@ -55,12 +55,42 @@ On Windows the guard recognizes a harness by the name of its program or package,
 harness, and `vago install` into an empty profile too ("Close codex.exe (PID …) before continuing").
 [Managing harnesses](../usage/managing-harnesses.md) asks only to close the sessions that use that profile.
 
-## Still running
+## Final native observations on 0.1.8
 
-- Automatic sync from the tray while a manual review is open, with the app's own 3600-second timer.
-- Portable copies moved to another folder.
-- Sessions of Codex and Claude Code, paths that only the command line shows, and files held open.
-- Where a plugin lands when the harness is a portable launcher found on `PATH`, and Vago's own npm install.
+The final report supersedes the earlier preparation note and partial run. It covers the same
+source tree as 0df4b70. No native run in this report used a085626 or a later build.
 
-Not possible on this machine: the vendors' installers, which write outside the test folder, and a computer with no Codex or
-Claude Code process at all.
+| Cases | What was observed |
+|---|---|
+| 1.4, 1.7–1.9 | The proposed npm launchers failed at inventory. A portable launcher on PATH could install into its own, unselected home while Mukade reported zero changes. Explicitly choosing the correct portable profile worked. |
+| 2.1–2.3, 2.5–2.9 | Same-profile sessions blocked all 18 plans. Other profiles blocked 38 unrelated plans. Paths with spaces or Unicode, a working directory inside the profile and a portable Node runtime could be missed. A similar prefix or unrelated Node script could trigger a refusal. |
+| 2.10–2.14 | A locked file prevented maintenance. Pi and OpenCode were ready again after the process ended. An ordinary Claude session was described as a background service. Existing Codex and Claude sessions prevented isolated controls. |
+| 3.A–3.C, 3.E, 3.F | The visible cases and hidden sync without review behaved as expected. Disabling sync or quitting stopped changes. No duplicate sync was observed for a single instance. |
+| 3.D, 3.Dc, 3.5 | After a real 3,600-second interval both Pi and Claude Code advanced to 2.0.0 behind an open review. Applying the stale review was refused. |
+| 3.E2, 3.6, 3.7 | After external disable the window was seen open without a tray icon. The exact transition was not observed. Relaunching created a second instance. Deselected copies remained installed without a visible indication. |
+| 3.1–3.4, 3.4b | Other profiles and personal settings stayed unchanged. A change needing approval was held at startup. The corresponding tray timer case was not run. |
+| 4.1–4.5, 4.10–4.13 | The launchers started after a move. The warning disappeared and four missing entries remained. Reusing the old directory for unrelated files blocked maintenance. Those files stayed intact. |
+| 4.6, 4.7 | Codex could not resume two sessions. Claude Code resumed four. OpenCode and Pi reopened sessions for external projects only. |
+| 4.8, 4.9 | After editing the profile paths, Codex and Claude Code were blocked. Adoption worked on only one profile. Pi and OpenCode kept two entries. Pi sent the old version to the model. |
+
+Vendor installers and cross-volume moves (4.14) were outside this run.
+
+## Regression coverage after a085626
+
+On Linux the CLI tests exercised the old root-based receipt format for Pi and OpenCode,
+including a stationary profile, an explicit move and a scan after repair. Each case applied
+one update, left one entry at 2.0.0 on disk and produced an empty next plan. Simulated
+Codex and Claude Code inventories verified adoption of both copies into one row and two
+updates without ownership conflicts. These fixtures did not run the vendors' models.
+
+The Vago tests exercised a launcher that had already changed the recorded location,
+the Repair warning and recovery, removal of the obsolete registry entry, and the
+OpenCode session_v2 and project paths in a temporary SQLite database. The desktop
+tests cover the data-folder key, the review exclusion and the paused icon decision.
+
+The Windows release check runs the staged executables with isolated fixture packages
+and temporary profiles. Its log records the commit identity, npm entry points, the
+two configuration adapters and dry-run refusals tied to the helper process IDs.
+These checks do not certify a full upgrade from the published archive, vendor sessions,
+WebView2, notifications or the real one-hour tray interval. Those require a fresh
+native functional run on the new build, including 3.4b.

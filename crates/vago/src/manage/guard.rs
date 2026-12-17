@@ -416,15 +416,29 @@ fn busy(p: &Plan, image: &str, command: &str, pid: u32) -> bool {
         return same_profile(p, pid);
     }
     if name.starts_with("node") || name.starts_with("python") || name == "bun" {
-        let cmd = command.replace('\\', "/");
-        return (catalog::entry(&p.harness)
+        // A runtime belongs to the package it runs, not to an arbitrary
+        // word later in its command line or to an unrelated project/pi.js.
+        #[cfg(any(windows, target_os = "linux"))]
+        let mut argv = command.split('\0');
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let mut argv = command.split_whitespace();
+        let script = argv.nth(1).unwrap_or_default();
+        let package_script = catalog::entry(&p.harness)
             .unwrap()
             .npm_package
             .as_ref()
-            .is_some_and(|pkg| cmd.contains(pkg))
-            || cmd.contains(&format!("/{binary}.js"))
-            || (p.harness == "hermes" && cmd.contains("hermes")))
-            && same_profile(p, pid);
+            .is_some_and(|pkg| {
+                let path = script.replace('\\', "/").to_ascii_lowercase();
+                path.contains(&format!("/node_modules/{pkg}/"))
+                    || path.starts_with(&format!("node_modules/{pkg}/"))
+            });
+        let hermes = p.harness == "hermes"
+            && (script.contains("hermes")
+                || (script == "-m"
+                    && argv
+                        .next()
+                        .is_some_and(|module| module.starts_with("hermes"))));
+        return (package_script || hermes) && same_profile(p, pid);
     }
     false
 }
@@ -482,6 +496,16 @@ fn linux_owner(p: &Plan, except: &[u32]) -> Result<Option<(u32, PathBuf)>> {
     Ok(None)
 }
 
+#[cfg(any(windows, test))]
+fn working_inside(p: &Plan, cwd: Option<&Path>) -> bool {
+    cwd.is_some_and(|path| {
+        let path = marker::canonicalize_clean(path);
+        under(&path, &p.home)
+            || p.folder.as_ref().is_some_and(|root| under(&path, root))
+            || p.remove.iter().any(|root| under(&path, root))
+    })
+}
+
 #[cfg(windows)]
 pub fn check_processes(p: &Plan, except: &[u32]) -> Result<()> {
     #[derive(serde::Deserialize)]
@@ -498,6 +522,15 @@ pub fn check_processes(p: &Plan, except: &[u32]) -> Result<()> {
     let rows: Vec<Process> =
         serde_json::from_slice(&list.stdout).context("Unreadable Windows process table")?;
     ensure!(!rows.is_empty(), "Cannot check running harnesses");
+    // CIM does not expose the current directory. Read it once per process,
+    // including unrelated programs with no profile path in their arguments.
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let mut system = System::new().context("Cannot check process working directories")?;
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
+    );
     for row in rows {
         let pid = row.process_id;
         if pid == std::process::id() || except.contains(&pid) {
@@ -506,10 +539,13 @@ pub fn check_processes(p: &Plan, except: &[u32]) -> Result<()> {
         let image = row.executable_path.as_deref().unwrap_or(&row.name);
         let line = row.command_line.as_deref().unwrap_or_default();
         let args = windows_arguments(line)?;
-        let direct = references(p, image, args.iter());
+        let cwd = system
+            .process(Pid::from_u32(pid))
+            .and_then(|process| process.cwd());
+        let direct = references(p, image, args.iter()) || working_inside(p, cwd);
         // A portable launcher inherits the caller's environment, then
         // switches homes in its child. Its own location is authoritative.
-        if !direct && !busy(p, image, line, pid) {
+        if !direct && !busy(p, image, &args.join("\0"), pid) {
             continue;
         }
         let other_portable = Path::new(image).ancestors().skip(1).take(6).any(|dir| {
@@ -753,6 +789,46 @@ fn same_profile(_p: &Plan, _pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unrelated_program_working_under_the_profile_blocks_maintenance() {
+        let base = tempfile::tempdir().unwrap();
+        let home = base.path().join("Profile (È) 日本");
+        for action in ["clean", "reset"] {
+            let p = Plan {
+                home: home.clone(),
+                action: action.to_owned(),
+                ..Default::default()
+            };
+            assert!(working_inside(&p, Some(&home.join("project/subfolder"))));
+            assert!(!working_inside(
+                &p,
+                Some(&base.path().join("Profile (È) 日本-other"))
+            ));
+            assert!(!working_inside(&p, None));
+        }
+    }
+
+    #[test]
+    fn node_does_not_own_pi_just_because_of_a_filename_or_an_argument() {
+        let p = Plan {
+            harness: "pi".into(),
+            home: std::env::temp_dir().join("not-used"),
+            ..Default::default()
+        };
+        assert!(busy(
+            &p,
+            "node.exe",
+            "node\0C:\\Some Folder\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\cli.js",
+            u32::MAX
+        ));
+        for script in [
+            "/project/pi.js",
+            "/project/other.js\0@earendil-works/pi-coding-agent",
+        ] {
+            assert!(!busy(&p, "node.exe", &format!("node\0{script}"), u32::MAX));
+        }
+    }
+
     #[test]
     fn same_harness_different_windows_profile() {
         let base = tempfile::tempdir().unwrap();

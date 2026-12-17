@@ -21,7 +21,8 @@ For Claude Code, you can explicitly include plans, todos, backups and downloads 
 with the extra checkbox or `vago clean claude_code --deep`. Review the paths before confirming.
 
 Close any sessions using that profile. On Windows, Vago checks the running program's
-profile settings. If it cannot identify the profile safely, close the process named in the message.
+profile settings. A process with its working directory inside the profile can also block Clean or Reset.
+If Vago cannot identify the profile safely, close the process named in the message.
 A service that the plan lists for shutdown stays stopped. If shutting it down changes the files
 selected for removal, preview the operation again.
 Review the paths and warnings before approving changes. A shared profile affects every program
@@ -62,6 +63,17 @@ The launcher updates internal paths in supported configuration files and in the 
 OpenCode session databases. External projects and transcripts stay unchanged. Check custom
 scripts and settings that may still refer to the old location. If migration fails, close
 the harness and try opening it again. The launcher records the new location after migration.
+
+If you already moved a copy with the 0.1.8 launcher, scan its new folder. When the copy
+shows **Moved folder**, open its details and use **Repair** on the computer that created
+it. This also covers a launcher that recorded the new location without migrating paths.
+Then refresh the plugin inventory. A scan retires the missing location of a recognized
+managed copy and keeps any other installation that now occupies the old folder.
+
+OpenCode updates internal project and session directories, including the 2.6 session
+format. Pi stores the working directory in the transcript. A Pi session for a project
+inside the moved folder cannot reopen while the original directory is missing. To resume
+it, restore the original location. Sessions for external projects keep their paths.
 
 Management requires the receipt on the computer that created the copy. If an installation
 fails, inspect the destination before retrying. It can contain files added during setup.

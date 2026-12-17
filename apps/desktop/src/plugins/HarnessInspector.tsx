@@ -3,7 +3,7 @@ import { Button, Cell, Checkbox, Cluster, Column, Heading, Icon, Input, Select, 
 import { Dialog, FormField, Note, SettingRow } from '@acaprino/sigrid/components';
 import { OverlayInspector } from './OverlayInspector.tsx';
 import type { InstalledPlugin, Snapshot, Target } from './types.ts';
-import { currentPlan, filesMissing, harnessNames, harnessState, inList, replacementFor, stamp } from './model.ts';
+import { adoptionRow, currentPlan, filesMissing, harnessNames, harnessState, inList, replacementFor, stamp } from './model.ts';
 import { useNotify } from '@acaprino/imago';
 import { useRegistry } from './registry.tsx';
 import { message, plural } from './format.ts';
@@ -125,14 +125,16 @@ function InstalledHere({ snapshot, target, adding, error, note, noteRef, onAdd }
         <Column as="ul" gap="xs">
           {plugins.map(p => {
             const replacing = !!replacementFor(checked, target.id, p.id);
-            const listed = inList(snapshot, target, p), addable = !replacing && !listed && listable(p), key = `${target.id}:${p.id}`;
+            const row = adoptionRow(snapshot, target, p);
+            const label = row ? "Adopt as " + row.name : "Add to my list";
+            const listed = inList(snapshot, target, p), addable = !replacing && !listed && (row || listable(p)), key = `${target.id}:${p.id}`;
             const state = replacing ? 'Review replacement in Sync' : listed ? 'in your list' : 'not in your list';
             return (
               <li key={p.id}>
                 <SettingRow
                   label={<Text variant="strong" truncate>{p.name}</Text>}
                   description={<Text pre>{`${p.version} · ${state}${filesMissing(p)}${replacing || listed || addable ? '' : `. ${NO_FOLDER}`}`}</Text>}
-                  control={addable ? <Button variant="outline" size="sm" aria-label={`Add to my list: ${p.name}`} loading={adding === key} loadingText="Adding…" disabled={adding !== null && adding !== key} onClick={() => onAdd(p)}><Icon name="plus" />Add to my list</Button> : undefined}
+                  control={addable ? <Button variant="outline" size="sm" aria-label={label + " · " + p.name} loading={adding === key} loadingText="Adding…" disabled={adding !== null && adding !== key} onClick={() => onAdd(p)}><Icon name="plus" />{label}</Button> : undefined}
                 />
               </li>
             );

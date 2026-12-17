@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
+import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
 import type { Plan, Plugin, Snapshot, Target } from '../src/plugins/types.ts';
 
 const pi: Target = { id: 'pi', name: 'Pi', root: '/pi', harness: 'pi', executable: 'pi', enabled: true };
@@ -86,4 +86,18 @@ test('both quick actions require review after a profile or revision changes', ()
     assert.equal(mustReview(before, after, cell), true);
   }
   assert.equal(mustReview(null, before, cell), true);
+});
+
+test('a deselected copy remains visible until its files are gone', () => {
+  const off = { ...plugin, targets: [] };
+  assert.deepEqual(cellState(off, pi, snapshot, null), { kind: 'none', from: '1' });
+  assert.deepEqual(cellState(off, codex, snapshot, null), { kind: 'none' });
+});
+test('adoption on a second profile keeps one row and its original source and policy', () => {
+  const installed = { ...snapshot.inventory[0].plugins[1], id: 'alpha@mukade-alpha' };
+  const existing = adoptionRow(snapshot, codex, installed);
+  const request = listing(installed, codex, 3, existing);
+  assert.deepEqual(request.plugin, { ...plugin, targets: ['pi', 'codex'] });
+  assert.deepEqual(request.adopt, { target_id: 'codex', native_id: installed.id });
+  assert.equal(adoptionRow(snapshot, codex, { ...installed, id: 'different', name: plugin.name }), undefined);
 });

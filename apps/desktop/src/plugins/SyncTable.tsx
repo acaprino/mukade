@@ -293,7 +293,14 @@ function Cell({ state, plugin, target, checked, showReason = false }: { state: C
     case 'unknown': return <Text variant="muted">Unknown</Text>;
     case 'paused': return <Text variant="muted">Paused</Text>;
     default:
-      // Not chosen here: a quiet dash, so the cell is not read as missing, and the words for a screen reader.
+      if (state.from) {
+        const version = state.from === 'Installed' ? '' : ' ' + state.from;
+        return <Column gap="xs" align="start">
+          <Text variant="note">Still installed{version}</Text>
+          {!plugin.source_error && plugin.distributions.some(d => d.harness === target.harness && d.path)
+            ? <CellAction label="Select for sync" state={state} plugin={plugin} target={target} /> : null}
+        </Column>;
+      }
       if (plugin.source_error || !plugin.distributions.some(d => d.harness === target.harness && d.path)) return <Text variant="muted" title="Not selected for this harness"><span aria-hidden="true">–</span><Text srOnly>Not selected</Text></Text>;
       action = 'Select for sync';
   }

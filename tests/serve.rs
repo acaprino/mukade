@@ -974,3 +974,132 @@ fn a_managed_plugin_target_follows_the_scanned_identity_and_never_a_reused_folde
     assert_eq!(next["registry"]["targets"][0]["id"], "desk");
     assert_eq!(next["inventory"][0]["complete"], true);
 }
+
+#[test]
+#[cfg(feature = "plugins")]
+fn legacy_portables_keep_their_receipts_across_save_scan_and_upgrade() {
+    use std::fs;
+    for (h, config, key) in [
+        ("pi", "settings.json", "packages"),
+        ("opencode", "opencode.json", "plugins"),
+    ] {
+        for flow in ["save", "move", "repair-then-scan"] {
+            let lab = support::scratch(HarnessId::Pi, &format!("legacy-{h}-{flow}"));
+            let old = lab.join("A È (日本)");
+            let new = lab.join("B");
+            let data = lab.join("data");
+            let reg = lab.join("portables.json");
+            let source = lab.join("alpha");
+            let launcher = format!("{h}{}", std::env::consts::EXE_SUFFIX);
+            let relative = if h == "pi" {
+                "home"
+            } else {
+                "home/config/opencode"
+            };
+            let target = |dir: &Path| json!({"id":"desk","harness":h,"name":"Desk","root":dir.join(relative),"enabled":true,"executable":dir.join(&launcher)});
+            let call = |op: &str, payload: Value| {
+                let input = lab.join("input.json");
+                fs::write(&input, payload.to_string()).unwrap();
+                let out = Command::new(support::BIN)
+                    .args(["plugins", op, "--input"])
+                    .arg(input)
+                    .env("VAGO_PORTABLES_FILE", &reg)
+                    .env("MUKADE_DATA_DIR", &data)
+                    .current_dir(&lab)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "{op} {h} {flow}: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                serde_json::from_slice::<Value>(&out.stdout).unwrap()
+            };
+            let publish = |v: &str| {
+                fs::write(
+                    source.join("package.json"),
+                    json!({"name":"alpha","version":v,(h):{}}).to_string(),
+                )
+                .unwrap()
+            };
+            fs::create_dir_all(old.join(relative)).unwrap();
+            fs::create_dir_all(&source).unwrap();
+            fs::write(old.join(&launcher), "").unwrap();
+            publish("1.0.0");
+            // Save and install before making the portable metadata visible:
+            // a 0.1.8 profile and receipt bound solely to the old root.
+            call("save_target", json!({"revision":0,"target":target(&old)}));
+            call(
+                "save_plugin",
+                json!({"revision":1,"plugin":{"id":"row","name":"Alpha","policy":"head","source":source,"targets":["desk"],"distributions":[]}}),
+            );
+            let first = call("sync_now", json!({}));
+            assert_eq!(first["applied"], 1, "{first}");
+            assert!(first["registry"]["targets"][0]["portable_id"].is_null());
+            let id = "x".repeat(32);
+            let dir = if flow == "save" {
+                &old
+            } else {
+                fs::rename(&old, &new).unwrap();
+                &new
+            };
+            fs::create_dir_all(dir.join(".vago")).unwrap();
+            fs::write(dir.join(".vago/id"), &id).unwrap();
+            fs::write(
+                dir.join("vago-portable.json"),
+                json!({"schema":"vago.portable/1","harness":h,"name":"demo","home":"home",
+                "last_location":dir,"program":{"source":"npm","current":"1.0.0"}})
+                .to_string(),
+            )
+            .unwrap();
+            let proof = |name: &str, folder: &Path| {
+                fs::create_dir_all(lab.join(name)).unwrap();
+                fs::write(
+                    lab.join(name).join(&id),
+                    json!({"harness":h,"folder":folder}).to_string(),
+                )
+                .unwrap();
+            };
+            if flow == "repair-then-scan" {
+                proof("managed-original", &old);
+                proof("managed", dir);
+            } else {
+                proof("managed", &old);
+                if flow == "move" {
+                    fs::write(dir.join(".vago/relocated"), dir.to_str().unwrap()).unwrap();
+                }
+            }
+            fs::write(
+                reg.clone(),
+                json!({"schema":"vago.portables/1","portables":[{"folder":dir}]}).to_string(),
+            )
+            .unwrap();
+            let next = if flow == "repair-then-scan" {
+                call("scan", json!({}))
+            } else {
+                call(
+                    "save_target",
+                    json!({"revision":first["registry"]["revision"],"target":target(dir)}),
+                )
+            };
+            assert_eq!(next["registry"]["targets"][0]["portable_id"], id, "{next}");
+            let saved = call("scan", json!({}));
+            assert_eq!(
+                saved["inventory"][0]["plugins"][0]["registry_id"], "row",
+                "{saved}"
+            );
+            publish("2.0.0");
+            let plan = call("check", json!({}))["plan"].clone();
+            assert_eq!(plan["operations"][0]["kind"], "update", "{plan}");
+            call("apply", json!({"plan_id":plan["id"]}));
+            let contents: Value =
+                serde_json::from_slice(&fs::read(dir.join(relative).join(config)).unwrap())
+                    .unwrap();
+            assert_eq!(contents[key].as_array().unwrap().len(), 1, "{contents}");
+            let inventory = call("scan", json!({}))["inventory"][0].clone();
+            assert_eq!(inventory["plugins"][0]["version"], "2.0.0", "{inventory}");
+            assert_eq!(inventory["plugins"][0]["registry_id"], "row");
+            assert_eq!(call("check", json!({}))["plan"]["operations"], json!([]));
+        }
+    }
+}

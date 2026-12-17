@@ -2303,6 +2303,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
+ "vago-core",
 ]
 
 [[package]]

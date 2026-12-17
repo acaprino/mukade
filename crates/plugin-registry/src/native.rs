@@ -332,7 +332,6 @@ fn native_arg(value: &str) -> String {
 }
 /// Resolve recognized npm shims without passing the shim or any plugin
 /// arguments to cmd.exe. The package, command and entry must agree.
-#[cfg(any(windows, test))]
 fn npm_entry(shim: &Path, harness: &str) -> Result<PathBuf> {
     let (binary, package) = match harness {
         "codex" => ("codex", "@openai/codex"),
@@ -392,19 +391,57 @@ fn npm_entry(shim: &Path, harness: &str) -> Result<PathBuf> {
 /// Preserve the private installation identity when a path is reused.
 /// Only managed copies created here have a matching local receipt.
 pub(crate) fn managed_id(dir: &Path) -> Option<String> {
-    let identity = dir.join(".vago/id");
-    if !dir.join(vago_core::marker::MARKER_FILE).is_file() || identity.metadata().ok()?.len() != 32
-    {
-        return None;
-    }
-    let id = fs::read_to_string(identity).ok()?;
-    if !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
-        return None;
-    }
     let ctx = vago_core::finder::FinderContext::for_scan();
-    let proof = read(&ctx.vago_data_dir?.join("managed").join(&id)).ok()?;
     let copy = vago_core::marker::read_portable(dir, &ctx.platform).ok()?;
-    (proof["harness"] == copy.harness).then_some(id)
+    Some(vago_core::marker::managed_copy(&ctx.vago_data_dir?, &copy)?.id)
+}
+
+#[cfg(windows)]
+fn npm_node(program: &Path) -> Result<PathBuf> {
+    let node = program
+        .parent()
+        .context("Missing npm binary directory")?
+        .join("node.exe");
+    if node.is_file() {
+        Ok(node)
+    } else {
+        vago_core::exe::on_path("node.exe").context("Node.js is required for npm plugins")
+    }
+}
+
+fn validate_launcher(program: &Path, harness: &str) -> Result<()> {
+    if matches!(harness, "pi" | "opencode") {
+        return Ok(());
+    }
+    let ext = program
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default();
+    let choice = match harness {
+        "codex" => "Choose codex.exe or the codex.cmd installed by npm.",
+        "claude-code" => "Choose claude.exe or the claude.cmd installed by npm.",
+        "deepseek" => "Choose dsh.exe or the dsh.cmd installed by npm.",
+        _ => "Choose the harness's native executable.",
+    };
+    if ext.eq_ignore_ascii_case("cmd") {
+        let entry = npm_entry(program, harness).context(choice)?;
+        #[cfg(windows)]
+        if entry
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("js"))
+        {
+            npm_node(program).context(choice)?;
+        }
+        #[cfg(not(windows))]
+        let _ = entry;
+    }
+    ensure!(
+        !ext.eq_ignore_ascii_case("bat")
+            && !ext.eq_ignore_ascii_case("ps1")
+            && !(cfg!(windows) && ext.is_empty() && program.is_file()),
+        "{choice}"
+    );
+    Ok(())
 }
 
 pub(crate) fn target_program(target: &Value) -> Result<PathBuf> {
@@ -432,6 +469,7 @@ pub(crate) fn target_program(target: &Value) -> Result<PathBuf> {
     if h == "codex" {
         path = exe::stable_codex_launcher(&path);
     }
+    validate_launcher(&path, h)?;
     let actual = marker::canonicalize_clean(&path);
     if let Some(id) = target["portable_id"].as_str() {
         ensure!(
@@ -445,6 +483,14 @@ pub(crate) fn target_program(target: &Value) -> Result<PathBuf> {
     {
         let copy = marker::read_portable(dir, catalog::platform())
             .context("Unreadable portable launcher metadata")?;
+        if let Some(data) = vago_core::finder::FinderContext::for_scan().vago_data_dir
+            && let Some(proof) = marker::managed_copy(&data, &copy)
+        {
+            ensure!(
+                !marker::needs_repair(&copy, &proof),
+                "Use Repair on this moved copy before syncing plugins."
+            );
+        }
         let profile = copy.config.as_deref().unwrap_or(&copy.home);
         ensure!(
             copy.harness == harness
@@ -486,14 +532,7 @@ fn run(target: &Value, args: &[String]) -> Result<String> {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("js"))
         {
-            let bin = program.parent().context("Missing npm binary directory")?;
-            let node = bin.join("node.exe");
-            let node = if node.is_file() {
-                node
-            } else {
-                vago_core::exe::on_path("node.exe")
-                    .context("Node.js is required for npm plugins")?
-            };
+            let node = npm_node(&program)?;
             let mut argv = vec![entry.to_str().context("Invalid npm path")?.to_owned()];
             argv.extend_from_slice(args);
             return command(
@@ -2550,8 +2589,14 @@ mod launcher_tests {
             .unwrap();
             write(&manifest, &json!({"name":pkg,"bin":{(bin):entry}})).unwrap();
             assert_eq!(npm_entry(&shim, h).unwrap(), path.canonicalize().unwrap());
+            validate_launcher(&shim, h).unwrap();
             write(&manifest, &json!({"name":"wrong","bin":{(bin):entry}})).unwrap();
-            assert!(npm_entry(&shim, h).is_err());
+            assert!(
+                validate_launcher(&shim, h)
+                    .unwrap_err()
+                    .to_string()
+                    .contains(&format!("{bin}.exe"))
+            );
             write(&manifest, &json!({"name":pkg,"bin":{(bin):"../escape.js"}})).unwrap();
             assert!(npm_entry(&shim, h).is_err());
         }

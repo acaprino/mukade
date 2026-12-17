@@ -23,6 +23,27 @@ fn reload_allowed(writes_running: usize, asked_by_the_person: bool) -> bool {
 }
 
 fn main() {
+    use imago_shell::single_instance::{self, Launch};
+    let Some(folder) = vago_core::data::data_dir() else {
+        imago_shell::message::tell("Mukade", "Choose an absolute MUKADE_DATA_DIR.");
+        return;
+    };
+    let folder = vago_core::marker::canonicalize_clean(&folder);
+    let instance = match single_instance::launch(&folder, false) {
+        Ok(Launch::First(instance)) => instance,
+        Ok(Launch::Running) => return,
+        Ok(Launch::Closing) => {
+            imago_shell::message::tell("Mukade", "Mukade is still closing. Try again shortly.");
+            return;
+        }
+        Err(error) => {
+            imago_shell::message::tell(
+                "Mukade",
+                &format!("Cannot check for an existing window: {error}"),
+            );
+            return;
+        }
+    };
     let state = state::AppState::new(
         cli::Cli::beside_this_program(),
         cli::Cli::chat_beside_this_program(),
@@ -31,7 +52,7 @@ fn main() {
         .plugin(plugin())
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
-        .setup(|app| {
+        .setup(move |app| {
             // The window is the shell's: hidden until the page has drawn, where it was last time, in the theme and the glass it had. Glass
             // is the person's choice (Settings, or the palette): off at the first start.
             let handle = app.handle().clone();
@@ -57,6 +78,8 @@ fn main() {
                 ..Options::for_app(app)?
             };
             open_main(app.handle(), options)?;
+            let handle = app.handle().clone();
+            instance.on_raise(move || background::show(&handle));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -131,6 +154,23 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instance_key_follows_the_cli_data_directory() {
+        use vago_core::{data::data_dir_from, marker::canonicalize_clean};
+        let base = tempfile::tempdir().unwrap();
+        let key = |folder: &str| {
+            canonicalize_clean(
+                &data_dir_from(Some(base.path().join(folder).into_os_string()), None).unwrap(),
+            )
+        };
+        assert_eq!(
+            key("mukade-data"),
+            canonicalize_clean(&data_dir_from(None, Some(base.path())).unwrap())
+        );
+        assert_ne!(key("one"), key("two"));
+        assert_eq!(key("one"), key("./one"));
+    }
 
     #[test]
     fn a_reload_the_person_asked_for_waits_for_a_write() {

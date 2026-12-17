@@ -202,6 +202,56 @@ pub struct PortableCopy {
     pub services: Vec<ServiceSpec>,
 }
 
+/// A local management receipt, independent of the public portable marker.
+/// Only an id issued on this computer can connect two different locations.
+pub struct ManagedCopy {
+    pub id: String,
+    pub folder: PathBuf,
+    pub original: Option<PathBuf>,
+}
+
+pub fn managed_copy(data: &Path, copy: &PortableCopy) -> Option<ManagedCopy> {
+    let identity = copy.folder.join(".vago/id");
+    if copy.origin != "vago_portable"
+        || identity.is_symlink()
+        || identity.metadata().ok()?.len() != 32
+        || canonicalize_clean(&identity) != identity
+    {
+        return None;
+    }
+    let id = std::fs::read_to_string(identity).ok()?;
+    if !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let read = |dir: &str| {
+        let path = data.join(dir).join(&id);
+        let receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        let root = PathBuf::from(receipt["folder"].as_str()?);
+        (receipt["harness"] == copy.harness && root.is_absolute()).then_some(root)
+    };
+    Some(ManagedCopy {
+        folder: read("managed")?,
+        original: read("managed-original"),
+        id,
+    })
+}
+
+/// A pre-migration launcher recorded the new location without moving paths.
+/// A new launcher leaves a private completion stamp before publishing the marker.
+pub fn needs_repair(copy: &PortableCopy, proof: &ManagedCopy) -> bool {
+    !copy.moved
+        && canonicalize_clean(&proof.folder) != copy.folder
+        && std::fs::read_to_string(copy.folder.join(MARKER_FILE))
+            .ok()
+            .and_then(|raw| parse_marker(&raw).ok()?.last_location)
+            .is_some()
+        && std::fs::read_to_string(copy.folder.join(".vago/relocated"))
+            .ok()
+            .as_deref()
+            .map(Path::new)
+            != Some(copy.folder.as_path())
+}
+
 /// One persisted entry in `portables.json`, in Mukade's data folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegisteredPortable {
@@ -763,6 +813,27 @@ pub fn update_registry<T>(
         save_registry(path, &registry)?;
     }
     Ok(result)
+}
+
+/// Retire only a missing location proven to be the same managed copy.
+/// Keep an offline unrelated installation and any live replacement.
+pub fn retire_moved(
+    registry: &mut PortablesRegistry,
+    copy: &PortableCopy,
+    proof: &ManagedCopy,
+    platform: &str,
+) {
+    for old in std::iter::once(&proof.folder).chain(proof.original.iter()) {
+        if old == &copy.folder || !matches!(old.join(MARKER_FILE).try_exists(), Ok(false)) {
+            continue;
+        }
+        let key = normalized_key(old, platform);
+        registry.portables.retain(|entry| {
+            entry.origin.as_deref() != Some(copy.origin)
+                || entry.harness.as_deref() != Some(&copy.harness)
+                || normalized_key(Path::new(&entry.folder), platform) != key
+        });
+    }
 }
 
 /// Merge discovered `copies` into `registry`, deduplicating by canonical path. Returns the number

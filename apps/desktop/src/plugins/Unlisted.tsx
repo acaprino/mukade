@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Button, Card, Column, Grid, Icon, Section, Split, Text } from '@acaprino/sigrid/primitives';
 import type { InstalledPlugin, Target } from './types.ts';
-import { filesMissing, listing, unlisted } from './model.ts';
+import { adoptionRow, filesMissing, listing, unlisted } from './model.ts';
 import { useNotify } from '@acaprino/imago';
 import { useRegistry } from './registry.tsx';
 import { message } from './format.ts';
@@ -28,7 +28,7 @@ export function useAddToList(): { add(installed: InstalledPlugin, target: Target
     working.current = true;
     setAdding(`${target.id}:${installed.id}`);
     try {
-      const { plugin, adopt: adoption } = listing(installed, target, held.registry.revision);
+      const { plugin, adopt: adoption } = listing(installed, target, held.registry.revision, adoptionRow(held, target, installed));
       adopt(await registryWrite(request, held.registry.revision, 'save_plugin', { plugin, adopt: adoption }));
       if (!quiet) notify(added(installed));
       return { error: null };
@@ -63,16 +63,18 @@ export function Unlisted() {
         {failure ? <RefusalLine>{failure}</RefusalLine> : null}
         <Grid as="ul" min="lg" gap="sm" aria-label="Plugins installed, not in your list">
           {items.map(({ target, plugin }) => {
+            const row = adoptionRow(snapshot, target, plugin);
+            const label = row ? "Adopt as " + row.name : "Add to my list";
             const key = `${target.id}:${plugin.id}`;
             return (
               <Column key={key} as="li" pad="sm" gap="xs">
                 <Split gap="sm">
                   <Text variant="strong" truncate>{plugin.name}</Text>
-                  {listable(plugin)
-                    ? <Button variant="outline" size="sm" aria-label={`Add to my list: ${plugin.name}`} loading={adding === key} loadingText="Adding…" disabled={adding !== null && adding !== key} onClick={() => void addToList(plugin, target)}><Icon name="plus" />Add to my list</Button>
+                  {row || listable(plugin)
+                    ? <Button variant="outline" size="sm" aria-label={label + " · " + plugin.name} loading={adding === key} loadingText="Adding…" disabled={adding !== null && adding !== key} onClick={() => void addToList(plugin, target)}><Icon name="plus" />{label}</Button>
                     : null}
                 </Split>
-                <Text variant="note" pre>{lineOf(plugin, target)}{listable(plugin) ? '' : ` ${NO_FOLDER}`}</Text>
+                <Text variant="note" pre>{lineOf(plugin, target)}{row || listable(plugin) ? '' : ` ${NO_FOLDER}`}</Text>
               </Column>
             );
           })}

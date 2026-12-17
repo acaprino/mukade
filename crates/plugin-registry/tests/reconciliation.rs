@@ -396,3 +396,118 @@ fn a_tray_request_needs_both_settings_at_the_time_of_the_write() {
     background();
     assert!(list.installed().is_dir());
 }
+
+#[test]
+fn a_second_adoption_preserves_the_original_profile_and_row() {
+    let list = List::new();
+    let b = list.profile.with_file_name("b");
+    for folder in [&list.profile, &b] {
+        package(&folder.join("local"), "alpha", "1");
+        write(
+            &folder.join("settings.json"),
+            json!({"packages":["./local"]}),
+        );
+    }
+    list.pi();
+    list.target("b", "pi", &b);
+    list.add(json!({}), json!({"target_id":"a","native_id":"./local"}));
+    list.add(
+        json!({"source":b,"targets":["b"]}),
+        json!({"target_id":"b","native_id":"./local"}),
+    );
+    let state = list.call("scan", json!({}));
+    let rows = state["registry"]["plugins"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["targets"], json!(["a", "b"]));
+    assert_eq!(rows[0]["source"], json!(list.source));
+    assert!(
+        state["inventory"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["plugins"][0]["registry_id"] == "row")
+    );
+    let receipts = read(&list.data.join("receipts.json"));
+    assert_eq!(receipts.as_object().unwrap().len(), 2);
+}
+
+#[test]
+fn unsupported_shims_are_refused_before_saving_any_profile() {
+    let list = List::new();
+    for (h, name) in [("codex", "codex"), ("claude-code", "claude")] {
+        let shim = list.profile.join(format!("{name}.cmd"));
+        fs::write(&shim, "echo invalid").unwrap();
+        let err=request(&list.data,"save_target",json!({"revision":1,"target":{"id":"a","name":"A","harness":h,"root":list.profile,"executable":shim,"enabled":true}})).unwrap_err();
+        assert!(
+            format!("{err:#}").contains(&format!("{name}.exe")),
+            "{err:#}"
+        );
+        assert_eq!(list.call("registry", json!({}))["targets"], json!([]));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unowned_native_copy_can_be_adopted_on_codex_then_claude_without_replacing_the_row() {
+    use std::os::unix::fs::PermissionsExt;
+    let list = List::new();
+    let native = "alpha@mukade-row";
+    for (h, reply) in [
+        (
+            "codex",
+            json!({"installed":[{"pluginId":native,"version":"1","name":"alpha","enabled":true}]}),
+        ),
+        (
+            "claude-code",
+            json!([{"id":native,"scope":"user","enabled":true}]),
+        ),
+    ] {
+        let home = list.profile.join(h);
+        fs::create_dir_all(&home).unwrap();
+        let program = home.join("inventory");
+        fs::write(&program, format!("#!/bin/sh\necho '{reply}'\n")).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        if h == "claude-code" {
+            let path = home.join("copy");
+            fs::create_dir(&path).unwrap();
+            write(
+                &home.join("plugins/installed_plugins.json"),
+                json!({"plugins":{(native):[{"scope":"user","installPath":path,"version":"1"}]}}),
+            );
+        }
+        let manifest = if h == "codex" {
+            ".codex-plugin"
+        } else {
+            ".claude-plugin"
+        };
+        write(
+            &list.source.join(manifest).join("plugin.json"),
+            json!({"name":"alpha","version":"2"}),
+        );
+        list.edit("save_target",json!({"target":{"id":h,"name":h,"harness":h,"enabled":true,"root":home,"executable":program}}));
+    }
+    let selection = json!({"targets":["codex","claude-code"]});
+    list.add(selection.clone(), Value::Null);
+    let checked = list.call("check", json!({}));
+    let reason = checked["plan"]["blockers"].to_string();
+    assert!(
+        reason.contains("Adopt") && !reason.contains("another plugin"),
+        "{checked}"
+    );
+    for id in ["codex", "claude-code"] {
+        list.add(
+            selection.clone(),
+            json!({"target_id":id,"native_id":native}),
+        );
+    }
+    let plan = list.call("check", json!({}))["plan"].clone();
+    assert_eq!(plan["blockers"], json!([]), "{plan}");
+    let operations = plan["operations"].as_array().unwrap();
+    assert_eq!(operations.len(), 2, "{plan}");
+    assert!(
+        operations
+            .iter()
+            .all(|op| op["kind"] == "update" && op["previous_id"] == native),
+        "{plan}"
+    );
+}

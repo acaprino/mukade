@@ -5,6 +5,15 @@ use super::*;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use toml_edit::{DocumentMut, Item, Table, Value as Toml};
 
+// OpenCode stores slash-separated paths even on Windows.
+fn database_path(table: &str, path: String) -> String {
+    if matches!(table, "session" | "session_v2" | "project") {
+        path.replace('\\', "/")
+    } else {
+        path
+    }
+}
+
 struct Move<'a> {
     old: &'a Path,
     root: &'a Path,
@@ -191,7 +200,7 @@ impl Move<'_> {
             for row in rows {
                 let (id, value) = row?;
                 if let Some(new) = self.path(&value) {
-                    changes.push((new, id));
+                    changes.push((database_path(table, new), id));
                 }
             }
             for pair in changes {
@@ -236,7 +245,14 @@ pub fn migrate(root: &Path, old: &Path, m: &marker::PortableMarker) -> Result<()
         change.config(&root.join("home/config/opencode/opencode.json"))?;
         let file = home.join("opencode.db");
         if file.try_exists()? {
-            change.database(&file, &[("session", "directory"), ("project", "worktree")])?;
+            change.database(
+                &file,
+                &[
+                    ("session", "directory"),
+                    ("session_v2", "directory"),
+                    ("project", "worktree"),
+                ],
+            )?;
         }
     }
     if m.harness == "codex" {
@@ -257,4 +273,52 @@ pub fn migrate(root: &Path, old: &Path, m: &marker::PortableMarker) -> Result<()
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn opencode_v2_moves_only_internal_projects_and_keeps_forward_slashes() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("first");
+        let new = dir.path().join("second");
+        fs::create_dir_all(new.join("home")).unwrap();
+        let file = new.join("home/opencode.db");
+        let db = Connection::open(&file).unwrap();
+        let project = old.join("Project A");
+        let outside = dir.path().join("first-other");
+        db.execute_batch(
+            "CREATE TABLE session_v2(directory TEXT); CREATE TABLE project(worktree TEXT);",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO session_v2 VALUES (?1), (?2)",
+            [project.to_str(), outside.to_str()],
+        )
+        .unwrap();
+        db.execute("INSERT INTO project VALUES (?1)", [project.to_str()])
+            .unwrap();
+        let marker = marker::parse_marker(&json!({"schema":"vago.portable/1","harness":"opencode","name":"demo","home":"home","program":{"source":"npm","current":"2.6.0"}}).to_string()).unwrap();
+        migrate(&new, &old, &marker).unwrap();
+        let get = |sql| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        let expected = new
+            .join("Project A")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        assert_eq!(
+            get("SELECT directory FROM session_v2 WHERE rowid=1"),
+            expected
+        );
+        assert_eq!(get("SELECT worktree FROM project"), expected);
+        assert_eq!(
+            get("SELECT directory FROM session_v2 WHERE rowid=2"),
+            outside.to_str().unwrap()
+        );
+        assert_eq!(
+            database_path("session_v2", r"D:\Moved Folder\name".into()),
+            "D:/Moved Folder/name"
+        );
+    }
 }

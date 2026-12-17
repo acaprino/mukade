@@ -792,3 +792,41 @@ fn script_opencode_removes_only_the_program() {
         assert!(h.path(&format!("home/{name}/opencode/keep")).exists());
     }
 }
+
+#[test]
+fn old_launcher_move_keeps_repair_visible_and_retires_the_missing_location() {
+    let h = Host::new();
+    let a = h.path("First");
+    let b = h.path("Second");
+    h.apply(&["install", "codex", "--portable", a.to_str().unwrap()]);
+    let old = a.join("home/cache");
+    fs::write(
+        a.join("home/.codex/config.toml"),
+        format!("log_dir = '{}'\n", old.display()),
+    )
+    .unwrap();
+    fs::rename(&a, &b).unwrap();
+    let path = b.join("vago-portable.json");
+    let mut marker: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    // What the 0.1.8 launcher did before the first scan.
+    marker["last_location"] = serde_json::json!(b);
+    fs::write(&path, marker.to_string()).unwrap();
+    let folder = b.to_str().unwrap();
+    let scanned = h.ok(&["scan", folder]);
+    assert_eq!(scanned["found"][0]["moved"], true, "{scanned}");
+    let list = h.ok(&["list", "codex"]);
+    let copies: Vec<_> = list["installations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "portable")
+        .collect();
+    assert_eq!(copies.len(), 1, "{list}");
+    assert_eq!(copies[0]["folder"], folder);
+    let desc = h.ok(&["describe", folder]);
+    assert!(desc["moved_recovery"].as_str().unwrap().contains("Repair"));
+    h.apply(&["repair", folder]);
+    let fixed = fs::read_to_string(b.join("home/.codex/config.toml")).unwrap();
+    assert!(fixed.contains(b.join("home/cache").to_str().unwrap()));
+    assert_eq!(h.ok(&["scan", folder])["found"][0]["moved"], false);
+}

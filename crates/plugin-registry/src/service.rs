@@ -97,6 +97,22 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
             match action {
                 "save_plugin" => {
                     let mut p = payload["plugin"].clone();
+                    // Adopting a copy on another profile is additive. A draft
+                    // for that copy cannot replace the row's source or policy.
+                    if let Some(adopt) = payload.get("adopt").filter(|a| !a.is_null())
+                        && let Some(old) = registry["plugins"]
+                            .as_array()
+                            .context("plugins")?
+                            .iter()
+                            .find(|row| row["id"] == p["id"])
+                    {
+                        let tid = str_field(adopt, "target_id")?;
+                        p = old.clone();
+                        let selected = p["targets"].as_array_mut().context("targets")?;
+                        if !selected.contains(&json!(tid)) {
+                            selected.push(json!(tid));
+                        }
+                    }
                     validate_plugin(&p, &registry)?;
                     p["source"] = json!(sources::normalized_source(str_field(&p, "source")?)?);
                     if let Some(old) = registry["plugins"]
@@ -201,14 +217,16 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                     let mut t = payload["target"].clone();
                     if let Some(fields) = t.as_object_mut() {
                         fields.remove("portable_id");
+                        fields.remove("receipt_profile");
+                        fields.remove("receipt_folder");
                     }
                     let canonical = validate_target(&t, &registry)?;
                     let exe = native::target_program(&t)?;
-                    if let Some(id) = vago_core::marker::canonicalize_clean(&exe)
+                    let managed = marker::canonicalize_clean(&exe)
                         .parent()
-                        .and_then(native::managed_id)
-                    {
-                        t["portable_id"] = json!(id);
+                        .and_then(managed_at);
+                    if let Some((_, proof)) = &managed {
+                        t["portable_id"] = json!(proof.id);
                     }
                     t["root"] = json!(canonical);
                     let tid = str_field(&payload["target"], "id")?;
@@ -217,8 +235,18 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                         .context("targets")?
                         .iter()
                         .find(|old| old["id"] == tid);
-                    if previous.is_some_and(|old| profile_identity(old) != profile_identity(&t)) {
-                        retired_target = Some(tid);
+                    if let Some(old) = previous {
+                        if let Some((copy, proof)) = &managed
+                            && matches_copy(old, copy, proof)
+                        {
+                            preserve_ownership(old, &mut t);
+                        }
+                        if profile_identity(old) != profile_identity(&t)
+                            || (old["portable_id"].is_string()
+                                && old["portable_id"] != t["portable_id"])
+                        {
+                            retired_target = Some(tid);
+                        }
                     }
                     upsert(&mut registry["targets"], t)?;
                 }
@@ -546,59 +574,130 @@ fn revision(reg: &Value, payload: &Value) -> Result<()> {
     );
     Ok(())
 }
-// A scan is allowed to follow a known installation, never an arbitrary
-// folder with a similar name. Require a single match, a verified local
-// receipt and a completed launcher migration. Preserve row selections.
-fn follow_moved_copies(registry: &mut Value) -> Result<bool> {
-    use vago_core::{finder::FinderContext, marker};
-    let targets = registry["targets"].as_array().context("targets")?;
-    let missing: Vec<_> = targets
-        .iter()
-        .enumerate()
-        .filter_map(|(i, target)| {
-            let id = target["portable_id"].as_str()?;
-            let exe = Path::new(target["executable"].as_str()?);
-            (exe.parent().and_then(native::managed_id).as_deref() != Some(id))
-                .then(|| (i, id.to_owned()))
-        })
-        .collect();
-    if missing.is_empty() {
-        return Ok(false);
+use vago_core::marker::{self, ManagedCopy, PortableCopy};
+
+fn managed_at(dir: &Path) -> Option<(PortableCopy, ManagedCopy)> {
+    let ctx = vago_core::finder::FinderContext::for_scan();
+    let copy = marker::read_portable(dir, &ctx.platform).ok()?;
+    let proof = marker::managed_copy(&ctx.vago_data_dir?, &copy)?;
+    Some((copy, proof))
+}
+
+// A legacy profile has no id. Both its launcher and its profile must
+// correspond to the same installation in the local management receipt.
+fn matches_copy(old: &Value, copy: &PortableCopy, proof: &ManagedCopy) -> bool {
+    if let Some(id) = old["portable_id"].as_str() {
+        return id == proof.id;
     }
-    let ctx = FinderContext::for_scan();
+    let Some(exe) = old["executable"].as_str().map(Path::new) else {
+        return false;
+    };
+    let Some(folder) = exe.parent() else {
+        return false;
+    };
+    let profile = copy.config.as_deref().unwrap_or(&copy.home);
+    let Ok(relative) = profile.strip_prefix(&copy.folder) else {
+        return false;
+    };
+    let Some(root) = old["root"].as_str() else {
+        return false;
+    };
+    let same = |a: &Path, b: &Path| marker::canonicalize_clean(a) == marker::canonicalize_clean(b);
+    exe.file_name() == copy.launcher.file_name()
+        && (same(folder, &proof.folder)
+            || proof
+                .original
+                .as_deref()
+                .is_some_and(|dir| same(folder, dir)))
+        && same(Path::new(root), &folder.join(relative))
+}
+
+// Keep the original receipt key stable on upgrade. The registry is published
+// atomically, so a crash cannot leave receipts half converted. The caller
+// never accepts either of these internal fields from the form.
+fn preserve_ownership(old: &Value, next: &mut Value) {
+    if old["harness"] != next["harness"] || !next["portable_id"].is_string() {
+        return;
+    }
+    next["receipt_profile"] = json!(profile_identity(old));
+    if let Some(dir) = old["receipt_folder"]
+        .as_str()
+        .map(Path::new)
+        .or_else(|| Path::new(old["executable"].as_str()?).parent())
+    {
+        next["receipt_folder"] = json!(dir);
+    }
+}
+
+fn follow_moved_copies(registry: &mut Value) -> Result<bool> {
+    let ctx = vago_core::finder::FinderContext::for_scan();
     let Some(path) = ctx.portables_path else {
         return Ok(false);
     };
-    let registered = marker::load_registry(&path)?;
+    let mut folders = BTreeSet::new();
+    let mut missing = false;
+    for target in registry["targets"].as_array().context("targets")? {
+        if let Some(dir) = target["executable"]
+            .as_str()
+            .and_then(|s| Path::new(s).parent())
+            && dir.is_absolute()
+        {
+            if dir.join(marker::MARKER_FILE).is_file() {
+                folders.insert(marker::canonicalize_clean(dir));
+            } else if target["portable_id"].is_string()
+                || target["executable"]
+                    .as_str()
+                    .is_some_and(|s| !Path::new(s).is_file())
+            {
+                missing = true;
+            }
+        }
+    }
+    if folders.is_empty() && !missing {
+        return Ok(false);
+    }
+    let registered =
+        marker::load_registry_carried_over(&path, ctx.legacy_portables_path.as_deref())?;
+    for entry in registered.portables {
+        folders.insert(marker::canonicalize_clean(Path::new(&entry.folder)));
+    }
+    let copies: Vec<_> = folders.iter().filter_map(|dir| managed_at(dir)).collect();
     let mut changed = false;
-    for (index, id) in missing {
-        let mut matches = registered
-            .portables
+    for index in 0..registry["targets"].as_array().unwrap().len() {
+        let old = &registry["targets"][index];
+        let mut matches = copies
             .iter()
-            .map(|r| Path::new(&r.folder))
-            .filter(|dir| native::managed_id(dir).as_ref() == Some(&id));
-        let Some(dir) = matches.next() else { continue };
-        if matches.next().is_some() {
+            .filter(|(copy, proof)| matches_copy(old, copy, proof));
+        let Some((copy, proof)) = matches.next() else {
+            continue;
+        };
+        if matches.next().is_some()
+            || copy.moved
+            || !copy.launcher.is_file()
+            || marker::needs_repair(copy, proof)
+        {
             continue;
         }
-        let copy = marker::read_portable(dir, &ctx.platform)?;
-        if copy.moved || !copy.launcher.is_file() {
-            continue;
-        }
-        let mut next = registry["targets"][index].clone();
-        next["root"] = json!(copy.config.unwrap_or(copy.home));
+        let mut next = old.clone();
+        next["root"] = json!(copy.config.as_ref().unwrap_or(&copy.home));
         next["executable"] = json!(copy.launcher);
+        next["portable_id"] = json!(proof.id);
         if let Ok(canonical) = validate_target(&next, registry) {
             next["root"] = json!(canonical);
-            registry["targets"][index] = next;
-            changed = true;
+            if next != *old {
+                preserve_ownership(old, &mut next);
+                registry["targets"][index] = next;
+                changed = true;
+            }
         }
     }
     Ok(changed)
 }
-
 fn profile_identity(target: &Value) -> String {
     if let Some(id) = target["portable_id"].as_str() {
+        if let Some(profile) = target["receipt_profile"].as_str() {
+            return profile.to_owned();
+        }
         return hash(&json!([target["id"], target["harness"], "portable", id]));
     }
     hash(&json!([target["id"], target["harness"], target["root"]]))
@@ -621,6 +720,39 @@ fn load_receipts(root: &Path, registry: &Value) -> Result<Value> {
                 .and_then(|id| profiles.get(id))
                 .is_some_and(|identity| r["profile"].is_null() || r["profile"] == *identity)
         });
+    // A Pi/OpenCode installation can itself be a local path. Mirror the
+    // launcher's component-wise relocation before binding the inventory.
+    for target in registry["targets"].as_array().unwrap() {
+        let Some(from) = target["receipt_folder"].as_str() else {
+            continue;
+        };
+        let Some(to) = target["executable"]
+            .as_str()
+            .and_then(|s| Path::new(s).parent())
+        else {
+            continue;
+        };
+        if Path::new(from) == to {
+            continue;
+        }
+        for receipt in receipts
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+            .filter(|r| r["target_id"] == target["id"])
+        {
+            for field in ["native_id", "path"] {
+                if let Some(value) = receipt[field].as_str()
+                    && let Ok(suffix) = Path::new(value).strip_prefix(from)
+                    && suffix
+                        .components()
+                        .all(|c| matches!(c, std::path::Component::Normal(_)))
+                {
+                    receipt[field] = json!(to.join(suffix));
+                }
+            }
+        }
+    }
     Ok(receipts)
 }
 
@@ -650,13 +782,13 @@ fn installed_digest(entry: &Value) -> String {
         .and_then(|path| tree_hash(path).ok())
         .unwrap_or_default()
 }
-/// The installation a new plugin of the list takes over (`adopt`: `target_id` and `native_id`):
+/// The installation a plugin of the list takes over (`adopt`: `target_id` and `native_id`):
 /// the receipt that binds the plugin to it, written as an install by Mukade leaves it, with the
 /// version and digest of the copy that is there. The next plan then finds the plugin installed:
 /// nothing to do when the copy is the build, an update when it is not, never a second copy.
 /// Refused when the target is not in the registry or cannot be read, when nothing with that id
 /// is installed there, when it belongs to a plugin of the list already, when the harness records
-/// it without its files, or when the plugin is not a new one that lists the target. Returns the
+/// it without its files, or when the plugin does not list the target. Returns the
 /// receipt's key; the caller saves the plugin.
 fn adopt_installation(
     root: &Path,
@@ -673,12 +805,8 @@ fn adopt_installation(
     let native_id = str_field(adopt, "native_id")?;
     let plugin_id = str_field(plugin, "id")?;
     ensure!(
-        !registry["plugins"]
-            .as_array()
-            .context("plugins")?
-            .iter()
-            .any(|p| p["id"] == plugin["id"]),
-        "An installation is adopted by a plugin that is being added; {plugin_id} is in the list already"
+        receipt_for(receipts, target_id, plugin_id, None).is_none(),
+        "{plugin_id} already has a managed installation on {target_id}"
     );
     let target = registry["targets"]
         .as_array()
@@ -2087,18 +2215,30 @@ fn plan(
         let mut blocked_plugins: BTreeSet<&str> = BTreeSet::new();
         for (native_id, plugins) in owners {
             if plugins.len() > 1 || protected_installs.contains(&native_id) {
+                let reason = if plugins.len() == 1
+                    && installed.iter().any(|entry| {
+                        entry["managed"] != true
+                            && entry["id"]
+                                .as_str()
+                                .is_some_and(|id| native::id_key(h, id) == native_id)
+                    }) {
+                    format!(
+                        "Installation {native_id} is already here. Adopt it on this profile before syncing."
+                    )
+                } else {
+                    format!(
+                        "Native installation {native_id} is claimed by another plugin or component."
+                    )
+                };
                 if selected_plugin.is_none_or(|pid| plugins.contains(pid)) {
-                    blockers.push(format!(
-                        "{}: native installation {native_id} already belongs to another plugin",
-                        text(&target["name"])
-                    ));
+                    blockers.push(format!("{}: {reason}", text(&target["name"])));
                 }
                 for pid in &plugins {
                     if !blocked
                         .iter()
                         .any(|b| b["target_id"] == tid && b["plugin_id"] == *pid)
                     {
-                        blocked.push(json!({"target_id":tid,"plugin_id":pid,"reason":format!("native installation {native_id} already belongs to another plugin")}));
+                        blocked.push(json!({"target_id":tid,"plugin_id":pid,"reason":reason}));
                     }
                 }
                 blocked_plugins.extend(plugins);
