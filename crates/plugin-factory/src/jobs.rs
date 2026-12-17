@@ -139,7 +139,8 @@ pub(crate) fn write_state(dir: &Path, state: &Value) -> Result<()> {
         .read(true)
         .write(true)
         .open(dir.join("state.lock"))?;
-    lock.lock_exclusive()?;
+    FileExt::lock_exclusive(&lock)?;
+    let _guard = JobLock(lock);
     use std::io::Write;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(&serde_json::to_vec_pretty(state)?)?;
@@ -158,7 +159,8 @@ pub(crate) fn read_state(dir: &Path) -> Option<Value> {
         .write(true)
         .open(dir.join("state.lock"))
         .ok()?;
-    lock.lock_shared().ok()?;
+    FileExt::lock_shared(&lock).ok()?;
+    let _guard = JobLock(lock);
     let state: Value = serde_json::from_slice(&fs::read(dir.join("state.json")).ok()?).ok()?;
     state.is_object().then_some(state)
 }
@@ -581,7 +583,17 @@ pub fn repository_root(plugin: &Value) -> Result<PathBuf> {
         .context("AI adaptation needs a Git repository: this source is a folder that is not in one")
 }
 
-fn try_run_lock(path: &Path) -> Result<Option<fs::File>> {
+/// Release on every return path, including a failed factory command. Closing our
+/// handle alone can leave a Unix lock alive in a concurrent child until exec.
+pub(crate) struct JobLock(fs::File);
+
+impl Drop for JobLock {
+    fn drop(&mut self) {
+        let _ = FileExt::unlock(&self.0);
+    }
+}
+
+fn try_run_lock(path: &Path) -> Result<Option<JobLock>> {
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -589,7 +601,7 @@ fn try_run_lock(path: &Path) -> Result<Option<fs::File>> {
         .write(true)
         .open(path)?;
     match FileExt::try_lock_exclusive(&lock) {
-        Ok(()) => Ok(Some(lock)),
+        Ok(()) => Ok(Some(JobLock(lock))),
         Err(error) if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {
             Ok(None)
         }
@@ -597,11 +609,11 @@ fn try_run_lock(path: &Path) -> Result<Option<fs::File>> {
     }
 }
 
-pub(crate) fn try_ai_lock(data: &Path) -> Result<Option<fs::File>> {
+pub(crate) fn try_ai_lock(data: &Path) -> Result<Option<JobLock>> {
     try_run_lock(&data.join("adaptation.lock"))
 }
 
-pub(crate) fn try_project_lock(data: &Path, file: &Path) -> Result<Option<fs::File>> {
+pub(crate) fn try_project_lock(data: &Path, file: &Path) -> Result<Option<JobLock>> {
     let folder = data.join("project-locks");
     fs::create_dir_all(&folder)?;
     try_run_lock(&folder.join(mukade_plugin_registry::projects::lock_key(file)))
@@ -837,4 +849,17 @@ pub fn recover(data: &Path) -> Result<()> {
         write_state(&dir, &state)?;
     }
     Ok(())
+}
+
+#[test]
+#[cfg(unix)]
+fn a_duplicate_descriptor_cannot_keep_a_finished_operation_locked() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("operation.lock");
+    let held = try_run_lock(&path).unwrap().unwrap();
+    // A concurrent fork keeps this reference until exec, even with CLOEXEC.
+    let _inherited = held.0.try_clone().unwrap();
+    assert!(try_run_lock(&path).unwrap().is_none());
+    drop(held);
+    assert!(try_run_lock(&path).unwrap().is_some());
 }
