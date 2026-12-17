@@ -2,7 +2,7 @@
 // Imago's (docs/design-file.md of @acaprino/imago); the parts of every screen are Sigrid's.
 import '@acaprino/sigrid/styles.css';
 import '@acaprino/sigrid/graph.css';
-import { defineApp, startApp } from '@acaprino/imago';
+import { defineApp, startApp } from '@acaprino/sigrid/shell';
 import { Mukade } from './screens/mukade.tsx';
 import { LANG } from './time.ts';
 

@@ -6,7 +6,7 @@ import { inTauri, invoke } from '../api.ts';
 import type { ApplyProgress, CheckResult, Plan, Review, Snapshot } from './types.ts';
 import { displayedPlan, mustReview, planObservation, type CellStatus, type HeldPlan } from './model.ts';
 import { message, plural } from './format.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from './registry.tsx';
 import { registryWrite, resolvePlugin } from './registryWrite.ts';
 import { applyRequest, appliedMessage, type Choice } from './words.ts';

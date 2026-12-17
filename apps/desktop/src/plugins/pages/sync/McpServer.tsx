@@ -5,7 +5,7 @@
 import * as React from 'react';
 import { Badge, Button, Cluster, Column, Icon, Text } from '@acaprino/sigrid/primitives';
 import { SettingRow } from '@acaprino/sigrid/components';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import type { McpStatus, Target } from '../../types.ts';
 import { useRegistry } from '../../registry.tsx';
 import { message } from '../../format.ts';

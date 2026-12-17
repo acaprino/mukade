@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Button, Cell, Column, Input, Select, Text } from '@acaprino/sigrid/primitives';
 import { Dialog, FormField } from '@acaprino/sigrid/components';
 import type { ProjectExtract } from '../../../types.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from '../../../registry.tsx';
 import { harnessNames } from '../../../model.ts';
 import { message, unknownTo } from '../../../format.ts';

@@ -4,7 +4,7 @@
 // folders in its sidebar and the details of the session in its inspector; Chat the rooms and the members, and only while the service
 // runs; Harnesses is a page of cards with the details of the chosen copy in its inspector. Settings are a dialog of the palette, not a view.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, ScreenBoundary, useNotify, useWindow, type AppView } from '@acaprino/imago';
+import { AppWindow, ScreenBoundary, useNotify, useWindow, type AppView } from '@acaprino/sigrid/shell';
 import { useMedia } from '@acaprino/sigrid';
 import { Note } from '@acaprino/sigrid/components';
 import { Button, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Icon } from '@acaprino/sigrid/primitives';

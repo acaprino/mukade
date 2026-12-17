@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { Job } from '../../../types.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from '../../../registry.tsx';
 import { brief, message } from '../../../format.ts';
 import { editBlockedReason, endedBetween, isRunning, outcomeOf, runningJob, runningOn, upsertJob } from './jobs.ts';

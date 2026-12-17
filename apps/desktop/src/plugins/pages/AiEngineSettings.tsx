@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { Button, Cluster, Column, Icon, Input, Section, Select, Text } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
 import type { AgentModel, AiSettings, Snapshot } from '../types.ts';

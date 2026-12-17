@@ -4,7 +4,7 @@ import { Dialog, Empty } from '@acaprino/sigrid/components';
 import type { ProjectFile, ProjectInfo, ProjectSummary, Snapshot } from '../types.ts';
 import { useRegistry } from '../registry.tsx';
 import { useProject } from '../state/useProject.tsx';
-import { useFocusKept, useNotify } from '@acaprino/imago';
+import { useFocusKept, useNotify } from '@acaprino/sigrid/shell';
 import { message, unknownTo } from '../format.ts';
 import { Workspace } from './project/Workspace.tsx';
 import { DeleteDialog, atRevision, nameOf } from './project/write/DeleteDialog.tsx';

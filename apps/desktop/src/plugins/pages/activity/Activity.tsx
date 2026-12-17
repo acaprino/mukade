@@ -5,7 +5,7 @@
 import * as React from 'react';
 import { Badge, Button, Cluster, Column, Icon, Section, Text, ToggleGroup, ToggleGroupItem, type BadgeTone } from '@acaprino/sigrid/primitives';
 import { ConfirmDialog, Empty } from '@acaprino/sigrid/components';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import type { ActivityFilter, Job, Snapshot } from '../../types.ts';
 import { stamp } from '../../model.ts';
 import { message } from '../../format.ts';

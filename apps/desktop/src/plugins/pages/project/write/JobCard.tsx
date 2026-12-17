@@ -3,7 +3,7 @@ import { Badge, Button, Card, Cell, Cluster, Column, Grid, Heading, Icon, Progre
 import { AgentTrail, DescriptionList } from '@acaprino/sigrid/components';
 import type { ButtonProps } from '@acaprino/sigrid/primitives';
 import type { Job } from '../../../types.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { message, money } from '../../../format.ts';
 import { useRegistry } from '../../../registry.tsx';
 import { NOT_CANCELLABLE, activityLine, adaptationTitle, canCancel, isRunning, jobTitle, lastOver, outcomeOf, phaseWords, runLimit, runningOn, startedAt } from './jobs.ts';

@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Button, Column, Heading, Icon, RadioGroup, RadioGroupItem, Separator, Split, Text } from '@acaprino/sigrid/primitives';
 import { Dialog } from '@acaprino/sigrid/components';
 import type { Discovered, Target } from './types.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from './registry.tsx';
 import { message, samePath } from './format.ts';
 import { NotSaved, RefusalLine } from './errors.tsx';

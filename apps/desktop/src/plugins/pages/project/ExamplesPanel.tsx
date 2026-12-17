@@ -4,7 +4,7 @@ import { Empty, FormField, ItemList, ItemRow } from '@acaprino/sigrid/components
 import { engineOf } from '../../model.ts';
 import { useRegistry } from '../../registry.tsx';
 import { useProject } from '../../state/useProject.tsx';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { noteTold, tellNote } from '../../state/project.ts';
 import { message, plural } from '../../format.ts';
 import { outputsOf, readAnswer } from './graph-model.ts';

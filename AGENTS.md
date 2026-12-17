@@ -20,9 +20,9 @@
   GitHub Release, with the `CHANGELOG.md` section as its notes. Nothing is committed to `main`. A published version
   is never replaced and its tag never moves; nothing is published when the build fails.
 - Never create a tag or a release by hand, and never change a version except with `release.mjs bump` on `develop`.
-- A release of Sigrid or Imago reaches `develop` through `.github/workflows/suite.yml` (the same file in Imago, Mukade,
-  Xiox, Muro, Daodan and Chrysalis, with `.github/scripts/suite.mjs`): every day, or with `gh workflow run suite.yml`, it
-  moves the pins to their latest releases (the tarball addresses and their lockfile entries, the tag of `imago-shell` and
+- A release of Sigrid reaches `develop` through `.github/workflows/suite.yml` (the same file in Mukade,
+  Xiox, Daodan and Chrysalis, with `.github/scripts/suite.mjs`): every day, or with `gh workflow run suite.yml`, it
+  moves the pins to the latest release (the tarball address and its lockfile entry, the tag of `tauri-plugin-sigrid` and
   its commit), commits them to `develop` and starts the checks `.github/suite.json` names. A lockfile is never refreshed by an install on the owner's computer.
 
 ## Vago, now in Mukade (the owner, 2026-12-16)
@@ -43,7 +43,7 @@ Its rules came with it.
 ## Verify on develop is minimal (the owner's rule, 2026-12-04)
 
 "In develop i test devono essere minimi, sia in termini di tempo che di risorse che di soldi, di costo." Verify
-(`.github/verify.json`) runs two jobs. `checks`, on `ubuntu-latest`: the format of the Rust code, `imago-check`, `sigrid-check`, the type check,
+(`.github/verify.json`) runs two jobs. `checks`, on `ubuntu-latest`: the format of the Rust code, `sigrid-check`, the type check,
 `npm test`, and the Rust tests of `mukade`, `mukade-desktop`, `mukade-chat`, `vago` and `vago-core`; it keeps the `mukade` it built as the artifact
 `mukade-Linux` for the live tests (`docs/live-tests.md`). `windows`: only `cargo clippy` on the workspace and on the `mukade` the release builds (without the chat), a
 warning failing it, for the code only Windows compiles (rusqlite's bundled SQLite cannot be compiled for Windows on Linux). No browser, no window,
@@ -63,19 +63,18 @@ is its layout, which follows its functions, its accent and its icon.
 - The app adapts to the design system, never the other way round. Sigrid changes only when a component or a primitive
   that a function needs is really missing: it is then added to Sigrid, generic, for every app. The app's former look
   is no reason to change Sigrid.
-- The base of the app is Imago, the suite's shell in Xiox's style (window, title bar, frame, commands, palette, theme,
-  notices), built with Sigrid; Sigrid gives the components. The app brings only its screens, made of Sigrid's
-  components, and has no shell, window, frame or look of its own. What is missing in the shell is added to Imago, what
-  is missing in a component is added to Sigrid. The app has no shell of its own: it stands on Imago.
+- The base of the app is Sigrid's desktop shell (`@acaprino/sigrid/shell` and `tauri-plugin-sigrid` with `features = ["shell"]`:
+  window, title bar, frame, commands, palette, theme, notices), built with Sigrid; Sigrid gives the components. The app brings
+  only its screens, made of Sigrid's components, and has no shell, window, frame or look of its own. What is missing in the
+  shell or in a component is added to Sigrid.
 
-## UI: Imago
+## UI: Sigrid
 
-Before UI work, read node_modules/@acaprino/imago/docs/design-file.md and the files it references.
-The frame is the shell's (AppWindow of @acaprino/imago). Lay out with Sigrid's parts: write no class, no style and no stylesheet,
-and no component that draws; a part Sigrid lacks is added to Sigrid (`node_modules/@acaprino/sigrid/AGENTS.md` and `DESIGN.md`, and its
-`agents/catalog.json` for the props).
+Before UI work, read `node_modules/@acaprino/sigrid/AGENTS.md` and `DESIGN.md`, and its `agents/catalog.json` for the props.
+The frame is the shell's (`AppWindow` of `@acaprino/sigrid/shell`). Lay out with Sigrid's parts: write no class, no style and no stylesheet,
+and no component that draws; a part Sigrid lacks is added to Sigrid.
 Apply its tokens and confirmed design choices within the requested scope. Report conflicts and keep unresolved choices explicit.
-Run npx imago-check and npx --no sigrid-check apps/desktop/src (the rule own-class is on, `sigrid-check.config.json`) before you say UI work is done.
+Run `npx --no sigrid-check apps/desktop/src` (the rule `own-class` is on, `sigrid-check.config.json`) before you say UI work is done.
 
 ## Where the no-build rules apply (the owner, 2026-11-25)
 

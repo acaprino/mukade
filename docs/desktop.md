@@ -77,7 +77,6 @@ On Linux the build needs WebKitGTK 4.1 and GTK 3 development packages (`libwebki
 | `mukade-chat` as a program: an operation alone is `chat <operation>`, what `mukade` hands over is taken whole, `--serve` answers the chat and leaves no defunct service after a stop, `--identity` and `--version` name it, and the hooks a launch writes run `mukade-chat` and join the room | `cargo test -p mukade-chat` |
 | The harness finder: `vago-core`'s catalog, discovery and portable markers, and `vago` as a program (`list`, `describe`, `scan`, `forget`, `versions`, `--identity`) on fixtures, without network | `cargo test -p vago-core -p vago` (in Verify) |
 | TypeScript: tree and collapse, search, folders, marks, keys, transcript rows into entries, chat ledger, receipt commands, the lines of Work on disk, the finder's versions, feed errors, words, filter and groups, the real `vago`'s answers read as the page reads them, and the finder's state (a late answer dropped, a copy gone unselected, a scan's skipped markers, a check's words), the times in the app's locale | `npm test` |
-| Imago's design rules (the pins, the icons, the agent files, the names the package removed, the parts the shell draws) | `npx imago-check` (in Verify) |
 | Sigrid's design rules on the screens, with `own-class`: no class, style or stylesheet of the app's own, no literal colour, size or space | `npx --no sigrid-check apps/desktop/src` (in Verify) |
 
 ## The window
@@ -156,13 +155,13 @@ whole through Windows Terminal is not seen yet. The owner's live check settles b
 
 ## Look and desktop behaviour
 
-Mukade has the one look of the suite: Imago's shell (`AppWindow`, in `src/screens/mukade.tsx`) on Sigrid's parts, in the accent of its
+Mukade has the one look of the suite: Sigrid's desktop shell (`AppWindow` of `@acaprino/sigrid/shell`, in `src/screens/mukade.tsx`) on Sigrid's parts, in the accent of its
 hue. There is no look of its own to choose and no stylesheet, class or style of the app's: the light, dark and the system's look are the
 palette's (`ctrl+k`), the title bar has the switch for them, and Glass is a command of the palette too (and a switch in Settings), where
 the window is its own. The title bar contains the views (Sessions, Chat, Harnesses), the command palette and window controls. Sessions
 has a collapsible sidebar (installations and folders) and an inspector (the session's details); Chat has the rooms and the members; Harnesses
 has neither. Below 1000 px the inspector opens over the list, below 850 px the sidebar becomes a rail, and below 620 px the title bar opens
-the sidebar. The window is imago-shell's plugin (`main.rs`: `plugin`, `open_main`, `on_run_event`): it uses the saved theme and glass for
+the sidebar. The window is `tauri-plugin-sigrid::shell`'s (`main.rs`: `plugin`, `open_main`, `on_run_event`): it uses the saved theme and glass for
 the first frame, restores the last window position, supports Snap Layouts on the maximize button and recovers from a lost WebView2. The
 browser preview uses opaque surfaces.
 
@@ -177,7 +176,7 @@ browser preview uses opaque surfaces.
 | Overscroll | no rubber-band on the window; each pane keeps its own scroll | `overscroll-behavior` |
 | Selection | the chrome is not selectable; the reader, the details, code and fields are | `user-select` |
 | A `.json` dropped on the window | opens Import with it | the WebView's drop event |
-| Startup | no white flash | the window is hidden until the page has drawn, with the ground of the theme it had (`imago-shell`) |
+| Startup | no white flash | the window is hidden until the page has drawn, with the ground of the theme it had (`tauri-plugin-sigrid`) |
 | Reload interface (Alt+Space) | refused while a hop or import writes | `before_reload` in `main.rs`; a reload after the page was lost does not wait |
 
 Still to try on Windows and macOS: the drop, the close confirmation and the terminal opened by
@@ -233,7 +232,7 @@ guard refuses: `r` reads the stores again); `←` `→` between columns (`F6`, `
 
 ## Where it differs from the specification
 
-- The window is Imago's one frame (`AppWindow`): title bar with the mark and the view tabs, status row (last result, the job, the counts at
+- The window is `@acaprino/sigrid/shell`'s one frame (`AppWindow`): title bar with the mark and the view tabs, status row (last result, the job, the counts at
   its end), sidebar, content, inspector, action bar, footer with the keys that work now. The Sessions view holds the list and, beside it,
   the reader in a `SplitPane`; the inspector docked from 1000 up holds the selected session's details. Under 1000 the inspector is a drawer (its
   header has a close button, and Escape closes it); where the list and the reader do not fit, one is shown at a time and the reader has a

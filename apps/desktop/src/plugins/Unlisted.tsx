@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Button, Card, Column, Grid, Icon, Section, Split, Text } from '@acaprino/sigrid/primitives';
 import type { InstalledPlugin, Target } from './types.ts';
 import { adoptionRow, filesMissing, listing, unlisted } from './model.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from './registry.tsx';
 import { message } from './format.ts';
 import { RefusalLine } from './errors.tsx';

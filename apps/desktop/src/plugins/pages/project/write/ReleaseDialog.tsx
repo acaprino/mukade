@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Button, Column, Switch, Text } from '@acaprino/sigrid/primitives';
 import { DescriptionList, Dialog } from '@acaprino/sigrid/components';
 import type { ProjectRelease } from '../../../types.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from '../../../registry.tsx';
 import { message } from '../../../format.ts';
 import { releaseOf } from '../data.ts';

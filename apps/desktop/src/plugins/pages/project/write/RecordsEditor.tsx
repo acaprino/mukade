@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Button, Checkbox, Cluster, Column, Input, Text, Textarea } from '@acaprino/sigrid/primitives';
 import { Dialog, FormField } from '@acaprino/sigrid/components';
 import type { ProjectInfo, ProjectRecord } from '../../../types.ts';
-import { useNotify } from '@acaprino/imago';
+import { useNotify } from '@acaprino/sigrid/shell';
 import { checkRecords, newRecordId } from './jobs.ts';
 import { NotSaved, useEdit } from './DetailsDialog.tsx';
 

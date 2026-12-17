@@ -1,7 +1,7 @@
 // The sidebar of each view, in Sigrid's `Sidebar` that the shell gives its state. Sessions: the installations (the standard stores,
 // then the scanned ones) and the folders of the one chosen. Chat: the rooms, with a filter. Harnesses has none (the view is a page
 // of cards), and a chat whose service does not run has none either.
-import type { SidebarState } from '@acaprino/imago';
+import type { SidebarState } from '@acaprino/sigrid/shell';
 import { Badge, Button, Count, Icon } from '@acaprino/sigrid/primitives';
 import { NavItem, Sidebar, SidebarGroup, SidebarRow } from '@acaprino/sigrid/layout';
 import { currentInstallation } from '../state.ts';
