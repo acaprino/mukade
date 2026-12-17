@@ -22,45 +22,9 @@ pub const MIN_CONTEXT_WINDOW: u32 = 1024;
 pub const MAX_CONTEXT_WINDOW: u32 = 100_000_000;
 /// The longest model id a profile may name.
 const MAX_MODEL: usize = 256;
-/// The suffixes genai 0.7.7 turns into a reasoning setting (`ReasoningEffort::from_keyword`): a
-/// model named `x-high` would be sent as `x` with `reasoning_effort: high`.
-const REWRITTEN_SUFFIXES: [&str; 8] = [
-    "zero", "none", "low", "medium", "high", "xhigh", "max", "minimal",
-];
 
-/// The wire protocol of an endpoint. Each is one adapter of the provider library, set from the
-/// profile and never inferred from the model's name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Protocol {
-    /// Chat Completions (`POST <base>chat/completions`, `Authorization: Bearer`): OpenAI and any
-    /// OpenAI-compatible server (vLLM, llama.cpp, LM Studio, Ollama's `/v1/`, OpenRouter, a gateway).
-    OpenaiChat,
-    /// The Responses API (`POST <base>responses`, `Authorization: Bearer`).
-    OpenaiResponses,
-    /// Anthropic Messages (`POST <base>messages`, `x-api-key`).
-    Anthropic,
-}
-
-impl Protocol {
-    pub const ALL: [Protocol; 3] = [
-        Protocol::OpenaiChat,
-        Protocol::OpenaiResponses,
-        Protocol::Anthropic,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Protocol::OpenaiChat => "openai-chat",
-            Protocol::OpenaiResponses => "openai-responses",
-            Protocol::Anthropic => "anthropic",
-        }
-    }
-
-    pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|p| p.as_str() == text)
-    }
-}
+// Keep the public profile API while the adapter mapping lives beside the SDK.
+pub use super::provider::Protocol;
 
 /// The name an `openai-chat` request gives its output limit. The provider library picks one from
 /// the model's name (`max_completion_tokens` for names starting with `gpt-5`, `gpt-6`, `o1`, `o3`
@@ -98,7 +62,7 @@ pub struct Endpoint {
     /// The model's id, as the provider names it.
     pub model: String,
     /// The name of the environment variable that holds the key. `None`: a server that takes no key
-    /// (a local OpenAI-compatible server); an Anthropic endpoint always has one.
+    /// (e.g. a local OpenAI-compatible server or Ollama).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_env: Option<String>,
     /// The model's context window in tokens, as the user declares it.
@@ -108,6 +72,11 @@ pub struct Endpoint {
     /// How an `openai-chat` request names its output limit; `None`: as the library chooses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_field: Option<OutputField>,
+    /// Explicit local catalog link. Never inferred from the destination or name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<super::registry::Reference>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_mode: Option<super::plan::SchemaMode>,
 }
 
 fn invalid(message: impl Into<String>) -> ChatError {
@@ -136,15 +105,6 @@ pub fn valid_key_env(name: &str) -> bool {
         && bytes
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-}
-
-/// Whether the provider library would send a model under another name: a `ns::` prefix is taken as
-/// a namespace and a reasoning keyword after the last `-` as a reasoning setting.
-fn rewritten_model(model: &str) -> bool {
-    model.contains("::")
-        || model
-            .rsplit_once('-')
-            .is_some_and(|(_, last)| REWRITTEN_SUFFIXES.contains(&last))
 }
 
 /// Whether `host` is this computer: a key may travel to it over plain `http`.
@@ -215,7 +175,11 @@ fn looks_like_a_key(name: &str) -> bool {
 }
 
 /// Check an HTTP(S) URL for credentials, fragment, scheme, host and plain-HTTP rules.
-fn parse_http_url(text: &str, keyed: bool, what: &str) -> Result<reqwest::Url, ChatError> {
+pub(super) fn parse_http_url(
+    text: &str,
+    keyed: bool,
+    what: &str,
+) -> Result<reqwest::Url, ChatError> {
     let holds_credential = || {
         invalid(format!(
             "{what} holds what looks like a credential; put credentials in environment variables"
@@ -297,26 +261,54 @@ pub fn check_key_env(protocol: Protocol, key_env: Option<&str>) -> Result<(), Ch
     if let Some(env) = key_env {
         check_env_var_name("--key-env", env)?;
     }
-    if protocol == Protocol::Anthropic && key_env.is_none() {
-        return Err(invalid("an anthropic endpoint needs --key-env"));
+    match protocol {
+        Protocol::OpenaiChat | Protocol::OpenaiResponses | Protocol::Omlx => {}
+        Protocol::Ollama if key_env.is_some() => {
+            return Err(invalid(
+                "ollama sends no key, use ollama-cloud for bearer authentication",
+            ));
+        }
+        Protocol::Ollama => {}
+        _ if key_env.is_none() => {
+            return Err(invalid(format!(
+                "an endpoint using {} needs --key-env",
+                protocol.as_str()
+            )));
+        }
+        _ => {}
     }
     Ok(())
 }
 
 /// Check and normalize a base URL for `protocol` (trailing `/` before `?query`, credential and
-/// transport rules, no `?query` for Anthropic).
+/// transport rules and any restrictions imposed by the adapter).
 pub fn check_base_url(protocol: Protocol, text: &str, keyed: bool) -> Result<String, ChatError> {
     let url = base_url(text, keyed)?;
-    // The library appends `messages` to an Anthropic base as text: a query would end up
-    // before the path.
-    if protocol == Protocol::Anthropic && url.contains('?') {
-        return Err(invalid("an anthropic base URL may not have a ?query"));
+    // Several adapters concatenate a path as text. Only allow queries where we already
+    // support versioned OpenAI deployments and the adapter preserves the query.
+    if url.contains('?') && !matches!(protocol, Protocol::OpenaiChat | Protocol::OpenaiResponses) {
+        return Err(invalid(format!(
+            "the {} base URL may not have a ?query",
+            protocol.as_str()
+        )));
+    }
+    if let Some(required) = protocol.fixed_base_url()
+        && url != required
+    {
+        return Err(invalid(format!(
+            "{} always sends requests to {required}, use that base URL",
+            protocol.as_str()
+        )));
     }
     Ok(url)
 }
 
-/// Check and trim a provider model id, refusing names `genai` would silently rewrite.
+/// Check a bare model ID using the default OpenAI Chat adapter rules.
 pub fn check_model(model: &str) -> Result<String, ChatError> {
+    check_name(Protocol::OpenaiChat, model)
+}
+
+fn check_name(protocol: Protocol, model: &str) -> Result<String, ChatError> {
     let model = model.trim();
     if model.is_empty()
         || model.len() > MAX_MODEL
@@ -326,22 +318,39 @@ pub fn check_model(model: &str) -> Result<String, ChatError> {
             "the model is the provider's id for it: no spaces, at most 256 characters",
         ));
     }
-    if rewritten_model(model) {
+    if model.contains("::") || protocol.rewrites_suffix(model) {
         return Err(invalid(format!(
-            "model {} cannot be used as it is named: the provider library would send a name ending in -{} as a reasoning setting, and a name with :: as a namespace",
-            secrets::mask(model),
-            REWRITTEN_SUFFIXES.join(", -")
+            "model {} cannot be used as it is named: the adapter interprets a namespace or a reasoning suffix",
+            secrets::mask(model)
         )));
     }
     Ok(model.to_string())
 }
 
+/// Extra rules for the adapters that interpolate the id into a URL or select a publisher.
+pub(crate) fn check_target_model(protocol: Protocol, model: &str) -> Result<String, ChatError> {
+    let model = check_name(protocol, model)?;
+    if matches!(
+        protocol,
+        Protocol::Gemini | Protocol::GeminiIx | Protocol::Vertex
+    ) && (model.contains(['/', '?', '#', '%', '\\', ':'])
+        || matches!(model.as_str(), "." | ".."))
+    {
+        return Err(invalid(
+            "use the bare model id without a path, query or fragment",
+        ));
+    }
+    if protocol == Protocol::Vertex && !model.starts_with("gemini") && !model.starts_with("claude")
+    {
+        return Err(invalid("vertex needs a gemini or claude model id"));
+    }
+    Ok(model)
+}
+
 /// Check `--output-field` against `protocol`.
 pub fn check_output_field(protocol: Protocol, field: Option<OutputField>) -> Result<(), ChatError> {
     if field.is_some() && protocol != Protocol::OpenaiChat {
-        return Err(invalid(
-            "--output-field is for openai-chat: the other protocols name their limit one way",
-        ));
+        return Err(invalid("--output-field is only available for openai-chat"));
     }
     Ok(())
 }
@@ -379,7 +388,7 @@ impl Endpoint {
     pub fn checked(mut self) -> Result<Self, ChatError> {
         check_key_env(self.protocol, self.key_env.as_deref())?;
         self.base_url = check_base_url(self.protocol, &self.base_url, self.key_env.is_some())?;
-        self.model = check_model(&self.model)?;
+        self.model = check_target_model(self.protocol, &self.model)?;
         if !(MIN_CONTEXT_WINDOW..=MAX_CONTEXT_WINDOW).contains(&self.context_window) {
             return Err(invalid(format!(
                 "the context window is the model's, in tokens: from {MIN_CONTEXT_WINDOW} to {MAX_CONTEXT_WINDOW}"
@@ -390,6 +399,14 @@ impl Endpoint {
                 "the output limit is from 1 to half the context window ({})",
                 self.context_window / 2
             )));
+        }
+        if let Some(id) = &self.registry
+            && (id.model != self.model
+                || super::registry::Reference::new(&id.provider, &id.model).is_none())
+        {
+            return Err(invalid(
+                "the registry reference must name the profile model",
+            ));
         }
         check_output_field(self.protocol, self.output_field)?;
         Ok(self)
@@ -525,6 +542,8 @@ mod tests {
             context_window: 32_000,
             max_output: 1024,
             output_field: None,
+            registry: None,
+            schema_mode: None,
         }
     }
 
@@ -758,15 +777,57 @@ mod tests {
     }
 
     #[test]
+    fn native_adapters_validate_credentials_hosts_and_model_paths() {
+        for protocol in Protocol::ALL {
+            let optional = matches!(
+                protocol,
+                Protocol::OpenaiChat
+                    | Protocol::OpenaiResponses
+                    | Protocol::Omlx
+                    | Protocol::Ollama
+            );
+            assert_eq!(check_key_env(protocol, None).is_ok(), optional);
+            assert_eq!(
+                check_key_env(protocol, Some("TOKEN")).is_ok(),
+                protocol != Protocol::Ollama
+            );
+            if let Some(base) = protocol.fixed_base_url() {
+                assert_eq!(
+                    check_base_url(protocol, base.trim_end_matches('/'), true).unwrap(),
+                    base
+                );
+                assert!(check_base_url(protocol, "https://other.example/", true).is_err());
+            }
+        }
+        for protocol in [Protocol::Gemini, Protocol::GeminiIx, Protocol::Vertex] {
+            for id in [
+                "gemini/../other",
+                "gemini?key=bad",
+                "gemini#fragment",
+                "gemini%2Fname",
+            ] {
+                assert!(check_target_model(protocol, id).is_err());
+            }
+            assert!(check_base_url(protocol, "https://host.example/v1?query", true).is_err());
+        }
+        assert!(check_target_model(Protocol::Vertex, "claude-sonnet-5-5@default").is_ok());
+        assert!(check_target_model(Protocol::Vertex, "gpt-4o").is_err());
+    }
+
+    #[test]
     fn protocols_read_and_write_their_names() {
         for protocol in Protocol::ALL {
             assert_eq!(Protocol::parse(protocol.as_str()), Some(protocol));
+            assert_eq!(
+                serde_json::from_value::<Protocol>(serde_json::json!(protocol.as_str())).unwrap(),
+                protocol
+            );
             assert_eq!(
                 serde_json::to_value(protocol).unwrap(),
                 serde_json::json!(protocol.as_str())
             );
         }
-        assert_eq!(Protocol::parse("ollama"), None);
+        assert_eq!(Protocol::parse("not-a-protocol"), None);
     }
 
     /// The file is private, holds the variable's name and no value, and reads back the same.

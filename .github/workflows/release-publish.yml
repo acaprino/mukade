@@ -4,7 +4,8 @@ name: Release publish
 # over as an artifact named release-<what it built> (release-desktop, release-android ...); two builds never give a
 # file of the same name. Nothing is published when a build failed: release.yml does not start this job then. The
 # release is the one release-plan.yml described: a release of main is published once; a pre-release of develop
-# replaces the files of the one of the same commit, and the ten newest are kept, with their tags.
+# replaces the files of the one of the same commit, and the ten newest are kept, with their tags. This file is the same
+# in every app of the suite.
 
 on:
   workflow_call:

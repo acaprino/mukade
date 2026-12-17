@@ -16,19 +16,19 @@ export const listable = (installed: InstalledPlugin): boolean => !!installed.pat
 
 export function useAddToList(): { add(installed: InstalledPlugin, target: Target, quiet?: boolean): Promise<{ error: string | null } | null>; adding: string | null } {
   const { snapshot, request } = useRegistry();
-  const { adopt } = useSync();
+  const { adopt, plan } = useSync();
   const notify = useNotify();
-  const latest = React.useRef(snapshot);
-  latest.current = snapshot;
+  const latest = React.useRef({ snapshot, plan });
+  latest.current = { snapshot, plan };
   const working = React.useRef(false);
   const [adding, setAdding] = React.useState<string | null>(null);
   const add = React.useCallback(async (installed: InstalledPlugin, target: Target, quiet = false): Promise<{ error: string | null } | null> => {
-    const held = latest.current;
+    const { snapshot: held, plan: checked } = latest.current;
     if (working.current || !held) return null;
     working.current = true;
     setAdding(`${target.id}:${installed.id}`);
     try {
-      const { plugin, adopt: adoption } = listing(installed, target, held.registry.revision, adoptionRow(held, target, installed));
+      const { plugin, adopt: adoption } = listing(installed, target, held.registry.revision, adoptionRow(held, target, installed, checked));
       adopt(await registryWrite(request, held.registry.revision, 'save_plugin', { plugin, adopt: adoption }));
       if (!quiet) notify(added(installed));
       return { error: null };
@@ -63,7 +63,7 @@ export function Unlisted() {
         {failure ? <RefusalLine>{failure}</RefusalLine> : null}
         <Grid as="ul" min="lg" gap="sm" aria-label="Plugins installed, not in your list">
           {items.map(({ target, plugin }) => {
-            const row = adoptionRow(snapshot, target, plugin);
+            const row = adoptionRow(snapshot, target, plugin, plan);
             const label = row ? "Adopt as " + row.name : "Add to my list";
             const key = `${target.id}:${plugin.id}`;
             return (

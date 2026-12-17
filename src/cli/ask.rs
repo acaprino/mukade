@@ -25,10 +25,10 @@ mukade ask <harness> [<prompt> | -] [options] [-- <harness arguments>...]
 mukade ask remote [<prompt> | -] --endpoint <name> [options]
 mukade ask remote [<prompt> | -] --base-url <url> --model <id> [options]
 
-Send one prompt to a local harness's own program, headless, or to a remote OpenAI-compatible or
-Anthropic API endpoint (`remote`), and print its answer. For local harnesses, the harness answers
+Send one prompt to a local harness's own program, headless, or to a remote API
+endpoint (`remote`), and print its answer. For local harnesses, the harness answers
 with its own credentials, configuration and tools. For `remote`, mukade calls the endpoint's API
-directly (OpenAI Chat Completions by default, OpenAI Responses, or Anthropic Messages) using a
+directly (OpenAI Chat Completions by default, see `mukade endpoints protocols`) using a
 saved profile (`mukade endpoints add`) or ad-hoc flags; keys come only from environment variables
 (--key-env), never from the command line. The prompt is the argument, else --prompt-file, else
 what is piped in on stdin (`-` reads stdin too); local harnesses receive it on stdin intact
@@ -63,13 +63,14 @@ remote options (`mukade ask remote` only):
                           --model, --max-tokens and --output-field override the profile's values
   --base-url <url>        endpoint base URL for an ad-hoc call (e.g. https://api.openai.com/v1
                           or http://localhost:11434/v1)
-  --protocol <name>       ad-hoc wire protocol: openai-chat (default), openai-responses, anthropic
+  --protocol <name>       ad-hoc adapter (default openai-chat, see `mukade endpoints protocols`)
   --key-env <VARIABLE>    ad-hoc environment variable holding the API key (omit if keyless)
   --system <text>         optional system instruction sent ahead of the prompt
   --max-tokens <n>        output token limit for one answer
   --output-field <name>   openai-chat output limit field: max_tokens or max_completion_tokens
-  --schema <file|{json}>  strict JSON Schema object for structured output (inline JSON if starting
+  --schema <file|{json}>  request structured output with JSON Schema (inline JSON if starting
                           with '{', else path to a JSON file)
+  --schema-mode <mode>    auto, strict, tool, json or prompt (overrides the profile)
   --schema-name <name>    name for --schema (default: response; ASCII letters, digits, '-' and '_')
   --mcp <spec>            repeatable MCP server for a tool-calling loop: Streamable HTTP URL,
                           inline JSON, or JSON file (mcpServers map or single url/command entry)
@@ -84,13 +85,22 @@ to remove (the error names the command).
 pub const MODELS_USAGE: &str = "\
 mukade models [<harness>] [options]
 mukade models remote --endpoint <name> | --base-url <url> [options]
+mukade models sync [--previous] [--json]
+mukade models status [--json]
+mukade models search <text> [--provider <id>] [--offline] [--json]
+mukade models inspect <provider>/<model> | --endpoint <profile> [--offline] [--json]
+
+The local models.dev registry refreshes on search, inspect and endpoints add --from
+after 24 hours. Use --offline or MUKADE_MODELS_SYNC=off to skip automatic downloads.
+Only sync --previous restores the preceding snapshot. Status reads local files only.
+These four registry commands report mukade.models.registry/1 with --json.
 
 List the models a harness or remote API endpoint can be asked to use, one per line: the value
 `mukade ask --model` takes. Codex, OpenCode and Pi are asked through their own commands, so the
 list is what their catalog and credentials make usable; Claude Code has no such command, and the
-aliases it documents are listed from mukade's catalog; `remote` queries `GET <base_url>models` on
-a saved endpoint profile or an ad-hoc OpenAI-compatible or Anthropic URL. Without a harness, every
-installed local harness is listed, one `<harness>\\t<model>` per line.
+aliases it documents are listed from mukade's catalog. `remote` queries the selected endpoint's
+model list where available. Without a harness, every installed local harness is listed,
+one `<harness>\\t<model>` per line.
 
 options:
   --json                  one JSON object (schema mukade.models/1) with each model's provider,
@@ -103,7 +113,7 @@ options:
 remote options (`mukade models remote` only):
   --endpoint <name>       saved endpoint profile from `mukade endpoints` (endpoints.json)
   --base-url <url>        endpoint base URL for an ad-hoc listing
-  --protocol <name>       ad-hoc wire protocol: openai-chat (default), openai-responses, anthropic
+  --protocol <name>       ad-hoc adapter (default openai-chat, see `mukade endpoints protocols`)
   --key-env <VARIABLE>    ad-hoc environment variable holding the API key (omit if keyless)
 ";
 
@@ -281,6 +291,8 @@ fn first_remote_ask_flag(
         Some("--output-field")
     } else if has_schema || remote_opts.schema.is_some() {
         Some("--schema")
+    } else if remote_opts.schema_mode.is_some() {
+        Some("--schema-mode")
     } else if remote_opts.schema_name.is_some() {
         Some("--schema-name")
     } else if has_mcp || !remote_opts.mcp_servers.is_empty() {
@@ -358,6 +370,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
                 remote_opts.max_tokens = Some(limit);
             }
             "--schema" => raw_schema = Some(super::next(rest, &mut i)?),
+            "--schema-mode" => remote_opts.schema_mode = Some(super::next(rest, &mut i)?),
             "--schema-name" => remote_opts.schema_name = Some(super::next(rest, &mut i)?),
             "--mcp" => raw_mcps.push(super::next(rest, &mut i)?),
             "--vision" => remote_opts.vision = true,
@@ -426,7 +439,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             Some("remote endpoints are stateless and have no sessions; --session is not supported")
         } else if opts.provider.is_some() {
             Some(
-                "use --endpoint <name> or --protocol <openai-chat|openai-responses|anthropic> \
+                "use --endpoint <name> or --protocol <name> \
                  with `mukade ask remote` instead of --provider",
             )
         } else if opts.cwd.is_some() {
@@ -466,6 +479,15 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             Ok(reply) => {
                 let printed = write_ask_ok(&mut out, &reply, &reply.text, shared.json)?;
                 printed?;
+                for warning in &reply.warnings {
+                    eprintln!("mukade: remote: {warning}");
+                }
+                if !shared.json
+                    && let Some(via) = reply.structured_via
+                    && via != "strict"
+                {
+                    eprintln!("mukade: remote: structured output via {via}");
+                }
                 if !shared.json && reply.truncated {
                     eprintln!(
                         "mukade: remote: the model stopped at its output limit; raise --max-tokens if the answer is incomplete"
@@ -607,7 +629,20 @@ fn error_json(error: &AskError) -> Value {
 
 // ---------------------------------------------------------------------------------------- models
 
+#[cfg(feature = "remote")]
+mod registry;
+
 pub fn run_models(rest: &[String]) -> Result<()> {
+    if rest
+        .iter()
+        .find(|arg| !matches!(arg.as_str(), "--json" | "--offline"))
+        .is_some_and(|arg| matches!(arg.as_str(), "sync" | "status" | "search" | "inspect"))
+    {
+        #[cfg(not(feature = "remote"))]
+        return super::forward_command("mukade-chat", "models", rest);
+        #[cfg(feature = "remote")]
+        return registry::run(rest);
+    }
     let mut shared = Common::default();
     let mut offline = false;
     let mut remote_opts = RemoteModelsOpts::default();

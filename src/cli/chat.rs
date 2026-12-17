@@ -43,12 +43,16 @@ mukade chat: one shared local chat service for harness instances
                                       --listen seconds with nothing for it (3600); one JSON line
                                       per answer; Ctrl-C makes it leave
   mukade chat endpoints               the endpoint profiles, one JSON line each
-  mukade chat endpoints add <name> --protocol openai-chat|openai-responses|anthropic
+  mukade chat endpoints protocols     the available --protocol names (offline)
+  mukade chat endpoints add <name> --protocol <name>
                      --base-url <url> --model <id> [--key-env <VARIABLE>]
                      --context-window <tokens> [--max-output <tokens>]
                      [--output-field max_tokens|max_completion_tokens] [--replace]
                                       add a profile; the key stays in the environment
                                       variable, whose name alone is written
+  mukade chat endpoints add <name> --from <provider>/<model> [options]
+                                      import a model from the local registry
+                                      (see mukade endpoints --help for overrides)
   mukade chat endpoints remove <name> take a profile out
   mukade chat <operation> [--<argument> <value>]... [--json] [--output <file>]
 
@@ -125,12 +129,20 @@ pub struct Remote {
 
 pub const ENDPOINTS_USAGE: &str = "\
 mukade endpoints [list]
-mukade endpoints add <name> --protocol openai-chat|openai-responses|anthropic
+mukade endpoints protocols           list the available --protocol names (offline)
+mukade endpoints add <name> --protocol <name>
                  --base-url <url> --model <id> [--key-env <VARIABLE>]
                  --context-window <tokens> [--max-output <tokens>]
                  [--output-field max_tokens|max_completion_tokens] [--replace]
+mukade endpoints add <name> --from <provider>/<model> [--protocol <name>]
+                 [--base-url <url> | --use-catalog-url] [--key-env <VARIABLE>]
+                 [--context-window <tokens>] [--max-output <tokens>]
+                 [--output-field max_tokens|max_completion_tokens] [--offline] [--replace]
 mukade endpoints remove <name>
 
+Both forms of add accept --schema-mode auto|strict|tool|json|prompt.
+Use mukade models search or inspect to find a reference. Check the destination before
+using --use-catalog-url. The default budget is at most 1024 and respects limit.output.
 Manage remote endpoint profiles in `<data dir>/endpoints.json` (shared with `mukade chat endpoints`,
 `mukade chat remote`, `mukade ask remote --endpoint`, and `mukade models remote --endpoint`).
 Keys are never written to disk: pass the name of the environment variable holding the key with
@@ -141,14 +153,19 @@ Keys are never written to disk: pass the name of the environment variable holdin
 #[derive(Debug, Clone, PartialEq)]
 pub enum Endpoints {
     Help,
+    Protocols,
     List,
     Add {
         name: String,
-        protocol: String,
-        base_url: String,
-        model: String,
+        protocol: Option<String>,
+        base_url: Option<String>,
+        model: Option<String>,
         key_env: Option<String>,
-        context_window: u32,
+        context_window: Option<u32>,
+        from: Option<String>,
+        offline: bool,
+        use_catalog_url: bool,
+        schema_mode: Option<String>,
         max_output: Option<u32>,
         /// `max_tokens` or `max_completion_tokens`, for an `openai-chat` alias of a model.
         output_field: Option<String>,
@@ -618,6 +635,8 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
     match action.as_str() {
         "-h" | "--help" | "help" => Ok(Endpoints::Help),
         "list" if rest.is_empty() => Ok(Endpoints::List),
+        "protocols" if rest.is_empty() => Ok(Endpoints::Protocols),
+        "protocols" => Err(usage("chat endpoints protocols takes no argument")),
         "list" => Err(usage("chat endpoints list takes no argument")),
         "remove" => {
             if rest.len() != 1 {
@@ -632,6 +651,8 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
             let (mut protocol, mut base_url, mut model, mut key_env) = (None, None, None, None);
             let (mut context_window, mut max_output, mut replace) = (None, None, false);
             let mut output_field = None;
+            let mut schema_mode = None;
+            let (mut from, mut offline, mut use_catalog_url) = (None, false, false);
             let mut i = 1;
             while i < rest.len() {
                 match rest[i].as_str() {
@@ -642,6 +663,12 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
                         base_url = Some(value_of(rest, &mut i, "--base-url")?.to_string());
                     }
                     "--model" => model = Some(value_of(rest, &mut i, "--model")?.to_string()),
+                    "--schema-mode" => {
+                        schema_mode = Some(value_of(rest, &mut i, "--schema-mode")?.to_owned())
+                    }
+                    "--from" => from = Some(value_of(rest, &mut i, "--from")?.to_string()),
+                    "--offline" => offline = true,
+                    "--use-catalog-url" => use_catalog_url = true,
                     "--key-env" => {
                         key_env = Some(value_of(rest, &mut i, "--key-env")?.to_string());
                     }
@@ -680,37 +707,55 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
                 }
                 i += 1;
             }
-            let needed = |value: Option<String>, flag: &str| {
-                value.ok_or_else(|| usage(format!("chat endpoints add needs {flag}")))
-            };
-            let protocol = needed(protocol, "--protocol")?;
-            if !matches!(
-                protocol.as_str(),
-                "openai-chat" | "openai-responses" | "anthropic"
-            ) {
+            if from.is_none() {
+                if offline || use_catalog_url {
+                    return Err(usage("--offline and --use-catalog-url require --from"));
+                }
+                if protocol.is_none() {
+                    return Err(usage("chat endpoints add needs --protocol"));
+                }
+                if base_url.is_none() {
+                    return Err(usage("chat endpoints add needs --base-url"));
+                }
+                if model.is_none() {
+                    return Err(usage("chat endpoints add needs --model"));
+                }
+                if context_window.is_none() {
+                    return Err(usage("chat endpoints add needs --context-window <tokens>"));
+                }
+            } else if model.is_some() || (base_url.is_some() && use_catalog_url) {
                 return Err(usage(
-                    "--protocol takes openai-chat, openai-responses or anthropic",
+                    "--from supplies the model. Choose only one of --base-url and --use-catalog-url",
                 ));
+            }
+            #[cfg(feature = "remote")]
+            if protocol
+                .as_deref()
+                .is_some_and(|p| crate::chat::remote::Protocol::parse(p).is_none())
+            {
+                return Err(usage("unknown --protocol, see mukade endpoints protocols"));
             }
             Ok(Endpoints::Add {
                 name,
                 protocol,
-                base_url: needed(base_url, "--base-url")?,
-                model: needed(model, "--model")?,
+                base_url,
+                model,
                 key_env,
-                context_window: context_window.ok_or_else(|| {
-                    usage("chat endpoints add needs --context-window <tokens>: the model's own, as its provider documents it")
-                })?,
+                context_window,
+                from,
+                offline,
+                use_catalog_url,
+                schema_mode,
                 max_output,
                 output_field,
                 replace,
             })
         }
         other if is_name(other) => Err(usage(format!(
-            "unknown chat endpoints command {other}; one of list, add, remove"
+            "unknown chat endpoints command {other}; one of list, protocols, add, remove"
         ))),
         _ => Err(usage(
-            "unknown chat endpoints command; one of list, add, remove",
+            "unknown chat endpoints command; one of list, protocols, add, remove",
         )),
     }
 }
@@ -1274,7 +1319,38 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
     if matches!(command, Endpoints::Help) {
         return Ok(());
     }
+    if matches!(command, Endpoints::Protocols) {
+        return print_value(out, &json!({"protocols": Protocol::ALL.as_slice()}));
+    }
     let paths = lifecycle::Paths::from_env()?;
+    // Never hold the endpoint writer lock over a catalog download.
+    let schema_mode = match command {
+        Endpoints::Add {
+            schema_mode: Some(s),
+            ..
+        } => Some(
+            crate::chat::remote::plan::SchemaMode::parse(s)
+                .ok_or_else(|| usage("--schema-mode takes auto, strict, tool, json or prompt"))?,
+        ),
+        _ => None,
+    };
+    let import = if let Endpoints::Add {
+        from: Some(spec),
+        offline,
+        ..
+    } = command
+    {
+        use crate::chat::remote::registry;
+        let invalid = |e: crate::ask::AskError| failed("invalid_endpoint", e.message);
+        let id = registry::reference(spec).map_err(invalid)?;
+        let catalog = registry::catalog(&paths.data_dir, *offline).map_err(invalid)?;
+        if let Some(note) = &catalog.warning {
+            eprintln!("mukade: {note}");
+        }
+        Some(catalog.lookup(&id).map_err(invalid)?)
+    } else {
+        None
+    };
     // A profile that no longer checks blocks a member and the list, never its own removal or
     // replacement.
     let (mut profiles, lock) = match command {
@@ -1289,6 +1365,12 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
                                "base_url": endpoint.base_url, "model": endpoint.model,
                                "context_window": endpoint.context_window,
                                "max_output": endpoint.max_output});
+        if let Some(mode) = endpoint.schema_mode {
+            value["schema_mode"] = json!(mode);
+        }
+        if let Some(reference) = &endpoint.registry {
+            value["registry"] = json!(reference);
+        }
         if let Some(field) = endpoint.output_field {
             value["output_field"] = json!(field.as_str());
         }
@@ -1299,7 +1381,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
         value
     };
     match command {
-        Endpoints::Help => Ok(()),
+        Endpoints::Help | Endpoints::Protocols => Ok(()),
         Endpoints::List => {
             for (name, endpoint) in &profiles.endpoints {
                 print_value(out, &shown(name, endpoint))?;
@@ -1323,13 +1405,53 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
             max_output,
             output_field,
             replace,
+            use_catalog_url,
+            ..
         } => {
-            let protocol = Protocol::parse(protocol).ok_or_else(|| {
-                usage(format!(
-                    "--protocol takes one of {}",
-                    Protocol::ALL.map(Protocol::as_str).join(", ")
-                ))
-            })?;
+            use crate::chat::remote::registry;
+            let invalid = |message: &str| failed("invalid_endpoint", message);
+            let row = import.as_ref();
+            let protocol_origin = if protocol.is_some() {
+                "explicit"
+            } else {
+                "registry"
+            };
+            let protocol = protocol
+                .as_deref()
+                .and_then(Protocol::parse)
+                .or_else(|| row.and_then(registry::protocol))
+                .ok_or_else(|| {
+                    invalid("the catalog does not establish a protocol. Supply --protocol")
+                })?;
+            let context_origin = if context_window.is_some() {
+                "explicit"
+            } else {
+                "limit.context"
+            };
+            let context_window = context_window
+                .or_else(|| row.and_then(|r| r.context))
+                .ok_or_else(|| invalid("no catalog context limit. Supply --context-window"))?;
+            let (base_url, url_origin) = if let Some(url) = base_url {
+                (url.as_str(), "explicit")
+            } else if *use_catalog_url {
+                let url = row.and_then(registry::catalog_url).ok_or_else(|| {
+                    invalid("missing, unsafe or templated catalog address. Supply --base-url")
+                })?;
+                (url, "registry")
+            } else if let Some(url) = row.and_then(|r| registry::known_url(&r.reference.provider)) {
+                (url, "built_in")
+            } else {
+                let suggestion = row.and_then(registry::catalog_url).unwrap_or("unavailable");
+                return Err(invalid(&format!(
+                    "supply --base-url or explicitly allow --use-catalog-url (catalog URL {suggestion})"
+                )));
+            };
+            let output_limit = row.and_then(|r| r.output).unwrap_or(u32::MAX);
+            if max_output.is_some_and(|n| n > output_limit) {
+                return Err(invalid(&format!(
+                    "--max-output exceeds the catalog limit.output of {output_limit}"
+                )));
+            }
             let exists = profiles.endpoints.contains_key(name);
             if exists && !replace {
                 return Err(failed(
@@ -1339,16 +1461,36 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
             }
             let endpoint = Endpoint {
                 protocol,
-                base_url: base_url.clone(),
-                model: model.clone(),
+                base_url: base_url.into(),
+                model: model
+                    .clone()
+                    .or_else(|| row.map(|r| r.reference.model.clone()))
+                    .ok_or_else(|| invalid("missing model"))?,
+                registry: row.map(|r| r.reference.clone()),
+                schema_mode,
                 key_env: key_env.clone(),
-                context_window: *context_window,
-                max_output: max_output
-                    .unwrap_or_else(|| profile::DEFAULT_MAX_OUTPUT.min(context_window / 2)),
+                context_window,
+                max_output: max_output.unwrap_or_else(|| {
+                    profile::DEFAULT_MAX_OUTPUT
+                        .min(context_window / 2)
+                        .min(output_limit)
+                }),
                 output_field: output_field.as_deref().and_then(OutputField::parse),
             }
             .checked()?;
-            let value = shown(name, &endpoint);
+            let mut value = shown(name, &endpoint);
+            if row.is_some() {
+                value["origins"] = json!({
+                    "model": "registry",
+                    "protocol": protocol_origin,
+                    "base_url": url_origin,
+                    "context_window": context_origin,
+                    "max_output": if max_output.is_some() { "explicit" } else { "bounded_default" },
+                    "key_env": if key_env.is_some() { "explicit" } else { "none" },
+                    "schema_mode": if schema_mode.is_some() { "explicit" } else { "auto" },
+                    "output_field": if output_field.is_some() { "explicit" } else { "adapter" }
+                });
+            }
             profiles.endpoints.insert(name.clone(), endpoint);
             profiles.save(&paths.data_dir)?;
             drop(lock);

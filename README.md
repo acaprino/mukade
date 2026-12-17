@@ -33,6 +33,7 @@ Start a task in Claude Code and pick it up in Pi, Codex CLI, or another supporte
 - **Carry sessions between machines.** Export a session as JSON, then import it into a writable harness.
 - **Find every installation.** `vago.exe`, beside `mukade.exe`, inventories system installations and portable copies (`vago list`), inspects one (`describe`), finds portable copies in a folder (`scan`) and reads the upstream version feeds (`versions`).
 - **Ask a harness from a script.** Find installed harnesses and available models, send a prompt, and capture the answer as text or JSON.
+- **Compare remote models.** Search the [local models.dev registry](docs/usage/model-registry.md), inspect each provider's limits and save a profile for direct API calls.
 - **Connect running agents.** Use a local MCP room when agents need to exchange messages or follow work across harnesses.
 
 ## Quickstart
@@ -154,6 +155,8 @@ Tool history, reasoning, branching, and compaction capabilities depend on the so
 
 Open `mukade-ui.exe` to browse and search sessions, inspect transcripts, and preview a hop before writing. The app can export, import, and resume sessions from the receipt, and it can manage MCP rooms. [Desktop guide](docs/desktop.md)
 
+Open **Projects** to [create and harmonize plugins](docs/usage/projects.md), open existing Muro `.mp` files, review decisions, simulate requests and export builds. The factory is available through `mukade factory`.
+
 Open **Plugins** to [manage your plugin list](docs/usage/plugins.md), choose the harnesses for each plugin and review or schedule updates. The CLI uses the same list through `mukade plugins`.
 
 ## Automation
@@ -161,6 +164,17 @@ Open **Plugins** to [manage your plugin list](docs/usage/plugins.md), choose the
 ### Asking a harness
 
 Run `mukade harnesses --json` to discover available executables. Use `mukade models codex` to look up model choices or `mukade ask codex --json "Summarize this repository"` to get an answer through Codex's own configuration and credentials. [Ask and models](docs/usage/ask-and-models.md)
+
+### Calling a model directly
+
+Run `mukade endpoints protocols` to see the 42 remote adapters available offline, including
+Gemini, Claude, OpenAI, Vertex, Bedrock and Ollama. With a saved profile, use
+`mukade models remote --endpoint <name>` to query its catalog where supported and
+`mukade ask remote --endpoint <name> "Hello"` to send a prompt.
+The [remote model guide](docs/usage/remote-models.md) covers model families, example IDs,
+authentication, tool calls, JSON output, limits and sources.
+
+### Working with a project
 
 For a Codex desktop chat with a local project, `mukade work` inspects the Git state and `mukade handoff` prepares a handoff note. Use `mukade chat` to manage the local MCP room service from the CLI. [Hosted chats](docs/usage/work-and-handoff.md) · [MCP chat](docs/usage/chat.md)
 

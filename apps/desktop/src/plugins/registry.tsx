@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { invoke } from '../api.ts';
+import { api, invoke } from '../api.ts';
 import { message } from './format.ts';
 import type { Snapshot, Transport } from './types.ts';
 
@@ -20,6 +20,13 @@ export function RegistryProvider({ children }: { children: React.ReactNode }) {
   // refuses a stale write, even if a different client changed the list.
   const tail = React.useRef(Promise.resolve());
   const request: Transport = React.useCallback(<T,>(action: string, payload: Record<string, unknown> = {}) => {
+    if (action === 'pick_file' || action === 'pick_folder') {
+      return api.pick(action === 'pick_file' ? 'project' : 'folder').then(path => ({ path }) as T);
+    }
+    // A long simulation must never hold up cancellation, job status or another view.
+    if (['jobs', 'cancel_job', 'simulate', 'cancel_simulation', 'models', 'project', 'projects', 'project_updates', 'mcp_status', 'env_present'].includes(action)) {
+      return invoke<T>('plugins', { action, payload });
+    }
     const next = tail.current.then(() => invoke<T>('plugins', { action, payload }));
     tail.current = next.then(
       () => undefined,

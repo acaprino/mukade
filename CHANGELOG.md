@@ -3,6 +3,23 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.10
+
+- Open **Projects** to create a plugin from skills and repositories or continue working on a Muro `.mp` file.
+  Review the inputs and decisions, harmonize changes with an AI agent, simulate a request and install the
+  result through **Plugins**. **Rebuild (no AI)** keeps the decisions and any custom coordinator.
+- Run `mukade factory` for the project, build and MCP commands. The Windows installer and portable package
+  include the factory and its private tools. Plugin stores can use Mukade to verify their packages and
+  resume an interrupted release without moving its tag.
+- **Moving from Muro** — Back up the registry, project files and sources. Preview the import with
+  `mukade plugins import_muro` before confirming it. The import copies instructions and keeps project files
+  at their existing paths. Check the paths, profiles and MCP registrations before removing Muro.
+  Imported profiles start disabled. See the [migration guide](https://github.com/acaprino/mukade/blob/v0.1.10/docs/usage/projects.md#move-a-muro-registry).
+- Claude Code profiles now keep separate plugin folders. You can adopt an existing copy, turn it off
+  without updating it, and disable a profile even when its launcher or folder is gone.
+- Remote requests support the built-in genai 0.7.7 providers and a local models.dev registry.
+  Mukade checks turn structure and reasoning budgets before running MCP actions.
+
 ## 0.1.9
 
 - On Windows, **Plugins** accepts recognized npm launchers for Codex and Claude Code and shows both npm and native installations when they share a profile. Mukade checks that a portable launcher uses the profile you selected before syncing.

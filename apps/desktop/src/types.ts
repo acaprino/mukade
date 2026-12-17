@@ -93,7 +93,7 @@ export interface Binding { harness: string; id: string; cwd: string | null; sour
 export interface Member {
   room_id: string; member_id: string; name: string; harness: string; role: string; joined_at: string;
   left_at: string | null; last_command_at: string | null; session: Binding | null;
-  /** A member the host (this window, or Shinatama) created: what it sends is the user's. */
+  /** A member the host (this window) created: what it sends is the user's. */
   host?: boolean;
 }
 export type Actor = { type: 'local_admin' } | { type: 'member'; member_id: string | null; name: string; role: string | null; host?: boolean };

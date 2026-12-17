@@ -446,6 +446,309 @@ fn unsupported_shims_are_refused_before_saving_any_profile() {
     }
 }
 
+#[test]
+fn a_chosen_program_must_exist_and_its_profile_is_turned_off_after_it_is_uninstalled() {
+    let list = List::new();
+    let target = |h: &str, program: &Path, enabled: bool| json!({"target":{"id":"a","name":"A","harness":h,"root":list.profile,"executable":program,"enabled":enabled}});
+    let npm = list.profile.with_file_name("npm");
+    for h in ["codex", "claude-code", "pi", "opencode"] {
+        for chosen in [&npm.join("program.exe"), &list.profile] {
+            let mut args = target(h, chosen, true);
+            args["revision"] = json!(1);
+            let err = request(&list.data, "save_target", args).unwrap_err();
+            assert!(format!("{err:#}").contains("no program at"), "{err:#}");
+        }
+    }
+    assert_eq!(list.call("registry", json!({}))["targets"], json!([]));
+    let package = npm.join("node_modules/@openai/codex");
+    write(
+        &package.join("package.json"),
+        json!({"name":"@openai/codex","bin":{"codex":"bin/codex.js"}}),
+    );
+    write(&package.join("bin/codex.js"), json!(""));
+    let shim = npm.join("codex.cmd");
+    fs::write(
+        &shim,
+        r#""%dp0%\node_modules\@openai\codex\bin\codex.js" %*"#,
+    )
+    .unwrap();
+    list.edit("save_target", target("codex", &shim, true));
+    fs::remove_dir_all(&npm).unwrap();
+    let off = list.edit("save_target", target("codex", &shim, false));
+    assert_eq!(off["registry"]["targets"][0]["enabled"], false);
+}
+
+#[test]
+fn a_profile_whose_folder_is_away_is_turned_off_without_losing_its_plugins() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "alpha", "1");
+    list.add(json!({}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    let receipts = read(&list.data.join("receipts.json"));
+    let away = list.profile.with_file_name("away");
+    let target = |program: &str, enabled: bool| json!({"target":{"id":"a","name":"Renamed","harness":"pi","root":list.profile,"executable":program,"enabled":enabled}});
+    fs::rename(&list.profile, &away).unwrap();
+    let off = list.edit("save_target", target("", false));
+    assert_eq!(off["registry"]["targets"][0]["name"], "Renamed");
+    let mut other = target("pi", false);
+    other["revision"] = off["registry"]["revision"].clone();
+    let err = request(&list.data, "save_target", other).unwrap_err();
+    assert!(format!("{err:#}").contains("existing absolute"), "{err:#}");
+    fs::rename(&away, &list.profile).unwrap();
+    list.edit("save_target", target("", true));
+    assert_eq!(read(&list.data.join("receipts.json")), receipts);
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+}
+
+#[test]
+fn a_copy_left_by_an_earlier_row_or_folder_is_adopted_and_never_doubled() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "alpha", "1");
+    list.add(json!({}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    let packages = |profile: &Path| read(&profile.join("settings.json"))["packages"].clone();
+    let adopt_left = |profile: &Path, version: &str| {
+        let left = packages(profile);
+        let held = list.sync();
+        assert!(held["applied"].is_null(), "{held}");
+        assert_eq!(packages(profile), left);
+        let blocked = &held["sync"]["plan"]["blocked"][0];
+        assert_eq!(blocked["native_id"], left[0], "{held}");
+        assert!(blocked["reason"].as_str().unwrap().contains("Adopt it"));
+        list.add(
+            json!({"id":"again"}),
+            json!({"target_id":"a","native_id":left[0]}),
+        );
+        assert_eq!(list.sync()["applied"], 1);
+        let now = packages(profile);
+        assert_eq!(now.as_array().unwrap().len(), 1);
+        let copy = Path::new(now[0].as_str().unwrap()).join("package.json");
+        assert_eq!(read(&copy)["version"], version);
+    };
+    // The plugin leaves the list and comes back, with a new id, when its source has a new version.
+    list.edit("remove_plugin", json!({"id":"row"}));
+    package(&list.source, "alpha", "2");
+    list.add(json!({"id":"again"}), Value::Null);
+    adopt_left(&list.profile, "2");
+    // The profile is moved by hand and its new folder is saved.
+    let moved = list.profile.with_file_name("moved");
+    fs::rename(&list.profile, &moved).unwrap();
+    list.target("a", "pi", &moved);
+    package(&list.source, "alpha", "3");
+    adopt_left(&moved, "3");
+}
+
+#[test]
+fn a_second_copy_of_a_plugin_from_elsewhere_waits_for_review() {
+    let list = List::new();
+    list.pi();
+    package(&list.profile.join("own"), "alpha", "1");
+    let settings = list.profile.join("settings.json");
+    write(&settings, json!({"packages":["./own"]}));
+    package(&list.source, "alpha", "2");
+    list.add(json!({}), Value::Null);
+    assert!(list.sync()["applied"].is_null());
+    assert_eq!(read(&settings)["packages"], json!(["./own"]));
+    let plan = list.call("check", json!({}))["plan"].clone();
+    assert_eq!(plan["overlaps"][0]["kind"], "duplicate_plugin", "{plan}");
+    assert_eq!(plan["overlaps"][0]["plugin_name"], "alpha");
+    assert_eq!(plan["warnings"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        list.call("apply", json!({"plan_id":plan["id"]}))["applied"],
+        1
+    );
+}
+
+/// A Claude Code whose record, marketplace and installed files are where the real one keeps them. It
+/// refuses to install version `n` while a file `refuse-n` is in its folder and to uninstall while a file
+/// `busy` is there, and lists its plugin as switched off while a file `off` is there, until it installs it.
+#[cfg(unix)]
+fn claude(home: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let program = home.join("claude");
+    let script = r#"#!/bin/sh
+set -eu
+cd "$CLAUDE_CONFIG_DIR"
+id=alpha@mukade-row
+record() { printf '{"plugins":{%s}}' "$1" > plugins/installed_plugins.json; }
+field() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$2"; }
+case "$2" in
+list)
+    if grep -q "$id" plugins/installed_plugins.json; then
+        if [ -f off ]; then enabled=false; else enabled=true; fi
+        printf '[{"id":"%s","scope":"user","enabled":%s}]' "$id" "$enabled"
+    else
+        echo '[]'
+    fi ;;
+marketplace)
+    case "$3" in
+    list)
+        if [ -f market ]; then
+            printf '[{"name":"mukade-row","path":"%s"}]' "$(cat market)"
+        else
+            echo '[]'
+        fi ;;
+    add) printf %s "$4" > market ;;
+    remove)
+        rm -rf market installed
+        record '' ;;
+    esac ;;
+uninstall)
+    if [ -f busy ] || ! grep -q "$id" plugins/installed_plugins.json; then
+        echo "Failed to uninstall plugin" >&2
+        exit 1
+    fi
+    rm -rf installed
+    record '' ;;
+install)
+    market="$(cat market)"
+    release="$market/$(field source "$market/.claude-plugin/marketplace.json")"
+    version="$(field version "$release/.claude-plugin/plugin.json")"
+    if [ -f "refuse-$version" ]; then
+        echo "refused" >&2
+        exit 1
+    fi
+    rm -f off
+    cp -r "$release" installed
+    record "\"$id\":[{\"scope\":\"user\",\"installPath\":\"$PWD/installed\",\"version\":\"$version\"}]" ;;
+esac
+"#;
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    program
+}
+
+/// The version a session of the profile `home` gets: Claude Code runs a plugin from its marketplace's folder.
+#[cfg(unix)]
+fn served(home: &Path) -> Value {
+    let market = PathBuf::from(fs::read_to_string(home.join("market")).unwrap());
+    let catalog = read(&market.join(".claude-plugin/marketplace.json"));
+    let source = catalog["plugins"][0]["source"].as_str().unwrap();
+    read(&market.join(source).join(".claude-plugin/plugin.json"))["version"].clone()
+}
+
+#[cfg(unix)]
+#[test]
+fn an_update_of_one_claude_profile_never_changes_what_another_runs() {
+    let list = List::new();
+    let manifest = |dir: &Path, version: &str| {
+        write(
+            &dir.join(".claude-plugin/plugin.json"),
+            json!({"name":"alpha","version":version}),
+        );
+    };
+    let [a, b] = ["a", "b"].map(|id| {
+        let home = list.profile.join(id);
+        write(
+            &home.join("plugins/installed_plugins.json"),
+            json!({"plugins":{}}),
+        );
+        let program = claude(&home);
+        list.edit("save_target",json!({"target":{"id":id,"name":id,"harness":"claude-code","enabled":true,"root":home,"executable":program}}));
+        home
+    });
+    manifest(&list.source, "1");
+    list.add(json!({"targets":["a","b"]}), Value::Null);
+    assert_eq!(list.sync()["applied"], 2);
+    assert_eq!([served(&a), served(&b)], ["1", "1"]);
+
+    manifest(&list.source, "2");
+    list.add(json!({"targets":["a"]}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    assert_eq!([served(&a), served(&b)], ["2", "1"]);
+
+    // An update that stops before it replaces the copy puts the marketplace back too.
+    manifest(&list.source, "3");
+    let busy = a.join("busy");
+    fs::write(&busy, "").unwrap();
+    let failed = list.sync();
+    assert!(
+        failed["failures"].to_string().contains("was restored"),
+        "{failed}"
+    );
+    assert_eq!(served(&a), "2");
+    fs::remove_file(busy).unwrap();
+
+    // 0.1.9 kept one folder for every profile: the next update gives this one its own.
+    let shared = list.data.join("native-markets/claude-code/row");
+    let catalog = shared.join(".claude-plugin/marketplace.json");
+    write(
+        &catalog,
+        json!({"name":"mukade-row","plugins":[{"name":"alpha","source":"./old","version":"1"}]}),
+    );
+    manifest(&shared.join("old"), "1");
+    fs::write(b.join("market"), shared.to_str().unwrap()).unwrap();
+    list.add(json!({"targets":["a","b"]}), Value::Null);
+    let synced = list.sync();
+    assert_eq!(synced["applied"], 2, "{synced}");
+    assert_eq!([served(&a), served(&b)], ["3", "3"]);
+    assert_eq!(read(&catalog)["plugins"][0]["version"], "1");
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_adopted_claude_copy_stays_off_is_updated_comes_back_on_failure_and_follows_a_moved_profile() {
+    let list = List::new();
+    let native = "alpha@mukade-row";
+    let manifest = |dir: &Path, version: &str| {
+        write(
+            &dir.join(".claude-plugin/plugin.json"),
+            json!({"name":"alpha","version":version}),
+        );
+    };
+    let version =
+        |home: &Path| read(&home.join("installed/.claude-plugin/plugin.json"))["version"].clone();
+    let target = |home: &Path, program: &Path| {
+        list.edit("save_target",json!({"target":{"id":"a","name":"a","harness":"claude-code","enabled":true,"root":home,"executable":program}}));
+    };
+    let copy = list.profile.join("installed");
+    manifest(&copy, "1");
+    fs::write(copy.join("notes.md"), "mine").unwrap();
+    manifest(&list.source, "2");
+    write(
+        &list.profile.join("plugins/installed_plugins.json"),
+        json!({"plugins":{(native):[{"scope":"user","installPath":copy,"version":"1"}]}}),
+    );
+    target(&list.profile, &claude(&list.profile));
+    list.add(json!({}), json!({"target_id":"a","native_id":native}));
+
+    // The person switched it off: an update would switch it on.
+    let off = list.profile.join("off");
+    fs::write(&off, "").unwrap();
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+    assert_eq!(version(&list.profile), "1");
+    fs::remove_file(off).unwrap();
+
+    let refusal = list.profile.join("refuse-2");
+    fs::write(&refusal, "").unwrap();
+    let failed = list.sync();
+    assert!(
+        failed["failures"].to_string().contains("was restored"),
+        "{failed}"
+    );
+    assert_eq!(version(&list.profile), "1");
+    assert_eq!(fs::read_to_string(copy.join("notes.md")).unwrap(), "mine");
+
+    fs::remove_file(refusal).unwrap();
+    assert_eq!(list.sync()["applied"], 1);
+    assert_eq!(version(&list.profile), "2");
+    assert!(!copy.join("notes.md").exists());
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+
+    // The record of a moved profile points to files that are gone: there is nothing to adopt.
+    let moved = list.profile.with_file_name("moved");
+    fs::rename(&list.profile, &moved).unwrap();
+    target(&moved, &moved.join("claude"));
+    manifest(&list.source, "3");
+    let synced = list.sync();
+    assert_eq!(synced["applied"], 1, "{synced}");
+    assert_eq!(version(&moved), "3");
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+}
+
 #[cfg(unix)]
 #[test]
 fn an_unowned_native_copy_can_be_adopted_on_codex_then_claude_without_replacing_the_row() {
@@ -509,5 +812,43 @@ fn an_unowned_native_copy_can_be_adopted_on_codex_then_claude_without_replacing_
             .iter()
             .all(|op| op["kind"] == "update" && op["previous_id"] == native),
         "{plan}"
+    );
+}
+
+#[test]
+fn local_monitoring_checks_consent_and_restores_without_refreshing_other_sources() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "test-watch", "1.0.0");
+    list.add(json!({}), Value::Null);
+    list.sync();
+    let poll = || list.call("watch_status", json!({}));
+    assert!(poll().is_null());
+    list.edit("settings", json!({"auto_sync":true,"watch_local":true}));
+    let before = poll();
+    assert!(before.is_object());
+    write(&list.profile.join("settings.json"), json!({"packages":[]}));
+    assert_ne!(before, poll());
+    let observe = || list.call("sync_now", json!({"automatic":true,"local_before":before}));
+    list.edit("settings", json!({"auto_sync":true,"watch_local":false}));
+    assert!(observe()["watch_ack"].is_null());
+    assert_eq!(
+        read(&list.profile.join("settings.json"))["packages"],
+        json!([])
+    );
+    list.edit("settings", json!({"auto_sync":true,"watch_local":true}));
+    let observed = observe();
+    assert_eq!(observed["watch_ack"], poll());
+    assert_eq!(observed["watch_retry"], false);
+    assert_eq!(observed["applied"], 1, "{observed}");
+    package(&list.source, "test-watch", "2.0.0");
+    let later = observe();
+    assert_eq!(
+        later["registry"]["plugins"],
+        observed["registry"]["plugins"]
+    );
+    assert_eq!(
+        read(&list.installed().join("package.json"))["version"],
+        "1.0.0"
     );
 }

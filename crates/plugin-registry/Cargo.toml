@@ -24,3 +24,18 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 process-wrap = { version = "11.1", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
+
+[[bin]]
+name = "fake-agy"
+path = "tests/bin/fake_agy.rs"
+test = false
+
+[[bin]]
+name = "fake-codex"
+path = "tests/bin/fake_codex.rs"
+test = false
+
+[[bin]]
+name = "fake-hermes"
+path = "tests/bin/fake_hermes.rs"
+test = false

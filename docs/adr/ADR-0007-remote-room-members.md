@@ -106,9 +106,9 @@ creates a native session in a harness, and the harness calls its own provider; t
    and exit 0; it checks its role before every call, so a member made an observer spends nothing.
 2. **The provider is called through `genai`, pinned to `=0.7.7` with its default features off.** Only
    `src/chat/remote/provider.rs` names it, and no genai type is part of mukade's public API, so an
-   upgrade touches one file. Each profile names its protocol and the adapter is set from it, never
-   inferred from the model's name: `openai-chat` (Chat Completions, for any OpenAI-compatible server,
-   Ollama's `/v1/` included), `openai-responses` and `anthropic` (Messages). One non-streaming call
+   upgrade has one adapter boundary. Each profile explicitly selects a protocol from
+   [the enabled built-in adapters](../usage/remote-models.md#adapter-reference). The original
+   `openai-chat`, `openai-responses` and `anthropic` names remain valid. One non-streaming call
    per answer, with the profile's output limit and nothing else: no tools, no response format, no
    temperature, no reasoning setting. On `openai-chat` the library names the limit from the model's
    name (`max_completion_tokens` for `gpt-5`, `gpt-6`, `o1`, `o3`, `o4`, `max_tokens` otherwise); a

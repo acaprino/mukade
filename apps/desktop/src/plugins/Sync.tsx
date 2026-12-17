@@ -17,6 +17,7 @@ import {
   Text,
 } from '@acaprino/sigrid/primitives';
 import { Disclosure, Empty, Note } from '@acaprino/sigrid/components';
+import { invoke, inTauri } from '../api.ts';
 import type { Snapshot } from './types.ts';
 import { filterPlugins, stamp, harnessWarnings, syncHeadline } from './model.ts';
 import { message, plural } from './format.ts';
@@ -28,6 +29,7 @@ import { ReviewSheet } from './ReviewSheet.tsx';
 import { PluginDialog } from './PluginDialog.tsx';
 import { AddPluginDialog } from './AddPluginDialog.tsx';
 import { AddHarnessDialog } from './AddHarnessDialog.tsx';
+import { Activity } from './pages/activity/Activity.tsx';
 import { Unlisted } from './Unlisted.tsx';
 
 import { HarnessInspector } from './HarnessInspector.tsx';
@@ -48,7 +50,27 @@ export function PluginStatus() {
   );
 }
 
-export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputElement | null> }) {
+type LoginState = { supported: boolean; enabled: boolean; other?: boolean };
+function StartAtLogin({ background }: { background: boolean }) {
+  const [login, setLogin] = React.useState<LoginState>();
+  const [pending, setPending] = React.useState(false);
+  const notify = useNotify();
+  const id = React.useId();
+  React.useEffect(() => {
+    if (inTauri) void invoke<LoginState>('plugin_login').then(setLogin).catch(e => notify(message(e), { kind: 'error' }));
+  }, [notify]);
+  if (!login?.supported || (!background && !login.enabled)) return null;
+  if (login.other) return <Text variant="note">Another copy of Mukade is registered to start with Windows.</Text>;
+  return <Checkbox id={id} label="Start this copy of Mukade in the system tray when I sign in to Windows"
+    checked={login.enabled} disabled={pending} onCheckedChange={on => {
+      setPending(true);
+      void invoke<LoginState>('plugin_login', { enabled: on === true }).then(setLogin)
+        .catch(e => notify(message(e), { kind: 'error' })).finally(() => setPending(false));
+    }} />;
+}
+
+export type SyncEntry = { pluginId: string } | { source: string; name: string };
+export function PluginsScreen({ field, entry, onEntered }: { entry?: SyncEntry; onEntered(): void; field: React.RefObject<HTMLInputElement | null> }) {
   const { snapshot, reload, request, error } = useRegistry();
   const { plan, adopt, busy } = useSync();
   const notify = useNotify();
@@ -59,6 +81,13 @@ export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputEleme
   const [plugin, setPlugin] = React.useState<{ id: string; open: boolean } | null>(null);
   const pluginOpener = React.useRef<HTMLElement | null>(null);
   const [addingPlugin, setAddingPlugin] = React.useState(false);
+  const [project, setProject] = React.useState<{ source: string; name: string }>();
+  React.useEffect(() => {
+    if (!entry || !snapshot) return;
+    if ('pluginId' in entry) setPlugin({ id: entry.pluginId, open: true });
+    else { setProject(entry); setAddingPlugin(true); }
+    onEntered();
+  }, [entry, snapshot, onEntered]);
   const [addingHarness, setAddingHarness] = React.useState(false);
   const checkId = React.useId();
   React.useEffect(() => {
@@ -85,10 +114,10 @@ export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputEleme
     );
   const { plugins, targets, settings, revision } = snapshot.registry;
   const rows = filterPlugins(plugins, query, 'all', snapshot, plan);
-  async function setAutomatic(checked: boolean, background = !!settings.background_sync) {
+  async function setAutomatic(checked: boolean, background = !!settings.background_sync, switches: Record<string, boolean> = {}) {
     setSaving(true);
     try {
-      adopt(await registryWrite(request, revision, 'settings', { auto_sync: checked, background_sync: checked && background }), { replan: false });
+      adopt(await registryWrite(request, revision, 'settings', { auto_sync: checked, background_sync: checked && background, ...switches }), { replan: false });
     } catch (e) {
       notify(message(e), { kind: 'error' });
       await reload();
@@ -108,7 +137,7 @@ export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputEleme
             <Icon name="plus" />
             Add harness
           </Button>
-          <Button variant={plugins.length ? 'outline' : 'default'} onClick={() => setAddingPlugin(true)}>
+          <Button variant={plugins.length ? 'outline' : 'default'} onClick={() => { setProject(undefined); setAddingPlugin(true); }}>
             <Icon name="plus" />
             Add plugin
           </Button>
@@ -122,8 +151,29 @@ export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputEleme
         onCheckedChange={on => void setAutomatic(on === true)}
       />
       {settings.auto_sync ? (
-        <Checkbox id={checkId + '-tray'} label="Keep syncing in the system tray when I close the window. Use Quit Mukade to stop."
-          checked={!!settings.background_sync} disabled={saving || busy} onCheckedChange={on => void setAutomatic(true, on === true)} />
+        <Column gap="sm">
+          <Checkbox id={checkId + '-updates'} label="Install and update selected plugins"
+            checked={settings.auto_install_update !== false} disabled={saving || busy}
+            onCheckedChange={on => void setAutomatic(true, undefined, { auto_install_update: on === true })} />
+          <Checkbox id={checkId + '-restore'} label="Restore missing or disabled managed copies"
+            checked={settings.auto_restore !== false} disabled={saving || busy}
+            onCheckedChange={on => void setAutomatic(true, undefined, { auto_restore: on === true })} />
+          <Checkbox id={checkId + '-watch'} label="Also sync when local .mp files or harness settings change"
+            checked={!!settings.watch_local} disabled={saving || busy}
+            onCheckedChange={on => void setAutomatic(true, undefined, { watch_local: on === true })} />
+          <Checkbox id={checkId + '-tray'} label="Keep syncing in the system tray when I close the window. Use Quit Mukade to stop."
+            checked={!!settings.background_sync} disabled={saving || busy} onCheckedChange={on => void setAutomatic(true, on === true)} />
+        </Column>
+      ) : null}
+      <StartAtLogin background={settings.auto_sync && !!settings.background_sync} />
+      {settings.removal_policy === 'immediate' || settings.removal_policy === 'remove' ? (
+        <Cluster gap="sm">
+          <Text variant="note">{settings.removal_policy === 'immediate' ? 'Sync can automatically remove unlisted plugins on opted-in profiles.' : 'Unlisted plugins are proposed for removal on opted-in profiles.'}</Text>
+          <Button size="sm" variant="outline" disabled={saving || busy} onAction={async () => {
+            try { adopt(await registryWrite(request, revision, 'set_removal_policy', { mode: 'keep' })); }
+            catch (e) { notify(message(e), { kind: 'error' }); await reload(); }
+          }}>Keep unlisted plugins</Button>
+        </Cluster>
       ) : null}
       <Column gap="md" aria-live="polite">
         <Found snapshot={snapshot} />
@@ -176,23 +226,9 @@ export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputEleme
         </Section>
       </Card>
       <Unlisted />
-      {snapshot.activity.length ? (
-        <Disclosure label="Activity">
-          <Column gap="md">
-            {snapshot.activity
-              .slice(-15)
-              .reverse()
-              .map(entry => (
-                <Column key={entry.id} gap="xs">
-                  <Text variant="strong">
-                    {stamp(entry.time)} · {entry.action.replaceAll('_', ' ')} · {entry.status}
-                  </Text>
-                  <Text pre>{entry.message}</Text>
-                </Column>
-              ))}
-          </Column>
-        </Disclosure>
-      ) : null}
+      <Disclosure label="Activity">
+        <Activity />
+      </Disclosure>
       {harness ? (
         <HarnessInspector
           targetId={harness}
@@ -213,7 +249,7 @@ export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputEleme
           restoreFocusTo={pluginOpener}
         />
       ) : null}
-      <AddPluginDialog open={addingPlugin} onOpenChange={setAddingPlugin} />
+      <AddPluginDialog project={project} open={addingPlugin} onOpenChange={setAddingPlugin} />
       <AddHarnessDialog open={addingHarness} onOpenChange={setAddingHarness} />
     </Column>
   );

@@ -34,9 +34,11 @@ pub const USAGE: &str = "\
 mukade harnesses [[<harness>] --json]
 mukade models [<harness>] [--json] [--offline]          (mukade models --help)
 mukade models remote --endpoint <name> | --base-url <url>
+mukade models sync | status | search <text> | inspect <provider>/<model>
 mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
 mukade ask   remote [<prompt> | -] --endpoint <name> | --base-url <url> --model <id>
-mukade endpoints [list | add | remove] [options]        (mukade endpoints --help)
+mukade endpoints [list | protocols | add | remove]     (mukade endpoints --help)
+mukade factory COMMAND [OPTIONS]                   (mukade factory --help)
 mukade plugins [list | ACTION] [--input FILE]         (mukade plugins --help)
 mukade list  <harness> [options]
 mukade intents
@@ -371,6 +373,19 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
             "this mukade was built without remote endpoints (the cargo feature remote)",
         )
         .into());
+    }
+    #[cfg(feature = "plugins")]
+    if command == "factory" {
+        let factory =
+            mukade_plugin_factory::factory::Factory::from_settings(&serde_json::Value::Null)?;
+        let (python, args) = factory.invocation(rest);
+        // Keep the caller's working directory, stdio (including MCP) and exit status.
+        let status = std::process::Command::new(python)
+            .env("MUKADE_FACTORY_CLI", "1")
+            .args(args)
+            .status()
+            .context("Starting the plugin factory")?;
+        std::process::exit(status.code().unwrap_or(1));
     }
     #[cfg(feature = "plugins")]
     if command == "plugins" {

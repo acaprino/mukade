@@ -1460,7 +1460,7 @@ pub struct RemoteAskOpts {
     pub endpoint: Option<String>,
     /// Direct endpoint base URL (ad-hoc mode; mutually exclusive with `endpoint`).
     pub base_url: Option<String>,
-    /// Wire protocol (`openai-chat`, `openai-responses`, `anthropic`); defaults to `openai-chat`
+    /// Wire protocol (see `mukade endpoints protocols`); defaults to `openai-chat`
     /// in ad-hoc mode, refused alongside `endpoint`.
     pub protocol: Option<String>,
     /// Model id (required in ad-hoc mode; overrides the profile's model when set with `endpoint`).
@@ -1480,6 +1480,8 @@ pub struct RemoteAskOpts {
     pub schema: Option<Value>,
     /// Optional schema name (`--schema-name`; defaults to `"response"` when `schema` is set).
     pub schema_name: Option<String>,
+    /// Optional per-call choice of structured output mechanism.
+    pub schema_mode: Option<String>,
     /// MCP servers whose tools are exposed to the model in a tool-calling loop (`--mcp`).
     pub mcp_servers: Vec<McpServerSpec>,
     /// Allow inline PNG/JPEG MCP results to reach this endpoint for this run only.
@@ -1506,6 +1508,7 @@ impl Default for RemoteAskOpts {
             output_field: None,
             schema: None,
             schema_name: None,
+            schema_mode: None,
             mcp_servers: Vec::new(),
             vision: false,
             max_vision_bytes: None,
@@ -1543,7 +1546,7 @@ pub struct RemoteAskReply {
     /// The saved profile name when `--endpoint` was used.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
-    /// The wire protocol used (`openai-chat`, `openai-responses`, `anthropic`).
+    /// The wire protocol used (see `mukade endpoints protocols`).
     pub protocol: String,
     /// Whether the model stopped at its output token limit.
     pub truncated: bool,
@@ -1553,6 +1556,10 @@ pub struct RemoteAskReply {
     /// Summary of MCP tool calls executed (omitted when none were called).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tool_calls: Vec<RemoteToolCall>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structured_via: Option<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[cfg(feature = "remote")]
@@ -1587,6 +1594,8 @@ pub(crate) fn map_chat_error(error: crate::bus::ChatError) -> AskError {
 #[cfg(feature = "remote")]
 pub(crate) struct ResolvedRemote {
     pub endpoint_name: Option<String>,
+    pub variant: Option<crate::chat::remote::registry::Variant>,
+    pub schema_mode: Option<crate::chat::remote::plan::SchemaMode>,
     pub protocol: crate::chat::remote::Protocol,
     pub base_url: String,
     pub model: Option<String>,
@@ -1636,6 +1645,11 @@ pub(crate) fn resolve_remote_target(
             let profile = profiles.get(name).map_err(map_chat_error)?;
             Ok(ResolvedRemote {
                 endpoint_name: Some(name.to_string()),
+                variant: profile
+                    .registry
+                    .as_ref()
+                    .and_then(|id| crate::chat::remote::registry::local_variant(&dir, id)),
+                schema_mode: profile.schema_mode,
                 protocol: profile.protocol,
                 base_url: profile.base_url.clone(),
                 model: Some(profile.model.clone()),
@@ -1659,6 +1673,8 @@ pub(crate) fn resolve_remote_target(
                 .map_err(map_chat_error)?;
             Ok(ResolvedRemote {
                 endpoint_name: None,
+                variant: None,
+                schema_mode: None,
                 protocol,
                 base_url,
                 model: None,
@@ -1874,9 +1890,8 @@ async fn run_mcp_loop(
     }
 }
 
-/// Send one `prompt` to a remote API endpoint (OpenAI Chat Completions, OpenAI Responses, or
-/// Anthropic Messages), asynchronously. Supports optional strict JSON Schema structured output
-/// (`--schema`) and multi-round MCP tool loops (`--mcp`).
+/// Ask the selected remote adapter for one answer. Structured output and
+/// multi-round MCP tool calls depend on the protocol and model.
 #[cfg(feature = "remote")]
 pub async fn ask_remote_async(
     prompt: &str,
@@ -1978,7 +1993,9 @@ pub(crate) async fn ask_remote_cancellable(
     )
     .await?;
     let model_id = match (&opts.model, resolved.model) {
-        (Some(explicit), _) => profile::check_model(explicit).map_err(map_chat_error)?,
+        (Some(explicit), _) => {
+            profile::check_target_model(resolved.protocol, explicit).map_err(map_chat_error)?
+        }
         (None, Some(from_profile)) => from_profile,
         (None, None) => {
             return Err(AskError::invalid("an ad-hoc remote ask needs --model <id>"));
@@ -1992,6 +2009,16 @@ pub(crate) async fn ask_remote_cancellable(
     };
     profile::check_output_field(resolved.protocol, output_field).map_err(map_chat_error)?;
     let max_tokens = opts.max_tokens.or(resolved.max_output);
+    use crate::chat::remote::plan;
+    // A one-off model override must not inherit another model's capabilities.
+    let variant = resolved
+        .variant
+        .as_ref()
+        .filter(|v| v.reference.model == model_id);
+    let mode = plan::schema_mode(opts, resolved.protocol, resolved.schema_mode, variant)?;
+    let warnings = variant
+        .map(|v| plan::warnings(v, opts, max_tokens))
+        .unwrap_or_default();
     if opts.output_field.is_some() && max_tokens.is_none() {
         return Err(AskError::invalid(
             "--output-field names the output limit field and requires --max-tokens (or a saved profile)",
@@ -2010,7 +2037,16 @@ pub(crate) async fn ask_remote_cancellable(
         output_field,
         opts.timeout,
     )
-    .map_err(map_provider_error)?;
+    .map_err(map_provider_error)?
+    .with_schema_mode(mode);
+    model
+        .validate_options(
+            !opts.mcp_servers.is_empty(),
+            max_tokens,
+            opts.effort.as_deref(),
+            response_schema.is_some(),
+        )
+        .map_err(AskError::unsupported)?;
     let context = Context {
         system: opts.system.clone().unwrap_or_default(),
         turns: vec![Turn {
@@ -2152,6 +2188,8 @@ pub(crate) async fn ask_remote_cancellable(
         duration_ms,
         leftover: None,
         endpoint: resolved.endpoint_name,
+        structured_via: mode.map(|m| m.as_str()),
+        warnings,
         protocol,
         truncated: reply.truncated,
         tool_rounds,

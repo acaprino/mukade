@@ -7,6 +7,7 @@
       "prepare": [
         "sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config",
         "npm ci",
+        "python -m pip install pytest",
         "mkdir -p apps/desktop/dist"
       ],
       "checks": [
@@ -15,11 +16,12 @@
         "npx --no sigrid-check apps/desktop/src",
         "npx tsc --noEmit",
         "npm test",
+        "cd factory && python -m pytest -q --tb=short tests/test_desktop_resources.py tests/test_desktop_tools.py tests/test_project_store.py tests/test_project_release.py tests/test_store_lab.py tests/test_cli.py tests/test_reharmonization.py tests/test_project_work.py::test_rebuild_keeps_the_projects_own_runtime_without_importing_it",
         "cargo test --locked -p mukade --no-default-features --features plugins --test forward --test serve",
         "cargo build --locked -p mukade --bin mukade -p vago --bin vago",
         "cargo test --locked -p mukade-desktop",
         "cargo test --locked --no-fail-fast -p mukade",
-        "cargo test --locked -p vago-core -p vago -p mukade-chat -p mukade-plugin-registry"
+        "cargo test --locked -p vago-core -p vago -p mukade-chat -p mukade-model-registry -p mukade-plugin-registry -p mukade-plugin-factory"
       ],
       "artifact": { "name": "mukade-Linux", "path": "target/debug/mukade" }
     },

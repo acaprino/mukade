@@ -77,8 +77,10 @@ pub enum ModelSource {
     Harness,
     /// mukade's catalog: the harness has no command that lists models.
     Catalog,
-    /// A remote API endpoint's `GET /models` listing.
+    /// A remote API endpoint's model listing.
     Endpoint,
+    /// A snapshot of the public chat catalog.
+    ModelsDev,
 }
 
 impl ModelSource {
@@ -87,6 +89,7 @@ impl ModelSource {
             ModelSource::Harness => "harness",
             ModelSource::Catalog => "catalog",
             ModelSource::Endpoint => "endpoint",
+            ModelSource::ModelsDev => "models_dev",
         }
     }
 }
@@ -251,7 +254,7 @@ pub struct RemoteModelsOpts {
     pub endpoint: Option<String>,
     /// Direct endpoint base URL (ad-hoc mode; mutually exclusive with `endpoint`).
     pub base_url: Option<String>,
-    /// Wire protocol (`openai-chat`, `openai-responses`, `anthropic`); defaults to `openai-chat`
+    /// Wire protocol (see `mukade endpoints protocols`); defaults to `openai-chat`
     /// in ad-hoc mode, refused alongside `endpoint`.
     pub protocol: Option<String>,
     /// Environment variable holding the API key (ad-hoc mode; refused alongside `endpoint`).
@@ -286,7 +289,7 @@ pub struct RemoteModelList {
     /// The saved profile name when `--endpoint` was used.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
-    /// The wire protocol (`openai-chat`, `openai-responses`, `anthropic`).
+    /// The wire protocol (see `mukade endpoints protocols`).
     pub protocol: String,
     /// The normalized endpoint base URL.
     pub base_url: String,
@@ -294,7 +297,7 @@ pub struct RemoteModelList {
     pub note: Option<String>,
 }
 
-/// Query `GET <base_url>models` on a remote API endpoint asynchronously.
+/// Query a remote API endpoint's model list asynchronously.
 #[cfg(feature = "remote")]
 pub async fn list_remote_models_async(
     data_dir: Option<&Path>,
@@ -320,7 +323,8 @@ pub async fn list_remote_models_async(
     .await?;
     let key = profile::read_key(resolved.key_env.as_deref(), |name| std::env::var(name).ok())
         .map_err(map_chat_error)?;
-    let url = provider::models_url(&resolved.base_url).map_err(map_provider_error)?;
+    let url =
+        provider::models_url(resolved.protocol, &resolved.base_url).map_err(map_provider_error)?;
     let listing = provider::list_models(
         resolved.protocol,
         &resolved.base_url,
@@ -361,7 +365,7 @@ pub async fn list_remote_models_async(
     })
 }
 
-/// Query `GET <base_url>models` on a remote API endpoint synchronously. For async callers already
+/// Query a remote API endpoint's model list synchronously. For async callers already
 /// inside a Tokio runtime, call [`list_remote_models_async`].
 #[cfg(feature = "remote")]
 pub fn list_remote_models(

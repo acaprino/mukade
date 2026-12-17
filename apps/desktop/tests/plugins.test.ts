@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
+import { plainPath, samePath } from '../src/plugins/format.ts';
 import type { Plan, Plugin, Snapshot, Target } from '../src/plugins/types.ts';
 
 const pi: Target = { id: 'pi', name: 'Pi', root: '/pi', harness: 'pi', executable: 'pi', enabled: true };
@@ -100,4 +101,29 @@ test('adoption on a second profile keeps one row and its original source and pol
   assert.deepEqual(request.plugin, { ...plugin, targets: ['pi', 'codex'] });
   assert.deepEqual(request.adopt, { target_id: 'codex', native_id: installed.id });
   assert.equal(adoptionRow(snapshot, codex, { ...installed, id: 'different', name: plugin.name }), undefined);
+});
+
+test('an older copy turned off in the harness waits for no update once the plan leaves it alone', () => {
+  const copy = { ...snapshot.inventory[0].plugins[0], enabled: false };
+  const off = { ...snapshot, inventory: [{ ...snapshot.inventory[0], plugins: [copy] }] };
+  assert.equal(cellState(plugin, pi, off, null).kind, 'update');
+  assert.deepEqual(cellState(plugin, pi, off, { ...plan, operations: [] }), { kind: 'disabled', from: '1', to: '2' });
+});
+
+test('a copy that holds a plugin back is offered to its row, whatever its id', () => {
+  const left = { ...snapshot.inventory[0].plugins[1], id: '/data/plugins/installed/a/b/plugin' };
+  const held = { ...plan, operations: [], blocked: [{ target_id: pi.id, plugin_id: plugin.id, reason: 'Adopt it', native_id: left.id }] };
+  assert.equal(adoptionRow(snapshot, pi, left), undefined);
+  assert.equal(adoptionRow(snapshot, pi, left, held), plugin);
+  assert.equal(adoptionRow(snapshot, codex, left, held), undefined);
+  assert.equal(adoptionRow(snapshot, pi, left, { ...held, revision: 2 }), undefined);
+});
+
+test('a saved Windows profile is the one found again, and is shown without its prefix', () => {
+  const saved = '\\\\?\\D:\\Profiles\\Box (1)\\home';
+  assert.equal(plainPath(saved), 'D:\\Profiles\\Box (1)\\home');
+  assert.equal(plainPath('\\\\?\\UNC\\server\\share'), '\\\\server\\share');
+  assert.equal(plainPath('/home/me/.pi'), '/home/me/.pi');
+  assert.ok(samePath(saved, 'd:/profiles/box (1)/home/'));
+  assert.ok(!samePath(saved, 'D:\\Profiles\\Box (1)\\home-2'));
 });

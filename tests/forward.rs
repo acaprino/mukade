@@ -66,6 +66,7 @@ fn the_chat_and_the_remote_commands_are_run_by_the_program_beside_mukade() {
             "[chat][send][a room][--json]",
         ),
         (&["endpoints", "list"][..], "[endpoints][list]"),
+        (&["endpoints", "protocols"][..], "[endpoints][protocols]"),
         (
             &["ask", "remote", "-", "--endpoint", "x"][..],
             "[ask][remote][-][--endpoint][x]",
@@ -84,6 +85,19 @@ fn the_chat_and_the_remote_commands_are_run_by_the_program_beside_mukade() {
             "[ask][remote][--mcp][server.json][--vision][--max-vision-bytes][123][-]",
         ),
         (&["models", "remote"][..], "[models][remote]"),
+        (
+            &["models", "sync", "--previous"][..],
+            "[models][sync][--previous]",
+        ),
+        (
+            &["models", "inspect", "provider/model", "--offline"][..],
+            "[models][inspect][provider/model][--offline]",
+        ),
+        (
+            &["models", "search", "gemini", "--json"][..],
+            "[models][search][gemini][--json]",
+        ),
+        (&["models", "status"][..], "[models][status]"),
     ] {
         let out = mukade(&folder, args, "what was piped in");
         assert_eq!(

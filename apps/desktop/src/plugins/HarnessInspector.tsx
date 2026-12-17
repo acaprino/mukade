@@ -6,7 +6,7 @@ import type { InstalledPlugin, Snapshot, Target } from './types.ts';
 import { adoptionRow, currentPlan, filesMissing, harnessNames, harnessState, inList, replacementFor, stamp } from './model.ts';
 import { useNotify } from '@acaprino/imago';
 import { useRegistry } from './registry.tsx';
-import { message, plural } from './format.ts';
+import { message, plainPath, plural } from './format.ts';
 import { NotSaved, RefusalLine } from './errors.tsx';
 import { registryWrite } from './registryWrite.ts';
 import { NO_FOLDER, added, listable, useAddToList } from './Unlisted.tsx';
@@ -74,7 +74,7 @@ export function HarnessFields({ values, problems, refs, onChange }: { values: Ha
 
 // ---------- the inspector ----------
 interface Form extends HarnessValues { enabled: boolean }
-const formOf = (t: Target): Form => ({ name: t.name, harness: t.harness, root: t.root, executable: t.executable, enabled: t.enabled });
+const formOf = (t: Target): Form => ({ name: t.name, harness: t.harness, root: plainPath(t.root), executable: t.executable, enabled: t.enabled });
 const same = (a: unknown, b: unknown): boolean => (typeof a === 'string' && typeof b === 'string' ? a.trim() === b.trim() : a === b);
 /** Whether the person changed something: a field they edited that differs from the registry now (typing a value back to what it was is no change). */
 const dirtyOf = (edits: Partial<Form>, target: Target | undefined): boolean => {
@@ -125,7 +125,7 @@ function InstalledHere({ snapshot, target, adding, error, note, noteRef, onAdd }
         <Column as="ul" gap="xs">
           {plugins.map(p => {
             const replacing = !!replacementFor(checked, target.id, p.id);
-            const row = adoptionRow(snapshot, target, p);
+            const row = adoptionRow(snapshot, target, p, plan);
             const label = row ? "Adopt as " + row.name : "Add to my list";
             const listed = inList(snapshot, target, p), addable = !replacing && !listed && (row || listable(p)), key = `${target.id}:${p.id}`;
             const state = replacing ? 'Review replacement in Sync' : listed ? 'in your list' : 'not in your list';
@@ -146,6 +146,8 @@ function InstalledHere({ snapshot, target, adding, error, note, noteRef, onAdd }
     </Column>
   );
 }
+
+import { McpServer } from './pages/sync/McpServer.tsx';
 
 export function HarnessInspector({ targetId, open, onOpenChange }: HarnessInspectorProps) {
   const { snapshot, request } = useRegistry();
@@ -315,6 +317,7 @@ export function HarnessInspector({ targetId, open, onOpenChange }: HarnessInspec
             ) : null}
             <HarnessFields values={form} problems={shown} refs={refs} onChange={values => edit(values)} />
             <CheckRow id={`${formId}-enabled`} label="Keep this harness in sync" help="Switch off to pause: Mukade leaves it alone." checked={form.enabled} onChange={enabled => edit({ enabled })} />
+            {['claude-code', 'codex'].includes(target.harness) ? <McpServer target={target} dirty={dirty} /> : null}
             <InstalledHere snapshot={snapshot} target={target} adding={adding} error={session.listError} note={session.listNote} noteRef={note} onAdd={installed => void addToList(installed)} />
             {session.saveError ? <NotSaved text={session.saveError} /> : null}
           </Column></form>

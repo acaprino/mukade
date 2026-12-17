@@ -1,9 +1,10 @@
 # Asking a harness (or a remote API endpoint)
 
 Use this page to send one prompt headless and read its answer (`mukade ask`), and to list the
-models available (`mukade models`) — for both the local coding-agent harnesses and remote
-OpenAI-compatible or Anthropic API endpoints (`remote`). Read it before you script a harness or
-endpoint, choose a `--model`, or read the JSON an `ask` prints.
+models available (`mukade models`) for local coding-agent harnesses and remote APIs.
+For a direct API call, start with [remote models and providers](remote-models.md) to choose
+a protocol, model ID and base URL. To compare providers offline and import a saved profile,
+use the [local models.dev registry](model-registry.md).
 
 ## Examples
 
@@ -36,7 +37,7 @@ mukade ask codex "Which test is the slowest?" -- -c 'sandbox_mode="read-only"'
 # Ask an ad-hoc OpenAI-compatible server directly (protocol defaults to openai-chat)
 mukade ask remote --base-url http://localhost:11434/v1 --model qwen3-32b "Summarize this diff"
 
-# Enforce a strict JSON Schema response (inline JSON or path to a .json schema file)
+# Request JSON Schema output (inline JSON or path to a .json schema file)
 mukade ask remote --endpoint openai --schema .\answer-schema.json --schema-name answer "Extract the fields"
 
 # Expose one or more MCP servers (Streamable HTTP URL or stdio/HTTP JSON config) in a tool-calling loop
@@ -94,6 +95,7 @@ Lists the models a harness can be asked to use, one per line: the value
 
 | harness | asked with | the list | `--offline` |
 |---|---|---|---|
+| `remote` | the selected endpoint's [model list](remote-models.md#which-models-are-available) | IDs and any limits the endpoint reports, where available | refused, use `mukade endpoints protocols` to inspect installed adapters offline |
 | Claude Code | nothing: mukade's catalog | `default`, `best`, `fable`, `opus`, `sonnet`, `haiku`, `opus[1m]`, `sonnet[1m]`, `opusplan`, each with the efforts of Claude Code's `--effort` (`low`, `medium`, `high`, `xhigh`, `max`); a full model name (`claude-sonnet-5-5`) is taken too | |
 | Codex CLI | `codex debug models` | its catalog's models, for its OpenAI provider (a `model_provider` of your own in `config.toml` serves the models it names); a model Codex's picker hides is left out of the text and marked `hidden` in JSON | `--bundled`: the catalog it ships with |
 | OpenCode | `opencode models --standalone` | `provider/model` for every provider it has credentials or a configuration for | `OPENCODE_DISABLE_MODELS_FETCH=1` |
@@ -466,12 +468,13 @@ of every mukade command ([exit codes](troubleshooting.md#exit-codes)).
 
 ### Remote API endpoints (`mukade ask remote` and `mukade models remote`)
 
-`remote` sends one stateless prompt directly to an OpenAI-compatible (`openai-chat`,
-`openai-responses`) or Anthropic (`anthropic`) endpoint using the same endpoint profile rules and
-provider client as [Remote room members](chat-remote.md).
+`remote` sends a stateless prompt through the same endpoint profiles and provider client as
+[remote room members](chat-remote.md). Run `mukade endpoints protocols` to list the installed
+adapters. The [adapter reference](remote-models.md#adapter-reference) covers native APIs,
+OpenAI-compatible services and local servers.
 
 - **Saved profile**: `--endpoint <name>` loads `<data folder>/endpoints.json` (managed with
-  `mukade endpoints add|list|remove`, the top-level alias of `mukade chat endpoints`). `--model`,
+  `mukade endpoints`, the top-level alias of `mukade chat endpoints`). `--model`,
   `--max-tokens` and `--output-field` override the profile's values for that call.
 - **Ad-hoc**: `--base-url <url>` (plus `--model <id>` for `ask`) calls an endpoint without saving
   a profile or requiring a chat data folder. `--protocol` defaults to `openai-chat`; pass
@@ -487,12 +490,15 @@ provider client as [Remote room members](chat-remote.md).
   `medium`, `high`, `xhigh`, `max`, or `minimal`. `--system <text>` sets an optional system
   instruction. Local-only options (`--session`, `--provider`, `--cwd`, `--root`, `--<harness>-exe`,
   `-- <args>…`, and `--offline` on `models`) are refused with exit 2 (`kind: unsupported`).
-- **Strict structured output (`--schema`)**: `--schema <file|{json}>` accepts an inline JSON Schema
+- **Structured output** with `--schema <file|{json}>` accepts an inline JSON Schema
   object (when starting with `{`) or a path to a UTF-8 JSON file, with optional
-  `--schema-name <name>` (default `response`, `^[A-Za-z0-9_-]{1,64}$`). Mukade sends constrained
-  strict JSON Schema decoding on all three protocols (`response_format` on `openai-chat`,
-  `text.format` on `openai-responses`, `output_config.format` on `anthropic`) and verifies the final
-  answer is valid JSON matching the root type and required keys (exit 4, `kind: answer` if not).
+  `--schema-name <name>` (default `response`, `^[A-Za-z0-9_-]{1,64}$`). The
+  [adapter and model](remote-models.md#output-limits-tools-and-json) determine the request field
+  and how strictly generation is constrained. Mukade parses the final JSON and checks root type
+  and required keys unless the root uses `$ref`, `anyOf` or `oneOf`. A failed local check
+  returns exit 4 with `kind: answer`. Use [`--schema-mode`](model-registry.md#structured-answers-and-tools)
+  to choose `auto`, `strict`, `tool`, `json` or `prompt`. Successful JSON reports include
+  `structured_via` for schema requests and `warnings` when the linked variant suggests a conflict.
 - **MCP tool loop (`--mcp`)**: repeatable `--mcp <spec>` connects to Streamable HTTP (`http(s)://…`)
   or stdio MCP servers, lists their tools, and runs a bounded multi-round tool-calling loop up to
   `--max-tool-rounds <n>` (default 20, max 200; within the overall `--timeout` deadline). A `<spec>`
@@ -503,7 +509,7 @@ provider client as [Remote room members](chat-remote.md).
     `headers` (`Header -> value`). Plain `http://` with credentials is accepted only for loopback.
   - Stdio entry: `command`, optional `type` (`"stdio"`), optional `args`, `env`, `cwd`. Spawned
     servers are terminated when the run ends, times out, or is interrupted.
-  - `--mcp` and `--schema` can be combined in the same call.
+  - Combine `--mcp` and `--schema` when the selected route and model support both together.
   - [`--vision`](mcp-vision.md) allows inline MCP PNG and JPEG images to reach this endpoint
     for this run. The next request receives the current round's images. Older rounds keep text.
     `--max-vision-bytes` lowers the 128 MiB cumulative budget. Without opt-in the model sees
@@ -518,7 +524,7 @@ provider client as [Remote room members](chat-remote.md).
   A run with `--mcp` that fails (out of `--max-tool-rounds`, past `--timeout`, a server gone, an
   answer that breaks `--schema`) keeps what it did in its failure object, beside `"error"`:
   `"usage"`, `"tool_rounds"`, `"tool_calls"` and `"duration_ms"`, never a `"text"`.
-  `mukade models remote --json` queries `GET <base_url>models` and emits `mukade.models/1` with
+  `mukade models remote --json` queries the endpoint's model list and emits `mukade.models/1` with
   `"harness": "remote"` and `"source": "endpoint"`.
 
 ### From a program

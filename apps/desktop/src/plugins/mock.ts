@@ -3,7 +3,7 @@ import type { Operation, Plan, Plugin, Snapshot, Target } from './types.ts';
 
 const pi: Target = { id: 'pi', name: 'Pi', harness: 'pi', root: '/example/.pi/agent', executable: 'pi', enabled: true };
 const state: Snapshot = {
-  registry: { schema: 1, revision: 0, plugins: [], targets: [], settings: { auto_sync: false } },
+  registry: { schema: 1, revision: 0, plugins: [], targets: [], projects: [], settings: { auto_sync: false, ai: { engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MURO_API_KEY' } } },
   inventory: [],
   activity: [],
   sync: { last_check: null, last_sync: null, revision: null, pending: null, blockers: null, errors: null, targets: {} },
@@ -35,6 +35,10 @@ export function previewPlugins(action: string, args: Record<string, unknown>) {
   const plugin = args.plugin as Plugin;
   const row = registry.plugins.find(p => p.id === args.id);
   switch (action) {
+    case 'projects':
+    case 'jobs': return [];
+    case 'models': return { models: [] };
+    case 'mcp_status': return { supported: false };
     case 'snapshot':
       return structuredClone(state);
     case 'discover':
@@ -79,9 +83,21 @@ export function previewPlugins(action: string, args: Record<string, unknown>) {
         }));
       }
       break;
+    case 'set_removal_policy':
+      registry.settings.removal_policy = 'keep';
+      break;
     case 'settings':
+      if (args.settings) {
+        Object.assign(registry.settings.ai!, (args.settings as { ai: object }).ai);
+        break;
+      }
+      if (typeof args.auto_install_update === 'boolean') registry.settings.auto_install_update = args.auto_install_update;
+      if (typeof args.auto_restore === 'boolean') registry.settings.auto_restore = args.auto_restore;
       registry.settings.auto_sync = !!args.auto_sync;
       registry.settings.background_sync = !!args.background_sync;
+      for (const option of ['watch_local', 'auto_install_update', 'auto_restore'] as const) {
+        if (option in args) registry.settings[option] = !!args[option];
+      }
       break;
     case 'plan': {
       const fresh = plan();
@@ -114,7 +130,7 @@ export function previewPlugins(action: string, args: Record<string, unknown>) {
       return structuredClone({ ...state, applied: work.length });
     }
     default:
-      throw new Error('Unsupported preview action');
+      throw new Error('Open the Mukade desktop application to run this action.');
   }
   registry.revision++;
   sync.plan = null;

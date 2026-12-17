@@ -1,3 +1,4 @@
+import { AiEngineSettings } from '../plugins/pages/AiEngineSettings.tsx';
 // The dialogs of the window, each Sigrid's `Dialog` (or `ConfirmDialog`), drawn from `Controller.dialog` while it is open: what exporting
 // says, why a session was not resumed, starting another harness in a session's folder, the keys, the settings, a new room, an agent
 // launched into a room, and the confirmations. The hop, the import and their receipt are hop.tsx; the
@@ -171,7 +172,7 @@ function Settings({ c }: { c: Controller }) {
   useEffect(() => { void finder.identify(); }, [finder]);
   const vago = finder.startup;
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) c.close(); }} title="Settings" description="Appearance, motion, sound and About" width="lg" footer={<><Spacer /><Button variant="default" onClick={() => c.close()}>Close</Button></>}>
+    <Dialog open onOpenChange={(open) => { if (!open) c.close(); }} title="Settings" description="Appearance, motion, sound, AI and About" width="lg" footer={<><Spacer /><Button variant="default" onClick={() => c.close()}>Close</Button></>}>
       <Column gap="lg">
         <Section title="Appearance" level={3} icon={<Icon name="appearance" />}>
           <SettingRow
@@ -194,6 +195,7 @@ function Settings({ c }: { c: Controller }) {
         <Section title="Sound" level={3} icon={<Icon name="notifications" />}>
           <SoundSettings value={sound} onChange={changeSound} />
         </Section>
+        <AiEngineSettings />
         <Section title="About Mukade" level={3} icon={<Icon name="info" />}>
           <DescriptionList
             aria-label="About Mukade"

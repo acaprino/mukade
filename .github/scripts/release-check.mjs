@@ -3,7 +3,7 @@
 // to the mukade-chat beside it. Every run has its own empty home and data, so no store of the machine is read or written.
 // Usage: node .github/scripts/release-check.mjs (RELEASE_DIR set)
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -37,6 +37,32 @@ const expect = (ok, what, seen) => {
   console.log(`ok  ${what}`);
 };
 
+// Inno writes to the user registry. Only exercise it on a disposable hosted runner.
+function checkInstaller() {
+  const setup = join(dir, 'installer', `Mukade-${version}-setup.exe`);
+  const installed = join(home, 'Installed Mukade');
+  const cli = join(installed, 'mukade.exe');
+  const uninstall = join(installed, 'unins000.exe');
+  const silent = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'];
+  const options = { cwd: home, env, encoding: 'utf8', timeout: 180_000 };
+  const project = join(home, 'Test project');
+  cpSync('factory/tests/fixtures/package', project, { recursive: true });
+  execFileSync(setup, [...silent, '/NOICONS', '/NOCLOSEAPPLICATIONS', `/DIR=${installed}`], options);
+  try {
+    const identity = JSON.parse(execFileSync(cli, ['--identity'], options));
+    expect(identity.version === version && identity.commit === process.env.GITHUB_SHA, 'Installed Mukade identity', identity);
+    for (const command of ['validate', 'harmonize']) {
+      execFileSync(cli, ['factory', command, '--manifest', join(project, 'sources.json')], options);
+    }
+    const prompt = join(project, '.muro', 'factory', 'harmonization', 'PROMPT.md');
+    expect(existsSync(prompt), 'Installed factory validates and prepares harmonization', prompt);
+  } finally {
+    execFileSync(uninstall, silent, options);
+  }
+  expect(!existsSync(cli) && !existsSync(join(installed, 'resources', 'python', 'python.exe')),
+    'Uninstall removes the installed CLI and private Python', installed);
+}
+
 try {
   for (const name of ['mukade', 'mukade-chat', 'vago', 'mukade-ui']) expect(existsSync(exe(name)), `${name} is in the release`, exe(name));
   for (const [program, name] of [['mukade', 'mukade'], ['mukade-chat', 'mukade-chat'], ['vago', 'vago']]) {
@@ -47,6 +73,8 @@ try {
     const commit = process.env.GITHUB_SHA;
     if (commit && name !== 'vago') expect(identity.commit === commit, `${program} --identity names commit ${commit}`, identity);
   }
+  const factoryHelp = run('mukade', ['factory', '--help']);
+  expect(factoryHelp.includes('project') && factoryHelp.includes('harmonize'), 'Bundled factory and private Python', factoryHelp);
   // The small mukade has no chat of its own: an answer means it found mukade-chat beside it.
   const status = JSON.parse(run('mukade', ['chat', 'status']));
   expect(status.status === 'stopped' && typeof status.data_dir === 'string' && samePlace(status.data_dir, env.MUKADE_DATA_DIR), 'mukade chat status reaches mukade-chat', { ...status, expected: env.MUKADE_DATA_DIR });
@@ -57,6 +85,7 @@ try {
   if (windows && process.env.GITHUB_ACTIONS) {
     const { checkWindowsProfiles } = await import('./release-windows-profiles.mjs');
     await checkWindowsProfiles(exe);
+    if (process.env.RUNNER_ENVIRONMENT === 'github-hosted') checkInstaller();
   }
 } finally {
   rmSync(home, { recursive: true, force: true });

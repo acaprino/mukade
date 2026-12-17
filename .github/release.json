@@ -3,6 +3,7 @@
   "tagPrefix": "v",
   "files": [
     "package.json",
+    "factory/muro/__init__.py",
     "package-lock.json",
     "Cargo.toml",
     "crates/vago-core/Cargo.toml",
@@ -24,6 +25,8 @@
   "prepare": [],
   "npm": ".",
   "build": [
+    "python factory/scripts/desktop_resources.py --out \"%RELEASE_DIR%/resources\"",
+    "python factory/scripts/desktop_tools.py --out \"%RELEASE_DIR%/resources/tools\"",
     "cargo build --release --locked -p mukade --bin mukade --no-default-features --features plugins",
     "cargo build --release --locked -p mukade-chat -p vago",
     "cd apps\\desktop && ..\\..\\node_modules\\.bin\\tauri.cmd build --no-bundle --features custom-protocol -- --locked"

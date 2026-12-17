@@ -1,5 +1,5 @@
 //! `mukade ask remote`, `mukade models remote`, and top-level `mukade endpoints`:
-//! OpenAI-compatible and Anthropic API endpoints against an in-process mock HTTP server on
+//! remote API endpoints against an in-process mock HTTP server on
 //! loopback; no real provider is called.
 #![cfg(feature = "remote")]
 
@@ -99,6 +99,14 @@ async fn handle_post(
     .await
 }
 
+async fn handle_catalog(state: State<Mock>, uri: Uri, headers: HeaderMap) -> Response {
+    let mut response = handle_models(state, uri, headers).await;
+    response
+        .headers_mut()
+        .insert("etag", r#""v1""#.parse().unwrap());
+    response
+}
+
 async fn handle_models(State(mock): State<Mock>, uri: Uri, headers: HeaderMap) -> Response {
     mock.seen.lock().unwrap().push(Recorded {
         path: uri.path().to_string(),
@@ -161,6 +169,10 @@ impl Mock {
             .route("/v1/responses", post(handle_post))
             .route("/v1/messages", post(handle_post))
             .route("/v1/models", get(handle_models))
+            .route("/api.json", get(handle_catalog))
+            .route("/v1/api/tags", get(handle_models))
+            .route("/catalog/models", get(handle_models))
+            .route("/v1/{*path}", post(handle_post))
             .with_state(mock.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -254,6 +266,780 @@ fn json_out(output: &Output) -> Value {
 
 // ----------------------------------------------------------------------------- library async API
 
+fn remote_context() -> mukade::chat::remote::Context {
+    use mukade::chat::remote::{Context, Turn, TurnRole};
+    Context {
+        system: "Keep it short".into(),
+        turns: vec![Turn {
+            role: TurnRole::User,
+            text: "Hello".into(),
+        }],
+        events: 1,
+        first_event: None,
+        last_event: None,
+        estimated_tokens: 0,
+    }
+}
+
+fn native_answer(path: &str) -> Value {
+    match path {
+        "chat/completions" => chat_answer("ok"),
+        "responses" => {
+            json!({"id":"r1","object":"response","status":"completed","model":"test-model",
+            "output":[{"type":"message","id":"m1","role":"assistant","status":"completed",
+                "content":[{"type":"output_text","text":"ok","annotations":[]}]}]})
+        }
+        "messages" | "publishers/anthropic/models/claude-sonnet-5-5@default:rawPredict" => {
+            json!({"id":"m1","type":"message","role":"assistant","model":"test-model",
+                "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":1}})
+        }
+        "interactions" => json!({"id":"i1","status":"completed",
+            "steps":[{"type":"model_output","content":[{"type":"text","text":"ok"}]}]}),
+        "api/chat" => json!({"message":{"role":"assistant","content":"ok"},"done":true}),
+        "chat" => json!({"chat_history":[{"role":"CHATBOT","message":"ok"}]}),
+        _ if path.ends_with(":generateContent") => json!({"candidates":[{"content":{"role":"model",
+            "parts":[{"text":"ok"}]},"finishReason":"STOP"}]}),
+        _ if path.ends_with("/converse") => json!({"output":{"message":{"role":"assistant",
+            "content":[{"text":"ok"}]}},"stopReason":"end_turn"}),
+        _ => panic!("missing response for {path}"),
+    }
+}
+
+// Inspect the SDK's requests and decode each API's reply on loopback.
+#[tokio::test]
+async fn each_adapter_uses_the_selected_host_auth_and_output_limit() {
+    use Protocol::*;
+    let (mock, base) = Mock::start().await;
+    let base = format!("{base}/");
+    let defaults = Protocol::ALL.into_iter().map(|protocol| {
+        let id = match protocol {
+            Vertex | Gemini | GeminiIx => "gemini-4-hydrogen",
+            BedrockApi => "amazon.nova-lite-v1:0",
+            _ => "test-model",
+        };
+        (protocol, id)
+    });
+    for (protocol, id) in defaults.chain([
+        (Vertex, "claude-sonnet-5-5@default"),
+        (OpenCodeGo, "minimax-m3.1-flash"),
+    ]) {
+        let local = matches!(protocol, Ollama | Omlx);
+        let target = provider::Model::for_target(
+            protocol,
+            &base,
+            id,
+            (!local).then(|| KEY.to_owned()),
+            None,
+            Duration::from_secs(3),
+        );
+        if matches!(protocol, Zai | Baidu) {
+            assert!(target.is_err(), "{protocol:?} cannot use a custom URL");
+            continue;
+        }
+        let (path, limit) = match protocol {
+            OpenaiResponses => ("responses", "/max_output_tokens"),
+            Anthropic | MiniMax => ("messages", "/max_tokens"),
+            OpenCodeGo if id.starts_with("minimax-") => ("messages", "/max_tokens"),
+            Gemini => (
+                "models/gemini-4-hydrogen:generateContent",
+                "/generationConfig/maxOutputTokens",
+            ),
+            GeminiIx => ("interactions", "/generation_config/max_output_tokens"),
+            Vertex if id.starts_with("claude") => (
+                "publishers/anthropic/models/claude-sonnet-5-5@default:rawPredict",
+                "/max_tokens",
+            ),
+            Vertex => (
+                "publishers/google/models/gemini-4-hydrogen:generateContent",
+                "/generationConfig/maxOutputTokens",
+            ),
+            BedrockApi => (
+                "model/amazon.nova-lite-v1%3A0/converse",
+                "/inferenceConfig/maxTokens",
+            ),
+            Ollama | OllamaCloud => ("api/chat", "/options/num_predict"),
+            Cohere => ("chat", "/max_tokens"),
+            _ => ("chat/completions", "/max_tokens"),
+        };
+        mock.script(200, native_answer(path));
+        let reply = target
+            .unwrap()
+            .ask(&remote_context(), 512)
+            .await
+            .unwrap_or_else(|e| panic!("{protocol:?}: {e}"));
+        assert_eq!(reply.text, "ok", "{protocol:?}");
+        let req = mock.seen.lock().unwrap().pop().unwrap();
+        assert_eq!(req.path, format!("/v1/{path}"), "{protocol:?}");
+        assert_eq!(req.body.pointer(limit), Some(&json!(512)), "{protocol:?}");
+        if protocol == OpenCodeGo {
+            let session = req.headers["x-opencode-session"].to_str().unwrap();
+            uuid::Uuid::parse_str(session.strip_prefix("ses_").unwrap()).unwrap();
+        } else {
+            assert!(!req.headers.contains_key("x-opencode-session"));
+        }
+        match protocol {
+            Gemini | GeminiIx => assert_eq!(req.headers["x-goog-api-key"], KEY),
+            _ if path == "messages" => assert_eq!(req.headers["x-api-key"], KEY),
+            Ollama | Omlx => assert!(!req.headers.contains_key("authorization")),
+            _ => assert_eq!(
+                req.headers["authorization"],
+                format!("Bearer {KEY}"),
+                "{protocol:?}"
+            ),
+        }
+    }
+}
+
+#[tokio::test]
+async fn native_gemini_profiles_use_schema_and_stateless_interactions() {
+    let dir = scratch("gemini-profile");
+    let (mock, base) = Mock::start().await;
+    let protocols = run_cli(&dir, &["endpoints", "protocols"], &[], None).await;
+    assert_eq!(
+        json_out(&protocols)["protocols"],
+        json!(Protocol::ALL.as_slice())
+    );
+    let schema =
+        json!({"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]});
+    let answer = r#"{"answer":"ok"}"#;
+    for protocol in ["gemini", "gemini-ix"] {
+        let saved = run_cli(
+            &dir,
+            &[
+                "endpoints",
+                "add",
+                protocol,
+                "--protocol",
+                protocol,
+                "--base-url",
+                &base,
+                "--model",
+                "gemini-4-hydrogen",
+                "--key-env",
+                "MUKADE_TEST_ASK_KEY",
+                "--context-window",
+                "1048576",
+                "--max-output",
+                "1024",
+            ],
+            &[],
+            None,
+        )
+        .await;
+        assert!(saved.status.success(), "{saved:?}");
+        assert_eq!(json_out(&saved)["protocol"], protocol);
+        let ix = protocol == "gemini-ix";
+        mock.script(200, if ix {
+            json!({"id":"ix-1","object":"interaction","status":"completed","model":"gemini-4-hydrogen",
+                "steps":[{"type":"model_output","content":[{"type":"text","text":answer}]}]})
+        } else {
+            json!({"candidates":[{"content":{"role":"model","parts":[{"text":answer}]},"finishReason":"STOP"}]})
+        });
+        let result = run_cli(
+            &dir,
+            &[
+                "ask",
+                "remote",
+                "--endpoint",
+                protocol,
+                "--schema",
+                &schema.to_string(),
+                "--effort",
+                "high",
+                "--json",
+                "hello",
+            ],
+            &[("MUKADE_TEST_ASK_KEY", KEY)],
+            None,
+        )
+        .await;
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(json_out(&result)["text"], answer);
+        let req = mock.seen.lock().unwrap().pop().unwrap();
+        if ix {
+            assert_eq!(req.body["store"], false);
+            assert_eq!(req.body["generation_config"]["max_output_tokens"], 1024);
+            assert_eq!(req.body["response_format"]["schema"], schema);
+        } else {
+            assert_eq!(req.body["generationConfig"]["maxOutputTokens"], 1024);
+            assert_eq!(req.body["generationConfig"]["responseJsonSchema"], schema);
+            assert_eq!(
+                req.body["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+                "HIGH"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn gemini_interactions_replays_signed_tools_without_storing_a_session() {
+    use mukade::chat::remote::{ToolDef, ToolResult, TurnOutcome};
+    let (mock, base) = Mock::start().await;
+    let model = provider::Model::for_target(
+        Protocol::GeminiIx,
+        &format!("{base}/"),
+        "gemini-4-hydrogen",
+        Some(KEY.into()),
+        None,
+        Duration::from_secs(3),
+    )
+    .unwrap();
+    let tool = |name: &str| ToolDef {
+        name: name.into(),
+        description: None,
+        schema: json!({"type":"object","properties":{}}),
+    };
+    assert!(
+        model
+            .start_conversation(
+                &remote_context(),
+                &[tool("code_execution")],
+                None,
+                None,
+                None
+            )
+            .is_err()
+    );
+    let mut conversation = model
+        .start_conversation(&remote_context(), &[tool("status")], Some(512), None, None)
+        .unwrap();
+    mock.script(
+        200,
+        json!({"id":"ix-1","status":"requires_action","steps":[
+            {"type":"thought","signature":"opaque-signature"},
+            {"type":"function_call","id":"c1","name":"status","arguments":{}}
+        ]}),
+    );
+    let TurnOutcome::ToolCalls { calls, .. } = model.step(&mut conversation).await.unwrap() else {
+        panic!("expected tool call")
+    };
+    assert_eq!(calls[0].name, "status");
+    conversation.push_tool_results(vec![ToolResult {
+        call_id: calls[0].call_id.clone(),
+        name: calls[0].name.clone(),
+        content: "ok".into(),
+    }]);
+    mock.script(200,json!({"id":"ix-2","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"ready"}]}]}));
+    let TurnOutcome::Final(reply) = model.step(&mut conversation).await.unwrap() else {
+        panic!("expected answer")
+    };
+    assert_eq!(reply.text, "ready");
+    let seen = mock.seen();
+    assert_eq!(seen[0].body["tools"][0]["type"], "function");
+    let followup = &seen[1].body;
+    assert_eq!(followup["store"], false);
+    assert_eq!(followup["input"][1]["signature"], "opaque-signature");
+    assert_eq!(followup["input"][3]["type"], "function_result");
+    assert_eq!(followup["input"][3]["call_id"], "c1");
+}
+
+fn test_model(base: &str, protocol: Protocol, id: &str) -> provider::Model {
+    provider::Model::for_target(
+        protocol,
+        &format!("{base}/"),
+        id,
+        Some(KEY.into()),
+        None,
+        Duration::from_secs(3),
+    )
+    .unwrap()
+}
+
+fn test_tool(name: &str) -> provider::ToolDef {
+    provider::ToolDef {
+        name: name.into(),
+        description: None,
+        schema: json!({"type":"object","properties":{}}),
+    }
+}
+
+#[tokio::test]
+async fn rejected_provider_turns_cannot_run_mcp() {
+    let (mock, base) = Mock::start().await;
+    let (mcp, url) = MockMcp::start(None, None).await;
+    let dir = scratch("refused-tool");
+    let call = json!({"type":"function_call","id":"c1","name":"count_items","arguments":{}});
+    let mut cases = vec![];
+    for status in [
+        "failed",
+        "cancelled",
+        "queued",
+        "in_progress",
+        "completed",
+        "unknown",
+    ] {
+        cases.push(("gemini-ix", json!({"status":status,"steps":[call]})));
+    }
+    cases.push(("gemini-ix", json!({"status":"requires_action","steps":[call, {"type":"function_result","call_id":"c1","result":"done"}]})));
+    for reason in ["SAFETY", "MALFORMED_FUNCTION_CALL", "OTHER"] {
+        cases.push(("gemini", json!({"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"count_items","args":{}}}]},"finishReason":reason}]})));
+    }
+    cases.push((
+        "gemini-ix",
+        json!({"status":"requires_action","errors":[{"message":"refused"}],"steps":[call]}),
+    ));
+    cases.push((
+        "openai-responses",
+        json!({"id":"r1","model":"test-model","status":"failed","output":[
+        {"type":"function_call","id":"f1","call_id":"c1","name":"count_items","arguments":"{}"}]}),
+    ));
+    for reason in ["guardrail_intervened", "content_filtered", "end_turn"] {
+        cases.push(("bedrock-api",json!({"stopReason":reason, "output":{"message":{
+            "role":"assistant","content":[{"toolUse":{"toolUseId":"c1","name":"count_items","input":{}}}]
+        }}})));
+    }
+    for (protocol, body) in cases {
+        mock.script(200, body);
+        let output = run_cli(
+            &dir,
+            &[
+                "ask",
+                "remote",
+                "--base-url",
+                &base,
+                "--protocol",
+                protocol,
+                "--key-env",
+                "MUKADE_TEST_ASK_KEY",
+                "--model",
+                if protocol == "bedrock-api" {
+                    "us.amazon.nova-lite-v1:0"
+                } else {
+                    "gemini-4-hydrogen"
+                },
+                "--mcp",
+                &url,
+                "--json",
+                "hi",
+            ],
+            &[("MUKADE_TEST_ASK_KEY", KEY)],
+            None,
+        )
+        .await;
+        assert!(mcp.calls().is_empty(), "{protocol}: {output:?}");
+        assert_eq!(output.status.code(), Some(4), "{output:?}");
+        assert_eq!(mock.seen.lock().unwrap().drain(..).count(), 1);
+    }
+    assert!(!mcp.seen_headers.lock().unwrap().is_empty());
+    mock.script(200,json!({"status":"failed","steps":[{"type":"model_output","content":[{"type":"text","text":"partial"}]}]}));
+    assert!(
+        test_model(&base, Protocol::GeminiIx, "gemini-4-hydrogen")
+            .ask(&remote_context(), 512)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn mcp_web_search_cannot_become_a_hosted_tool() {
+    use Protocol::*;
+    let (mock, base) = Mock::start().await;
+    for (protocol, id) in [
+        (OpenaiResponses, "gpt-5"),
+        (Anthropic, "claude-sonnet-5"),
+        (Vertex, "claude-sonnet-5@default"),
+        (MiniMax, "MiniMax-M2.7"),
+        (OpenCodeGo, "minimax-m3.1-flash"),
+        (OpenaiChat, "gpt-5"),
+        (OpenCodeGo, "test-model"),
+    ] {
+        let start = test_model(&base, protocol, id).start_conversation(
+            &remote_context(),
+            &[test_tool("web_search")],
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            start.is_ok(),
+            matches!(protocol, OpenaiChat) || id == "test-model",
+            "{protocol:?}"
+        );
+    }
+    assert!(mock.seen().is_empty());
+}
+
+#[tokio::test]
+async fn ollama_returns_all_parallel_results_in_order() {
+    let (mock, base) = Mock::start().await;
+    for protocol in [Protocol::Ollama, Protocol::OllamaCloud] {
+        let model = test_model(&base, protocol, "local-small-high");
+        let mut conversation = model
+            .start_conversation(
+                &remote_context(),
+                &[test_tool("first"), test_tool("second")],
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        mock.script(200,json!({"done":true,"message":{"role":"assistant","content":"","tool_calls":[
+            {"function":{"index":0,"name":"first","arguments":{}}},{"function":{"index":1,"name":"second","arguments":{}}}]}}));
+        let provider::TurnOutcome::ToolCalls { calls, .. } =
+            model.step(&mut conversation).await.unwrap()
+        else {
+            panic!("expected calls")
+        };
+        conversation.push_tool_results(
+            calls
+                .into_iter()
+                .map(|call| provider::ToolResult {
+                    call_id: call.call_id,
+                    content: format!("result-{}", call.name),
+                    name: call.name,
+                })
+                .collect(),
+        );
+        mock.script(200, native_answer("api/chat"));
+        model.step(&mut conversation).await.unwrap();
+        let followup = mock.seen().pop().unwrap().body;
+        assert_eq!(followup["model"], "local-small-high");
+        let messages = followup["messages"].as_array().unwrap();
+        assert_eq!(
+            messages
+                .iter()
+                .filter(|m| m["role"] == "tool")
+                .map(|m| m["content"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["result-first", "result-second"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn interactions_preserves_signed_steps_and_rejects_repeated_calls() {
+    let (mock, base) = Mock::start().await;
+    let model = test_model(&base, Protocol::GeminiIx, "gemini-4-hydrogen");
+    let mut conversation = model
+        .start_conversation(
+            &remote_context(),
+            &[test_tool("status")],
+            None,
+            Some("high"),
+            None,
+        )
+        .unwrap();
+    let steps = json!([
+        {"type":"thought","signature":"first","summary":[{"type":"text","text":"checking"}]},
+        {"type":"function_call","id":"c1","name":"status","arguments":{}},
+        {"type":"thought","signature":"second"},
+        {"type":"function_call","id":"c2","name":"status","arguments":{}}
+    ]);
+    mock.script(200, json!({"status":"requires_action","steps":steps}));
+    let provider::TurnOutcome::ToolCalls { calls, .. } =
+        model.step(&mut conversation).await.unwrap()
+    else {
+        panic!("expected calls")
+    };
+    conversation.push_tool_results(
+        calls
+            .into_iter()
+            .map(|call| provider::ToolResult {
+                call_id: call.call_id,
+                content: "done".into(),
+                name: call.name,
+            })
+            .collect(),
+    );
+    mock.script(200, json!({"status":"requires_action","steps":[steps[1]]}));
+    let replay = model.step(&mut conversation).await;
+    let body = &mock.seen()[1].body;
+    assert_eq!(body["store"], false);
+    assert_eq!(
+        &body["input"].as_array().unwrap()[1..5],
+        steps.as_array().unwrap()
+    );
+    assert_eq!(body["input"][5]["call_id"], "c1");
+    assert_eq!(body["input"][6]["call_id"], "c2");
+    assert!(replay.is_err());
+}
+
+#[tokio::test]
+async fn unsupported_constraints_are_rejected_before_provider_io() {
+    let (mock, base) = Mock::start().await;
+    let schema = provider::ResponseSchema {
+        name: "answer".into(),
+        schema: json!({"type":"object"}),
+    };
+    for (protocol, id) in [
+        (Protocol::BedrockApi, "us.amazon.nova-lite-v1:0"),
+        (Protocol::Cohere, "command-r"),
+        (Protocol::OpenCodeGo, "minimax-m3.1-flash"),
+    ] {
+        let model = provider::Model::for_target(
+            protocol,
+            &format!("{base}/"),
+            id,
+            Some(KEY.into()),
+            None,
+            Duration::from_secs(3),
+        )
+        .unwrap();
+        assert!(
+            model
+                .start_conversation(&remote_context(), &[], Some(256), None, Some(&schema))
+                .is_err()
+        );
+        assert!(
+            model
+                .start_conversation(&remote_context(), &[], Some(256), Some("high"), None)
+                .is_err()
+        );
+    }
+    assert!(mock.seen().is_empty());
+}
+
+#[tokio::test]
+async fn incompatible_options_never_start_mcp() {
+    let (mock, base) = Mock::start().await;
+    let (mcp, url) = MockMcp::start(None, None).await;
+    let dir = scratch("preflight");
+    for (protocol, id, flags) in [
+        ("cohere", "command-r", &[][..]),
+        (
+            "bedrock-api",
+            "us.amazon.nova-lite-v1:0",
+            &["--schema", "{}"],
+        ),
+        ("opencode-go", "minimax-m3.1-flash", &["--effort", "high"]),
+        (
+            "vertex",
+            "claude-sonnet-4-5@20250929",
+            &["--effort", "high", "--max-tokens", "1024"],
+        ),
+        ("gemini-ix", "gemini-4-hydrogen", &["--effort", "zero"]),
+    ] {
+        let mut args = vec![
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--protocol",
+            protocol,
+            "--key-env",
+            "MUKADE_TEST_ASK_KEY",
+            "--model",
+            id,
+            "--mcp",
+            &url,
+            "--json",
+        ];
+        args.extend_from_slice(flags);
+        args.push("hi");
+        let output = run_cli(&dir, &args, &[("MUKADE_TEST_ASK_KEY", KEY)], None).await;
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert_eq!(json_out(&output)["error"]["kind"], "unsupported");
+        assert!(mcp.seen_headers.lock().unwrap().is_empty(), "{protocol}");
+        assert!(mock.seen().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn effort_must_fit_the_model_and_the_requested_budget() {
+    use Protocol::*;
+    let (mock, base) = Mock::start().await;
+    for (protocol, id, effort) in [
+        (Gemini, "gemini-4-hydrogen", "zero"),
+        (GeminiIx, "gemini-4-hydrogen", "minimal"),
+        (Vertex, "gemini-4-hydrogen", "none"),
+        (Anthropic, "claude-sonnet-5-5", "zero"),
+        (BedrockApi, "global.anthropic.claude-sonnet-5-5", "zero"),
+        (BedrockApi, "meta.llama3-1-70b-instruct-v1:0", "low"),
+        (BedrockApi, "eu.mistral.mistral-large-2407-v1:0", "high"),
+    ] {
+        assert!(
+            test_model(&base, protocol, id)
+                .start_conversation(&remote_context(), &[], None, Some(effort), None)
+                .is_err(),
+            "{id} {effort}"
+        );
+    }
+    for (protocol, id) in [
+        (Anthropic, "claude-sonnet-4-5"),
+        (Vertex, "claude-sonnet-4-5@20250929"),
+        (BedrockApi, "us.anthropic.claude-sonnet-4-5-20250929-v1:0"),
+    ] {
+        let model = test_model(&base, protocol, id);
+        for (effort, budget) in [("low", 1024), ("medium", 8000), ("high", 24000)] {
+            for limit in [1024, budget] {
+                assert!(
+                    model
+                        .start_conversation(&remote_context(), &[], Some(limit), Some(effort), None)
+                        .is_err(),
+                    "{id} {limit}"
+                );
+            }
+            assert!(
+                model
+                    .start_conversation(
+                        &remote_context(),
+                        &[],
+                        Some(budget + 1),
+                        Some(effort),
+                        None
+                    )
+                    .is_ok()
+            );
+        }
+        let bedrock = protocol == BedrockApi;
+        mock.script(
+            200,
+            native_answer(if bedrock {
+                "model/test/converse"
+            } else {
+                "messages"
+            }),
+        );
+        model
+            .ask_with(&remote_context(), Some(25000), Some("high"))
+            .await
+            .unwrap();
+        let body = mock.seen().pop().unwrap().body;
+        let (limit, thinking) = if bedrock {
+            (
+                &body["inferenceConfig"]["maxTokens"],
+                &body["additionalModelRequestFields"]["thinking"],
+            )
+        } else {
+            (&body["max_tokens"], &body["thinking"])
+        };
+        assert_eq!(limit, 25000);
+        assert_eq!(thinking["budget_tokens"], 24000);
+    }
+    let adaptive = test_model(&base, Anthropic, "claude-sonnet-5-5");
+    mock.script(200, native_answer("messages"));
+    adaptive
+        .ask_with(&remote_context(), Some(1024), Some("high"))
+        .await
+        .unwrap();
+    assert_eq!(
+        mock.seen().pop().unwrap().body["thinking"]["type"],
+        "adaptive"
+    );
+}
+
+#[tokio::test]
+async fn discovery_keeps_literal_model_ids_and_rejects_rewrites() {
+    let (mock, base) = Mock::start().await;
+    mock.script(200,json!({"data":[{"id":"deepseek-r1-zero"},{"id":"qwen3.8-max"},{"id":"accounts/fireworks/models/qwen3p8-max"},{"id":"o3-mini-high"},{"id":"ns::model"}]}));
+    let page = provider::list_models(Protocol::OpenaiChat, &base, Some(KEY), Duration::MAX)
+        .await
+        .unwrap();
+    assert_eq!(
+        page.models
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "deepseek-r1-zero",
+            "qwen3.8-max",
+            "accounts/fireworks/models/qwen3p8-max"
+        ]
+    );
+    mock.script(
+        200,
+        json!({"models":[{"name":"local-small-high"},{"name":"local-max"},{"name":"ns::model"}]}),
+    );
+    let page = provider::list_models(Protocol::Ollama, &base, None, Duration::MAX)
+        .await
+        .unwrap();
+    assert_eq!(
+        page.models
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["local-small-high", "local-max"]
+    );
+}
+
+#[tokio::test]
+async fn discovery_shares_one_deadline_between_pages() {
+    let (mock, base) = Mock::start().await;
+    for page in 1..=3 {
+        mock.script(
+            200,
+            json!({"models":[{"name":"models/gemini-test"}],"nextPageToken":page.to_string()}),
+        );
+        mock.script.lock().unwrap().back_mut().unwrap().delay = Duration::from_millis(100);
+    }
+    mock.script(200, json!({"models":[]}));
+    let result = provider::list_models(
+        Protocol::Gemini,
+        &base,
+        Some(KEY),
+        Duration::from_millis(230),
+    )
+    .await;
+    assert!(matches!(result, Err(ProviderError::Timeout)));
+    assert!(mock.seen().len() < 4);
+}
+
+#[tokio::test]
+async fn native_model_lists_use_provider_paths_auth_cursors_and_ids() {
+    let (mock, base) = Mock::start().await;
+    let timeout = Duration::from_secs(5);
+    mock.script(200, json!({"models":[{"name":"models/gemini-4-hydrogen","displayName":"Hydrogen",
+        "inputTokenLimit":65536, "outputTokenLimit":1024}, {"name":"models/../bad"}, {"name": format!("models/{KEY}")}],
+        "nextPageToken":"a+b"}));
+    mock.script(200, json!({"models":[{"name":"models/gemini-3.5-flash"}]}));
+    let google = provider::list_models(Protocol::GeminiIx, &base, Some(KEY), timeout)
+        .await
+        .unwrap();
+    assert_eq!(google.models.len(), 2);
+    assert_eq!(google.models[0].id, "gemini-4-hydrogen");
+    assert_eq!(google.models[0].name.as_deref(), Some("Hydrogen"));
+    assert_eq!(google.models[0].max_output_tokens, Some(1024));
+    assert_eq!(
+        google.models[0].context_window, None,
+        "an input cap is not a combined context window"
+    );
+    let seen = mock.seen();
+    assert_eq!(seen[0].headers["x-goog-api-key"], KEY);
+    assert_eq!(seen[1].query.as_deref(), Some("pageToken=a%2Bb"));
+    assert!(!seen[1].headers.contains_key("authorization"));
+    mock.script(200, json!({"models":[{"name":"qwen3:8b"}]}));
+    let local = list_remote_models_async(
+        None,
+        &RemoteModelsOpts {
+            protocol: Some("ollama".into()),
+            base_url: Some(base.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(local.models[0].id, "qwen3:8b");
+    assert!(local.note.as_deref().unwrap().contains("/api/tags"));
+    assert_eq!(mock.seen()[2].path, "/v1/api/tags");
+    mock.script(
+        200,
+        json!({"models":[{"name":"command-r"}], "next_page_token":"next"}),
+    );
+    mock.script(200, json!({"models":[], "next_page_token":"next"}));
+    let cohere = provider::list_models(Protocol::Cohere, &base, Some(KEY), timeout)
+        .await
+        .unwrap();
+    assert!(cohere.truncated);
+    assert_eq!(cohere.models[0].id, "command-r");
+    assert_eq!(mock.seen()[4].query.as_deref(), Some("page_token=next"));
+    let github_base = base.replace("/v1", "/inference");
+    mock.script(200, json!([{"id":"openai/gpt-4o","publisher":"OpenAI"}]));
+    let github = provider::list_models(Protocol::GithubCopilot, &github_base, Some(KEY), timeout)
+        .await
+        .unwrap();
+    assert_eq!(github.models[0].id, "openai/gpt-4o");
+    assert_eq!(mock.seen()[5].path, "/catalog/models");
+    for protocol in [Protocol::Vertex, Protocol::BedrockApi] {
+        assert!(
+            provider::list_models(protocol, &base, Some(KEY), timeout)
+                .await
+                .is_err()
+        );
+    }
+    assert_eq!(mock.seen().len(), 6);
+}
+
 #[tokio::test]
 async fn ask_remote_library_calls_openai_chat_and_subtracts_cached_input() {
     let (mock, base) = Mock::start().await;
@@ -331,6 +1117,8 @@ async fn ask_remote_supports_saved_profile_and_model_override() {
             context_window: 32_768,
             max_output: 512,
             output_field: None,
+            registry: None,
+            schema_mode: None,
         }
         .checked()
         .unwrap(),
@@ -1704,7 +2492,7 @@ impl rmcp::ServerHandler for MockMcp {
 }
 
 #[tokio::test]
-async fn ask_remote_strict_schema_across_all_three_protocols_and_validation() {
+async fn ask_remote_strict_schema_for_openai_and_anthropic_and_validation() {
     let (mock, base) = Mock::start().await;
     let dir = scratch("cli-schema");
     let data = dir.join("data");
@@ -2162,7 +2950,7 @@ async fn ask_remote_mcp_http_tool_loop_multi_round_parallel_recovery_and_auth() 
 }
 
 #[tokio::test]
-async fn ask_remote_mcp_tool_loop_with_strict_schema_on_all_three_protocols() {
+async fn ask_remote_mcp_tool_loop_with_strict_schema_on_openai_and_anthropic() {
     let (mock_llm, llm_base) = Mock::start().await;
     let (_mock_mcp, mcp_url) = MockMcp::start(None, None).await;
     let dir = scratch("cli-mcp-protocols");
@@ -3764,6 +4552,57 @@ fn assert_no_image_output(output: &Output) {
 }
 
 #[tokio::test]
+async fn interaction_images_last_one_turn_and_only_fresh_calls_execute() {
+    let (llm, base) = Mock::start().await;
+    let (mcp, url) = MockMcp::start(None, None).await;
+    let first = json!({"status":"requires_action","steps":[
+        {"type":"thought","signature":"first"},
+        {"type":"function_call","id":"one","name":"lookup","arguments":{"key":"screen"}}
+    ]});
+    llm.script(200, first.clone());
+    llm.script(
+        200,
+        json!({"status":"requires_action","steps":[
+            {"type":"thought","signature":"second"},
+            {"type":"function_call","id":"two","name":"count_items","arguments":{}}
+        ]}),
+    );
+    llm.script(200, first);
+    let output = run_cli(
+        &scratch("ix-images"),
+        &[
+            "ask",
+            "remote",
+            "--base-url",
+            &base,
+            "--model",
+            "gemini-4-hydrogen",
+            "--protocol",
+            "gemini-ix",
+            "--key-env",
+            "MUKADE_TEST_ASK_KEY",
+            "--mcp",
+            &url,
+            "--vision",
+            "--json",
+            "hello",
+        ],
+        &[("MUKADE_TEST_ASK_KEY", KEY), ("RUST_LOG", "trace")],
+        None,
+    )
+    .await;
+    assert_no_image_output(&output);
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    assert_eq!(mcp.calls().len(), 2);
+    let seen = llm.seen();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(seen[1].body["input"][4]["content"][1]["data"], PNG);
+    assert!(!seen[2].body.to_string().contains(PNG));
+    assert_eq!(seen[2].body["input"][3]["call_id"], "one");
+    assert_eq!(seen[2].body["input"][6]["call_id"], "two");
+}
+
+#[tokio::test]
 async fn vision_chat_correlates_parallel_results_and_only_sends_current_images() {
     let (llm, base) = Mock::start().await;
     let (_, url) = MockMcp::start(None, None).await;
@@ -4052,3 +4891,6 @@ async fn vision_sigterm_while_provider_has_image_preserves_the_call() {
     assert_eq!(json_out(&out)["error"]["kind"], "interrupted");
     assert_eq!(json_out(&out)["tool_calls"][0]["name"], "lookup");
 }
+
+#[path = "ask_remote/registry.rs"]
+mod registry;

@@ -386,6 +386,9 @@ pub async fn pick(
                 .add_filter("Mukade document", &["json"])
                 .set_file_name(name.unwrap_or_else(|| "session.json".to_string()))
                 .blocking_save_file(),
+            "project" => dialog
+                .add_filter("Mukade project", &["mp"])
+                .blocking_pick_file(),
             "folder" => dialog.blocking_pick_folder(),
             other => return Err(CmdError::refused(format!("unknown dialog {other}"))),
         };

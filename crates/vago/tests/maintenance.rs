@@ -187,6 +187,30 @@ fn system_npm_install_update_repair_reset_and_uninstall() {
 }
 
 #[test]
+fn a_system_program_in_use_with_another_profile_is_not_replaced() {
+    let h = Host::new();
+    h.config();
+    h.apply(&["install", "codex", "--method", "npm"]);
+    let waiting = h.path("lib/node_modules/@openai/codex/bin/wait");
+    fs::write(&waiting, "read -r line").unwrap();
+    let mut running = Command::new("/bin/sh")
+        .arg(&waiting)
+        .env("CODEX_HOME", h.path("another profile"))
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    for action in ["update", "repair", "uninstall"] {
+        let said = h.refused(&[action, "codex", "--dry-run"]);
+        assert!(said.contains(&running.id().to_string()), "{action}: {said}");
+    }
+    // It does not hold the selected profile.
+    h.preview(&["reset", "codex"]);
+    drop(running.stdin.take());
+    running.wait().unwrap();
+    h.preview(&["uninstall", "codex"]);
+}
+
+#[test]
 fn portable_launcher_updates_rolls_back_and_rejects_a_broken_build() {
     let h = Host::new();
     let system = h.config();
@@ -461,6 +485,32 @@ fn moved_portable_runs_before_rescan_and_refuses_deleting_unrelated_files() {
             .contains("Unexpected entry")
     );
     assert!(moved.join("notes").is_file());
+}
+
+#[test]
+fn launches_started_together_after_a_move_all_run() {
+    let h = Host::new();
+    let first = h.path("first");
+    let second = h.path("second");
+    h.apply(&["install", "codex", "--portable", first.to_str().unwrap()]);
+    fs::rename(&first, &second).unwrap();
+    let launches: Vec<_> = (0..4)
+        .map(|_| {
+            Command::new(second.join("codex"))
+                .arg("--version")
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for launch in launches {
+        let output = launch.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
 
 #[test]

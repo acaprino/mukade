@@ -173,25 +173,25 @@ installed (`--install-only`) ([record](verification/no-tools-live.md)).
 
 ## Cross-application lifecycle
 
-On Linux, with Python 3.11+, Node 24, npm, Git and uv, put the suite repositories next to each other. Build the three CLIs (`cargo build -p mukade -p vago` in Mukade, where Vago now lives, and `cargo build -p muro-desktop-runtime --bin muroctl` in Muro). From Mukade run:
+On Linux, with Python 3.11+, Node 24, npm, Git and uv, put the suite repositories next to each other. Build the two CLIs with `cargo build -p mukade -p vago` in Mukade. From Mukade run:
 
 ```sh
 python3 tests/live/lifecycle.py --latest --sigrid ../sigrid \
   --mukade target/debug/mukade --vago target/debug/vago \
-  --muroctl ../muro/target/debug/muroctl --report /tmp/harness-run.json --update-docs
+  --report /tmp/harness-run.json --update-docs
 ```
 
-Each harness gets a temporary installation, Git marketplace, project, settings, cache and registry. The test discovers the exact executable through both apps, installs Sigrid, reopens the host, removes the plugin, then runs Muro Sync through installation, a version update and removal, checking for an empty plan after each operation. It also starts a terminal or protocol session and checks shutdown. A command timeout or a surviving child fails the case. The runner continues to the other hosts and writes the outcome of each. The model-free tests use no account. Run one host with `--harness pi`, or supply a specific binary using `--bin antigravity=/absolute/path/to/agy`. DeepSeek needs pnpm alongside a supplied binary. Without `--latest` the six pinned packages are used. For Antigravity the runner uses Google’s current Linux manifest. On a download failure it reads the Homebrew cask, tries the build on Google Storage and then a matching GitHub release mirror. It verifies the independent Linux SHA-256 before extraction and also checks Google’s SHA-512 whenever the manifest was available. A checksum mismatch fails the run. The report records the download URL and digest.
+Each harness gets a temporary installation, Git marketplace, project, settings, cache and registry. The test discovers the exact executable through both apps, installs Sigrid, reopens the host, removes the plugin, then runs Mukade Sync through installation, a version update and removal, checking for an empty plan after each operation. It also starts a terminal or protocol session and checks shutdown. A command timeout or a surviving child fails the case. The runner continues to the other hosts and writes the outcome of each. The model-free tests use no account. Run one host with `--harness pi`, or supply a specific binary using `--bin antigravity=/absolute/path/to/agy`. DeepSeek needs pnpm alongside a supplied binary. Without `--latest` the six pinned packages are used. For Antigravity the runner uses Google’s current Linux manifest. On a download failure it reads the Homebrew cask, tries the build on Google Storage and then a matching GitHub release mirror. It verifies the independent Linux SHA-256 before extraction and also checks Google’s SHA-512 whenever the manifest was available. A checksum mismatch fails the run. The report records the download URL and digest.
 
 `--latest` refreshes the record automatically. Use `--update-docs` on a pinned verification run to refresh the [compatibility record](verification/harness-support.md). The machine-readable report keeps the stage reached by a failed attempt. The [hops and chat runner](#live-tests-mukade-against-real-harnesses) tests native history and model requests separately.
 
-From the same checkout, after `npm ci` in Mukade and Muro, run the desktop frontends in Chromium (Mukade's sessions, Mukade's Harnesses page, which was Vago's window, and Muro):
+From the same checkout, after `npm ci` in Mukade, run Sessions, Harnesses and Projects in Chromium:
 
 ```sh
-CHROMIUM=/usr/bin/chromium python3 tests/live/processes.py node tests/live/gui.mjs .. ../muro/target/debug/muroctl
+CHROMIUM=/usr/bin/chromium python3 tests/live/processes.py node tests/live/gui.mjs .. target/debug/mukade
 ```
 
-The Linux runner adopts and reaps orphaned descendants, including browser helpers. A living descendant after the shutdown grace period fails the test. The test holds a backend request open and checks that navigation and keyboard input still work in the common Imago/Sigrid shell. It also checks that a subsequent refresh completes. Muro recovers from an injected read error by retrying through the real CLI against a temporary registry. Mukade's two views use its browser development transport.
+The Linux runner adopts and reaps orphaned descendants, including browser helpers. A living descendant after the shutdown grace period fails the test. The test holds a backend request open and checks that navigation and keyboard input still work in the common Imago/Sigrid shell. It also checks that a subsequent refresh completes. Projects recovers from an injected read error by retrying through the real CLI against a temporary registry. The other two views use its browser development transport.
 
 The compatibility JSON records both the last attempt and the highest version that passed with a fresh installation. Concurrent single-host runs can update the same record. A run with `--bin` reports its results while keeping the fresh-install version history. Linux browser coverage and native Windows window coverage are tracked separately.
 
@@ -206,9 +206,9 @@ the Python scripts with `uv run --no-project --with pywinpty python …`. Set `T
 ```powershell
 # The seven harnesses' lifecycle, with the packaged CLIs
 uv run --no-project --with pywinpty python tests/live/lifecycle.py --latest --sigrid ..\sigrid `
-  --mukade <Mukade>\mukade.exe --vago <Mukade>\vago.exe --muroctl <Muro>\tools\muroctl.exe --report <file.json>
+  --mukade <Mukade>\mukade.exe --vago <Mukade>\vago.exe --report <file.json>
 # Each packaged app in its WebView2 window: responsiveness while a request is held, error and retry, timeout,
-# cancel, close, and every process the test started gone (Muro also with --opencode <opencode.exe>). For Mukade the
+# cancel, close, and every process the test started gone (add --opencode <opencode.exe>). For Mukade the
 # Harnesses page's finder too, the flows of Vago's former window: a broken vago.exe (VAGO_CLI) said and Retry, an
 # update check held by the network that times out at curl's 10 s with vago and curl ended, the next check with the
 # network back (it reads the real feeds), and a close during a held check

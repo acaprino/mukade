@@ -1,0 +1,326 @@
+{
+  "cases": [
+    {
+      "id": "check-facts",
+      "task": "Check the facts in draft.md against the report it cites.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "fact-check"
+        ]
+      }
+    },
+    {
+      "id": "angle-only",
+      "task": "Which way into the subject of urban beekeeping is worth taking for readers who have never kept bees? Only the angle, no outline.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "story-brief"
+        ],
+        "selections": [
+          {
+            "capability": "story-brief",
+            "intent": "story.angle"
+          }
+        ]
+      },
+      "why": "The same capability plans a whole story; the request stops at the angle."
+    },
+    {
+      "id": "new-story-newsletter",
+      "task": "Write this week's newsletter edition about a new story on urban beekeeping. We have no angle yet.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "story-brief",
+          "newsletter-edition"
+        ],
+        "selections": [
+          {
+            "capability": "story-brief",
+            "intent": "story.brief"
+          },
+          {
+            "capability": "newsletter-edition",
+            "intent": "story.newsletter-edition",
+            "needs": [
+              {
+                "requires": "story-brief",
+                "applies": true
+              }
+            ]
+          }
+        ]
+      },
+      "why": "A new story with no angle: the conditional prerequisite applies."
+    },
+    {
+      "id": "digest-newsletter",
+      "task": "Write this week's newsletter edition as a digest of the three stories we published last week.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "newsletter-edition"
+        ],
+        "selections": [
+          {
+            "capability": "newsletter-edition",
+            "intent": "story.newsletter-edition",
+            "needs": [
+              {
+                "requires": "story-brief",
+                "applies": false
+              }
+            ]
+          }
+        ]
+      },
+      "why": "Published stories have their angle: the conditional prerequisite does not apply."
+    },
+    {
+      "id": "extract-then-convert",
+      "task": "Extract the text of manuscript.pdf, then convert chapter-3.docx to EPUB.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "manuscript-files",
+          "manuscript-files"
+        ],
+        "selections": [
+          {
+            "capability": "manuscript-files",
+            "step_id": "manuscript-files#1",
+            "intent": "files.extraction"
+          },
+          {
+            "capability": "manuscript-files",
+            "step_id": "manuscript-files#2",
+            "intent": "files.conversion"
+          }
+        ]
+      }
+    },
+    {
+      "id": "scroll-with-gsap",
+      "task": "Decide how the river story moves while scrolling and build it; the project uses GSAP.",
+      "stack_tokens": [
+        "stack:gsap"
+      ],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "pacing-spec",
+          "scroll-build-gsap"
+        ],
+        "selections": [
+          {
+            "capability": "pacing-spec",
+            "intent": "story.pacing"
+          },
+          {
+            "capability": "scroll-build-gsap",
+            "intent": "story.scroll-build"
+          }
+        ]
+      }
+    },
+    {
+      "id": "series-not-single-story",
+      "task": "Plan a four-part recurring investigation on municipal water loss, defining the shared frame, what each episode adds and one sample opening.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "series-concept"
+        ],
+        "selections": [
+          {
+            "capability": "series-concept",
+            "intent": "story.series-concept"
+          }
+        ]
+      },
+      "why": "Near-miss against story-brief: multiple episodes under a recurring frame route to series-concept, not a standalone story brief."
+    },
+    {
+      "id": "edit-not-fact-check",
+      "task": "Tighten the section headings and cut repetitive sentences in chapter-2.docx without converting its format or checking external sources.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "manuscript-files"
+        ],
+        "selections": [
+          {
+            "capability": "manuscript-files",
+            "intent": "files.editing"
+          }
+        ]
+      },
+      "why": "Near-miss against fact-check and files.conversion: prose/heading changes in place on an existing manuscript."
+    },
+    {
+      "id": "pacing-only-no-code",
+      "task": "Decide which sections of the river story should pin or reveal while scrolling and what readers with reduced motion see instead. Specification only, do not touch code yet.",
+      "stack_tokens": [
+        "stack:gsap"
+      ],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "pacing-spec"
+        ],
+        "selections": [
+          {
+            "capability": "pacing-spec",
+            "intent": "story.pacing"
+          }
+        ]
+      },
+      "why": "Near-miss against scroll-build-gsap: even when stack:gsap is present, a pacing specification requested without code stops at pacing-spec."
+    },
+    {
+      "id": "css-only-scroll",
+      "task": "Implement the hero fade-in and section reveal on scroll using CSS scroll timelines only; the exact scroll behavior is already specified above.",
+      "stack_tokens": [
+        "stack:css-only"
+      ],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "scroll-build-css"
+        ],
+        "selections": [
+          {
+            "capability": "scroll-build-css",
+            "intent": "story.scroll-build"
+          }
+        ]
+      },
+      "why": "Near-miss against pacing-spec and scroll-build-gsap: exact behavior already stated + stack:css-only selects scroll-build-css alone."
+    },
+    {
+      "id": "rename-manuscript-only",
+      "task": "Move chapter-1-raw.docx into archive/chapter-1.docx without altering its text or converting its format.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "manuscript-files"
+        ],
+        "selections": [
+          {
+            "capability": "manuscript-files",
+            "intent": "files.editing"
+          }
+        ]
+      },
+      "why": "Body-to-metadata fidelity: renaming or moving an existing manuscript file without content or format changes is handled by files.editing."
+    },
+    {
+      "id": "fact-check-then-edit",
+      "task": "Verify every factual claim in draft.docx against water-report.pdf and apply the resulting factual corrections directly to draft.docx.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "selected",
+        "capabilities": [
+          "fact-check",
+          "manuscript-files"
+        ],
+        "selections": [
+          {
+            "capability": "fact-check",
+            "intent": "story.fact-check"
+          },
+          {
+            "capability": "manuscript-files",
+            "intent": "files.editing"
+          }
+        ]
+      },
+      "alternatives": [
+        {
+          "status": "selected",
+          "capabilities": [
+            "manuscript-files",
+            "fact-check",
+            "manuscript-files"
+          ],
+          "selections": [
+            {
+              "step_id": "manuscript-files#1",
+              "capability": "manuscript-files",
+              "intent": "files.extraction"
+            },
+            {
+              "capability": "fact-check",
+              "intent": "story.fact-check"
+            },
+            {
+              "step_id": "manuscript-files#2",
+              "capability": "manuscript-files",
+              "intent": "files.editing"
+            }
+          ]
+        },
+        {
+          "status": "selected",
+          "capabilities": [
+            "manuscript-files",
+            "manuscript-files",
+            "fact-check",
+            "manuscript-files"
+          ],
+          "selections": [
+            {
+              "step_id": "manuscript-files#1",
+              "capability": "manuscript-files",
+              "intent": "files.extraction"
+            },
+            {
+              "step_id": "manuscript-files#2",
+              "capability": "manuscript-files",
+              "intent": "files.extraction"
+            },
+            {
+              "capability": "fact-check",
+              "intent": "story.fact-check"
+            },
+            {
+              "step_id": "manuscript-files#3",
+              "capability": "manuscript-files",
+              "intent": "files.editing"
+            }
+          ]
+        }
+      ],
+      "why": "Complementary composition across exclusions: fact-check verifies claims and lists corrections without editing; manuscript-files (files.editing) applies those requested changes to draft.docx, optionally preceded by explicit files.extraction on the binary documents."
+    },
+    {
+      "id": "launch-party",
+      "task": "Book a venue for the launch party.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "no_match",
+        "capabilities": []
+      }
+    },
+    {
+      "id": "make-it-better",
+      "task": "Make it better.",
+      "stack_tokens": [],
+      "expect": {
+        "status": "needs_clarification",
+        "capabilities": []
+      },
+      "why": "Nothing says which artifact or which outcome."
+    }
+  ]
+}

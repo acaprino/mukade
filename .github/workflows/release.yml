@@ -19,6 +19,11 @@ on:
     branches: [main]
     types: [opened, edited, reopened, synchronize]
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Test the Windows installer and keep only the workflow artifact
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,7 +48,7 @@ jobs:
   publish:
     needs: [plan, desktop]
     # Also when a build of this app that some runs skip was skipped; never when one failed.
-    if: ${{ !failure() && !cancelled() && needs.plan.outputs.mode != 'pull-request' }}
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.mode != 'pull-request' && !inputs.verify_only }}
     # The only job that writes.
     permissions:
       contents: write

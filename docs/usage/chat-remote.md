@@ -2,7 +2,9 @@
 
 A room's members may be local or remote: a model reached over an API joins a
 [chat room](chat.md) as one more member. Read this page to describe an endpoint once, put its model
-in a room, and find the `endpoints add` line for your provider.
+in a room, and find the `endpoints add` line for your provider. See
+[remote models and providers](remote-models.md) for all 42 adapters, model families, native
+Gemini and Ollama examples, request formats and sources.
 
 ## Examples
 
@@ -45,6 +47,11 @@ Design: [ADR-0007](../adr/ADR-0007-remote-room-members.md) (Proposed).
 
 ## Endpoint profiles
 
+To import a profile from the [local models.dev registry](model-registry.md), run
+`mukade endpoints add hydrogen --from google/gemini-4-hydrogen --key-env GEMINI_API_KEY`.
+The profile fixes the destination, model, window and answer budget when you add it.
+Room members use those saved values. They never refresh the catalog or run tools.
+
 First describe the endpoint once. The key stays in an environment variable: the profile holds its
 name, never its value.
 
@@ -63,6 +70,7 @@ Each prints the profile as it was saved, the base URL ending with `/`:
 | command | what it does |
 |---|---|
 | `mukade endpoints` (`mukade chat endpoints`) | every profile, one JSON line each; `key_set` says whether its variable is set in this terminal, never its value |
+| `mukade endpoints protocols` | list the installed protocol names as JSON without reading a profile or contacting a provider |
 | `mukade endpoints add <name> …` | add a profile (also under `mukade chat endpoints add`); shared by `mukade chat remote`, `mukade ask remote --endpoint`, and `mukade models remote --endpoint` |
 | `mukade endpoints remove <name>` | take one out (also under `mukade chat endpoints remove`); a name no profile has is refused (`unknown_endpoint`, exit 2) |
 
@@ -71,17 +79,19 @@ a digit, and not `all`. The profiles are kept in `<data folder>/endpoints.json`,
 and written whole ([where its files go](configuration.md#where-its-files-go)), so these commands
 refuse a data folder that chat refuses (`data_folder_refused`, exit 2;
 [the data folder](chat.md#the-data-folder)). Concurrent edits take turns updating the profile file.
-The service need not be running to add, list or remove one, and no key is read then. Its variable is needed
-only in the terminal that runs `mukade chat remote`.
+You can manage profiles while the room service is stopped. Set the key variable in the terminal
+running `chat remote`, `ask remote` or `models remote`.
 
 | option of `add` | rule |
 |---|---|
-| `--protocol` | `openai-chat` (Chat Completions: OpenAI and any OpenAI-compatible server, Ollama's `/v1/` included), `openai-responses` (the Responses API) or `anthropic` (Messages). Never guessed from the model's name |
-| `--base-url` | the address the protocol's path is joined to, e.g. `https://api.openai.com/v1`; a `/` is added at its end. A credential in it is refused, and not repeated in the error: a user or a password, a key in a known format, a JWT, or a query parameter such as `key`, `api_key`, `token`, `code`, `subscription-key` or `sig`, or one whose value looks like a token. An account, gateway or deployment id in the host or the path (Cloudflare's AI Gateway, Vertex AI, an Azure deployment) is taken. With a key, plain `http` is accepted only to this computer (`localhost`, `127.0.0.1`, `::1`). An `anthropic` base takes no `?query` |
-| `--model` | the provider's id for the model: no spaces, at most 256 characters. A name ending in `-zero`, `-none`, `-low`, `-medium`, `-high`, `-xhigh`, `-max` or `-minimal`, or holding `::`, is refused: the provider library would send it under another name (`o3-mini-high` would go out as `o3-mini` with a reasoning setting) |
-| `--key-env` | the name of the variable that holds the key (`OPENAI_API_KEY`, not `$OPENAI_API_KEY`): letters, digits and `_`, not starting with a digit. Leave it out for a server that takes none. `anthropic` needs one. A value that looks like a key (a key's shape, more than 64 characters, or lowercase letters and digits over 24) is refused. `--key`, `--api-key`, `--token` and `--api-token` are refused; no error repeats a value typed on the command line |
-| `--context-window` | required: the model's window in tokens, as its provider documents it, from 1024 to 100,000,000: mukade never guesses one |
-| `--max-output` | the most output tokens of one answer: 1024 by default, at most half the window. A reasoning model spends part of it before it writes: give it several thousand |
+| `--protocol` | choose a name from `mukade endpoints protocols`. The [adapter reference](remote-models.md#adapter-reference) gives each API root and authentication method. The choice stays fixed when the model changes |
+| `--base-url` | the address the protocol's path is joined to, e.g. `https://api.openai.com/v1`; a `/` is added at its end. A credential in it is refused, and not repeated in the error: a user or a password, a key in a known format, a JWT, or a query parameter such as `key`, `api_key`, `token`, `code`, `subscription-key` or `sig`, or one whose value looks like a token. An account, gateway or deployment id in the host or the path (Cloudflare's AI Gateway, Vertex AI, an Azure deployment) is taken. With a key, plain `http` is accepted only to this computer (`localhost`, `127.0.0.1`, `::1`). Only `openai-chat` and `openai-responses` allow a query. Baidu and Z.ai require their exact API roots |
+| `--model` | the provider's ID, up to 256 characters without spaces or `::`. Mukade refuses reasoning suffixes when the [selected adapter](remote-models.md#adapter-reference) would change the ID. OpenAI Chat shortens `o3-mini-high`, while native Ollama preserves `local-small-high` |
+| `--key-env` | the name of the variable that holds the key (`OPENAI_API_KEY`, not `$OPENAI_API_KEY`): letters, digits and `_`, not starting with a digit. Omit it for `ollama`. It is optional for `omlx`, `openai-chat` and `openai-responses` and required for every other adapter. A value that looks like a key (a key's shape, more than 64 characters, or lowercase letters and digits over 24) is refused. `--key`, `--api-key`, `--token` and `--api-token` are refused; no error repeats a value typed on the command line |
+| `--from` | link a provider/model variant instead of passing `--model`. `--offline` uses a local snapshot. Check the destination before opting in to `--use-catalog-url` |
+| `--schema-mode` | optional default for `ask remote --schema` only. See [structured answers](model-registry.md#structured-answers-and-tools) |
+| `--context-window` | required unless imported from `limit.context`. The model's window in tokens, as its provider documents it, from 1024 to 100,000,000: mukade never guesses one |
+| `--max-output` | the most output tokens of one answer: 1024 by default, at most half the window. Imported profiles also respect a positive `limit.output`. A reasoning model spends part of it before it writes: give it several thousand |
 | `--output-field` | `openai-chat` only: the name the request gives the output limit, `max_tokens` or `max_completion_tokens`. Left out, the provider library picks `max_completion_tokens` for a model named `gpt-5…`, `gpt-6…`, `o1…`, `o3…` or `o4…` and `max_tokens` otherwise; a gateway's or Azure's alias of a reasoning model (`gpt5-prod`) needs `max_completion_tokens`, or OpenAI answers 400 |
 | `--replace` | change the profile of that name (the line says `"status":"replaced"`); without it, a name already taken is refused (`endpoint_exists`, exit 2) |
 
@@ -94,8 +104,10 @@ a window missing or under 1024, a key given to `--key-env`, a bad name, and a na
 
 ## Provider recipes
 
-One `mukade chat endpoints add` line per kind of endpoint. The profile's name (the first argument)
-is yours to choose.
+These examples cover the OpenAI-compatible and Anthropic routes. You can also choose a
+[native adapter](remote-models.md#native-apis-and-local-servers). For example, the Gemini
+compatibility route below uses `openai-chat` at `/v1beta/openai`, while native `gemini` and
+`gemini-ix` both use `/v1beta`. Choose your own profile name.
 
 **These recipes were not run against the providers.** On 2026-12-08 each line below was given to
 `mukade chat endpoints add` (a debug build of commit `637b7fc`, a scratch `MUKADE_DATA_DIR`), which
@@ -161,9 +173,9 @@ Notes on the hosted APIs:
 
 ### Servers on this computer
 
-A server on this computer takes no key unless you started it with one. Without `--key-env` mukade
-sends the placeholder bearer `no-key` (the provider library does not call without one): a server
-that checks no key ignores it, and Ollama documents that it ignores any.
+The `openai-chat` examples below send a placeholder Bearer token `no-key` when you omit
+`--key-env`. A server that checks no key ignores it. The native `ollama` adapter uses the server
+root without `/v1` and sends no token.
 
 ```powershell
 # Ollama: declare the context it runs with, 4096 unless you raised it; here started with

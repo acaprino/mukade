@@ -20,7 +20,9 @@ under **Copies on this computer**. Check the program, profile, login and other a
 For Claude Code, you can explicitly include plans, todos, backups and downloads in **Clean**
 with the extra checkbox or `vago clean claude_code --deep`. Review the paths before confirming.
 
-Close any sessions using that profile. On Windows, Vago checks the running program's
+Close any sessions using that profile. For a copy installed with npm, close the sessions that use
+other profiles too before **Update**, **Repair** or **Uninstall**: they run from the same files.
+On Windows, Vago checks the running program's
 profile settings. A process with its working directory inside the profile can also block Clean or Reset.
 If Vago cannot identify the profile safely, close the process named in the message.
 A service that the plan lists for shutdown stays stopped. If shutting it down changes the files
@@ -63,6 +65,8 @@ The launcher updates internal paths in supported configuration files and in the 
 OpenCode session databases. External projects and transcripts stay unchanged. Check custom
 scripts and settings that may still refer to the old location. If migration fails, close
 the harness and try opening it again. The launcher records the new location after migration.
+If you start the program several times right after a move, the first launch updates the paths and
+the others wait for it.
 
 If you already moved a copy with the 0.1.8 launcher, scan its new folder. When the copy
 shows **Moved folder**, open its details and use **Repair** on the computer that created

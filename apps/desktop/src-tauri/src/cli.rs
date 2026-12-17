@@ -514,7 +514,20 @@ impl Cli {
     /// Ask for `op` with `args` and wait for the answer, at most [`REPLY_WAIT`] (a scan, as long
     /// as it takes). It blocks: the commands call it off the window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
-        let within = (!WALKS.contains(&op)).then_some(self.reply_wait);
+        // Factory runs have their own deadline and cancellation. Losing the reply of a
+        // release or a write leaves the desktop unable to tell whether it completed.
+        let factory_run = op == "plugins"
+            && matches!(
+                args["action"].as_str(),
+                Some(
+                    "project_updates"
+                        | "release_project"
+                        | "edit_project"
+                        | "simulate"
+                        | "projects"
+                )
+            );
+        let within = (!factory_run && !WALKS.contains(&op)).then_some(self.reply_wait);
         self.send(op, args, within).map_err(CmdError::from)
     }
 

@@ -37,6 +37,7 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project' --ti
 | [`mukade write <harness> <document.json> [options]`](moving-sessions.md#mukade-write) | import a document as a new session | receipt |
 | [`mukade hop <src-harness> <session-id> <dst-harness> [options]`](moving-sessions.md#mukade-hop) | read the source and write the destination in one process | receipt |
 | [`mukade document opencode <src-harness> <session-id> [options]`](moving-sessions.md#mukade-document) | OpenCode's import document, nothing written | JSON |
+| [`mukade models sync`, `status`, `search <text>`, `inspect <provider>/<model>`](model-registry.md) | refresh or query the local models.dev registry and compare linked profiles | text, or JSON |
 | [`mukade models [<harness>] [--json] [--offline]`](ask-and-models.md#mukade-models) | the models a harness can be asked to use, or every installed harness's | text, or JSON |
 | [`mukade ask <harness> [<prompt> \| -] [options] [-- <args>]`](ask-and-models.md#mukade-ask) | one prompt to a harness's own program, headless, and its answer | text, or JSON |
 | [`mukade serve`](automation.md#mukade-serve) | the desktop window's work, request by request, until its input ends | JSON lines |

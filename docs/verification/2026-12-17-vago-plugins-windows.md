@@ -98,5 +98,5 @@ The Windows release check runs the staged executables with isolated fixture pack
 and temporary profiles. Its log records the commit identity, npm entry points, the
 two configuration adapters and dry-run refusals tied to the helper process IDs.
 These checks do not certify a full upgrade from the published archive, vendor sessions,
-WebView2, notifications or the real one-hour tray interval. Those require a fresh
-native functional run on the new build, including 3.4b.
+WebView2, notifications or the real one-hour tray interval. The native run on 0.1.9,
+3.4b included, and what is left to test are in the [harness regression plan](harness-regression-plan.md).
