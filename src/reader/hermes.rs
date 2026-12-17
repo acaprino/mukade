@@ -694,7 +694,7 @@ fn cell(value: ValueRef<'_>) -> Value {
 /// Every row `sql` returns as an object of its columns.
 fn rows(db: &Connection, sql: &str, params: &[&str]) -> Result<Vec<Map<String, Value>>> {
     let mut query = db.prepare(sql)?;
-    let names: Vec<String> = query.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = query.column_names().map(str::to_owned).collect();
     let mapped = query.query_map(rusqlite::params_from_iter(params), |row| {
         let mut object = Map::new();
         for (index, name) in names.iter().enumerate() {
