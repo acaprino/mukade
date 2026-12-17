@@ -4,8 +4,8 @@ The regression playbook of Mukade: what to test on each harness so that a change
 does not bring back a solved problem, and what to do when a case fails. It covers finding and maintaining the harnesses,
 plugins and the projects they are built from, sessions, `ask` and chat.
 
-It has 261 cases: 128 basic ones for seven harnesses, 45 on copies, profiles, moves and running sessions, 17 on the tray, the
-window and concurrency, 62 on what each harness has of its own, and 9 for the upgrade of a harness.
+It has 266 cases: 128 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 17 on the tray, the
+window and concurrency, 64 on what each harness has of its own, and 9 for the upgrade of a harness.
 
 The cases on maintenance and plugins ran on 17 December 2026 on native Windows, with the official 0.1.9 and the pre-release
 `dev-d3a79bc`, on Codex 0.178.0, Claude Code 2.1.351, Pi 1.10.0 and OpenCode 2.5.1 and 2.6.0. The others come from earlier
@@ -13,9 +13,9 @@ records, named beside each case. Both zips were checked against the asset's dige
 `8a7bbd5a10eb`, SHA-256 `dd982ae3…2514631`; the pre-release is commit `d3a79bccc86f`, SHA-256 `17a696a3…7be2ad4`.
 
 Other commits came after both builds. Of these `66c0300` brought projects, builds, cleanup and the shared rules of the built
-plugins, and `e508ea3` the local monitor and the start at sign-in. Both changed the code of plugin sync, and the second the
-tray. The new functions have never run on a real harness, and the marks of group E and of the tray say nothing about the
-next build.
+plugins, `e508ea3` the local monitor and the start at sign-in, and `2dc4049` a plugin folder for each Claude Code profile.
+All three changed the code of plugin sync, and the second the tray. The new functions have never run on a real harness, and
+the marks of group E and of the tray say nothing about the next build.
 
 ## When to run what
 
@@ -64,7 +64,7 @@ next build.
 | CI | Only automatic tests cover it, in whole or in part, with a stand-in program or a recorded session. [What each one checks](#what-ci-covers) |
 | new | Never tried |
 | fixed | Failed on 0.1.9 and passed on Windows with `dev-d3a79bc` |
-| to confirm | Failed on 0.1.9 and corrected on `develop`. Not yet tried on an official build |
+| to confirm | Failed on 0.1.9 or on `dev-d3a79bc`, and corrected on `develop`. Not yet tried on an official build |
 | **open** | Fails today |
 | n/a | The harness has no such thing, or Mukade refuses it and says why |
 
@@ -73,15 +73,15 @@ build.
 
 What is left of the basic cases, by harness:
 
-| Harness | Proved with the program | Proved in part | Open | Only an automatic test | Never tried | The ones never tried |
+| Harness | Proved with the program | Proved in part | To confirm | Only an automatic test | Never tried | The ones never tried |
 |---|---|---|---|---|---|---|
-| Codex | 51 of 124: 35 on Windows, 14 on Linux, 2 with no system named | 8 | 0 | 32 | 33 | A.7, B.6, B.10 to B.12, C.6, C.14, D.3 to D.6, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, F.12, I.5, K.1, K.2, L.1, L.3, L.9 |
-| Claude Code | 51 of 127: 36 on Windows, 14 on Linux, 1 with no system named | 10 | 1 | 19 | 46 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, J.1, L.1 to L.5, L.9, L.10 |
-| Pi | 53 of 117: 38 on Windows, 13 on Linux, 2 with no system named | 4 | 0 | 22 | 38 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.9 to C.15, D.4, D.5, E.12, E.16, E.18, E.20 to E.22, E.28, F.11, G.8, H.10, I.5, J.1, K.1, L.2, L.3, L.5 |
-| OpenCode | 43 of 121: 28 on Windows, 12 on Linux, 3 with no system named | 9 | 0 | 18 | 51 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.11, C.13 to C.15, D.4 to D.7, E.3, E.5, E.6, E.15, E.16, E.18 to E.25, E.27, E.28, F.4, F.10 to F.12, H.9, H.10, I.5, I.6, J.1, K.1, K.2, L.2, L.4, L.5, L.7 |
-| Hermes | 24 of 111: 14 on Windows, 10 on Linux | 6 | 0 | 17 | 64 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12, C.14, C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
-| DeepSeek | 20 of 111: 12 on Windows, 8 on Linux | 7 | 0 | 14 | 70 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, L.1 to L.5 |
-| Antigravity | 12 of 110: 12 on Windows | 7 | 0 | 24 | 67 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, L.2 |
+| Codex | 48 of 124: 35 on Windows, 11 on Linux, 2 with no system named | 10 | 0 | 32 | 34 | A.7, B.6, B.10 to B.12, C.6, C.14, D.3 to D.6, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, F.12, I.5, I.6, K.1, K.2, L.1, L.3, L.9 |
+| Claude Code | 49 of 127: 37 on Windows, 11 on Linux, 1 with no system named | 11 | 1 | 20 | 46 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, I.6, L.1 to L.5, L.9, L.10 |
+| Pi | 50 of 117: 37 on Windows, 11 on Linux, 2 with no system named | 8 | 0 | 20 | 39 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.9 to C.15, D.4, D.5, E.12, E.16, E.18, E.20 to E.22, E.28, F.11, G.8, H.10, I.5, I.6, J.1, K.1, L.2, L.3, L.5 |
+| OpenCode | 40 of 121: 27 on Windows, 10 on Linux, 3 with no system named | 12 | 0 | 18 | 51 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.11, C.13 to C.15, D.4 to D.7, E.3, E.5, E.6, E.15, E.16, E.18 to E.25, E.27, E.28, F.4, F.10 to F.12, H.9, H.10, I.5, I.6, J.1, K.1, K.2, L.2, L.4, L.5, L.7 |
+| Hermes | 21 of 111: 13 on Windows, 8 on Linux | 9 | 0 | 17 | 64 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12, C.14, C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
+| DeepSeek | 17 of 111: 10 on Windows, 7 on Linux | 10 | 0 | 14 | 70 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, L.1 to L.5 |
+| Antigravity | 11 of 110: 11 on Windows | 8 | 0 | 24 | 67 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, L.2 |
 
 ## First round
 
@@ -98,7 +98,7 @@ The basic cases to run first on any harness. When one fails, the ones after it s
 About 12 minutes for each harness when its programs are already installed, from the times of 17 December.
 
 1. E.2, E.7 to E.10 and 1.11: the plugin arrives, and only where it was asked.
-2. 1.I: the profile left out stays at its version.
+2. 1.I, and 1.J on Claude Code: the profile left out stays at its version.
 3. 1.X and 1.Y: no second copy, and a copy turned off stays off.
 4. 2.1, 2.2, 2.11, 2.12 and 2.U: running sessions.
 5. 4.2, 4.2b and 4.6 to 4.9: the moved copy, its sessions and its plugin.
@@ -110,9 +110,9 @@ About 12 minutes for each harness when its programs are already installed, from 
 | ID | Case | Codex | Claude Code | Pi | OpenCode | Hermes | DeepSeek | Antigravity | Proved by |
 |---|---|---|---|---|---|---|---|---|---|
 | A.1 | The launcher starts the program, and `--version` prints the installed version | W | W | W | W | W | W | W | 1.1, [lifecycle] |
-| A.2 | The interactive screen opens on an empty test profile | W | W\* | W | W | W | n/a | W | [lifecycle], [windows checklist] |
-| A.3 | It closes on its own command or on Ctrl+C, and none of its processes is left | W\* | new | W\* | W\* | W | W | W\* | [lifecycle], [cross-application] |
-| A.4 | A prompt given on the command line prints the model's answer and exits with 0 | W | W | W | W | L | W | W | 1.4, [no tools], [dsh writer], [agy chat] |
+| A.2 | The interactive screen opens on an empty test profile | W\* | W\* | W\* | W\* | W\* | n/a | W\* | [lifecycle], [windows checklist] |
+| A.3 | It closes on its own command or on Ctrl+C, and none of its processes is left | W\* | new | W\* | W\* | W | W\* | W\* | [lifecycle], [cross-application] |
+| A.4 | A prompt given on the command line prints the model's answer and exits with 0 | W | W | W | W | L\* | W | W | 1.4, [no tools], [dsh writer], [agy chat] |
 | A.5 | It works when the paths of project and profile have spaces, parentheses and non-ASCII letters | W | W | W | W | W\* | W\* | new | 1.3, 1.4, [cross-application] |
 | A.6 | A prompt with quotes, `&`, `$` and line breaks reaches the model unchanged | L | L | L | L | L | L | CI | [ask] |
 | A.7 | Without a login it says what is missing and exits with an error | new | new | new | new | new | new | new |  |
@@ -161,7 +161,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 | ID | Case | Codex | Claude Code | Pi | OpenCode | Hermes | DeepSeek | Antigravity | Proved by |
 |---|---|---|---|---|---|---|---|---|---|
 | D.1 | With no variable set, the default profile is found | CI | CI | CI | CI | W\* | W\* | CI | [Windows, November] |
-| D.2 | Two profiles on one program keep their own settings and plugins | W | **open** | W | W | new | new | new | 1.11, 4.Q |
+| D.2 | Two profiles on one program keep their own settings and plugins | W | to confirm | W | W | new | new | new | 1.11, 4.Q |
 | D.3 | Installing a plugin leaves the person's other settings as they were | new | new | W | CI | new | new | new | 3.3 |
 | D.4 | A settings file that is not valid is named in the error and is not written | new | new | new | new | new | new | new |  |
 | D.5 | A settings file that is read-only or held open stops the change, with nothing half written | new | new | new | new | new | new | new |  |
@@ -205,7 +205,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 
 | ID | Case | Codex | Claude Code | Pi | OpenCode | Hermes | DeepSeek | Antigravity | Proved by |
 |---|---|---|---|---|---|---|---|---|---|
-| F.1 | Its sessions are listed with title, folder and date | W\* | W\* | CI | W\* | W\* | W\* | W\* | [hosted chats], [listing], [hermes writer], [dsh writer], [agy writer] |
+| F.1 | Its sessions are listed with title, folder and date | W\* | W\* | W\* | W\* | W\* | W\* | W\* | [hosted chats], [listing], [cross-application], [hermes writer], [dsh writer], [agy writer] |
 | F.2 | A session is read in full and in order | W\* | W\* | W | W\* | W | W\* | W\* | [Pi sessions], [hermes writer], [dsh writer], [cross-application] |
 | F.3 | A tool call and its result are read together | W | W\* | W\* | W\* | CI | CI | CI | [Windows, November], [dsh writer], [Pi sessions] |
 | F.4 | Images and attachments are read | CI | W\* | CI | new | CI | CI | new | [Windows, November] |
@@ -217,18 +217,18 @@ About 12 minutes for each harness when its programs are already installed, from 
 | F.10 | A session written while it is read gives no broken message | CI | CI | CI | new | new | CI | CI |  |
 | F.11 | A record of an unknown type does not stop the reading | CI | CI | new | new | new | n/a | CI |  |
 | F.12 | A very large session is read without filling the memory | new | W\* | CI | new | new | new | new | [Windows, November] |
-| F.13 | With no store, or an empty one, Mukade says so | W\* | CI | CI | CI | CI | CI | CI | [hosted chats] |
+| F.13 | With an empty store Mukade says so. With none, `list` prints nothing and exits with 0, and a reading command names the missing folder | W\* | CI | CI | CI | CI | CI | CI | [hosted chats] |
 | F.14 | Reading changes no file of the store | W | W\* | W\* | W\* | CI | CI | CI | [summary] |
 
 ### G. Move sessions
 
 | ID | Case | Codex | Claude Code | Pi | OpenCode | Hermes | DeepSeek | Antigravity | Proved by |
 |---|---|---|---|---|---|---|---|---|---|
-| G.1 | A session of each other harness can be written into it | L | L | L | L | L | L | W | [cross-application] |
-| G.2 | The written session is read back with the same messages | L\* | L\* | W | L\* | W | W\* | W\* | [cross-application], [Pi sessions], [hermes writer], [dsh writer] |
+| G.1 | A session of each other harness can be written into it | W\* | W\* | W\* | W\* | W\* | W\* | W | [cross-application] |
+| G.2 | The written session is read back with the same messages | W\* | W\* | W | W\* | W | W\* | W\* | [cross-application], [Pi sessions], [hermes writer] |
 | G.3 | The harness lists or opens the written session with its own command | W | W | W | W | W | W | W | [cross-application] |
-| G.4 | When the written session is resumed, the model receives the earlier messages | L | L | W | R | new | W | W | [live runner], [Pi sessions], [live hops], [dsh writer], [agy writer] |
-| G.5 | Its sessions can be written into each other harness | L | L | L | L | L\* | L\* | W | [cross-application], [hermes agent], [deepseek harness] |
+| G.4 | When the written session is resumed, the model receives the earlier messages | W | W | W | R | new | W | W | [cross-application], [Pi sessions], [live hops], [agy writer] |
+| G.5 | Its sessions can be written into each other harness | W\* | W\* | W\* | W\* | W\* | W\* | W | [cross-application] |
 | G.6 | Tool calls are translated, or travel as text when there is no such tool | W\* | W | W | W\* | W | W | W | [Windows, November], [reasoning], [hermes writer], [dsh writer], [agy writer] |
 | G.7 | Reasoning of another provider is left out, and the result says so | CI | new | W | CI | W | CI | W | [Windows, November], [hermes writer], [agy writer] |
 | G.8 | The subagent sessions travel when asked | CI | W | new | R | new | new | CI | [Windows, November], [opencode] |
@@ -256,18 +256,18 @@ About 12 minutes for each harness when its programs are already installed, from 
 
 | ID | Case | Codex | Claude Code | Pi | OpenCode | Hermes | DeepSeek | Antigravity | Proved by |
 |---|---|---|---|---|---|---|---|---|---|
-| I.1 | Launched into a room, it joins at start | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
+| I.1 | Launched into a room, it joins at start. OpenCode joins at its first prompt | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
 | I.2 | A line written before it started reaches the model | L | L | L | L | W | W | new | [live runner], [cross-application] |
 | I.3 | It sends a line to the room | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
-| I.4 | A new line wakes it | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
-| I.5 | Ctrl+C closes it and leaves no process | new | new | new | new | W | W | new | [cross-application] |
-| I.6 | Connect adds Mukade to its MCP settings, and disconnect puts them back | W\* | W\* | CI | new | n/a | n/a | W\* | [chat], [agy chat] |
+| I.4 | Launched with `--listen`, it goes on when a line addressed to it arrives | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
+| I.5 | Ctrl+C closes it and leaves no process | new | new | new | new | W | W\* | new | [cross-application] |
+| I.6 | Connect adds Mukade to its MCP settings, and disconnect puts them back | new | new | new | new | n/a | n/a | W\* | [agy chat] |
 
 ### J. Work and handoff
 
 | ID | Case | Codex | Claude Code | Pi | OpenCode | Hermes | DeepSeek | Antigravity | Proved by |
 |---|---|---|---|---|---|---|---|---|---|
-| J.1 | `mukade work` reads the folder, the branch and the changed files of a session | W | new | new | new | new | new | new | [hosted chats] |
+| J.1 | `mukade work` reads the folder, the branch and the changed files of a session | W | CI | new | new | new | new | new | [hosted chats] |
 | J.2 | `mukade handoff` prints the command that opens it with the prompt, and `--run` starts it | CI | W\* | n/a | n/a | n/a | n/a | CI | [hosted chats] |
 
 ### K. In the window
@@ -297,31 +297,36 @@ About 12 minutes for each harness when its programs are already installed, from 
 
 | Case | Harness | What was seen, and what was not |
 |---|---|---|
+| A.2 | Codex, Pi, OpenCode, Hermes, Antigravity | Opened in an isolated home, where a plugin had been installed and removed before |
 | A.2 | Claude Code | An empty profile opens its first-run setup, a session was not opened there |
 | A.3 | Codex, Pi, OpenCode, Antigravity | Closed with its terminal or by SIGTERM, not by Ctrl+C |
+| A.3 | DeepSeek | Ctrl+C closed it in a chat room, leftover processes are not mentioned |
+| A.4 | Hermes | Through `mukade ask`, with the prompt on stdin, not as an argument |
 | A.5 | Hermes, DeepSeek | Folders with spaces only |
 | B.1 | Antigravity | The program is named, version and store are not recorded |
 | B.2 | Hermes, DeepSeek, Antigravity | Only the program's name in `vago list` is recorded |
 | D.1 | Hermes, DeepSeek | Its store was listed, the record does not say no variable was set |
 | F.1 | Codex | Title and folder recorded, date not |
-| F.1 | Claude Code | 303 sessions counted, title and date not recorded |
-| F.1 | OpenCode | 137 sessions counted, title and date not recorded |
-| F.1 | Hermes | Title recorded, folder null, date not mentioned |
+| F.1 | Claude Code | 303 sessions with their folders, title and date not recorded |
+| F.1 | Pi, Antigravity | Listed by its id, title, folder and date not recorded |
+| F.1 | OpenCode | 137 sessions with their folders, title and date not recorded |
+| F.1 | Hermes | Listed with its title, folder null, date not mentioned |
 | F.1 | DeepSeek | Title recorded, folder and date not |
-| F.1 | Antigravity | Conversation named, title, folder and date not recorded |
-| F.2 | Codex, Claude Code, OpenCode | Recorded session, its whole conversation reached Pi's model request |
+| F.2 | Codex, Claude Code, OpenCode | Whole recorded conversation reached Pi's model request, its order is not stated |
 | F.2 | DeepSeek | Read back, order and completeness not recorded |
-| F.2 | Antigravity | A recorded conversation, its messages were not compared |
+| F.2 | Antigravity | A recorded conversation was read and moved, its messages were not compared |
 | F.3 | Claude Code | Recorded session, dsh rebuilt its two calls with results |
 | F.3 | Pi, OpenCode | Recorded session with two calls, their results are not named |
 | F.4 | Claude Code | An image was read, other attachments not tried |
 | F.6 | OpenCode | Children that Mukade wrote, not OpenCode's own, OS not named there |
-| F.7 | Pi | Hand-built branches, a real `/tree` session was not tried |
+| F.7 | Pi | Hand-built branches only, a fork was not tried |
 | F.12 | Claude Code | 132 MB read in 1.0 s, memory not recorded |
-| F.13 | Codex | No store named, an empty one was not tried |
-| F.14 | Claude Code, Pi | Only the source file was compared, not the whole store |
+| F.13 | Codex | Says so with no store named, an empty store was not tried |
+| F.14 | Claude Code, Pi | The source file was unchanged, the rest of the store was not compared |
 | F.14 | OpenCode | Rows compared, not the file, a fork was made and deleted |
+| G.1 | Codex, Claude Code, Pi, OpenCode, Hermes, DeepSeek | From the five others on Linux, from Antigravity on Windows |
 | G.2 | Codex, Claude Code, OpenCode, DeepSeek, Antigravity | Read back, the messages were not compared |
+| G.5 | Codex, Claude Code, Pi, OpenCode | Into the five others on Linux, into Antigravity on Windows |
 | G.5 | Hermes | A database seeded from a fixture, not Hermes's own session |
 | G.5 | DeepSeek | A synthetic log, one that dsh itself wrote was not tried |
 | G.6 | Codex | A Codex call written back into Codex, none from another harness |
@@ -329,8 +334,8 @@ About 12 minutes for each harness when its programs are already installed, from 
 | G.11 | OpenCode | The file came from Pi, no OpenCode session was exported |
 | H.6 | Codex | None with the mock model, other models still get `apply_patch` |
 | H.9 | Hermes | Stopped at the deadline, child processes not mentioned |
-| I.6 | Codex, Claude Code | The same entry was used, `connect` itself was not run |
-| I.6 | Antigravity | Disconnect left an empty `mcpServers` in a file that was empty |
+| I.5 | DeepSeek | Ctrl+C closed it, the record does not say whether a process was left |
+| I.6 | Antigravity | Connect worked, disconnect left an empty `mcpServers` in a file that was empty |
 | J.2 | Claude Code | Command and note printed, `--run` was not run |
 
 ## Copies, profiles and moves
@@ -341,7 +346,10 @@ About 12 minutes for each harness when its programs are already installed, from 
 | 1.5 to 1.7 | Native program alone, and beside npm in both orders of `PATH` | W | W | new | new |
 | 1.8, 1.9 | A portable launcher on `PATH` is listed once, as portable. Only its own profile is proposed, and the system profile is refused | W | W | W | W |
 | 1.11 | The profiles that were not selected do not change | W | W | W | W |
-| 1.I | Two profiles have the plugin and one is left out of the update: its model still receives the old version | W for a deselected profile | **open**, seen in 4.Q | new | new |
+| 1.I | Two profiles have the plugin and one is left out of the update: its model still receives the old version | W for a deselected profile | to confirm, seen in 4.Q | new | new |
+| 1.J | Two profiles with the plugin of 0.1.9 share one folder. The first update gives its own to the profile updated, and the other stays as it was | n/a | new | n/a | n/a |
+| 1.K | An update fails before it replaces the copy: the model still receives the old version | new | new | new | new |
+| 1.L | Mukade's folder is moved: the plugins still load, or the next check says what is missing | new | new | new | new |
 | 1.V | A saved profile whose folder is gone can be renamed and turned off | fixed | new | fixed | new |
 | 1.Vb | A saved profile whose program was uninstalled can be turned off | to confirm | to confirm | new | new |
 | 1.X | A plugin is removed from the list and added again: the copy left is adopted, never doubled | W | fixed | fixed | fixed |
@@ -358,7 +366,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 | 4.11 to 4.13 | The old folder exists again, with other files or with a new copy | W | W | W | W |
 | 4.A | A second Mukade data folder adopts the copies and updates them | W | to confirm | to confirm | to confirm |
 | 4.P | The profile folder was moved by hand | W | fixed | fixed | fixed |
-| 4.Q | The profile folder was copied: updating the copy leaves the original alone | W | **open** | fixed | fixed |
+| 4.Q | The profile folder was copied: updating the copy leaves the original alone | W | to confirm | fixed | fixed |
 | 5.4 | Mukade is killed during an update: after recovery one whole version is left | W | W | W | W |
 | 5.5 | As 5.4, on an adopted copy that holds a file of the person | n/a | new | n/a | n/a |
 
@@ -426,11 +434,13 @@ Each row is a behavior of the harness that Mukade does not control. After an upg
 | CL.3 | `claude plugin list --json` says whether a plugin is on. `plugins/installed_plugins.json` has its version, folder and scope `user` | W | 1.4, 1.Y |
 | CL.4 | `claude plugin install` and `uninstall` work with `--scope user` | W | 1.4 |
 | CL.5 | `claude plugin enable` with `--scope user` turns a plugin on again | CI | `claude_reinstall_repairs_files_and_reenables` |
-| CL.6 | `claude plugin marketplace add`, `remove`, `update` and `list --json` work, with `path` or `installLocation` in the list | W | 1.4, 4.P |
-| CL.7 | The version the model receives is the one of its own profile, not the one in the shared marketplace folder | **open** | 4.Q, seen once on 2.1.351 |
-| CL.8 | `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES` stop the updates of a portable copy | new | U.6 |
-| CL.9 | A session in `projects` reopens after a move without being rewritten | W | 4.7 |
-| CL.10 | Reset of the default profile also removes the `.claude.json` beside it, and no other file | CI | `native_claude_reset_keeps_local_code_and_removes_the_previewed_sidecar` |
+| CL.6 | `claude plugin marketplace add`, `update` and `list --json` work, with `path` or `installLocation` in the list | W | 1.4 |
+| CL.7 | A plugin from a local marketplace folder is read from that folder at each start, not from the copy in the profile | W | 4.Q |
+| CL.8 | `claude plugin marketplace remove` uninstalls the plugins of that marketplace and leaves its folder | new | 1.J |
+| CL.9 | The data folder, options and secrets of a plugin are still there after Mukade updates it | new | [open point 1](#open-points) |
+| CL.10 | `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES` stop the updates of a portable copy | new | U.6 |
+| CL.11 | A session in `projects` reopens after a move without being rewritten | W | 4.7 |
+| CL.12 | Reset of the default profile also removes the `.claude.json` beside it, and no other file | CI | `native_claude_reset_keeps_local_code_and_removes_the_previewed_sidecar` |
 
 ### Pi
 
@@ -637,14 +647,12 @@ checked against the run on commit `8d41a81`.
 | E.15 | Pi | `the_window_and_cli_share_a_plugin_list_and_only_sync_selected_copies` | Taken off the list, the settings file stays equal |
 | E.15 | Pi | `full_and_scoped_plans_protect_the_same_unowned_installation` | Taken off the list, the copy stays in the inventory, not managed |
 | E.15 | Pi | `a deselected copy remains visible until its files are gone` | The window's cell of a deselected copy still has its version |
-| E.17 | Pi | `a_copy_left_by_an_earlier_row_or_folder_is_adopted_and_never_doubled` | Removed from the list and added again: one package entry |
 | E.19 | Pi | `a_second_copy_of_a_plugin_from_elsewhere_waits_for_review` | The person's own package stays until it is reviewed |
 | E.19 | DeepSeek | `unowned_disabled_bundle_is_never_passed_to_the_native_installer` | The person's own bundle gets no operation |
 | E.19 | Codex, Claude Code | `an_unowned_native_copy_can_be_adopted_on_codex_then_claude_without_replacing_the_row` | A copy installed by hand is blocked until Adopt |
 | E.23 | Pi | `nested_listing_cannot_supply_a_variant_or_files_to_its_parent` | Nothing is installed without a Pi build; the message is not asserted |
 | E.24 | Pi | `an_unavailable_source_cannot_block_a_healthy_plugin_or_reuse_an_old_plan` | The source is gone: settings unchanged, the error names the plugin |
 | E.25 | Pi | `changed_files_are_detected_and_repaired_without_touching_other_profiles` | A changed `tool.js` is found and its original put back |
-| E.26 | Claude Code | `an_adopted_claude_copy_stays_off_is_updated_comes_back_on_failure_and_follows_a_moved_profile` | A refused update brings version 1 and its notes back |
 | E.26 | None | `an_interrupted_native_release_is_replaced_with_the_verified_copy` | A half written release is replaced with the whole one |
 | E.27 | Pi | `local_monitoring_checks_consent_and_restores_without_refreshing_other_sources` | A settings file emptied by hand is put back, and a newer source is not taken |
 | E.28 | Claude Code | `claude_session_writes_do_not_trigger_plugin_sync` | Files a session writes are not a change; plugin files are |
@@ -867,16 +875,13 @@ checked against the run on commit `8d41a81`.
 | I.3 | Claude Code | `a_worker_signal_reaches_its_lead_as_one_line` | Sent by the test with its member's handle, an instruction is in the room |
 | I.3 | None | `two_sdk_clients_discover_manifest_replay_and_wake` | Two MCP clients, no harness: a line one sends ends the other's wait |
 | I.4 | Claude Code | `a_listening_instance_goes_on_when_a_message_for_it_arrives` | Waiting at its stop hook, it goes on with a line addressed to it |
-| I.4 | Codex, Claude Code | `claude_code_reads_the_hook_answers_in_its_own_format` | The stop hook's answer with a line has the format that keeps it going |
-| I.4 | Codex | `the_codex_launch_is_configuration_overrides_and_keeps_the_credential_off_the_command_line` | Its launch has the stop hook that waits, with its time; it isn't run |
 | I.4 | Pi | `the_pi_extension_keeps_a_session_in_the_room` | Its extension, run by Node, goes on with a line addressed to it |
 | I.4 | OpenCode | `the_opencode_plugin_keeps_a_session_in_the_room` | Its plugin, run by Node, goes on with a line addressed to it |
-| I.4 | Pi, OpenCode, Hermes, DeepSeek | `the_plugin_kits_read_the_hook_answers_in_the_plugin_format` | The stop hook's answer, as its plugin reads it; no wait is run |
-| I.4 | Antigravity | `the_antigravity_hooks_join_the_projects_own` | Its stop hook and the answer that keeps it going; no wait is run |
-| I.6 | Codex | `toml_keeps_comments_and_other_tables` | One table added, comments kept; after disconnect the file is as it was |
-| I.6 | Pi | `connect_twice_changes_nothing_and_disconnect_removes_only_ours` | One entry added; disconnect takes it out and leaves the other servers |
-| I.6 | Claude Code | `connect_adds_one_entry_and_keeps_everything_else` | One entry added, everything else and its order kept; disconnect is not run |
+| I.6 | None | `toml_keeps_comments_and_other_tables` | A TOML file like Codex's: one entry added; after disconnect the same text |
+| I.6 | None | `connect_twice_changes_nothing_and_disconnect_removes_only_ours` | A JSON file with mcpServers: one entry added; disconnect takes out only that one |
+| I.6 | None | `connect_adds_one_entry_and_keeps_everything_else` | A file like Claude Code's: one entry added, the rest and its order kept |
 | J.1 | Codex | `the_work_of_an_unreadable_session_is_reported` | The session's folder is named, and that it holds no git repository |
+| J.1 | Claude Code | `the_window_lists_reads_and_exports_through_serve` | Through serve, its session's work has a folder; branch and files are not checked |
 | J.1 | None | `a_linked_worktree_is_listed_with_its_own_branch_and_changes` | A repository's worktrees have their branch and number of changed paths |
 | J.1 | None | `uncommitted_paths_count_tracked_changes_and_untracked_files` | Changed and new files are counted, ignored ones are not; no names |
 | J.1 | None | `the_lines_say_what_the_note_needs` | The printed lines have repository, branch, upstream and number of uncommitted paths |
@@ -923,6 +928,7 @@ The tests of the other cases:
 | 1.11 | Pi | `changed_files_are_detected_and_repaired_without_touching_other_profiles` |
 | 1.U | None | `a saved Windows profile is the one found again, and is shown without its prefix` |
 | 1.V | Pi | `a_profile_whose_folder_is_away_is_turned_off_without_losing_its_plugins` |
+| 1.I, 1.J, 1.K, 4.Q | Claude Code | `an_update_of_one_claude_profile_never_changes_what_another_runs` |
 | 1.X, 4.P | Pi | `a_copy_left_by_an_earlier_row_or_folder_is_adopted_and_never_doubled` |
 | 1.Y, 4.A, 4.P | Claude Code | `an_adopted_claude_copy_stays_off_is_updated_comes_back_on_failure_and_follows_a_moved_profile` |
 | 2.1 to 2.4 | All four | `same_harness_different_windows_profile` |
@@ -942,15 +948,12 @@ The tests of the other cases:
 | 6.1 | None | `import_reviews_the_exact_list_and_its_instructions_without_taking_control_of_profiles` |
 | U.4 | Codex | `portable_launcher_updates_rolls_back_and_rejects_a_broken_build` |
 
-1.I is the first test to add.
-
 ## Open points
 
-1. **Claude Code, isolation of profiles (P1).** In 4.Q on `dev-d3a79bc` a plugin updated on one profile also reached the
-   other. The files of that profile and Mukade's list said 1.0.0, and its model received 2.0.0. The two profiles share
-   one marketplace folder, `native-markets/claude-code/<row>`, and the only 2.0.0 available to the second profile was
-   there. 0.1.9 uses the same folder, but the minimal case was not run on it. A folder for each profile is the fix to try,
-   with 1.I as its test.
+1. **Claude Code, what an update deletes (to find out, P1 if it does).** Mukade updates a plugin with `claude plugin
+   uninstall` and `install`. The [documentation](https://code.claude.com/docs/en/plugins/cli-reference) says that
+   uninstalling a plugin also deletes its options, its secrets and its data folder, and that removing its marketplace does
+   the same. CL.9 is the case. `claude plugin update` is the correction to try, after it has been run on a test profile.
 2. **The cases to confirm**, on the next official build.
 3. **2.9, one refusal (P3).** With an unrelated `pi.exe` running, the preview of Reset answered "Cannot check running
    harnesses" in its one run on `dev-d3a79bc`: the list of processes of Windows could not be read. Nothing was changed. The
@@ -970,6 +973,7 @@ drives (4.14); a second hour in 3.Dc.
 
 | ID | Severity | Cause | Commit | On `dev-d3a79bc` |
 |---|---|---|---|---|
+| 1.I, 4.Q | P1 | Claude Code reads a plugin from the folder of its marketplace at each start, and all the profiles of a data folder had the same one. The model of a profile left out of an update received the new version, while its files and Mukade's list said the old one | `2dc4049` | Failed there. Corrected later |
 | 1.X, 4.P, 4.Q | P1 | A copy installed for an earlier row or folder was not recognized: a second one was added, or the update was held | `c740853` | Passed, except 4.Q on Claude Code |
 | 2.U | P1 | The check on running programs compared the profile and not the npm program being replaced | `07a26a6` | Not run |
 | 4.A | P2 | An adopted Claude Code copy had no rollback copy, so it was not updated. On Pi and OpenCode a second copy was proposed without a warning | `c740853` | Not run |
@@ -1018,10 +1022,8 @@ cases need the desktop in use.
 [ask]: ask-and-models-live.md
 [chat]: 2026-11-12-chat-live.md
 [cross-application]: 2026-12-10-cross-application.md
-[deepseek harness]: ../harnesses/deepseek-harness.md
 [dsh writer]: 2026-11-12-dsh-writer-live.md
 [forks]: 2026-11-12-fork-link-live.md
-[hermes agent]: ../usage/harnesses/hermes-agent.md
 [hermes writer]: 2026-11-12-hermes-writer-live.md
 [hosted chats]: 2026-11-21-hosted-chats-live.md
 [lifecycle]: harness-support.md

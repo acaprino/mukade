@@ -84,6 +84,9 @@ Pi and OpenCode run separate copies for each profile. Mukade keeps a verified bu
 repair. If the installed files change, the next check proposes a fresh copy. A damaged
 repair copy can be rebuilt from the source when it still provides the same files.
 
+Claude Code reads a plugin from a folder in Mukade's own data each time it starts. Every profile has
+its own folder there, so an update of one profile leaves the others on the version they had.
+
 ## Command line
 
 The desktop and CLI share `mukade-data/plugins` beside the executable, or `plugins` under the absolute
