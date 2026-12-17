@@ -4,7 +4,7 @@ import { Badge, Button, Cluster, Column, Heading, Icon, Text } from '@acaprino/s
 import { Dialog } from '@acaprino/sigrid/components';
 import type { Operation, Review } from './types.ts';
 import { removalLabel, removals, replacementCount } from './model.ts';
-import { plural } from './format.ts';
+import { plainPath, plural } from './format.ts';
 import { useRegistry } from './registry.tsx';
 import { RefusalLine } from './errors.tsx';
 import { useSync } from './useSync.tsx';
@@ -108,7 +108,7 @@ export function ReviewSheet() {
         {groups.map((g, i) => (
           <Column key={g.id} as="section" aria-labelledby={`${uid}-group-${i}`}>
             <Heading size="small" id={`${uid}-group-${i}`}>{g.name}</Heading>
-            <Text variant="note" mono pre>{profile(g.id)?.root}</Text>
+            <Text variant="note" mono pre>{plainPath(profile(g.id)?.root ?? '')}</Text>
             <Column as="ul" gap="md">
               {g.ops.map((o, k) => (
                 <Cluster key={`${o.plugin_id}-${o.kind}-${k}`} as="li" data-operation={o.kind} gap="md" align="start" wrap={false}>

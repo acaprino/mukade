@@ -5,7 +5,7 @@ import { NARROW, useMedia } from '@acaprino/sigrid';
 import { Badge, Button, Cluster, Column, Grid, Icon, Split, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text } from '@acaprino/sigrid/primitives';
 import type { Plan, Plugin, Snapshot, Target } from './types.ts';
 import { cellState, harnessState, versionOf, type CellStatus } from './model.ts';
-import { plural } from './format.ts';
+import { plainPath, plural } from './format.ts';
 import { useSync } from './useSync.tsx';
 
 /** The update policy of a plugin, as its row says it under the version. */
@@ -188,7 +188,7 @@ function HarnessHead({ target, snapshot, plan, onOpen }: HarnessHeadProps) {
   return (
     <TableHead>
       <Column gap="xs" align="start">
-        <Button variant="outline" size="sm" onClick={event => onOpen(target.id, event.currentTarget)} title={`Configure ${target.name} (${target.root})`}>
+        <Button variant="outline" size="sm" onClick={event => onOpen(target.id, event.currentTarget)} title={`Configure ${target.name} (${plainPath(target.root)})`}>
           <Text truncate>{target.name}</Text>
           <Icon name="sliders" />
         </Button>
@@ -352,13 +352,13 @@ function SyncCards({ rows: plugins, snapshot, plan, resolving, current, onFocusR
           return (
             <Column key={t.id} as="li" pad="sm" gap="xs">
               <Split gap="xs">
-                <Button variant="link" size="inline" onClick={event => onOpenHarness(t.id, event.currentTarget)} title={`Configure ${t.name} (${t.root})`}>
+                <Button variant="link" size="inline" onClick={event => onOpenHarness(t.id, event.currentTarget)} title={`Configure ${t.name} (${plainPath(t.root)})`}>
                   <Text truncate>{t.name}</Text>
                   <Icon name="sliders" />
                 </Button>
                 {line}
               </Split>
-              <Text variant="note" mono truncate title={t.root}>{t.root}</Text>
+              <Text variant="note" mono truncate title={plainPath(t.root)}>{plainPath(t.root)}</Text>
               {extra ? <Text variant="note">{extra}</Text> : null}
             </Column>
           );

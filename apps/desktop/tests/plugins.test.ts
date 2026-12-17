@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
+import { plainPath, samePath } from '../src/plugins/format.ts';
 import type { Plan, Plugin, Snapshot, Target } from '../src/plugins/types.ts';
 
 const pi: Target = { id: 'pi', name: 'Pi', root: '/pi', harness: 'pi', executable: 'pi', enabled: true };
@@ -100,4 +101,13 @@ test('adoption on a second profile keeps one row and its original source and pol
   assert.deepEqual(request.plugin, { ...plugin, targets: ['pi', 'codex'] });
   assert.deepEqual(request.adopt, { target_id: 'codex', native_id: installed.id });
   assert.equal(adoptionRow(snapshot, codex, { ...installed, id: 'different', name: plugin.name }), undefined);
+});
+
+test('a saved Windows profile is the one found again, and is shown without its prefix', () => {
+  const saved = '\\\\?\\D:\\Profiles\\Box (1)\\home';
+  assert.equal(plainPath(saved), 'D:\\Profiles\\Box (1)\\home');
+  assert.equal(plainPath('\\\\?\\UNC\\server\\share'), '\\\\server\\share');
+  assert.equal(plainPath('/home/me/.pi'), '/home/me/.pi');
+  assert.ok(samePath(saved, 'd:/profiles/box (1)/home/'));
+  assert.ok(!samePath(saved, 'D:\\Profiles\\Box (1)\\home-2'));
 });

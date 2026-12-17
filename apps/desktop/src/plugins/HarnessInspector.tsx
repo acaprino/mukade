@@ -6,7 +6,7 @@ import type { InstalledPlugin, Snapshot, Target } from './types.ts';
 import { adoptionRow, currentPlan, filesMissing, harnessNames, harnessState, inList, replacementFor, stamp } from './model.ts';
 import { useNotify } from '@acaprino/imago';
 import { useRegistry } from './registry.tsx';
-import { message, plural } from './format.ts';
+import { message, plainPath, plural } from './format.ts';
 import { NotSaved, RefusalLine } from './errors.tsx';
 import { registryWrite } from './registryWrite.ts';
 import { NO_FOLDER, added, listable, useAddToList } from './Unlisted.tsx';
@@ -74,7 +74,7 @@ export function HarnessFields({ values, problems, refs, onChange }: { values: Ha
 
 // ---------- the inspector ----------
 interface Form extends HarnessValues { enabled: boolean }
-const formOf = (t: Target): Form => ({ name: t.name, harness: t.harness, root: t.root, executable: t.executable, enabled: t.enabled });
+const formOf = (t: Target): Form => ({ name: t.name, harness: t.harness, root: plainPath(t.root), executable: t.executable, enabled: t.enabled });
 const same = (a: unknown, b: unknown): boolean => (typeof a === 'string' && typeof b === 'string' ? a.trim() === b.trim() : a === b);
 /** Whether the person changed something: a field they edited that differs from the registry now (typing a value back to what it was is no change). */
 const dirtyOf = (edits: Partial<Form>, target: Target | undefined): boolean => {

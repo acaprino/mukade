@@ -4,7 +4,7 @@ import { Dialog } from '@acaprino/sigrid/components';
 import type { Discovered, Target } from './types.ts';
 import { useNotify } from '@acaprino/imago';
 import { useRegistry } from './registry.tsx';
-import { message } from './format.ts';
+import { message, samePath } from './format.ts';
 import { NotSaved, RefusalLine } from './errors.tsx';
 import { HarnessFields, focusFirst, harnessProblems, useFieldRefs } from './HarnessInspector.tsx';
 import type { HarnessValues } from './HarnessInspector.tsx';
@@ -17,9 +17,6 @@ export interface AddHarnessDialogProps {
 }
 
 const keyOf = (d: Discovered): string => `${d.harness}|${d.config_root ?? ''}|${d.executable}`;
-const flat = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-/** The same folder, whatever the slashes, the case or a slash at the end. */
-const samePath = (a: string, b: string): boolean => flat(a) === flat(b);
 
 const BLANK: HarnessValues = { name: '', harness: 'codex', root: '', executable: '' };
 /** One opening: which choice is made (`''` none, `hand`, or the key of a harness found), the fields, whether a save was tried and what the service refused. */
