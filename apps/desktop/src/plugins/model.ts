@@ -371,11 +371,13 @@ export const listedPlugin = (installed: InstalledPlugin, target: Target): Plugin
   distributions: [{ harness: target.harness, path: installed.path, version: installed.version }],
 });
 /** An existing row can take ownership only after the person chooses the named row.
- * Never infer a match from the display name alone. */
-export function adoptionRow(snapshot: Snapshot, target: Target, installed: InstalledPlugin): Plugin | undefined {
+ * Never infer a match from the display name alone: the plan says which row a copy holds back. */
+export function adoptionRow(snapshot: Snapshot, target: Target, installed: InstalledPlugin, plan: Plan | null = null): Plugin | undefined {
   if (installed.managed || installed.present === false) return;
+  const blocked = currentPlan(snapshot, plan)?.blocked ?? [];
   const rows = snapshot.registry.plugins.filter(p =>
     installed.id.endsWith("@mukade-" + p.id) ||
+    blocked.some(b => b.target_id === target.id && b.plugin_id === p.id && b.native_id === installed.id) ||
     (!!installed.path && p.distributions.some(d => d.harness === target.harness && d.path === installed.path)) ||
     snapshot.inventory.some(i => i.plugins.some(other => other.registry_id === p.id && other.id === installed.id &&
       snapshot.registry.targets.some(t => t.id === i.target_id && t.harness === target.harness))));

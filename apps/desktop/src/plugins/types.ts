@@ -137,10 +137,12 @@ export interface Operation {
   replaces_existing?: boolean;
   artifact?: { digest: string; native_id?: string };
 }
+/** `native_id` is the installed copy that holds the plugin back: the one a person can adopt. */
 export interface Blocked {
   target_id: string;
   plugin_id: string;
   reason: string;
+  native_id?: string;
 }
 export interface Plan {
   id: string;

@@ -501,6 +501,169 @@ fn a_profile_whose_folder_is_away_is_turned_off_without_losing_its_plugins() {
     assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
 }
 
+#[test]
+fn a_copy_left_by_an_earlier_row_or_folder_is_adopted_and_never_doubled() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "alpha", "1");
+    list.add(json!({}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    let packages = |profile: &Path| read(&profile.join("settings.json"))["packages"].clone();
+    let adopt_left = |profile: &Path, version: &str| {
+        let left = packages(profile);
+        let held = list.sync();
+        assert!(held["applied"].is_null(), "{held}");
+        assert_eq!(packages(profile), left);
+        let blocked = &held["sync"]["plan"]["blocked"][0];
+        assert_eq!(blocked["native_id"], left[0], "{held}");
+        assert!(blocked["reason"].as_str().unwrap().contains("Adopt it"));
+        list.add(
+            json!({"id":"again"}),
+            json!({"target_id":"a","native_id":left[0]}),
+        );
+        assert_eq!(list.sync()["applied"], 1);
+        let now = packages(profile);
+        assert_eq!(now.as_array().unwrap().len(), 1);
+        let copy = Path::new(now[0].as_str().unwrap()).join("package.json");
+        assert_eq!(read(&copy)["version"], version);
+    };
+    // The plugin leaves the list and comes back, with a new id, when its source has a new version.
+    list.edit("remove_plugin", json!({"id":"row"}));
+    package(&list.source, "alpha", "2");
+    list.add(json!({"id":"again"}), Value::Null);
+    adopt_left(&list.profile, "2");
+    // The profile is moved by hand and its new folder is saved.
+    let moved = list.profile.with_file_name("moved");
+    fs::rename(&list.profile, &moved).unwrap();
+    list.target("a", "pi", &moved);
+    package(&list.source, "alpha", "3");
+    adopt_left(&moved, "3");
+}
+
+#[test]
+fn a_second_copy_of_a_plugin_from_elsewhere_waits_for_review() {
+    let list = List::new();
+    list.pi();
+    package(&list.profile.join("own"), "alpha", "1");
+    let settings = list.profile.join("settings.json");
+    write(&settings, json!({"packages":["./own"]}));
+    package(&list.source, "alpha", "2");
+    list.add(json!({}), Value::Null);
+    assert!(list.sync()["applied"].is_null());
+    assert_eq!(read(&settings)["packages"], json!(["./own"]));
+    let plan = list.call("check", json!({}))["plan"].clone();
+    assert_eq!(plan["overlaps"][0]["kind"], "duplicate_plugin", "{plan}");
+    assert_eq!(plan["overlaps"][0]["plugin_name"], "alpha");
+    assert_eq!(plan["warnings"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        list.call("apply", json!({"plan_id":plan["id"]}))["applied"],
+        1
+    );
+}
+
+/// A Claude Code whose record, marketplace and installed files are where the real one keeps them. It
+/// refuses to install version `n` while a file `refuse-n` is in its folder.
+#[cfg(unix)]
+fn claude(home: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let program = home.join("claude");
+    let script = r#"#!/bin/sh
+set -eu
+cd "$CLAUDE_CONFIG_DIR"
+id=alpha@mukade-row
+record() { printf '{"plugins":{%s}}' "$1" > plugins/installed_plugins.json; }
+field() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$2"; }
+case "$2" in
+list)
+    if grep -q "$id" plugins/installed_plugins.json; then
+        printf '[{"id":"%s","scope":"user","enabled":true}]' "$id"
+    else
+        echo '[]'
+    fi ;;
+marketplace)
+    case "$3" in
+    list)
+        if [ -f market ]; then
+            printf '[{"name":"mukade-row","path":"%s"}]' "$(cat market)"
+        else
+            echo '[]'
+        fi ;;
+    add) printf %s "$4" > market ;;
+    esac ;;
+uninstall)
+    rm -rf installed
+    record '' ;;
+install)
+    market="$(cat market)"
+    release="$market/$(field source "$market/.claude-plugin/marketplace.json")"
+    version="$(field version "$release/.claude-plugin/plugin.json")"
+    if [ -f "refuse-$version" ]; then
+        echo "refused" >&2
+        exit 1
+    fi
+    cp -r "$release" installed
+    record "\"$id\":[{\"scope\":\"user\",\"installPath\":\"$PWD/installed\",\"version\":\"$version\"}]" ;;
+esac
+"#;
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    program
+}
+
+#[cfg(unix)]
+#[test]
+fn an_adopted_claude_copy_is_updated_comes_back_on_failure_and_follows_a_moved_profile() {
+    let list = List::new();
+    let native = "alpha@mukade-row";
+    let manifest = |dir: &Path, version: &str| {
+        write(
+            &dir.join(".claude-plugin/plugin.json"),
+            json!({"name":"alpha","version":version}),
+        );
+    };
+    let version =
+        |home: &Path| read(&home.join("installed/.claude-plugin/plugin.json"))["version"].clone();
+    let target = |home: &Path, program: &Path| {
+        list.edit("save_target",json!({"target":{"id":"a","name":"a","harness":"claude-code","enabled":true,"root":home,"executable":program}}));
+    };
+    let copy = list.profile.join("installed");
+    manifest(&copy, "1");
+    fs::write(copy.join("notes.md"), "mine").unwrap();
+    manifest(&list.source, "2");
+    write(
+        &list.profile.join("plugins/installed_plugins.json"),
+        json!({"plugins":{(native):[{"scope":"user","installPath":copy,"version":"1"}]}}),
+    );
+    target(&list.profile, &claude(&list.profile));
+    list.add(json!({}), json!({"target_id":"a","native_id":native}));
+
+    let refusal = list.profile.join("refuse-2");
+    fs::write(&refusal, "").unwrap();
+    let failed = list.sync();
+    assert!(
+        failed["failures"].to_string().contains("was restored"),
+        "{failed}"
+    );
+    assert_eq!(version(&list.profile), "1");
+    assert_eq!(fs::read_to_string(copy.join("notes.md")).unwrap(), "mine");
+
+    fs::remove_file(refusal).unwrap();
+    assert_eq!(list.sync()["applied"], 1);
+    assert_eq!(version(&list.profile), "2");
+    assert!(!copy.join("notes.md").exists());
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+
+    // The record of a moved profile points to files that are gone: there is nothing to adopt.
+    let moved = list.profile.with_file_name("moved");
+    fs::rename(&list.profile, &moved).unwrap();
+    target(&moved, &moved.join("claude"));
+    manifest(&list.source, "3");
+    let synced = list.sync();
+    assert_eq!(synced["applied"], 1, "{synced}");
+    assert_eq!(version(&moved), "3");
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+}
+
 #[cfg(unix)]
 #[test]
 fn an_unowned_native_copy_can_be_adopted_on_codex_then_claude_without_replacing_the_row() {

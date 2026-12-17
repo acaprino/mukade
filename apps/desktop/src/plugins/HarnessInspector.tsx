@@ -125,7 +125,7 @@ function InstalledHere({ snapshot, target, adding, error, note, noteRef, onAdd }
         <Column as="ul" gap="xs">
           {plugins.map(p => {
             const replacing = !!replacementFor(checked, target.id, p.id);
-            const row = adoptionRow(snapshot, target, p);
+            const row = adoptionRow(snapshot, target, p, plan);
             const label = row ? "Adopt as " + row.name : "Add to my list";
             const listed = inList(snapshot, target, p), addable = !replacing && !listed && (row || listable(p)), key = `${target.id}:${p.id}`;
             const state = replacing ? 'Review replacement in Sync' : listed ? 'in your list' : 'not in your list';

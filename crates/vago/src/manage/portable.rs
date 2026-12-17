@@ -199,10 +199,14 @@ fn relocate_if_needed(root: &Path, m: &mut PortableMarker) -> Result<()> {
     }
     let id = root.join(".vago/id");
     guard::contained(root, &id)?;
+    // Not the id itself: Windows would refuse to read it to whoever else is starting.
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(".vago/moving"))?;
+    lock.lock()?;
     let own_id = fs::read(&id)?;
-    let lock = File::open(&id)?;
-    lock.try_lock()
-        .context("Portable migration already in progress")?;
     *m = read(root)?;
     if let Some(old) = m.last_location.as_deref().map(Path::new) {
         if old == root {

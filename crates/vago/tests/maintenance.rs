@@ -488,6 +488,32 @@ fn moved_portable_runs_before_rescan_and_refuses_deleting_unrelated_files() {
 }
 
 #[test]
+fn launches_started_together_after_a_move_all_run() {
+    let h = Host::new();
+    let first = h.path("first");
+    let second = h.path("second");
+    h.apply(&["install", "codex", "--portable", first.to_str().unwrap()]);
+    fs::rename(&first, &second).unwrap();
+    let launches: Vec<_> = (0..4)
+        .map(|_| {
+            Command::new(second.join("codex"))
+                .arg("--version")
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for launch in launches {
+        let output = launch.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
 fn shared_user_folders_cannot_be_treated_as_a_profile() {
     let h = Host::new();
     populate(&h, &["home/Documents/config.toml", "home/Documents/notes"]);

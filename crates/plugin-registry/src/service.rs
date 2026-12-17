@@ -1883,9 +1883,62 @@ fn record_target_surface(
     surface_warnings.push(entry);
 }
 
-// Codex installs by name@marketplace, but copies from different markets can register the same MCP server.
-fn record_codex_duplicates(
+/// The plugin an installed copy holds: a Codex or Claude Code id has it before the marketplace, while
+/// a Pi or OpenCode id is only a path, so the package there says it.
+fn copy_name(h: &str, id: &str, path: &Value) -> Option<String> {
+    match h {
+        "codex" | "claude-code" => {
+            let (name, market) = id.split_once('@')?;
+            (!name.is_empty() && !market.is_empty()).then(|| name.to_owned())
+        }
+        "opencode" | "pi" => {
+            let path = path.as_str().filter(|path| !path.is_empty())?;
+            let (name, _) = native::identity(h, Path::new(path)).ok()?;
+            Some(name)
+        }
+        _ => None,
+    }
+}
+
+/// A copy of this plugin that Mukade made for an earlier row or profile folder, which no receipt owns
+/// here. The harness would go on using it beside a new one, so the person adopts it first.
+fn left_copy<'a>(
+    root: &Path,
+    h: &str,
+    installed: &'a [Value],
+    artifact: &Value,
+) -> Option<&'a Value> {
+    installed.iter().find(|entry| {
+        let id = entry["id"].as_str().unwrap_or("");
+        let ours = if matches!(h, "opencode" | "pi") {
+            entry["path"].as_str().is_some_and(|path| {
+                marker::canonicalize_clean(Path::new(path))
+                    .starts_with(marker::canonicalize_clean(root))
+            })
+        } else {
+            id.contains("@mukade-")
+        };
+        ours && entry["managed"] != true
+            && active_copy(entry)
+            && copy_name(h, id, &entry["path"])
+                .is_some_and(|name| artifact["name"] == name.as_str())
+    })
+}
+
+/// What Claude Code still records under this plugin's own id when the files are gone, as after its
+/// profile was moved: nothing to adopt, and nothing an install could overwrite.
+fn stale_record<'a>(installed: &'a [Value], native_id: &str) -> Option<&'a Value> {
+    installed.iter().find(|entry| {
+        entry["id"] == native_id && entry["managed"] != true && entry["present"] == false
+    })
+}
+
+// Copies from different places have different ids, yet the harness uses only one of them, or registers
+// the same MCP server twice.
+#[allow(clippy::too_many_arguments)]
+fn record_duplicates(
     target: &Value,
+    h: &str,
     selected_plugin: Option<&str>,
     installed: &[Value],
     operations: &[Value],
@@ -1899,7 +1952,8 @@ fn record_codex_duplicates(
             && let Some(id) = entry["id"].as_str()
             && !removed_native.contains(id)
         {
-            active.insert(id, entry["registry_id"].as_str());
+            let name = copy_name(h, id, &entry["path"]);
+            active.insert(id, (entry["registry_id"].as_str(), name));
         }
     }
     for op in operations
@@ -1910,16 +1964,14 @@ fn record_codex_duplicates(
             if let Some(previous) = op["previous_id"].as_str() {
                 active.remove(previous);
             }
-            active.insert(id, op["plugin_id"].as_str());
+            let name = copy_name(h, id, &op["artifact"]["path"]);
+            active.insert(id, (op["plugin_id"].as_str(), name));
         }
     }
 
     let mut copies = BTreeMap::<_, Vec<_>>::new();
-    for (id, owner) in active {
-        if let Some((name, market)) = id.split_once('@')
-            && !name.is_empty()
-            && !market.is_empty()
-        {
+    for (id, (owner, name)) in active {
+        if let Some(name) = name {
             copies.entry(name).or_default().push((id, owner));
         }
     }
@@ -2214,7 +2266,15 @@ fn plan(
                 } else {
                     None
                 };
+                if owned.is_none()
+                    && let Some(copy) = left_copy(root, h, installed, artifact)
+                {
+                    let key = native::id_key(h, str_field(copy, "id")?);
+                    owners.entry(key.clone()).or_default().insert(pid);
+                    protected_installs.insert(key);
+                }
                 if replacement.is_none()
+                    && stale_record(installed, native_id).is_none()
                     && installed.iter().any(|i| {
                         i["id"]
                             .as_str()
@@ -2264,7 +2324,7 @@ fn plan(
                         .iter()
                         .any(|b| b["target_id"] == tid && b["plugin_id"] == *pid)
                     {
-                        blocked.push(json!({"target_id":tid,"plugin_id":pid,"reason":reason}));
+                        blocked.push(json!({"target_id":tid,"plugin_id":pid,"reason":reason,"native_id":native_id}));
                     }
                 }
                 blocked_plugins.extend(plugins);
@@ -2306,7 +2366,9 @@ fn plan(
                 } else {
                     None
                 };
-                let previous = owned.or(replacement);
+                let previous = owned
+                    .or(replacement)
+                    .or_else(|| stale_record(installed, native_id));
                 let receipt = if replacement.is_some() {
                     &Value::Null
                 } else {
@@ -2375,17 +2437,16 @@ fn plan(
             .filter(|op| op["kind"] == "remove")
             .filter_map(|op| op["native_id"].as_str())
             .collect();
-        if h == "codex" {
-            record_codex_duplicates(
-                target,
-                selected_plugin,
-                installed,
-                &ops,
-                &removed_native,
-                &mut warnings,
-                &mut overlaps,
-            );
-        }
+        record_duplicates(
+            target,
+            h,
+            selected_plugin,
+            installed,
+            &ops,
+            &removed_native,
+            &mut warnings,
+            &mut overlaps,
+        );
         record_target_overlaps(
             target,
             tid,
@@ -2640,13 +2701,38 @@ fn target_identity(target: &Value) -> String {
     ]))
 }
 
-/// Claude uninstalls a same-ID copy before replacing it. Keep the verified old receipt in
+/// The files of the copy `op` replaces, kept as a build of Mukade's cache. None when the harness
+/// records that copy without its files: there is nothing to put back.
+fn keep_installed(root: &Path, observed: &Value, op: &Value) -> Result<Option<Value>> {
+    let Some(entry) = observed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|inventory| inventory["target_id"] == op["target_id"])
+        .filter_map(|inventory| inventory["plugins"].as_array())
+        .flatten()
+        .find(|entry| entry["id"] == op["previous_id"] && entry["present"] != false)
+    else {
+        return Ok(None);
+    };
+    let source = Path::new(str_field(entry, "path")?);
+    let digest = tree_hash(source)?;
+    let copy = verified_slot(&root.join("artifacts").join(&digest), &digest)?;
+    publish_copy(source, &copy, &digest, &[])?;
+    Ok(Some(
+        json!({"plugin_id":op["plugin_id"],"native_id":entry["id"],"name":op["artifact"]["name"],
+        "version":entry["version"],"digest":digest,"path":copy}),
+    ))
+}
+
+/// Claude uninstalls a same-ID copy before replacing it. Keep the verified old copy in
 /// a separate durable record before that step so a crash cannot lose the rollback.
 fn set_replacement_rollback(
     root: &Path,
     target: &Value,
     receipts: &Value,
     op: &Value,
+    observed: &Value,
 ) -> Result<bool> {
     if target["harness"] != "claude-code"
         || !matches!(op["kind"].as_str(), Some("update" | "reinstall"))
@@ -2657,20 +2743,28 @@ fn set_replacement_rollback(
     }
     let target_id = str_field(target, "id")?;
     let plugin_id = str_field(op, "plugin_id")?;
-    let receipt = receipt_for(receipts, target_id, plugin_id, None)
-        .filter(|receipt| receipt["adopted"] != true)
-        .context("The existing Claude plugin has no verified rollback copy")?;
+    let receipt = receipt_for(receipts, target_id, plugin_id, None);
     // A failed first install has no previous verified copy to protect. Reattempting the
     // same Mukade-owned identity must still work when its next command is healthy.
-    if receipt["unverified"] == true {
+    if receipt.is_some_and(|receipt| receipt["unverified"] == true) {
         return Ok(false);
     }
-    retained_artifact(root, receipt, "claude-code")
+    let kept = match receipt.filter(|receipt| receipt["adopted"] != true) {
+        Some(receipt) => receipt.clone(),
+        // Mukade has no build of a copy it did not install: keep the files that are there now.
+        None => match keep_installed(root, observed, op)
+            .context("Cannot protect the existing Claude plugin")?
+        {
+            Some(kept) => kept,
+            None => return Ok(false),
+        },
+    };
+    retained_artifact(root, &kept, "claude-code")
         .context("Cannot protect the existing Claude plugin")?;
     write(
         &rollback_path(root, target)?,
         &json!({
-            "target_hash": target_identity(target), "receipt": receipt, "next_digest": op["artifact"]["digest"]
+            "target_hash": target_identity(target), "receipt": receipt, "kept": kept, "next_digest": op["artifact"]["digest"]
         }),
     )?;
     Ok(true)
@@ -2684,9 +2778,11 @@ fn recover_replacement(root: &Path, target: &Value, receipts: &Value) -> Result<
         "The target changed since the interrupted update"
     );
     let old = &saved["receipt"];
-    let plugin_id = str_field(old, "plugin_id")?;
+    // A record of 0.1.9 has no `kept`: it was written only for Mukade's own builds, which the receipt names.
+    let kept = saved.get("kept").unwrap_or(old);
+    let plugin_id = str_field(kept, "plugin_id")?;
     let target_id = str_field(target, "id")?;
-    let native_id = str_field(old, "native_id")?;
+    let native_id = str_field(kept, "native_id")?;
     let observed = native::inventory(target, receipts);
     observed_complete(&observed)?;
     let installed = observed["plugins"]
@@ -2702,13 +2798,13 @@ fn recover_replacement(root: &Path, target: &Value, receipts: &Value) -> Result<
             receipt["digest"] == saved["next_digest"]
                 && entry["version"] == receipt["version"]
                 && installed_files_match(entry, receipt)
-        }) || (entry["version"] == old["version"] && installed_files_match(entry, old))
+        }) || (entry["version"] == kept["version"] && installed_files_match(entry, kept))
     }) {
         cache_inventories(root, [(target, &observed)])?;
         fs::remove_file(path)?;
         return Ok(());
     }
-    let artifact = retained_artifact(root, old, "claude-code")?;
+    let artifact = retained_artifact(root, kept, "claude-code")?;
     ensure!(
         current == Some(old),
         "Installed plugin ownership changed since the interrupted update"
@@ -2732,7 +2828,7 @@ fn recover_replacement(root: &Path, target: &Value, receipts: &Value) -> Result<
     installed_as_planned(
         &observed,
         &json!({
-            "kind":"reinstall", "plugin_id":plugin_id, "to_version":old["version"], "artifact":artifact
+            "kind":"reinstall", "plugin_id":plugin_id, "to_version":kept["version"], "artifact":artifact
         }),
     )?;
     cache_inventories(root, [(target, &observed)])?;
@@ -3310,7 +3406,7 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
             &json!({"plan_id":pid,"status":"running","completed":done,"blockers":left_out,
             "in_flight":{"operation":op,"target_hash":target_identity(target),"registry_revision":reg["revision"]}}),
         )?;
-        let rollback = set_replacement_rollback(root, target, receipts, op);
+        let rollback = set_replacement_rollback(root, target, receipts, op, &invs);
         let result =
             rollback.and_then(
                 |rollback| match execute_operation(root, target, receipts, op) {

@@ -103,6 +103,15 @@ test('adoption on a second profile keeps one row and its original source and pol
   assert.equal(adoptionRow(snapshot, codex, { ...installed, id: 'different', name: plugin.name }), undefined);
 });
 
+test('a copy that holds a plugin back is offered to its row, whatever its id', () => {
+  const left = { ...snapshot.inventory[0].plugins[1], id: '/data/plugins/installed/a/b/plugin' };
+  const held = { ...plan, operations: [], blocked: [{ target_id: pi.id, plugin_id: plugin.id, reason: 'Adopt it', native_id: left.id }] };
+  assert.equal(adoptionRow(snapshot, pi, left), undefined);
+  assert.equal(adoptionRow(snapshot, pi, left, held), plugin);
+  assert.equal(adoptionRow(snapshot, codex, left, held), undefined);
+  assert.equal(adoptionRow(snapshot, pi, left, { ...held, revision: 2 }), undefined);
+});
+
 test('a saved Windows profile is the one found again, and is shown without its prefix', () => {
   const saved = '\\\\?\\D:\\Profiles\\Box (1)\\home';
   assert.equal(plainPath(saved), 'D:\\Profiles\\Box (1)\\home');
