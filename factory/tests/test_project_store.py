@@ -466,7 +466,8 @@ def test_retry_reads_the_tagged_binary_and_counts_only_a_published_asset():
 def test_retry_checks_the_draft_and_round_trips_assets_before_publishing():
     publish = shell(PUBLISH)
     order = ['--verify-tag --draft', '.isDraft and .tagName == $tag', 'gh release upload',
-             'gh release download', 'cmp "$asset"', 'gh release edit', '--draft=false']
+             'gh release download', 'cmp "$asset"', 'gh release edit', '--draft=false',
+             '.id == $id and .tagName == $tag and .isDraft == false']
     assert [publish.index(step) for step in order] == sorted(publish.index(step) for step in order)
     assert 'gh release delete' not in publish
 

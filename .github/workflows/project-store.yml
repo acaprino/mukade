@@ -296,7 +296,7 @@ jobs:
           (cd "$assets" && for name in "$FILE" "$SLUG-$VERSION.zip"; do sha256sum "$name" > "$name.sha256"; done)
           # A failed create can still leave a draft. Resume only this tag's own draft.
           view() {
-            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName,body,assets
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json id,isDraft,tagName,body,assets
           }
           for delay in 0 10 30; do
             sleep "$delay"
@@ -315,5 +315,11 @@ jobs:
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$assets"/*
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/staged"
           for asset in "$assets"/*; do cmp "$asset" "$RUNNER_TEMP/staged/$(basename "$asset")"; done
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          # GitHub can return HTTP 500 after publishing. Only accept that response if this exact draft is live.
+          if ! gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false; then
+            id=$(jq -er .id "$RUNNER_TEMP/release.json")
+            view | jq -e --arg id "$id" --arg tag "$TAG" '
+              .id == $id and .tagName == $tag and .isDraft == false and (.assets | length) == 4
+            ' >/dev/null
+          fi
           echo "$TAG: released $NAME $VERSION with $FILE and $SLUG-$VERSION.zip." >> "$GITHUB_STEP_SUMMARY"
