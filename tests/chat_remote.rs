@@ -1041,7 +1041,7 @@ fn endpoints_take_a_profile_and_never_a_key() {
         "endpoints remove",
         "endpoints rename gpt",
         "endpoints list gpt",
-        "endpoints add gpt --protocol ollama --base-url https://x/v1 --model m --context-window 8192",
+        "endpoints add gpt --protocol unknown --base-url https://x/v1 --model m --context-window 8192",
         "endpoints add gpt --protocol openai-chat --base-url https://x/v1 --model m --context-window 8192 --output-field max-tokens",
     ] {
         let error = chat::parse(&args(bad)).unwrap_err();

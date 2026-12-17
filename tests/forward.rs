@@ -66,6 +66,7 @@ fn the_chat_and_the_remote_commands_are_run_by_the_program_beside_mukade() {
             "[chat][send][a room][--json]",
         ),
         (&["endpoints", "list"][..], "[endpoints][list]"),
+        (&["endpoints", "protocols"][..], "[endpoints][protocols]"),
         (
             &["ask", "remote", "-", "--endpoint", "x"][..],
             "[ask][remote][-][--endpoint][x]",

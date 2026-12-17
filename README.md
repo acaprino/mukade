@@ -162,6 +162,17 @@ Open **Plugins** to [manage your plugin list](docs/usage/plugins.md), choose the
 
 Run `mukade harnesses --json` to discover available executables. Use `mukade models codex` to look up model choices or `mukade ask codex --json "Summarize this repository"` to get an answer through Codex's own configuration and credentials. [Ask and models](docs/usage/ask-and-models.md)
 
+### Calling a model directly
+
+Run `mukade endpoints protocols` to see the 42 remote adapters available offline, including
+Gemini, Claude, OpenAI, Vertex, Bedrock and Ollama. With a saved profile, use
+`mukade models remote --endpoint <name>` to query its catalog where supported and
+`mukade ask remote --endpoint <name> "Hello"` to send a prompt.
+The [remote model guide](docs/usage/remote-models.md) covers model families, example IDs,
+authentication, tool calls, JSON output, limits and sources.
+
+### Working with a project
+
 For a Codex desktop chat with a local project, `mukade work` inspects the Git state and `mukade handoff` prepares a handoff note. Use `mukade chat` to manage the local MCP room service from the CLI. [Hosted chats](docs/usage/work-and-handoff.md) · [MCP chat](docs/usage/chat.md)
 
 ### Rust library

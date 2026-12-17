@@ -36,7 +36,7 @@ mukade models [<harness>] [--json] [--offline]          (mukade models --help)
 mukade models remote --endpoint <name> | --base-url <url>
 mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
 mukade ask   remote [<prompt> | -] --endpoint <name> | --base-url <url> --model <id>
-mukade endpoints [list | add | remove] [options]        (mukade endpoints --help)
+mukade endpoints [list | protocols | add | remove]     (mukade endpoints --help)
 mukade plugins [list | ACTION] [--input FILE]         (mukade plugins --help)
 mukade list  <harness> [options]
 mukade intents

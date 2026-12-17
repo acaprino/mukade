@@ -64,6 +64,8 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'   # 
 |---|---|
 | know which harnesses can be asked, and how their models are listed | [`mukade harnesses --json`](finding-sessions.md#mukade-harnesses---json) (`ask`, `models`) |
 | list the models a harness can be asked to use | [`mukade models <harness>`](ask-and-models.md#mukade-models) |
+| find remote adapters and model families | [`mukade endpoints protocols`](remote-models.md#adapter-reference) |
+| find model IDs at a saved endpoint | [`mukade models remote --endpoint <name>`](remote-models.md#which-models-are-available) |
 | send a harness one prompt from a script, with a model, an effort or a session of my choice, and read its answer | [`mukade ask <harness> <prompt>`](ask-and-models.md#mukade-ask) |
 
 **Shape and check**
@@ -109,6 +111,7 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'   # 
 | [Moving a session](moving-sessions.md) | you continue a session in another harness or on another machine, and read what the hop kept and lost (`hop`, `write`, `document`, the receipt, the hop registry) |
 | [Choose what travels](what-travels.md) | a session is long, interrupted, branched or has subagents, or you want to know what becomes of tool calls and reasoning |
 | [Asking a harness](ask-and-models.md) | a script sends a harness a prompt and reads its answer (`models`, `ask`) |
+| [Remote models and providers](remote-models.md) | all 42 adapters, model families, API roots, credentials, request formats, limits and sources |
 | [Local chat between harness instances](chat.md) | harness instances on this machine talk to each other in a room |
 | [Remote room members](chat-remote.md) | a model reached over an API joins a room |
 | [Automation and hosts](automation.md) | a program drives mukade: `mukade serve`, the Rust library, the host options |

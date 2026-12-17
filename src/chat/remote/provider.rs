@@ -6,7 +6,7 @@
 //! room's text). Every failure is mapped here to a short reason of mukade's own (INV-008).
 
 use super::context::{Context, TurnRole};
-use super::profile::{self, Endpoint, OutputField, Protocol};
+use super::profile::{self, Endpoint, OutputField};
 use genai::adapter::AdapterKind;
 use genai::chat::{
     ChatMessage, ChatOptions, ChatRequest, ChatResponseFormat, ChatRole, ContentPart, JsonSpec,
@@ -15,7 +15,7 @@ use genai::chat::{
 };
 use genai::resolver::{AuthData, Endpoint as BaseUrl};
 use genai::{Client, ModelIden, ServiceTarget};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 use std::time::Duration;
@@ -37,7 +37,7 @@ const MAX_LISTED_MODEL_ID: usize = 256;
 const MAX_LISTED_TEXT: usize = 1024;
 /// Maximum HTTP response body read from `GET /models` (16 MiB).
 const MAX_MODELS_BODY: usize = 16 * 1024 * 1024;
-/// Maximum pages followed for paginated Anthropic `GET /v1/models`.
+/// Maximum pages followed for any paginated model list.
 const MAX_MODEL_PAGES: usize = 10;
 /// Maximum models kept from one `GET /models` listing.
 const MAX_MODELS_COUNT: usize = 10_000;
@@ -64,8 +64,7 @@ pub fn valid_schema_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Strict JSON Schema specification passed to providers that support constrained structured output
-/// (`openai-chat`, `openai-responses`, `anthropic`).
+/// JSON Schema passed to adapters that support structured output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResponseSchema {
     pub name: String,
@@ -119,10 +118,46 @@ pub struct Conversation {
     pub(crate) vision: Option<super::vision::Vision>,
 }
 
+fn uses_messages(model: &ModelIden) -> bool {
+    match model.adapter_kind {
+        AdapterKind::Anthropic | AdapterKind::MiniMax => true,
+        AdapterKind::Vertex => model.model_name.as_str().starts_with("claude"),
+        AdapterKind::OpenCodeGo => model
+            .model_name
+            .as_str()
+            .to_ascii_lowercase()
+            .starts_with("minimax-"),
+        _ => false,
+    }
+}
+
+// genai treats these custom names as provider-hosted tools. An MCP tool must always
+// run on its configured server, even when its name collides with a built-in.
+fn reserved_tool(model: &ModelIden, name: &str) -> bool {
+    match model.adapter_kind {
+        AdapterKind::GeminiIx => matches!(
+            name,
+            "google_search"
+                | "code_execution"
+                | "url_context"
+                | "file_search"
+                | "computer_use"
+                | "google_maps"
+                | "mcp_server"
+                | "retrieval"
+        ),
+        AdapterKind::Gemini | AdapterKind::Vertex if !uses_messages(model) => matches!(
+            name,
+            "googleSearch" | "googleSearchRetrieval" | "codeExecution" | "urlContext"
+        ),
+        _ => false,
+    }
+}
+
 impl Conversation {
     /// Genai's ToolResponse is text-only. Attach this round's numbered images to
     /// the outbound copy only. All parallel calls must have their responses first.
-    fn next_request(&mut self, adapter: AdapterKind) -> ChatRequest {
+    fn next_request(&mut self, model: &ModelIden) -> ChatRequest {
         let mut request = self.request.clone();
         let Some(vision) = &mut self.vision else {
             return request;
@@ -138,7 +173,7 @@ impl Conversation {
                 image.mime, image.data, None,
             ));
         }
-        if adapter == AdapterKind::Anthropic {
+        if uses_messages(model) {
             // Messages requires tool_result blocks first in a single user message.
             let results = request
                 .messages
@@ -339,7 +374,7 @@ pub struct RemoteModel {
     pub max_output_tokens: Option<u64>,
 }
 
-/// Models returned by `GET <base_url>models`, with whether pagination was capped.
+/// Models returned by an endpoint, with whether pagination was capped.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RemoteModelsPage {
     pub models: Vec<RemoteModel>,
@@ -358,11 +393,91 @@ pub struct Model {
     output_field: Option<OutputField>,
 }
 
-fn adapter(protocol: Protocol) -> AdapterKind {
-    match protocol {
-        Protocol::OpenaiChat => AdapterKind::OpenAI,
-        Protocol::OpenaiResponses => AdapterKind::OpenAIResp,
-        Protocol::Anthropic => AdapterKind::Anthropic,
+// One table for profile serialization, CLI discovery and explicit SDK dispatch. The first
+// two names predate provider-specific protocols. Also accept the SDK's lowercase spellings.
+macro_rules! protocols {
+    ($($variant:ident => $adapter:ident, $name:literal $(| $alias:literal)*;)+) => {
+        /// An explicitly selected endpoint adapter. The model name never selects a provider.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum Protocol {
+            $(#[serde(rename = $name $(, alias = $alias)*)] $variant,)+
+        }
+
+        impl Protocol {
+            pub const ALL: [Self; [$($name),+].len()] = [$(Self::$variant),+];
+
+            pub fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $name,)+ }
+            }
+
+            pub fn parse(text: &str) -> Option<Self> {
+                match text {
+                    $($name $(| $alias)* => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+
+            fn adapter(self) -> AdapterKind {
+                match self { $(Self::$variant => AdapterKind::$adapter,)+ }
+            }
+        }
+    };
+}
+
+protocols! {
+    OpenaiChat => OpenAI, "openai-chat" | "openai";
+    OpenaiResponses => OpenAIResp, "openai-responses" | "openai_resp";
+    Gemini => Gemini, "gemini";
+    GeminiIx => GeminiIx, "gemini-ix" | "gemini_ix" | "gemini-interactions";
+    Anthropic => Anthropic, "anthropic";
+    Fireworks => Fireworks, "fireworks";
+    Together => Together, "together";
+    Groq => Groq, "groq";
+    Aihubmix => Aihubmix, "aihubmix";
+    Kimi => Kimi, "kimi";
+    Mimo => Mimo, "mimo";
+    Moonshot => Moonshot, "moonshot";
+    Nebius => Nebius, "nebius";
+    Xai => Xai, "xai";
+    DeepSeek => DeepSeek, "deepseek";
+    Mistral => Mistral, "mistral";
+    Zai => Zai, "zai";
+    BigModel => BigModel, "bigmodel";
+    Aliyun => Aliyun, "aliyun";
+    QwenCloud => QwenCloud, "qwen-cloud" | "qwen_cloud";
+    Baidu => Baidu, "baidu";
+    Cohere => Cohere, "cohere";
+    Ollama => Ollama, "ollama";
+    OllamaCloud => OllamaCloud, "ollama-cloud" | "ollama_cloud";
+    Omlx => Omlx, "omlx";
+    Vertex => Vertex, "vertex";
+    GithubCopilot => GithubCopilot, "github-copilot" | "github_copilot";
+    OpenCodeGo => OpenCodeGo, "opencode-go" | "opencode_go";
+    BedrockApi => BedrockApi, "bedrock-api" | "bedrock_api";
+    OpenRouter => OpenRouter, "openrouter" | "open_router" | "open-router";
+    AtlasCloud => AtlasCloud, "atlascloud";
+    Requesty => Requesty, "requesty";
+    ApiRoute => ApiRoute, "api-route" | "api_route";
+    Heabsy => Heabsy, "heabsy";
+    Runcrate => Runcrate, "runcrate";
+    CloudGpu => CloudGpu, "cloudgpu";
+    Cheapaimodel => Cheapaimodel, "cheapaimodel";
+    StandardCompute => StandardCompute, "standardcompute";
+    UberLlm => UberLlm, "uberllm";
+    Llmtr => Llmtr, "llmtr";
+    Morse => Morse, "morse";
+    MiniMax => MiniMax, "minimax";
+}
+
+impl Protocol {
+    /// These adapters replace the supplied endpoint in genai 0.7.7. Refuse mismatches
+    /// before a request can send credentials or prompts to an unexpected host.
+    pub(crate) fn fixed_base_url(self) -> Option<&'static str> {
+        match self {
+            Self::Baidu => Some("https://qianfan.baidubce.com/v2/"),
+            Self::Zai => Some("https://api.z.ai/api/paas/v4/"),
+            _ => None,
+        }
     }
 }
 
@@ -416,6 +531,9 @@ impl Model {
         output_field: Option<OutputField>,
         timeout: Duration,
     ) -> Result<Self, ProviderError> {
+        if protocol.fixed_base_url().is_some_and(|url| url != base_url) {
+            return Err(ProviderError::Other("the adapter cannot use this base URL"));
+        }
         let http = build_http_client(base_url, timeout)?;
         let client = Client::builder()
             .with_reqwest(http)
@@ -425,8 +543,14 @@ impl Model {
         // no default key variable is read.
         let target = ServiceTarget {
             endpoint: BaseUrl::from_owned(base_url.to_string()),
-            auth: AuthData::from_single(key.clone().unwrap_or_else(|| NO_KEY.to_string())),
-            model: ModelIden::new(adapter(protocol), model),
+            auth: match &key {
+                Some(key) => AuthData::from_single(key.clone()),
+                None if matches!(protocol, Protocol::OpenaiChat | Protocol::OpenaiResponses) => {
+                    AuthData::from_single(NO_KEY)
+                }
+                None => AuthData::None,
+            },
+            model: ModelIden::new(protocol.adapter(), model),
         };
         Ok(Self {
             client,
@@ -492,6 +616,42 @@ impl Model {
         effort: Option<&str>,
         schema: Option<&ResponseSchema>,
     ) -> Result<Conversation, ProviderError> {
+        let model = &self.target.model;
+        let adapter = model.adapter_kind;
+        // These paths in 0.7.7 drop the corresponding options. Do not send an
+        // unconstrained request when a caller explicitly asked for a constraint.
+        if adapter == AdapterKind::Cohere && !tools.is_empty() {
+            return Err(ProviderError::Other(
+                "the Cohere v1 adapter does not send tools",
+            ));
+        }
+        let go_messages = adapter == AdapterKind::OpenCodeGo && uses_messages(model);
+        if schema.is_some()
+            && (matches!(adapter, AdapterKind::Cohere | AdapterKind::BedrockApi) || go_messages)
+        {
+            return Err(ProviderError::Other(
+                "this adapter does not send JSON schemas for this model",
+            ));
+        }
+        if effort.is_some() && (adapter == AdapterKind::Cohere || go_messages) {
+            return Err(ProviderError::Other(
+                "this adapter does not send reasoning effort for this model",
+            ));
+        }
+        if adapter == AdapterKind::BedrockApi
+            && self.model.split('.').take(2).any(|s| s == "amazon")
+            && matches!(effort, Some("high" | "xhigh" | "max"))
+            && max_tokens.is_some()
+        {
+            return Err(ProviderError::Other(
+                "Bedrock Nova cannot combine high effort with an output limit",
+            ));
+        }
+        if tools.iter().any(|tool| reserved_tool(model, &tool.name)) {
+            return Err(ProviderError::Other(
+                "an MCP tool name is reserved for a Gemini built-in tool",
+            ));
+        }
         let messages: Vec<ChatMessage> = context
             .turns
             .iter()
@@ -500,7 +660,9 @@ impl Model {
                 TurnRole::Assistant => ChatMessage::assistant(turn.text.as_str()),
             })
             .collect();
-        let mut request = ChatRequest::new(messages);
+        // Interactions defaults to server-side storage. Tool rounds replay our in-memory
+        // messages, so neither it nor Responses needs a stored conversation.
+        let mut request = ChatRequest::new(messages).with_store(false);
         if !context.system.is_empty() {
             request = request.with_system(context.system.as_str());
         }
@@ -564,7 +726,7 @@ impl Model {
             .client
             .exec_chat(
                 self.target.clone(),
-                conversation.next_request(self.target.model.adapter_kind),
+                conversation.next_request(&self.target.model),
                 Some(&conversation.options),
             )
             // The SDK traces raw response bodies on both success and refusal.
@@ -720,16 +882,27 @@ pub(crate) fn is_safe_display_char(c: char) -> bool {
         ))
 }
 
-/// Build `<base_url>models` while keeping any query parameters of `base_url`.
-pub(crate) fn models_url(base_url: &str) -> Result<reqwest::Url, ProviderError> {
+/// Keep discovery on the configured host, including any OpenAI deployment query.
+pub(crate) fn models_url(
+    protocol: Protocol,
+    base_url: &str,
+) -> Result<reqwest::Url, ProviderError> {
     let mut url = reqwest::Url::parse(base_url)
         .map_err(|_| ProviderError::Other("the endpoint's address could not be used"))?;
-    let path = if url.path().ends_with('/') {
-        format!("{}models", url.path())
-    } else {
-        format!("{}/models", url.path())
+    let suffix = match protocol {
+        Protocol::Vertex | Protocol::BedrockApi => {
+            return Err(ProviderError::Other(
+                "this inference endpoint has no model list, use the provider's catalog and --model",
+            ));
+        }
+        Protocol::Ollama | Protocol::OllamaCloud => "api/tags",
+        Protocol::GithubCopilot if url.path().trim_end_matches('/') == "/inference" => {
+            url.set_path("/catalog/models");
+            return Ok(url);
+        }
+        _ => "models",
     };
-    url.set_path(&path);
+    url.set_path(&format!("{}/{suffix}", url.path().trim_end_matches('/')));
     Ok(url)
 }
 
@@ -758,7 +931,7 @@ async fn read_bounded_body(
     Ok(bytes)
 }
 
-/// Query `GET <base_url>models` on an OpenAI-compatible or Anthropic endpoint.
+/// Query the endpoint itself for models, without SDK defaults or curated model lists.
 /// No redirect is followed, loopback skips proxies, error response bodies are never read,
 /// response size is bounded, control/bidi characters are sanitized, and any text containing
 /// the configured key is dropped.
@@ -769,15 +942,28 @@ pub async fn list_models(
     timeout: Duration,
 ) -> Result<RemoteModelsPage, ProviderError> {
     let http = build_http_client(base_url, timeout)?;
-    let base = models_url(base_url)?;
+    let base = models_url(protocol, base_url)?;
+    let google = matches!(protocol, Protocol::Gemini | Protocol::GeminiIx);
+    let messages = matches!(protocol, Protocol::Anthropic | Protocol::MiniMax);
+    let named = google
+        || matches!(
+            protocol,
+            Protocol::Ollama | Protocol::OllamaCloud | Protocol::Cohere
+        );
     let contains_key = |text: &str| key.is_some_and(|k| !k.is_empty() && text.contains(k));
     let clean_id = |value: Option<&Value>| -> Option<String> {
         let raw = value.and_then(Value::as_str)?;
+        let raw = if google {
+            raw.strip_prefix("models/").unwrap_or(raw)
+        } else {
+            raw
+        };
         // Reject leading/trailing or embedded whitespace, control/bidi chars, leading '-', and
         // oversized ids so plain-text output cannot forge lines or emit unusable `--model` values.
         if raw.is_empty()
             || raw.len() > MAX_LISTED_MODEL_ID
             || raw.starts_with('-')
+            || profile::check_target_model(protocol, raw).is_err()
             || raw
                 .chars()
                 .any(|c| c.is_whitespace() || !is_safe_display_char(c))
@@ -812,25 +998,33 @@ pub async fn list_models(
 
     for page in 0..MAX_MODEL_PAGES {
         let mut url = base.clone();
-        if protocol == Protocol::Anthropic {
+        if messages {
             url.query_pairs_mut().append_pair("limit", "1000");
-            if let Some(cursor) = &after_id {
-                url.query_pairs_mut().append_pair("after_id", cursor);
-            }
+        }
+        if let Some(cursor) = &after_id {
+            let param = if google {
+                "pageToken"
+            } else if protocol == Protocol::Cohere {
+                "page_token"
+            } else {
+                "after_id"
+            };
+            url.query_pairs_mut().append_pair(param, cursor);
         }
         let mut request = http.get(url);
-        match protocol {
-            Protocol::Anthropic => {
-                if let Some(key) = key {
-                    request = request.header("x-api-key", key);
-                }
-                request = request.header("anthropic-version", ANTHROPIC_VERSION);
-            }
-            Protocol::OpenaiChat | Protocol::OpenaiResponses => {
-                if let Some(key) = key {
-                    request = request.bearer_auth(key);
-                }
-            }
+        if messages {
+            request = request.header("anthropic-version", ANTHROPIC_VERSION);
+        }
+        if protocol == Protocol::GithubCopilot {
+            request = request.header("accept", "application/vnd.github+json");
+        }
+        if let Some(key) = key {
+            request = match protocol {
+                Protocol::Anthropic | Protocol::MiniMax => request.header("x-api-key", key),
+                Protocol::Gemini | Protocol::GeminiIx => request.header("x-goog-api-key", key),
+                Protocol::Ollama => request,
+                _ => request.bearer_auth(key),
+            };
         }
         let response = request
             .send()
@@ -847,28 +1041,37 @@ pub async fn list_models(
         let bytes = read_bounded_body(response, MAX_MODELS_BODY).await?;
         let body: Value = serde_json::from_slice(&bytes)
             .map_err(|_| ProviderError::BadResponse("invalid JSON"))?;
-        let items = body
-            .get("data")
-            .and_then(Value::as_array)
-            .ok_or(ProviderError::BadResponse("unexpected shape"))?;
+        let items = if protocol == Protocol::GithubCopilot && body.is_array() {
+            body.as_array()
+        } else {
+            body.get(if named { "models" } else { "data" })
+                .and_then(Value::as_array)
+        }
+        .ok_or(ProviderError::BadResponse("unexpected shape"))?;
         for item in items {
             if models.len() >= MAX_MODELS_COUNT {
                 truncated = true;
                 break;
             }
-            let Some(id) = clean_id(item.get("id")) else {
+            let Some(id) = clean_id(item.get(if named { "name" } else { "id" })) else {
                 continue;
             };
-            let provider = clean_text(item.get("owned_by"));
-            let name = clean_text(item.get("display_name").or_else(|| item.get("name")));
+            let provider = clean_text(item.get("owned_by").or_else(|| item.get("publisher")));
+            let name = clean_text(
+                item.get("display_name")
+                    .or_else(|| item.get("displayName"))
+                    .or_else(|| item.get("name")),
+            );
             let description = clean_text(item.get("description"));
             let context_window = item
                 .get("context_length")
                 .or_else(|| item.get("context_window"))
                 .or_else(|| item.get("max_model_len"))
+                .or_else(|| item.get("contextLength"))
                 .and_then(Value::as_u64);
             let max_output_tokens = item
                 .get("max_output_tokens")
+                .or_else(|| item.get("outputTokenLimit"))
                 .or_else(|| item.pointer("/top_provider/max_completion_tokens"))
                 .and_then(Value::as_u64);
             models.push(RemoteModel {
@@ -880,20 +1083,32 @@ pub async fn list_models(
                 max_output_tokens,
             });
         }
-        if truncated || protocol != Protocol::Anthropic {
+        if truncated {
             break;
         }
-        let has_more = body
-            .get("has_more")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if !has_more {
+        let next_cursor = if messages && body.get("has_more").and_then(Value::as_bool) == Some(true)
+        {
+            // A missing cursor despite has_more is a truncated response.
+            body.get("last_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        } else if google || protocol == Protocol::Cohere {
+            let field = if google {
+                "nextPageToken"
+            } else {
+                "next_page_token"
+            };
+            let Some(token) = body
+                .get(field)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                break;
+            };
+            Some(token)
+        } else {
             break;
-        }
-        let next_cursor = body
-            .get("last_id")
-            .and_then(Value::as_str)
-            .filter(|cursor| !cursor.is_empty());
+        };
         match next_cursor {
             Some(cursor)
                 if page + 1 < MAX_MODEL_PAGES && seen_cursors.insert(cursor.to_string()) =>
@@ -1062,23 +1277,48 @@ mod tests {
     #[test]
     fn models_url_joins_path_and_keeps_query() {
         assert_eq!(
-            models_url("https://api.openai.com/v1/").unwrap().as_str(),
+            models_url(Protocol::OpenaiChat, "https://api.openai.com/v1/")
+                .unwrap()
+                .as_str(),
             "https://api.openai.com/v1/models"
         );
         assert_eq!(
-            models_url("https://api.openai.com/v1").unwrap().as_str(),
+            models_url(Protocol::OpenaiChat, "https://api.openai.com/v1")
+                .unwrap()
+                .as_str(),
             "https://api.openai.com/v1/models"
         );
         assert_eq!(
-            models_url("https://api.deepseek.com/").unwrap().as_str(),
+            models_url(Protocol::OpenaiChat, "https://api.deepseek.com/")
+                .unwrap()
+                .as_str(),
             "https://api.deepseek.com/models"
         );
         assert_eq!(
-            models_url("https://x.example.com/openai/v1/?api-version=2024-10-21")
-                .unwrap()
-                .as_str(),
+            models_url(
+                Protocol::OpenaiChat,
+                "https://x.example.com/openai/v1/?api-version=2024-10-21"
+            )
+            .unwrap()
+            .as_str(),
             "https://x.example.com/openai/v1/models?api-version=2024-10-21"
         );
+    }
+
+    #[test]
+    fn every_builtin_adapter_has_one_protocol() {
+        let kinds = AdapterKind::all();
+        assert_eq!(Protocol::ALL.len(), kinds.len());
+        for kind in kinds {
+            let name = kind.as_lower_str();
+            let protocol = Protocol::parse(name).unwrap();
+            assert_eq!(protocol.adapter(), *kind, "{name}");
+            assert_eq!(
+                serde_json::from_value::<Protocol>(serde_json::json!(name)).unwrap(),
+                protocol
+            );
+        }
+        assert!(Protocol::parse("genai_1").is_none());
     }
 
     #[test]

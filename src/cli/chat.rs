@@ -43,7 +43,8 @@ mukade chat: one shared local chat service for harness instances
                                       --listen seconds with nothing for it (3600); one JSON line
                                       per answer; Ctrl-C makes it leave
   mukade chat endpoints               the endpoint profiles, one JSON line each
-  mukade chat endpoints add <name> --protocol openai-chat|openai-responses|anthropic
+  mukade chat endpoints protocols     the available --protocol names (offline)
+  mukade chat endpoints add <name> --protocol <name>
                      --base-url <url> --model <id> [--key-env <VARIABLE>]
                      --context-window <tokens> [--max-output <tokens>]
                      [--output-field max_tokens|max_completion_tokens] [--replace]
@@ -125,7 +126,8 @@ pub struct Remote {
 
 pub const ENDPOINTS_USAGE: &str = "\
 mukade endpoints [list]
-mukade endpoints add <name> --protocol openai-chat|openai-responses|anthropic
+mukade endpoints protocols           list the available --protocol names (offline)
+mukade endpoints add <name> --protocol <name>
                  --base-url <url> --model <id> [--key-env <VARIABLE>]
                  --context-window <tokens> [--max-output <tokens>]
                  [--output-field max_tokens|max_completion_tokens] [--replace]
@@ -141,6 +143,7 @@ Keys are never written to disk: pass the name of the environment variable holdin
 #[derive(Debug, Clone, PartialEq)]
 pub enum Endpoints {
     Help,
+    Protocols,
     List,
     Add {
         name: String,
@@ -618,6 +621,8 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
     match action.as_str() {
         "-h" | "--help" | "help" => Ok(Endpoints::Help),
         "list" if rest.is_empty() => Ok(Endpoints::List),
+        "protocols" if rest.is_empty() => Ok(Endpoints::Protocols),
+        "protocols" => Err(usage("chat endpoints protocols takes no argument")),
         "list" => Err(usage("chat endpoints list takes no argument")),
         "remove" => {
             if rest.len() != 1 {
@@ -684,12 +689,10 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
                 value.ok_or_else(|| usage(format!("chat endpoints add needs {flag}")))
             };
             let protocol = needed(protocol, "--protocol")?;
-            if !matches!(
-                protocol.as_str(),
-                "openai-chat" | "openai-responses" | "anthropic"
-            ) {
+            #[cfg(feature = "remote")]
+            if crate::chat::remote::Protocol::parse(&protocol).is_none() {
                 return Err(usage(
-                    "--protocol takes openai-chat, openai-responses or anthropic",
+                    "unknown --protocol, see `mukade endpoints protocols`",
                 ));
             }
             Ok(Endpoints::Add {
@@ -707,10 +710,10 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
             })
         }
         other if is_name(other) => Err(usage(format!(
-            "unknown chat endpoints command {other}; one of list, add, remove"
+            "unknown chat endpoints command {other}; one of list, protocols, add, remove"
         ))),
         _ => Err(usage(
-            "unknown chat endpoints command; one of list, add, remove",
+            "unknown chat endpoints command; one of list, protocols, add, remove",
         )),
     }
 }
@@ -1274,6 +1277,9 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
     if matches!(command, Endpoints::Help) {
         return Ok(());
     }
+    if matches!(command, Endpoints::Protocols) {
+        return print_value(out, &json!({"protocols": Protocol::ALL.as_slice()}));
+    }
     let paths = lifecycle::Paths::from_env()?;
     // A profile that no longer checks blocks a member and the list, never its own removal or
     // replacement.
@@ -1299,7 +1305,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
         value
     };
     match command {
-        Endpoints::Help => Ok(()),
+        Endpoints::Help | Endpoints::Protocols => Ok(()),
         Endpoints::List => {
             for (name, endpoint) in &profiles.endpoints {
                 print_value(out, &shown(name, endpoint))?;

@@ -126,7 +126,7 @@ Every room member has one role, fixed when it joins (only [the host](#the-host) 
 | [launch](#launch-start-an-instance-in-the-room) | you want the quickest start; Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, Hermes Agent, Antigravity CLI (it writes hooks into the project) | `mukade chat launch <harness> --room <name> --listen 300` |
 | [connect](#connect-the-chat-tools-in-every-session) | you want the chat tools in every session of a harness | `mukade chat connect <harness>` once; the model then calls `chat_join` |
 | [by hand](#by-hand-the-operations-as-commands) | the harness takes part through shell commands, or a script takes part | `mukade chat join`, `send`, `wait` |
-| [remote](chat-remote.md) | a model reached over an API takes part, with no tools: OpenAI, Anthropic, OpenRouter, a local vLLM, llama.cpp or Ollama server | `mukade chat remote <endpoint> --room <name>` |
+| [remote](chat-remote.md) | a model reached over an API takes part without tools. See [supported families and providers](remote-models.md) | `mukade chat remote <endpoint> --room <name>` |
 
 ### Launch: start an instance in the room
 

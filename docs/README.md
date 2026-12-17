@@ -7,6 +7,7 @@ New here: the [project README](../README.md), then the [usage guide](usage/READM
 | document | read it when |
 |---|---|
 | [Project README](../README.md) | you want the matrix, quick start, library, commands |
+| [Remote models and providers](usage/remote-models.md) | choose an adapter and model, check availability, understand tools, output limits, JSON and the sources behind each example |
 | [Command-line usage](usage/README.md) | you run `mukade`: one page per task (finding, moving, what travels, work and handoff, ask, chat, remote members, configuration, troubleshooting), each with examples |
 | [Using each harness](usage/harnesses/README.md) | you use one harness with mukade: its store, what mukade reads and writes, examples, what is not verified |
 | [Reading a session of any size](reading-large-sessions.md) | you read a huge session: which call, the commands, measured memory |

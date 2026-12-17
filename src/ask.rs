@@ -1460,7 +1460,7 @@ pub struct RemoteAskOpts {
     pub endpoint: Option<String>,
     /// Direct endpoint base URL (ad-hoc mode; mutually exclusive with `endpoint`).
     pub base_url: Option<String>,
-    /// Wire protocol (`openai-chat`, `openai-responses`, `anthropic`); defaults to `openai-chat`
+    /// Wire protocol (see `mukade endpoints protocols`); defaults to `openai-chat`
     /// in ad-hoc mode, refused alongside `endpoint`.
     pub protocol: Option<String>,
     /// Model id (required in ad-hoc mode; overrides the profile's model when set with `endpoint`).
@@ -1543,7 +1543,7 @@ pub struct RemoteAskReply {
     /// The saved profile name when `--endpoint` was used.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
-    /// The wire protocol used (`openai-chat`, `openai-responses`, `anthropic`).
+    /// The wire protocol used (see `mukade endpoints protocols`).
     pub protocol: String,
     /// Whether the model stopped at its output token limit.
     pub truncated: bool,
@@ -1978,7 +1978,9 @@ pub(crate) async fn ask_remote_cancellable(
     )
     .await?;
     let model_id = match (&opts.model, resolved.model) {
-        (Some(explicit), _) => profile::check_model(explicit).map_err(map_chat_error)?,
+        (Some(explicit), _) => {
+            profile::check_target_model(resolved.protocol, explicit).map_err(map_chat_error)?
+        }
         (None, Some(from_profile)) => from_profile,
         (None, None) => {
             return Err(AskError::invalid("an ad-hoc remote ask needs --model <id>"));
