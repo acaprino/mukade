@@ -82,6 +82,25 @@ test('what a folder scan registered is said, and an empty folder says nothing', 
   assert.equal(registeredText(2, 0, '/boxes'), 'The 2 portable copies in /boxes are already listed');
 });
 
+import { actionsFor, installMethods, requestFor } from '../src/maintenance.ts';
+
+test('installation, program and portable actions follow the selected copy', () => {
+  const absent = record({ executable: null, method: 'none', status: 'not_found' });
+  assert.deepEqual(actionsFor(absent), ['install', 'clean', 'reset', 'portable']);
+  assert.deepEqual(installMethods('codex', true), ['standalone', 'npm']);
+  assert.deepEqual(actionsFor(record({ bundled: true })), []);
+  assert.deepEqual(actionsFor(record({ origin: 'mukade_sandbox' })), []);
+  assert.deepEqual(actionsFor(record({ interrupted_operation: 'interrupted reset (stale lock)' })), ['recover']);
+  assert.deepEqual(actionsFor(record({ method: 'unknown' })), ['clean', 'reset', 'portable']);
+  const copy = record({ target: '/box', kind: 'portable', method: 'portable', folder: '/box' });
+  assert.deepEqual(actionsFor(copy), ['update', 'repair', 'rollback', 'clean', 'reset', 'uninstall']);
+  assert.deepEqual(requestFor(copy, 'reset', 'npm', '2.0.0', 'old folder'), { action: 'reset', target: '/box' });
+  assert.deepEqual(requestFor(absent, 'portable', 'npm', ' 2.0.0 ', '/some folder'), {
+    action: 'install', target: 'claude_code', portable: '/some folder', version: '2.0.0',
+  });
+  assert.deepEqual(requestFor(copy, 'recover', 'npm', '', ''), { action: 'recover', target: 'claude_code' });
+});
+
 test('a scan that skipped a damaged marker says so, also when it registered nothing', () => {
   assert.equal(scanNotice({ found: [], added: 0, warnings: [] }, '/boxes'), null);
   assert.deepEqual(scanNotice({ found: [], added: 0 }, '/boxes'), null);

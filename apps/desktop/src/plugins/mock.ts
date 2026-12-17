@@ -81,6 +81,7 @@ export function previewPlugins(action: string, args: Record<string, unknown>) {
       break;
     case 'settings':
       registry.settings.auto_sync = !!args.auto_sync;
+      registry.settings.background_sync = !!args.background_sync;
       break;
     case 'plan': {
       const fresh = plan();

@@ -376,3 +376,23 @@ fn legacy_relative_local_source_keeps_its_resolved_folder() {
         json!(list.source.canonicalize().unwrap())
     );
 }
+
+#[test]
+fn a_tray_request_needs_both_settings_at_the_time_of_the_write() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "test-tray", "1.0.0");
+    list.add(json!({}), Value::Null);
+    let background = || list.call("sync_now", json!({"automatic":true,"background":true}));
+    background();
+    assert!(!list.profile.join("settings.json").exists());
+    list.edit(
+        "settings",
+        json!({"auto_sync":false,"background_sync":true}),
+    );
+    background();
+    assert!(!list.profile.join("settings.json").exists());
+    list.edit("settings", json!({"auto_sync":true,"background_sync":true}));
+    background();
+    assert!(list.installed().is_dir());
+}

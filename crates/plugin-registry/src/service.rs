@@ -236,6 +236,10 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                     retired_target = Some(key);
                 }
                 "settings" => {
+                    if let Some(tray) = payload.get("background_sync") {
+                        registry["settings"]["background_sync"] =
+                            json!(tray.as_bool().context("Expected background_sync")?);
+                    }
                     registry["settings"]["auto_sync"] = json!(
                         payload["auto_sync"]
                             .as_bool()
@@ -303,6 +307,8 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
             if sync {
                 if payload["automatic"] == true
                     && (registry["settings"]["auto_sync"] != true
+                        || (payload["background"] == true
+                            && registry["settings"]["background_sync"] != true)
                         || registry["plugins"].as_array().is_none_or(Vec::is_empty))
                 {
                     return snapshot(data_dir, &registry, &receipts, false);

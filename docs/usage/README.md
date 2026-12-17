@@ -37,6 +37,8 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'   # 
 
 | I want to… | Run |
 |---|---|
+| install, update, clean, reset or remove a harness | [Harnesses in Mukade and the `vago` CLI](managing-harnesses.md) |
+| keep selected plugins up to date | [Plugins in Mukade](plugins.md) |
 | see which harnesses are installed, and their stores | [`mukade harnesses`](finding-sessions.md#mukade-harnesses) |
 | find every installation below a folder, portable ones too | [`mukade scan <dir>`](finding-sessions.md#mukade-scan) |
 | know which harness a folder belongs to | [`mukade detect <dir>`](finding-sessions.md#mukade-detect) |

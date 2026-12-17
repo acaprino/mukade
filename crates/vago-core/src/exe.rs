@@ -284,8 +284,20 @@ pub fn is_batch(program: &str) -> bool {
 pub fn first_version(text: &str) -> Option<String> {
     text.split_whitespace().find_map(|token| {
         let token = token.trim_start_matches('v');
+        // Some harnesses (notably DeepSeek) only publish prereleases.
+        let (base, suffix) = token
+            .split_once('-')
+            .map_or((token, None), |(a, b)| (a, Some(b)));
+        if let Some(suffix) = suffix
+            && (suffix.is_empty()
+                || suffix.split('.').any(|s| {
+                    s.is_empty() || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                }))
+        {
+            return None;
+        }
         let mut count = 0usize;
-        let numeric = token.split('.').all(|part| {
+        let numeric = base.split('.').all(|part| {
             count += 1;
             !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
         });
@@ -443,9 +455,16 @@ pub fn probe_version_with_env(
     timeout: Duration,
 ) -> VersionProbe {
     let mut command = Command::new(program);
+    command.envs(env.iter().map(|(key, value)| (key, value)));
+    probe_command(command, timeout)
+}
+
+/// Probe a prepared command, including an explicit runtime, with the same
+/// timeout and process-tree cleanup used for ordinary binaries.
+#[must_use]
+pub fn probe_command(mut command: Command, timeout: Duration) -> VersionProbe {
     command
         .arg("--version")
-        .envs(env.iter().map(|(key, value)| (key, value)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -711,6 +730,10 @@ mod tests {
             Some("2.1.340")
         );
         assert_eq!(first_version("tool 1.2").as_deref(), Some("1.2"));
+        assert_eq!(
+            first_version("dsh v0.3.0-rc.3").as_deref(),
+            Some("0.3.0-rc.3")
+        );
         assert_eq!(first_version("no version here"), None);
         assert_eq!(first_version("just 42"), None);
     }

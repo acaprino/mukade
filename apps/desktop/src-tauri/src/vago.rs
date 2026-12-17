@@ -906,3 +906,160 @@ mod tests {
         }
     }
 }
+
+/// A closed set of verbs and separate argv elements. Only a plan identifier
+/// returned by Vago can turn an inspection into a write.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Operation {
+    action: String,
+    target: String,
+    version: Option<String>,
+    method: Option<String>,
+    portable: Option<String>,
+    #[serde(default)]
+    deep: bool,
+    pub confirm: Option<String>,
+}
+
+impl Operation {
+    fn args(&self) -> CmdResult<Vec<OsString>> {
+        if !matches!(
+            self.action.as_str(),
+            "install"
+                | "update"
+                | "repair"
+                | "clean"
+                | "reset"
+                | "rollback"
+                | "uninstall"
+                | "recover"
+        ) || self.target.trim().is_empty()
+        {
+            return Err(CmdError::refused("Choose an installation and operation."));
+        }
+        let mut args = vec![OsString::from(&self.action), OsString::from("--json")];
+        if self.deep {
+            if self.action != "clean" {
+                return Err(CmdError::refused("Deep cleaning only applies to Clean."));
+            }
+            args.push("--deep".into());
+        }
+        if let Some(id) = &self.confirm {
+            if id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+                return Err(CmdError::refused("Review the plan again."));
+            }
+            args.extend(["--confirm".into(), id.into()]);
+        } else {
+            args.push("--dry-run".into());
+        }
+        for (flag, value) in [
+            ("--method", &self.method),
+            ("--portable", &self.portable),
+            ("--to-version", &self.version),
+        ] {
+            if let Some(value) = value {
+                if value.starts_with('-') || value.trim().is_empty() {
+                    return Err(CmdError::refused("Enter a valid option value."));
+                }
+                args.push(flag.into());
+                args.push(value.into());
+            }
+        }
+        args.extend(["--".into(), self.target.clone().into()]);
+        Ok(args)
+    }
+}
+
+impl Cli {
+    pub fn operation(&self, op: &Operation) -> CmdResult<Value> {
+        let launcher = (self.launcher)(op.args()?)?;
+        let stdout = launcher.run(if op.confirm.is_some() {
+            Duration::from_secs(1800)
+        } else {
+            self.network_timeout
+        })?;
+        parse_schema_json(&stdout, &launcher.program, &op.action, "vago.operation/1")
+    }
+
+    pub fn history(&self) -> CmdResult<Value> {
+        let launcher = (self.launcher)(vec!["history".into(), "--json".into()])?;
+        let stdout = launcher.run(self.read_timeout)?;
+        parse_schema_json(&stdout, &launcher.program, "history", "vago.history/1")
+    }
+
+    pub fn run_in_terminal(&self, target: String) -> CmdResult<()> {
+        let launcher = (self.launcher)(vec!["run".into(), "--".into(), target.into()])?;
+        #[cfg(windows)]
+        let mut command = {
+            use std::os::windows::process::CommandExt;
+            let mut cmd = Command::new(launcher.program);
+            cmd.creation_flags(0x10);
+            cmd
+        };
+        #[cfg(target_os = "macos")]
+        let mut command = {
+            let mut cmd = Command::new("open");
+            cmd.args(["-a", "Terminal"])
+                .arg(launcher.program)
+                .arg("--args");
+            cmd
+        };
+        #[cfg(target_os = "linux")]
+        let mut command = {
+            let mut cmd = Command::new("x-terminal-emulator");
+            cmd.arg("-e").arg(launcher.program);
+            cmd
+        };
+        let mut child = command
+            .args(launcher.args)
+            .spawn()
+            .map_err(|e| CmdError::failed(format!("Could not open a terminal: {e}")))?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod operation_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_a_reviewed_identifier_can_authorize_changes() {
+        let mut op: Operation = serde_json::from_value(
+            json!({"action":"install","target":"codex","portable":"C:\\Box with spaces"}),
+        )
+        .unwrap();
+        assert_eq!(
+            op.args().unwrap(),
+            [
+                "install",
+                "--json",
+                "--dry-run",
+                "--portable",
+                "C:\\Box with spaces",
+                "--",
+                "codex"
+            ]
+            .map(OsString::from)
+        );
+        op.confirm = Some("--yes".into());
+        assert!(op.args().is_err());
+        op.confirm = Some("c".repeat(64));
+        assert!(op.args().unwrap().contains(&OsString::from("--confirm")));
+        op.method = Some("--yes".into());
+        assert!(op.args().is_err());
+        op.method = None;
+        op.action = "shell".into();
+        assert!(op.args().is_err());
+        assert!(
+            serde_json::from_value::<Operation>(
+                json!({"action":"reset","target":"codex","yes":true})
+            )
+            .is_err()
+        );
+    }
+}

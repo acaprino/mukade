@@ -4,6 +4,7 @@
 //! a request to the `mukade` command line beside it (`cli`, `mukade serve`), and `commands` passes
 //! the answers to the page.
 
+mod background;
 mod cli;
 mod commands;
 mod error;
@@ -62,6 +63,15 @@ fn main() {
             // The window refuses to close while a hop or import writes; the page asks first and
             // calls `quit` when the person confirms.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.state::<state::AppState>().maintaining() {
+                    api.prevent_close();
+                    let _ = window.emit("harness-busy", ());
+                    return;
+                }
+                if background::active(window.app_handle()) && window.hide().is_ok() {
+                    api.prevent_close();
+                    return;
+                }
                 let running = window.state::<state::AppState>().writes_running();
                 if running > 0 {
                     api.prevent_close();
@@ -70,6 +80,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            background::plugin_background,
             commands::startup,
             commands::installations,
             commands::sessions,
@@ -103,6 +114,9 @@ fn main() {
             commands::finder_list,
             commands::finder_describe,
             commands::finder_scan,
+            commands::finder_operation,
+            commands::finder_run,
+            commands::finder_history,
             commands::finder_forget,
             commands::quit,
         ])

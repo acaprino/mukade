@@ -85,10 +85,10 @@ export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputEleme
     );
   const { plugins, targets, settings, revision } = snapshot.registry;
   const rows = filterPlugins(plugins, query, 'all', snapshot, plan);
-  async function setAutomatic(checked: boolean) {
+  async function setAutomatic(checked: boolean, background = !!settings.background_sync) {
     setSaving(true);
     try {
-      adopt(await registryWrite(request, revision, 'settings', { auto_sync: checked }), { replan: false });
+      adopt(await registryWrite(request, revision, 'settings', { auto_sync: checked, background_sync: checked && background }), { replan: false });
     } catch (e) {
       notify(message(e), { kind: 'error' });
       await reload();
@@ -121,6 +121,10 @@ export function PluginsScreen({ field }: { field: React.RefObject<HTMLInputEleme
         disabled={saving || busy}
         onCheckedChange={on => void setAutomatic(on === true)}
       />
+      {settings.auto_sync ? (
+        <Checkbox id={checkId + '-tray'} label="Keep syncing in the system tray when I close the window. Use Quit Mukade to stop."
+          checked={!!settings.background_sync} disabled={saving || busy} onCheckedChange={on => void setAutomatic(true, on === true)} />
+      ) : null}
       <Column gap="md" aria-live="polite">
         <Found snapshot={snapshot} />
       </Column>

@@ -1,3 +1,4 @@
+import { OperationHistory } from './maintenance.tsx';
 // The harnesses page: a card for every harness with its binary, version and standard store; under it every copy of the program the
 // finder (`vago`) knows on this computer, system and portable, each opening its details in the inspector, the one Mukade runs marked;
 // then the other installations found for it (custom stores); a card for the copies of a harness with no card of its own; a filter
@@ -123,6 +124,7 @@ function HarnessCard({ c, harness, copies }: { c: Controller; harness: HarnessVi
   const installed = all.filter(isInstalled).length;
   // The update is the binary Mukade runs, against the latest version the last check read for the harness.
   const update = updateOf(harness.version, c.finder.records.filter((record) => record.harness === harness.id));
+  const missing = c.finder.records.find(row => row.harness === harness.id && row.status === 'not_found');
   const feedError = c.finder.updateErrors[harness.id];
   const elsewhere = harness.status === 'missing' && installed > 0;
   const binary = harness.binary
@@ -152,6 +154,9 @@ function HarnessCard({ c, harness, copies }: { c: Controller; harness: HarnessVi
           { name: 'Writes', value: harness.destination ? 'yes: a hop or an import can land here' : 'no: read only' },
         ]}
       />
+      {missing ? <Cluster><Button variant="outline" size="sm" onClick={() => c.finder.select(missing.target)}>
+        <Icon name="download" />{missing.interrupted_operation ? 'Recover' : 'Install'} {harness.display}…
+      </Button></Cluster> : null}
       {standard && standard.count > 0 ? (
         <Cluster><Button variant="outline" size="sm" onClick={() => { c.chooseView('sessions'); void c.pickInstallation(standard.key); }}><Icon name="history" />Show sessions</Button></Cluster>
       ) : null}
@@ -280,6 +285,7 @@ export function HarnessesScreen() {
       tools={(
         <Column gap="sm">
         <Cluster gap="sm">
+          <OperationHistory />
           <SearchField
             ref={filter}
             aria-label="Filter the harnesses and their copies"

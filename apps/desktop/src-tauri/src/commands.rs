@@ -303,7 +303,7 @@ fn start_write(
     destination: Option<String>,
     op: &'static str,
     args: Value,
-) -> WriteOperation {
+) -> CmdResult<WriteOperation> {
     state.start_write(kind, destination, |id| {
         let owner = state.clone();
         tauri::async_runtime::spawn(async move {
@@ -331,7 +331,7 @@ pub fn acknowledge_write(
 }
 
 #[tauri::command]
-pub fn hop(state: State<'_, AppState>, args: Value) -> WriteOperation {
+pub fn hop(state: State<'_, AppState>, args: Value) -> CmdResult<WriteOperation> {
     let destination = args.get("dest").and_then(Value::as_str).map(str::to_owned);
     start_write(
         &state,
@@ -355,7 +355,7 @@ pub fn import(
     model: Option<String>,
     model_provider: Option<String>,
     dest_version: Option<String>,
-) -> WriteOperation {
+) -> CmdResult<WriteOperation> {
     start_write(
         &state,
         WriteKind::Import,
@@ -398,8 +398,43 @@ pub async fn pick(
 
 /// The window asked to close while a hop or import ran, and the person confirmed.
 #[tauri::command]
-pub fn quit(app: tauri::AppHandle) {
+pub fn quit(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    if state.maintaining() {
+        return Err(CmdError::refused(
+            "Wait for maintenance to finish before quitting.",
+        ));
+    }
     app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn finder_operation(
+    state: State<'_, AppState>,
+    operation: crate::vago::Operation,
+) -> CmdResult<Value> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let run = || state.finder().operation(&operation);
+        if operation.confirm.is_some() {
+            state.maintain(run)
+        } else {
+            run()
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn finder_history(state: State<'_, AppState>) -> CmdResult<Value> {
+    let finder = state.finder();
+    blocking(move || finder.history()).await
+}
+
+#[tauri::command]
+pub async fn finder_run(state: State<'_, AppState>, target: String) -> CmdResult<()> {
+    let finder = state.finder();
+    blocking(move || finder.run_in_terminal(target)).await
 }
 
 #[cfg(test)]

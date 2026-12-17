@@ -20,6 +20,13 @@ Usage:
   vago scan <folder>... [--json]
   vago forget <folder>... [--json]
   vago versions <harness> [--offline] [--json]
+  vago install <harness> [--method npm|native|standalone|script|winget] [--portable <new-folder>]
+  vago update|repair|rollback|reset|uninstall|recover <target>
+  vago clean <target> [--deep]
+  vago run <target>
+  vago history [--json]
+  Changes accept --dry-run, --json and --confirm <plan-id>. Install and update
+  accept --to-version <x.y.z>. Use --yes for unattended non-destructive changes.
   vago --identity
   vago --version
   vago --help
@@ -100,6 +107,9 @@ pub(crate) fn run<W: Write>(args: &[OsString], out: &mut W) -> Result<(), CliErr
         "scan" => cmd_scan(rest, out),
         "forget" => cmd_forget(rest, out),
         "versions" => cmd_versions(rest, out),
+        "install" | "update" | "repair" | "rollback" | "clean" | "reset" | "uninstall" | "run"
+        | "history" | "recover" => crate::manage::command(command, rest, out)
+            .map_err(|e| CliError::Failed(format!("{e:#}"))),
         other => Err(CliError::UnknownCommand(other.to_owned())),
     }
 }

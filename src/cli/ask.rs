@@ -73,6 +73,8 @@ remote options (`mukade ask remote` only):
   --schema-name <name>    name for --schema (default: response; ASCII letters, digits, '-' and '_')
   --mcp <spec>            repeatable MCP server for a tool-calling loop: Streamable HTTP URL,
                           inline JSON, or JSON file (mcpServers map or single url/command entry)
+  --vision                send inline MCP PNG/JPEG images to this endpoint for this run only
+  --max-vision-bytes <n>  cumulative image bytes before base64 (default and maximum 134217728)
   --max-tool-rounds <n>   maximum MCP tool-calling rounds when --mcp is used (default 20, max 200)
 
 exit codes: 0 answered; 2 refused before anything started; 4 failed; 5 failed and left a session
@@ -208,16 +210,7 @@ fn run_remote_ask(
     prompt: &str,
     opts: &RemoteAskOpts,
 ) -> std::result::Result<crate::ask::RemoteAskReply, AskError> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| {
-            AskError::new(
-                ErrorKind::Spawn,
-                format!("could not start runtime: {error}"),
-            )
-        })?;
-    runtime.block_on(async {
+    crate::ask::block_on_remote_ask(async {
         let mut stops = super::chat::Stops::listen();
         let cancel = tokio_util::sync::CancellationToken::new();
         let stop_token = cancel.clone();
@@ -292,6 +285,10 @@ fn first_remote_ask_flag(
         Some("--schema-name")
     } else if has_mcp || !remote_opts.mcp_servers.is_empty() {
         Some("--mcp")
+    } else if remote_opts.vision {
+        Some("--vision")
+    } else if remote_opts.max_vision_bytes.is_some() {
+        Some("--max-vision-bytes")
     } else if remote_opts.max_tool_rounds.is_some() {
         Some("--max-tool-rounds")
     } else {
@@ -363,6 +360,14 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             "--schema" => raw_schema = Some(super::next(rest, &mut i)?),
             "--schema-name" => remote_opts.schema_name = Some(super::next(rest, &mut i)?),
             "--mcp" => raw_mcps.push(super::next(rest, &mut i)?),
+            "--vision" => remote_opts.vision = true,
+            "--max-vision-bytes" => {
+                remote_opts.max_vision_bytes = Some(
+                    super::next(rest, &mut i)?
+                        .parse()
+                        .map_err(|_| anyhow::anyhow!("--max-vision-bytes takes a whole number"))?,
+                );
+            }
             "--max-tool-rounds" => {
                 let raw = super::next(rest, &mut i)?;
                 let limit = raw

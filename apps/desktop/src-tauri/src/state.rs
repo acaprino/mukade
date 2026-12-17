@@ -72,10 +72,13 @@ impl AppState {
         kind: WriteKind,
         destination: Option<String>,
         schedule: impl FnOnce(u64),
-    ) -> WriteOperation {
+    ) -> CmdResult<WriteOperation> {
         let mut writes = Self::locked(&self.0.writes);
+        if writes.maintenance {
+            return Err(CmdError::refused("Wait for harness maintenance to finish"));
+        }
         if let Some(current) = &writes.current {
-            return current.clone();
+            return Ok(current.clone());
         }
         writes.sequence += 1;
         let operation = WriteOperation {
@@ -87,7 +90,7 @@ impl AppState {
         writes.current = Some(operation.clone());
         drop(writes);
         schedule(operation.id);
-        operation
+        Ok(operation)
     }
 
     /// The receipt of the write (`mukade serve`'s answer to `hop` or `import`), or its error.
@@ -129,6 +132,29 @@ impl AppState {
         Ok(())
     }
 
+    pub fn maintain<T>(&self, work: impl FnOnce() -> CmdResult<T>) -> CmdResult<T> {
+        {
+            let mut writes = Self::locked(&self.0.writes);
+            if writes.running() {
+                return Err(CmdError::refused(
+                    "Wait for the current operation to finish",
+                ));
+            }
+            writes.maintenance = true;
+        }
+        struct Guard<'a>(&'a Inner);
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                AppState::locked(&self.0.writes).maintenance = false;
+            }
+        }
+        let _guard = Guard(&self.0);
+        work()
+    }
+    pub fn maintaining(&self) -> bool {
+        Self::locked(&self.0.writes).maintenance
+    }
+
     pub fn writes_running(&self) -> usize {
         usize::from(Self::locked(&self.0.writes).running())
     }
@@ -138,13 +164,16 @@ impl AppState {
 struct Writes {
     sequence: u64,
     current: Option<WriteOperation>,
+    maintenance: bool,
 }
 
 impl Writes {
     fn running(&self) -> bool {
-        self.current
-            .as_ref()
-            .is_some_and(|op| matches!(op.outcome, WriteOutcome::Running))
+        self.maintenance
+            || self
+                .current
+                .as_ref()
+                .is_some_and(|op| matches!(op.outcome, WriteOutcome::Running))
     }
 }
 
@@ -209,14 +238,38 @@ mod tests {
     }
 
     #[test]
+    fn maintenance_and_session_writes_exclude_each_other_even_after_a_failure() {
+        let state = state();
+        let result: CmdResult<()> = state.maintain(|| {
+            assert!(state.maintaining());
+            assert_eq!(state.writes_running(), 1);
+            assert!(state.maintain(|| Ok(())).is_err());
+            assert!(
+                state
+                    .start_write(WriteKind::Import, None, |_| panic!("concurrent import"))
+                    .is_err()
+            );
+            Err(CmdError::failed("simulated failure"))
+        });
+        assert!(result.is_err());
+        assert_eq!(state.writes_running(), 0);
+        let write = state.start_write(WriteKind::Hop, None, |_| {}).unwrap();
+        assert!(state.maintain(|| Ok(())).is_err());
+        state.finish_write(write.id, Ok(serde_json::json!({})));
+        state.maintain(|| Ok(())).unwrap();
+    }
+
+    #[test]
     fn a_reconnected_renderer_attaches_until_the_result_is_dismissed() {
         let state = state();
-        let write = state.start_write(WriteKind::Import, None, |_| {});
+        let write = state.start_write(WriteKind::Import, None, |_| {}).unwrap();
         state.acknowledge_write(write.id, false).unwrap();
         assert_eq!(state.writes_running(), 1);
         let another = state.clone();
         assert_eq!(
-            another.start_write(WriteKind::Hop, None, |_| panic!("second writer")),
+            another
+                .start_write(WriteKind::Hop, None, |_| panic!("second writer"))
+                .unwrap(),
             write
         );
 
@@ -233,13 +286,15 @@ mod tests {
             })
         );
         assert_eq!(
-            another.start_write(WriteKind::Import, None, |_| panic!("lost outcome")),
+            another
+                .start_write(WriteKind::Import, None, |_| panic!("lost outcome"))
+                .unwrap(),
             finished
         );
         assert_eq!(state.writes_running(), 0);
         another.acknowledge_write(write.id, false).unwrap();
         assert!(state.write_status().is_none());
-        let next = state.start_write(WriteKind::Hop, None, |_| {});
+        let next = state.start_write(WriteKind::Hop, None, |_| {}).unwrap();
         assert_ne!(write.id, next.id);
         state.acknowledge_write(write.id, false).unwrap();
         assert_eq!(state.write_status(), Some(next));
@@ -248,7 +303,7 @@ mod tests {
     #[test]
     fn a_completed_write_carries_the_receipt_the_command_line_answered() {
         let state = state();
-        let write = state.start_write(WriteKind::Hop, None, |_| {});
+        let write = state.start_write(WriteKind::Hop, None, |_| {}).unwrap();
         let receipt = serde_json::json!({"dest_id": "new", "dest_key": "pi"});
         state.finish_write(write.id, Ok(receipt.clone()));
         assert_eq!(
@@ -260,7 +315,9 @@ mod tests {
     #[test]
     fn a_lost_reply_keeps_the_destination_and_blocks_resubmitting_until_checked() {
         let state = state();
-        let write = state.start_write(WriteKind::Import, Some("pi".into()), |_| {});
+        let write = state
+            .start_write(WriteKind::Import, Some("pi".into()), |_| {})
+            .unwrap();
         state.finish_write(
             write.id,
             Err(RequestError::Unknown(CmdError::failed(
@@ -278,7 +335,9 @@ mod tests {
         );
         assert!(reconnected.acknowledge_write(write.id, false).is_err());
         assert_eq!(
-            reconnected.start_write(WriteKind::Import, None, |_| panic!("blind retry")),
+            reconnected
+                .start_write(WriteKind::Import, None, |_| panic!("blind retry"))
+                .unwrap(),
             unknown
         );
         reconnected.acknowledge_write(write.id, true).unwrap();
