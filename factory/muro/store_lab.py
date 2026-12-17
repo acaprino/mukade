@@ -125,6 +125,8 @@ def _adapters(root, release, build, surface, material, work, report):
     expected = _contents(release)
     if build:
         _compare(expected, _contents(build / plugin["slug"]), "Rebuild")
+        _compare(_contents(release, runtime=True), _contents(build / plugin["slug"], runtime=True),
+                 "Rebuilt coordinator")
     report.update(rebuild_compared=bool(build), files_per_adapter=len(expected), launchers=[], commands=len(declared))
     digest = None
     runtime = None

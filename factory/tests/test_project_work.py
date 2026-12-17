@@ -573,3 +573,31 @@ def test_cli_commit_of_a_new_project_names_what_it_was_started_as(tmp_path, caps
                  "--slug=d", "--name=-Draft", "--author=me"]) == 1
     assert "The AI did not write sources.json" in capsys.readouterr().err
     assert not out.exists()
+
+
+def test_rebuild_keeps_the_projects_own_runtime_without_importing_it(tmp_path, upstream):
+    from muro.release import build_release
+    from muro.runtime import COORDINATOR_PROTOCOL
+    from muro.project_work import _packaged_inputs
+
+    pkg = make_package(tmp_path / "custom", *upstream)
+    own = pkg / "muro"
+    own.mkdir()
+    for module in ("runtime", "coordinator_server", "state_location", "custom_audit"):
+        (own / f"{module}.py").write_text(
+            f"COORDINATOR_PROTOCOL = {COORDINATOR_PROTOCOL}\nraise RuntimeError('must never import')\n", encoding="utf-8")
+    build_release(pkg / "sources.json", pkg, tmp_path / "stage")
+    mp = tmp_path / "files" / "tester.mp"
+    project.pack(pkg, mp, release_dir=tmp_path / "stage")
+    work, digest = checkout(mp, tmp_path)
+    assert not (work / "muro").exists()
+    # Drafts may omit the last build. Use the verified archive as the source.
+    shutil.rmtree(work / "release")
+    project_work.commit(work, mp, expect_digest=digest, operation="Rebuild", packaged_inputs=True)
+    unpacked = project.unpack(mp, tmp_path / "result")
+    custom = (own / "custom_audit.py").read_bytes()
+    assert (unpacked / "release" / SLUG / "muro" / "custom_audit.py").read_bytes() == custom
+    manifest = json.loads((unpacked / "sources.json").read_text(encoding="utf-8"))
+    rebuilt = build_release(unpacked / "sources.json", unpacked, tmp_path / "store",
+                            packaged_inputs=_packaged_inputs(unpacked, manifest))
+    assert (rebuilt / "muro" / "custom_audit.py").read_bytes() == custom

@@ -23,7 +23,8 @@ from .custom_instructions import copy_runtime, provenance_ids
 def build_release(manifest_path: Path, project_root: Path, out_root: Path,
                   capabilities: list | None = None, router_rows: list | None = None,
                   host_roots: list[Path] | None = None,
-                  packaged_inputs: dict[str, Path] | None = None) -> Path:
+                  packaged_inputs: dict[str, Path] | None = None, *,
+                  previous_project: Path | None = None) -> Path:
     """Validate actual inputs and atomically deliver a new package.
 
     When `packaged_inputs` maps a source id to its unpacked `inputs/<id>/` copy from an existing
@@ -148,9 +149,22 @@ def build_release(manifest_path: Path, project_root: Path, out_root: Path,
             lines += ["Runtime Dependencies (Not Bundled):", *runtime_deps, ""]
         (dist / "NOTICE.md").write_text("\n".join(lines), encoding="utf-8", newline="\n")
         write_release_guide(dist, plugin, sources)
-        write_adapters(dist, plugin, runtime_source(project_root), capabilities=capabilities,
+        # A .mp carries a package-specific runtime only inside its release. Built-in
+        # runtimes use a zip and are regenerated. A source override takes precedence.
+        # Read the previous archive, never execute its Python during a rebuild.
+        base = previous_project if previous_project is not None else project_root
+        carried = base / "release" / plugin["slug"] / "muro"
+        runtime = runtime_source(project_root)
+        own = (project_root / "muro").is_dir()
+        if not own and (base / "project.json").is_file() and carried.is_dir():
+            if (not carried.resolve().is_relative_to(base.resolve()) or carried.is_symlink()
+                    or any(path.is_symlink() for path in carried.rglob("*"))):
+                raise ValueError("The package runtime must be a regular directory inside the project")
+            runtime = carried
+            own = True
+        write_adapters(dist, plugin, runtime, capabilities=capabilities,
                        entries=entries_doc["entries"] if entries_doc else None, delivery=delivery_doc,
-                       factory_runtime=not (project_root / "muro").is_dir())
+                       factory_runtime=not own)
         dist.replace(target)
         completed = True
         return target

@@ -640,7 +640,7 @@ def commit(work: Path, out: Path, *, expect_digest: str | None = None, create: b
                "pins": _pins(manifest), "changelog": text or " ".join(lines)}
         release = scratch / "release"
         packaged = _packaged_inputs(before, manifest) if packaged_inputs else None
-        build_release(manifest_path, work, release, packaged_inputs=packaged)
+        build_release(manifest_path, work, release, packaged_inputs=packaged, previous_project=before)
         new_builds = builds(before, release / plugin["slug"]) if before is not None else []
         if new_builds:
             lines = [*lines[:-1], *new_builds, lines[-1]]

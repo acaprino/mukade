@@ -71,6 +71,7 @@ def test_real_launchers_and_mcp_without_a_tests_folder(built, tmp_path, monkeypa
     (f"release/{SLUG}/adapters/claude-code/skills/{SLUG}/muro.py", "adapter/claude-code"),
     (f"release/{SLUG}/adapters/codex/skills/tester-check/agents/openai.yaml", "adapter/codex"),
     (f"release/{SLUG}/scripts/extra.py", "release"),
+    (f"release/{SLUG}/muro/custom_audit.py", "release"),
 ])
 def test_regressions_stop_the_gate_and_keep_a_report(built, tmp_path, target, stage):
     root = tmp_path / "broken"

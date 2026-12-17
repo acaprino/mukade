@@ -79,7 +79,6 @@ The one-shot CLI waits for a job to finish. The desktop uses `mukade serve` to p
    data if an installed copy still loads files from it. Check store callers, MCP registrations,
    shortcuts and login tasks on each machine before uninstalling Muro.
 
-
 ## Move an existing store
 
 A store release can still call the original Muro repository even after its project opens in
@@ -101,4 +100,11 @@ Work with a copy of the archive and keep the original version available. If a fr
 release differs from the one inside the archive, use **Rebuild (no AI)** on the copy, review
 the changed files and run the [store lab](../../factory/docs/project-store.md#store-lab)
 with the new factory and the store's own fixtures. Run the store's tests as well.
+
+Some projects carry their own coordinator in `release/<slug>/muro/`. A rebuild preserves
+that source and its checks. An explicitly supplied `muro/` in a working package replaces it.
+The standard runtime zip is regenerated. To upgrade a custom coordinator, port its changes
+to the new factory and rerun its own tests. A successful routing replay alone cannot prove
+that a custom audit is still enforced.
+
 A new project version needs its own release. Never move an existing tag.
