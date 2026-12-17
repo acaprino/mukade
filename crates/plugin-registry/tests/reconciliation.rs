@@ -739,3 +739,41 @@ fn an_unowned_native_copy_can_be_adopted_on_codex_then_claude_without_replacing_
         "{plan}"
     );
 }
+
+#[test]
+fn local_monitoring_checks_consent_and_restores_without_refreshing_other_sources() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "test-watch", "1.0.0");
+    list.add(json!({}), Value::Null);
+    list.sync();
+    let poll = || list.call("watch_status", json!({}));
+    assert!(poll().is_null());
+    list.edit("settings", json!({"auto_sync":true,"watch_local":true}));
+    let before = poll();
+    assert!(before.is_object());
+    write(&list.profile.join("settings.json"), json!({"packages":[]}));
+    assert_ne!(before, poll());
+    let observe = || list.call("sync_now", json!({"automatic":true,"local_before":before}));
+    list.edit("settings", json!({"auto_sync":true,"watch_local":false}));
+    assert!(observe()["watch_ack"].is_null());
+    assert_eq!(
+        read(&list.profile.join("settings.json"))["packages"],
+        json!([])
+    );
+    list.edit("settings", json!({"auto_sync":true,"watch_local":true}));
+    let observed = observe();
+    assert_eq!(observed["watch_ack"], poll());
+    assert_eq!(observed["watch_retry"], false);
+    assert_eq!(observed["applied"], 1, "{observed}");
+    package(&list.source, "test-watch", "2.0.0");
+    let later = observe();
+    assert_eq!(
+        later["registry"]["plugins"],
+        observed["registry"]["plugins"]
+    );
+    assert_eq!(
+        read(&list.installed().join("package.json"))["version"],
+        "1.0.0"
+    );
+}

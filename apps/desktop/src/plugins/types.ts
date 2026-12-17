@@ -43,7 +43,7 @@ export interface Registry {
   plugins: Plugin[];
   targets: Target[];
   projects?: ProjectFile[];
-  settings: { ai?: AiSettings; auto_sync: boolean; auto_install_update?: boolean; auto_restore?: boolean; removal_policy?: 'keep' | 'remove' | 'immediate'; background_sync?: boolean };
+  settings: { ai?: AiSettings; auto_sync: boolean; auto_install_update?: boolean; auto_restore?: boolean; removal_policy?: 'keep' | 'remove' | 'immediate'; background_sync?: boolean; watch_local?: boolean };
 }
 export interface InstalledPlugin {
   id: string;
@@ -67,6 +67,7 @@ export interface Inventory {
   plugins: InstalledPlugin[];
   supported: boolean;
 }
+export type ActivityFilter = 'all' | 'sync' | 'ai' | 'problems';
 export interface Activity {
   id: string;
   time: string;

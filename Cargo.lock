@@ -2305,6 +2305,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tempfile",
  "vago-core",
+ "winreg",
 ]
 
 [[package]]

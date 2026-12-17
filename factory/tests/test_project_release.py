@@ -448,3 +448,41 @@ def test_an_error_of_git_is_printed_without_the_user_name_and_password(tmp_path,
     assert project_release.public_address("https://token@example.invalid/a/b") == "https://example.invalid/a/b"
     assert project_release._scrub("see https://x:y@host.invalid/a and https://z@host.invalid/b", None) == (
         "see https://host.invalid/a and https://host.invalid/b")
+
+
+def test_migration_patch_keeps_packaged_inputs_and_does_not_touch_the_store(tmp_path):
+    workflow = tmp_path / rules.CALLER_PATH
+    workflow.parent.mkdir(parents=True)
+    old, new = "a" * 40, "b" * 40
+    caller = rules.caller_workflow("main", old).replace("acaprino/mukade/", "acaprino/muro/")
+    caller = caller.replace("    with:\n", "    with:\n      packaged_inputs: true\n")
+    workflow.write_text(caller, encoding="utf-8")
+    patch = rules.migration_patch(tmp_path, new)
+    assert f"+    uses: acaprino/mukade/{rules.STORE_WORKFLOW}@{new}" in patch
+    assert f"+      muro_ref: {new}" in patch and "       packaged_inputs: true" in patch
+    assert workflow.read_text(encoding="utf-8") == caller
+    with pytest.raises(rules.Refused):
+        rules.migration_patch(tmp_path, "main\nwith: bad")
+    workflow.write_text(caller.replace("muro_ref: " + old, "muro_ref: v1"), encoding="utf-8")
+    with pytest.raises(rules.Refused):
+        rules.migration_patch(tmp_path, new)
+
+
+def test_migration_patch_relocates_the_checkout_import_path(tmp_path):
+    workflow = tmp_path / rules.CALLER_PATH
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text('  repository: acaprino/muro\n  ref: v1\n  path: factory\n'
+                        '  run: export PYTHONPATH="$PWD/factory"\n', encoding="utf-8")
+    patch = rules.migration_patch(tmp_path, "f" * 40)
+    assert '+  repository: acaprino/mukade' in patch and '+  ref: ' + 'f' * 40 in patch
+    assert '+  run: export PYTHONPATH="$PWD/factory/factory"' in patch
+
+
+def test_releasing_into_a_legacy_store_warns_and_preserves_its_workflow(tmp_path, capsys, base):
+    remote = bare(tmp_path / "store.git")
+    caller = OTHER_CALLER.replace("someone/factory", "acaprino/muro")
+    commit_to(remote, tmp_path / "theirs", {rules.CALLER_PATH: caller})
+    mp = variant(base, tmp_path / "t.mp", remote.as_uri())
+    code, said, err = run(capsys, tmp_path, mp, "--dry-run")
+    assert code == 0 and not said["pushed"] and "migrate-store" in err and "migrate-store" in said["reason"]
+    assert blob(remote, rules.CALLER_PATH) == caller.encode()

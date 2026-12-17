@@ -344,7 +344,11 @@ def _run_project(args: argparse.Namespace) -> int:
     muro/project_work.py, muro/project_release.py)."""
     from . import project
     try:
-        if args.project_command == "pack":
+        if args.project_command == "migrate-store":
+            from . import project_store
+            patch = project_store.migration_patch(args.repository, args.commit or project_store.muro_ref())
+            sys.stdout.write(patch)
+        elif args.project_command == "pack":
             loaded = _read_manifest(args.manifest)
             if loaded is None:
                 return 1
@@ -774,7 +778,10 @@ def _modern_main(argv: list[str]) -> int:
                    help="Score Jump-1 trigger decisions against trigger-eval-cases.json")
     p = sub.add_parser("project", help="The .mp project file: one zip with a package, its inputs and its release")
     project_sub = p.add_subparsers(dest="project_command", required=True,
-                                   metavar="pack|unpack|extract|info|version|verify|new|edit|commit|release|simulate|simulate-prepare|simulate-check")
+                                   metavar="pack|unpack|extract|info|version|verify|new|edit|commit|release|migrate-store|simulate|simulate-prepare|simulate-check")
+    p = project_sub.add_parser("migrate-store", help="Print a patch to use Mukade for an existing Muro store")
+    p.add_argument("repository", type=Path, help="Local store checkout (read only)")
+    p.add_argument("--commit", help="Full Mukade commit to pin (default: this checkout or bundled commit)")
     p = project_sub.add_parser("pack", parents=[common],
                                help="Pack a package, its sources at their pins and a built release into a .mp")
     p.add_argument("--out", type=Path, required=True, help="The .mp file to write")
@@ -853,7 +860,7 @@ def _modern_main(argv: list[str]) -> int:
     p.add_argument("mp", type=Path, help="The .mp file")
     p.add_argument("--expect-digest", metavar="SHA256", help="Release the file only while it has this digest")
     p.add_argument("--init", action="store_true",
-                   help="Add the workflow that calls Muro's store workflow, pinned to this Muro, when the "
+                   help="Add the workflow that calls Mukade's store workflow, pinned to this Mukade, when the "
                         "repository has none")
     p.add_argument("--dry-run", action="store_true", help="Do everything but the push, and say what would be pushed")
     p.add_argument("--cache", type=Path, metavar="DIR",

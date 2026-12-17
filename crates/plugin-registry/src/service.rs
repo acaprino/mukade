@@ -1,5 +1,6 @@
 mod migration;
 use crate::fleet;
+use crate::watch::Fingerprint;
 use crate::{ai, holds, instructions, native, projects, sources, storage::*, sync_status};
 use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
@@ -73,6 +74,16 @@ pub fn request_with_projects(
     reader: &projects::ProjectReader<'_>,
 ) -> Result<Value> {
     // Display reads can use the last complete observation while a writer is active.
+    if action == "watch_status" {
+        let reg = read_registry(data_dir)?;
+        if reg["settings"]["auto_sync"] != true
+            || reg["settings"]["watch_local"] != true
+            || reg["plugins"].as_array().is_none_or(Vec::is_empty)
+        {
+            return Ok(Value::Null);
+        }
+        return Ok(json!(Fingerprint::from_registry(&reg)));
+    }
     if action == "status" {
         ensure_registry_folder(data_dir)?;
         return status(data_dir);
@@ -81,9 +92,15 @@ pub fn request_with_projects(
         return display_snapshot(data_dir);
     }
     let (_lock, mut registry) = locked_registry(data_dir)?;
+    let watching = action == "sync_now" && payload.get("local_before").is_some();
+    ensure!(
+        !watching || payload["automatic"] == true,
+        "Local monitoring requires automatic sync"
+    );
     let auto_disabled = action == "sync_now"
         && payload["automatic"] == true
         && (registry["settings"]["auto_sync"] != true
+            || (watching && registry["settings"]["watch_local"] != true)
             || (payload["background"] == true && registry["settings"]["background_sync"] != true));
     if matches!(action, "scan" | "check" | "sync_now")
         && !auto_disabled
@@ -407,7 +424,7 @@ pub fn request_with_projects(
                             }
                         }
                     } else {
-                        for option in ["auto_install_update", "auto_restore"] {
+                        for option in ["auto_install_update", "auto_restore", "watch_local"] {
                             if let Some(value) = payload.get(option) {
                                 registry["settings"][option] =
                                     json!(value.as_bool().context("Expected a sync switch")?);
@@ -483,11 +500,9 @@ pub fn request_with_projects(
         "check" | "sync_now" => {
             let sync = action == "sync_now";
             if sync {
-                if payload["automatic"] == true
-                    && (registry["settings"]["auto_sync"] != true
-                        || (payload["background"] == true
-                            && registry["settings"]["background_sync"] != true)
-                        || registry["plugins"].as_array().is_none_or(Vec::is_empty))
+                if auto_disabled
+                    || (payload["automatic"] == true
+                        && registry["plugins"].as_array().is_none_or(Vec::is_empty))
                 {
                     return snapshot(data_dir, &registry, &receipts, false);
                 }
@@ -505,7 +520,25 @@ pub fn request_with_projects(
             let only = only_target(&payload)?;
             // Refuse an unknown or disabled target before resolving anything.
             planned_targets(&registry, only)?;
-            let selected = checked_plugin_ids(&registry, &payload)?;
+            // A local poll can only resolve tracked archives that changed. Never refresh
+            // Git sources or remove unrelated plugins between the hourly full checks.
+            let observations = if watching {
+                let previous: Fingerprint =
+                    serde_json::from_value(payload["local_before"].clone())?;
+                Some((previous, Fingerprint::from_registry(&registry)))
+            } else {
+                None
+            };
+            let selected = if let Some((previous, now)) = &observations {
+                Some(
+                    now.changed_projects(previous)
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                )
+            } else {
+                checked_plugin_ids(&registry, &payload)?
+            };
             let before = registry["plugins"].clone();
             let mut errors = vec![];
             let plugins: Vec<_> = before
@@ -594,7 +627,11 @@ pub fn request_with_projects(
                     data_dir,
                     "check",
                     "complete",
-                    "Every source answered. Your list was compared with what is installed.",
+                    if watching {
+                        "Checked local changes and installed plugins."
+                    } else {
+                        "Every source answered. Your list was compared with what is installed."
+                    },
                 )?;
             } else {
                 // The names a person reads, as Activity shows them; an id only for a plugin gone from the list.
@@ -623,7 +660,7 @@ pub fn request_with_projects(
             }
             if sync {
                 // A removal needs explicit opt-in on the target and an error-free full check.
-                if plan["operations"]
+                let mut result = if plan["operations"]
                     .as_array()
                     .is_some_and(|ops| !ops.is_empty())
                     && plan["warnings"].as_array().is_none_or(Vec::is_empty)
@@ -634,14 +671,15 @@ pub fn request_with_projects(
                         .flatten()
                         .filter(|op| uninstalls(op))
                         .count();
-                    let cleanup = registry["settings"]["removal_policy"] == "immediate"
+                    let cleanup = !watching
+                        && registry["settings"]["removal_policy"] == "immediate"
                         && (payload["automatic"] != true
                             || (registry["settings"]["auto_install_update"] != false
                                 && registry["settings"]["auto_restore"] != false))
                         && errors.is_empty()
                         && plan["blockers"].as_array().is_some_and(Vec::is_empty)
                         && !registry["plugins"].as_array().is_none_or(Vec::is_empty);
-                    return apply(
+                    apply(
                         data_dir,
                         &registry,
                         &mut receipts,
@@ -651,9 +689,18 @@ pub fn request_with_projects(
                             "skip_restore":payload["automatic"] == true && registry["settings"]["auto_restore"] == false,
                             "skip_removals": !cleanup, "confirm_removals":if cleanup {removals}else{0}, "skip_replacements": true
                         }),
-                    );
+                    )?
+                } else {
+                    snapshot(data_dir, &registry, &receipts, false)?
+                };
+                if let Some((previous, mut observed)) = observations {
+                    // Ignore our own writes, but notice edits to a project made during this run.
+                    observed.harnesses = Fingerprint::from_registry(&registry).harnesses;
+                    result["watch_retry"] =
+                        json!(observed.acknowledge(Some(&previous), &json!(errors)));
+                    result["watch_ack"] = json!(observed);
                 }
-                return snapshot(data_dir, &registry, &receipts, false);
+                return Ok(result);
             }
             Ok(
                 json!({"snapshot":snapshot(data_dir, &registry, &receipts, false)?,"plan":plan,"errors":errors}),

@@ -10,8 +10,7 @@ Selecting one row never subscribes you to the rest of the store.
 2. Choose **Add plugin**. Enter a local folder, an HTTPS Git URL or a GitHub shorthand such as
    `owner/repository`. Append `#path/to/plugin` to a repository address to use a subdirectory.
    Mukade saves GitHub shorthand as an HTTPS URL. Use an absolute path or start with
-   `./` for a local folder. Git sources require Git on PATH. Looking up GitHub releases
-   also requires curl.
+   `./` for a local folder. Source builds need Git and curl on PATH. The Windows package includes both tools.
 3. **Check source** lists the available variants. For a store, select the plugin by name.
    Mukade reads local entries in Claude Code and Codex catalogs, including their shared plugin folders
    when a single plugin has a variant for each harness. It can also follow a store entry pointing to
@@ -31,7 +30,14 @@ Selecting one row never subscribes you to the rest of the store.
 Automatic sync is off initially. Enable it to check the list immediately, on startup and every hour
 while Mukade is open. Enable **Keep syncing in the system tray** to continue hourly checks after closing
 the window. **Open Mukade** brings the window back. **Quit Mukade** stops the background checks
-until you launch Mukade again. This setting leaves your system startup preferences unchanged.
+until you launch Mukade again. On Windows, the separate **Start this copy** switch registers this
+executable with `--background` at sign-in. Turn it off before moving or uninstalling this copy.
+Another copy's registration is left alone. Review your Windows startup entries if you used Muro.
+
+Enable **Also sync when local .mp files or harness settings change** to check local metadata
+every 15 seconds. This refreshes changed project archives and restores managed installations
+from known builds. Remote updates and removal of unlisted plugins wait for a full check.
+**Activity** combines sync events and project runs, including their logs and any problems.
 On Windows, starting Mukade again opens the existing window for the same data folder.
 A different data folder has its own window. If you turn off automatic sync from the command
 line while the window is hidden, the paused icon stays available until you reopen the window.

@@ -10,6 +10,7 @@ pub mod service;
 mod sources;
 mod storage;
 mod sync_status;
+pub mod watch;
 
 pub use native::HARNESSES;
 pub use service::request;

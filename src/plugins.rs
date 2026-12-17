@@ -8,6 +8,7 @@ use vago_core::finder::{FinderContext, find_installations};
 const HELP: &str = "\
 mukade plugins [list | ACTION] [--input payload.json]
 
+watch_status returns local file observations only when local monitoring is enabled.
 list (the default) returns the saved list and last observed installations.
 discover lists plugin configuration folders. scan refreshes installed plugins.
 check resolves sources and proposes changes. apply requires the reviewed plan_id.
@@ -78,6 +79,7 @@ pub(crate) fn request(action: &str, payload: Value) -> Result<Value> {
         "registry"
         | "snapshot"
         | "status"
+        | "watch_status"
         | "scan"
         | "save_target"
         | "remove_target"

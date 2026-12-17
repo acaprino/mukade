@@ -8,6 +8,7 @@ mod background;
 mod cli;
 mod commands;
 mod error;
+mod login;
 mod state;
 mod vago;
 
@@ -29,7 +30,8 @@ fn main() {
         return;
     };
     let folder = vago_core::marker::canonicalize_clean(&folder);
-    let instance = match single_instance::launch(&folder, false) {
+    let in_tray = std::env::args_os().skip(1).any(|arg| arg == "--background");
+    let instance = match single_instance::launch(&folder, in_tray) {
         Ok(Launch::First(instance)) => instance,
         Ok(Launch::Running) => return,
         Ok(Launch::Closing) => {
@@ -61,7 +63,10 @@ fn main() {
             std::thread::spawn(move || {
                 let _ = starting.start_cli();
             });
+            // Never open a hidden window without a way to restore it.
+            let background = in_tray && background::install(app.handle()).is_ok();
             let options = Options {
+                background,
                 material: Material::Opaque {
                     dark: DARK_GROUND,
                     light: LIGHT_GROUND,
@@ -105,6 +110,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             background::plugin_background,
             background::plugin_review,
+            login::plugin_login,
             commands::startup,
             commands::installations,
             commands::sessions,

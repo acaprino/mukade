@@ -95,6 +95,9 @@ export function previewPlugins(action: string, args: Record<string, unknown>) {
       if (typeof args.auto_restore === 'boolean') registry.settings.auto_restore = args.auto_restore;
       registry.settings.auto_sync = !!args.auto_sync;
       registry.settings.background_sync = !!args.background_sync;
+      for (const option of ['watch_local', 'auto_install_update', 'auto_restore'] as const) {
+        if (option in args) registry.settings[option] = !!args[option];
+      }
       break;
     case 'plan': {
       const fresh = plan();

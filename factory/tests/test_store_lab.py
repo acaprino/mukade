@@ -230,3 +230,19 @@ def test_the_walk_accepts_either_runtime_for_a_repeated_restricted_producer(tmp_
         selection["step_id"] = f"story-brief#{index}"
     material = SimpleNamespace(by_id=Coordinator(package, tmp_path).capabilities)
     assert lab._walk(_in_process(package), consumer, task, route, names, material, {}) == "chain"
+
+
+@pytest.mark.parametrize("status", ["pass", "not-tested"])
+def test_handoff_probe_tracks_the_declared_key_across_later_steps(tmp_path, status):
+    package = copy_fixture(tmp_path / "package")
+    consumer = tmp_path / "consumer"
+    consumer.mkdir()
+    names = ["story-brief", "pacing-spec", "scroll-build-gsap"]
+    task = {"task": "Plan a story and build its scroll movement", "stack": ["stack:gsap"]}
+    runtime = Coordinator(package, consumer)
+    route = decision(runtime, task["task"], names, set(task["stack"]))
+    material = SimpleNamespace(by_id=runtime.capabilities)
+    link = lab._handoff(names, route, material, {})
+    assert link and link[2] not in material.by_id["pacing-spec"].outputs
+    assert lab._walk(_in_process(package), consumer, task, route, names, material, {},
+                     probe=(*link, status)) == "chain"

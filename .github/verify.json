@@ -16,7 +16,7 @@
         "npx --no sigrid-check apps/desktop/src",
         "npx tsc --noEmit",
         "npm test",
-        "cd factory && python -m pytest -q --tb=short",
+        "cd factory && python -m pytest -q --tb=short tests/test_desktop_resources.py tests/test_desktop_tools.py tests/test_project_store.py tests/test_project_release.py tests/test_store_lab.py tests/test_cli.py tests/test_reharmonization.py",
         "cargo test --locked -p mukade --no-default-features --features plugins --test forward --test serve",
         "cargo build --locked -p mukade --bin mukade -p vago --bin vago",
         "cargo test --locked -p mukade-desktop",

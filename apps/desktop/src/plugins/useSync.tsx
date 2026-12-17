@@ -380,17 +380,18 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
   }, [attempt, refreshPlan, show, applyPlan]);
 
   const [nativeTimer, setNativeTimer] = React.useState(false);
+  const watch = !!snapshot?.registry.settings.auto_sync && !!snapshot.registry.settings.watch_local;
   const background = !!snapshot?.registry.settings.auto_sync && !!snapshot.registry.settings.background_sync;
   React.useEffect(() => {
     if (!inTauri || !snapshot) return;
     let live = true;
-    void invoke('plugin_background', { enabled: background }).then(() => {
+    void invoke('plugin_background', { enabled: background, watch }).then(() => {
       if (live) setNativeTimer(background);
     }).catch(e => {
       if (live) say.current(message(e), { kind: 'error' });
     });
     return () => { live = false; };
-  }, [background, !!snapshot]);
+  }, [background, watch, !!snapshot]);
   React.useEffect(() => {
     if (!inTauri) return;
     const unlisten = [

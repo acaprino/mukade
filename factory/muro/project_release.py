@@ -130,11 +130,14 @@ def _folder_problem(seen: Path, repo: Path, tip: str, entries: dict, slug: str) 
     return store.folder_problem(seen, slug)
 
 
-def _callers(repo: Path, tip: str, entries: dict) -> list[str]:
+def _callers(repo: Path, tip: str, entries: dict, warnings: list[str]) -> list[str]:
     """The workflows of the tip that call the store workflow."""
     names = sorted(path for path, (mode, _size) in entries.items()
                    if path.startswith(".github/workflows/") and mode in _FILE_MODES)
     texts = read_blobs(repo, tip, names)
+    if any(b"acaprino/muro/" in texts[name] for name in names):
+        warnings.append("This repository still calls Muro. Preview a workflow update with "
+                        "`mukade factory project migrate-store <checkout>` before retiring Muro.")
     return [name for name in names if store.calls_store(texts[name].decode("utf-8", "replace"))]
 
 
@@ -209,7 +212,7 @@ def _release(scratch: Path, copy: Path, sha: str, found: dict, url: str, branch:
         problem = _folder_problem(scratch / "tip", repo, tip, entries, slug)
         if problem:
             raise ValueError(problem)
-        callers = _callers(repo, tip, entries)
+        callers = _callers(repo, tip, entries, warnings)
     elif heads:
         raise ValueError(f"The repository has no branch {branch}: create it there, or name the project's branch with "
                          "`muro project edit --repository URL --branch NAME`")

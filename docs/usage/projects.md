@@ -78,3 +78,27 @@ The one-shot CLI waits for a job to finish. The desktop uses `mukade serve` to p
    Adopt copies you want to manage. Check and apply a reviewed plan, then check again. Keep the old
    data if an installed copy still loads files from it. Check store callers, MCP registrations,
    shortcuts and login tasks on each machine before uninstalling Muro.
+
+
+## Move an existing store
+
+A store release can still call the original Muro repository even after its project opens in
+Mukade. From a checkout of the store, preview a patch for its release workflow. The command
+reads only the workflow. It never writes to the store or contacts GitHub.
+
+```sh
+mukade factory project migrate-store . > ../store.patch
+git apply --check ../store.patch
+```
+
+Check that the proposed Mukade commit is on GitHub. Use `--commit` with a full commit ID to
+select another verified revision. Review the patch before applying it. A standard caller pins
+both `uses` and `muro_ref` to the same commit and retains `packaged_inputs`. A separate checkout
+under `factory/` imports Python from `factory/factory/`. Review custom builders, tests,
+submodules and pins in the store separately. The preview only updates the workflow.
+
+Work with a copy of the archive and keep the original version available. If a freshly built
+release differs from the one inside the archive, use **Rebuild (no AI)** on the copy, review
+the changed files and run the [store lab](../../factory/docs/project-store.md#store-lab)
+with the new factory and the store's own fixtures. Run the store's tests as well.
+A new project version needs its own release. Never move an existing tag.

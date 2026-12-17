@@ -236,12 +236,12 @@ def _walk(call, consumer, task, decision, names, material, fixtures, probe=None)
     """Check bound steps, resume, prior outputs and optionally cross-turn replacement."""
     intents = {selection_step_id(s): s["intent"] for s in decision["selections"]}
     if probe:
-        src, dst, key, status = probe
+        src, dst, handoff_key, status = probe
 
         def record(value):
             outputs = _values(material.by_id[src].outputs, fixtures, value)
             call(consumer, "record", direct=True, capability=src, payload=outputs)
-            _check(inputs().get(key) == outputs[key], "Direct output missing")
+            _check(inputs().get(handoff_key) == outputs[handoff_key], "Direct output missing")
 
         def inputs():
             return call(consumer, "inputs", capability=dst)["recorded_outputs"]
@@ -296,10 +296,10 @@ def _walk(call, consumer, task, decision, names, material, fixtures, probe=None)
         step = call(consumer, "step", map_id=mid, capability=name, payload=dict(outputs=values, checks=checks))
     _check(step["mode"] == "completed", "Unfinished map")
     if probe:
-        _check(inputs().get(key) == (prior[key] if status == "pass" else None), "Stale cross-turn output")
+        _check(inputs().get(handoff_key) == (prior[handoff_key] if status == "pass" else None), "Stale cross-turn output")
         record("after")
         call(consumer, "complete", map_id=mid)
-        _check(inputs().get(key) == _values([key], fixtures, "after")[key], "Completion overwrote a newer record")
+        _check(inputs().get(handoff_key) == _values([handoff_key], fixtures, "after")[handoff_key], "Completion overwrote a newer record")
     return "chain" if len(names) > 1 else "single-map"
 
 

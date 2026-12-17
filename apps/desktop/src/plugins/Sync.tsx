@@ -17,6 +17,7 @@ import {
   Text,
 } from '@acaprino/sigrid/primitives';
 import { Disclosure, Empty, Note } from '@acaprino/sigrid/components';
+import { invoke, inTauri } from '../api.ts';
 import type { Snapshot } from './types.ts';
 import { filterPlugins, stamp, harnessWarnings, syncHeadline } from './model.ts';
 import { message, plural } from './format.ts';
@@ -28,6 +29,7 @@ import { ReviewSheet } from './ReviewSheet.tsx';
 import { PluginDialog } from './PluginDialog.tsx';
 import { AddPluginDialog } from './AddPluginDialog.tsx';
 import { AddHarnessDialog } from './AddHarnessDialog.tsx';
+import { Activity } from './pages/activity/Activity.tsx';
 import { Unlisted } from './Unlisted.tsx';
 
 import { HarnessInspector } from './HarnessInspector.tsx';
@@ -46,6 +48,25 @@ export function PluginStatus() {
       <Text variant="note">Last sync · {stamp(snapshot.sync.last_sync)}</Text>
     </Cluster>
   );
+}
+
+type LoginState = { supported: boolean; enabled: boolean; other?: boolean };
+function StartAtLogin({ background }: { background: boolean }) {
+  const [login, setLogin] = React.useState<LoginState>();
+  const [pending, setPending] = React.useState(false);
+  const notify = useNotify();
+  const id = React.useId();
+  React.useEffect(() => {
+    if (inTauri) void invoke<LoginState>('plugin_login').then(setLogin).catch(e => notify(message(e), { kind: 'error' }));
+  }, [notify]);
+  if (!login?.supported || (!background && !login.enabled)) return null;
+  if (login.other) return <Text variant="note">Another copy of Mukade is registered to start with Windows.</Text>;
+  return <Checkbox id={id} label="Start this copy of Mukade in the system tray when I sign in to Windows"
+    checked={login.enabled} disabled={pending} onCheckedChange={on => {
+      setPending(true);
+      void invoke<LoginState>('plugin_login', { enabled: on === true }).then(setLogin)
+        .catch(e => notify(message(e), { kind: 'error' })).finally(() => setPending(false));
+    }} />;
 }
 
 export type SyncEntry = { pluginId: string } | { source: string; name: string };
@@ -137,10 +158,14 @@ export function PluginsScreen({ field, entry, onEntered }: { entry?: SyncEntry; 
           <Checkbox id={checkId + '-restore'} label="Restore missing or disabled managed copies"
             checked={settings.auto_restore !== false} disabled={saving || busy}
             onCheckedChange={on => void setAutomatic(true, undefined, { auto_restore: on === true })} />
+          <Checkbox id={checkId + '-watch'} label="Also sync when local .mp files or harness settings change"
+            checked={!!settings.watch_local} disabled={saving || busy}
+            onCheckedChange={on => void setAutomatic(true, undefined, { watch_local: on === true })} />
           <Checkbox id={checkId + '-tray'} label="Keep syncing in the system tray when I close the window. Use Quit Mukade to stop."
             checked={!!settings.background_sync} disabled={saving || busy} onCheckedChange={on => void setAutomatic(true, on === true)} />
         </Column>
       ) : null}
+      <StartAtLogin background={settings.auto_sync && !!settings.background_sync} />
       {settings.removal_policy === 'immediate' || settings.removal_policy === 'remove' ? (
         <Cluster gap="sm">
           <Text variant="note">{settings.removal_policy === 'immediate' ? 'Sync can automatically remove unlisted plugins on opted-in profiles.' : 'Unlisted plugins are proposed for removal on opted-in profiles.'}</Text>
@@ -201,23 +226,9 @@ export function PluginsScreen({ field, entry, onEntered }: { entry?: SyncEntry; 
         </Section>
       </Card>
       <Unlisted />
-      {snapshot.activity.length ? (
-        <Disclosure label="Activity">
-          <Column gap="md">
-            {snapshot.activity
-              .slice(-15)
-              .reverse()
-              .map(entry => (
-                <Column key={entry.id} gap="xs">
-                  <Text variant="strong">
-                    {stamp(entry.time)} · {entry.action.replaceAll('_', ' ')} · {entry.status}
-                  </Text>
-                  <Text pre>{entry.message}</Text>
-                </Column>
-              ))}
-          </Column>
-        </Disclosure>
-      ) : null}
+      <Disclosure label="Activity">
+        <Activity />
+      </Disclosure>
       {harness ? (
         <HarnessInspector
           targetId={harness}
