@@ -895,6 +895,8 @@ pub const MAX_TOOL_ROUNDS_LIMIT: u32 = 200;
 pub const MAX_TOOL_CALLS_PER_ROUND: usize = 64;
 /// Maximum total tool calls executed across an entire `mukade ask remote --mcp` run.
 pub const MAX_TOOL_CALLS_PER_RUN: usize = 512;
+/// Maximum cumulative encoded-file bytes (before base64) in one Vision run.
+pub const MAX_VISION_BYTES: usize = 128 * 1024 * 1024;
 /// Maximum size of a `--schema` or `--mcp` JSON input/file (1 MiB).
 const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 
@@ -1480,6 +1482,10 @@ pub struct RemoteAskOpts {
     pub schema_name: Option<String>,
     /// MCP servers whose tools are exposed to the model in a tool-calling loop (`--mcp`).
     pub mcp_servers: Vec<McpServerSpec>,
+    /// Allow inline PNG/JPEG MCP results to reach this endpoint for this run only.
+    pub vision: bool,
+    /// Optional lower cumulative image budget, before base64 encoding.
+    pub max_vision_bytes: Option<usize>,
     /// Ceiling on MCP tool-calling rounds (`None`: [`DEFAULT_MAX_TOOL_ROUNDS`]).
     pub max_tool_rounds: Option<u32>,
     /// The deadline of the request. [`Duration::MAX`] sets none.
@@ -1501,6 +1507,8 @@ impl Default for RemoteAskOpts {
             schema: None,
             schema_name: None,
             mcp_servers: Vec::new(),
+            vision: false,
+            max_vision_bytes: None,
             max_tool_rounds: None,
             timeout: DEFAULT_TIMEOUT,
         }
@@ -1766,7 +1774,12 @@ async fn run_mcp_loop(
         let outcome =
             with_deadline_or_cancel(deadline, cancel, "remote request", model.step(conversation))
                 .await?
-                .map_err(map_provider_error)?;
+                .map_err(|error| {
+                    if let Some(usage) = error.usage() {
+                        progress.usage.add(&provider_usage_to_ask(usage));
+                    }
+                    map_provider_error(error)
+                })?;
         match outcome {
             TurnOutcome::Final(mut reply) => {
                 progress.usage.add(&provider_usage_to_ask(reply.usage));
@@ -1809,6 +1822,16 @@ async fn run_mcp_loop(
                         ),
                     ));
                 }
+                // Validate the entire batch before a single tool can have side effects.
+                let mut ids = std::collections::HashSet::with_capacity(calls.len());
+                if calls.iter().any(|call| {
+                    call.call_id.trim().is_empty() || !ids.insert(call.call_id.as_str())
+                }) {
+                    return Err(AskError::new(
+                        ErrorKind::Answer,
+                        "the model returned a blank or duplicate tool call ID in one round",
+                    ));
+                }
                 let call_leaks_secret = calls.iter().any(|call| {
                     pool.contains_secret(&call.call_id)
                         || pool.contains_secret(&call.name)
@@ -1824,8 +1847,25 @@ async fn run_mcp_loop(
                 progress.rounds += 1;
                 let mut results = Vec::with_capacity(calls.len());
                 for call in &calls {
-                    let (result, record) = pool.call(call, deadline, cancel).await?;
+                    let mut images = Vec::new();
+                    let (result, record) = pool
+                        .call_with_images(
+                            call,
+                            deadline,
+                            cancel,
+                            conversation.vision.as_ref().map(|_| &mut images),
+                        )
+                        .await?;
                     progress.calls.push(record);
+                    if let Some(vision) = &mut conversation.vision {
+                        with_deadline_or_cancel(
+                            deadline,
+                            cancel,
+                            "MCP image validation",
+                            vision.add(call, images),
+                        )
+                        .await??;
+                    }
                     results.push(result);
                 }
                 conversation.push_tool_results(results);
@@ -1897,6 +1937,19 @@ pub(crate) async fn ask_remote_cancellable(
         }
         None => None,
     };
+    if opts.vision && opts.mcp_servers.is_empty() {
+        return Err(AskError::invalid("--vision requires --mcp"));
+    }
+    if let Some(bytes) = opts.max_vision_bytes {
+        if !opts.vision {
+            return Err(AskError::invalid("--max-vision-bytes requires --vision"));
+        }
+        if !(1..=MAX_VISION_BYTES).contains(&bytes) {
+            return Err(AskError::invalid(format!(
+                "--max-vision-bytes takes a whole number from 1 to {MAX_VISION_BYTES}"
+            )));
+        }
+    }
     if opts.max_tool_rounds.is_some() && opts.mcp_servers.is_empty() {
         return Err(AskError::invalid("--max-tool-rounds requires --mcp"));
     }
@@ -2011,6 +2064,11 @@ pub(crate) async fn ask_remote_cancellable(
             .map_err(map_provider_error)
         {
             Ok(mut conversation) => {
+                if opts.vision {
+                    conversation.vision = Some(crate::chat::remote::vision::Vision::new(
+                        opts.max_vision_bytes.unwrap_or(MAX_VISION_BYTES),
+                    ));
+                }
                 run_mcp_loop(
                     &model,
                     &pool,
@@ -2054,7 +2112,11 @@ pub(crate) async fn ask_remote_cancellable(
     if reply.withheld {
         return Err(fail(AskError::new(
             ErrorKind::Answer,
-            "the answer contained the configured API key and was withheld",
+            if opts.vision {
+                "the provider returned a credential or image data and the answer was withheld"
+            } else {
+                "the answer contained the configured API key and was withheld"
+            },
         )));
     }
     let text = reply.text.trim().to_string();
@@ -2105,6 +2167,14 @@ pub fn ask_remote(
     data_dir: Option<&Path>,
     opts: &RemoteAskOpts,
 ) -> Result<RemoteAskReply, AskError> {
+    block_on_remote_ask(ask_remote_async(prompt, data_dir, opts))
+}
+
+/// Run either the synchronous API or the CLI's cancellation-aware ask.
+#[cfg(feature = "remote")]
+pub(crate) fn block_on_remote_ask(
+    ask: impl std::future::Future<Output = Result<RemoteAskReply, AskError>>,
+) -> Result<RemoteAskReply, AskError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -2114,7 +2184,15 @@ pub fn ask_remote(
                 format!("could not start runtime: {error}"),
             )
         })?;
-    runtime.block_on(ask_remote_async(prompt, data_dir, opts))
+    let result = runtime.block_on(ask);
+    if matches!(&result, Err(error) if matches!(error.kind, ErrorKind::Timeout | ErrorKind::Interrupted))
+    {
+        // The MCP pool has already closed. Dropping this runtime normally would
+        // still wait for abandoned CPU work (caption masking or image decoding).
+        // Such tasks own only bounded inputs and cannot issue another request.
+        runtime.shutdown_background();
+    }
+    result
 }
 
 #[cfg(not(feature = "remote"))]
@@ -2131,6 +2209,26 @@ pub fn ask_remote(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "remote")]
+    #[test]
+    fn stopping_a_remote_ask_does_not_wait_for_abandoned_blocking_work() {
+        for kind in [ErrorKind::Interrupted, ErrorKind::Timeout] {
+            let (release, wait) = std::sync::mpsc::channel();
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let result = block_on_remote_ask(async move {
+                tokio::task::spawn_blocking(move || {
+                    started.send(()).unwrap();
+                    let _ = wait.recv_timeout(Duration::from_secs(5));
+                });
+                ready.await.unwrap();
+                Err(AskError::new(kind, "stopped"))
+            });
+            assert_eq!(result.unwrap_err().kind, kind);
+            // The worker is still waiting for us when the caller regains control.
+            release.send(()).unwrap();
+        }
+    }
 
     #[test]
     fn usage_sums_what_either_side_reports_and_keeps_absent_counts_absent() {

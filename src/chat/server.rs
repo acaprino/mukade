@@ -747,8 +747,9 @@ async fn boundary(State(service): State<ChatService>, request: Request, next: Ne
     response
 }
 impl ServerHandler for ChatService {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_protocol_version(ProtocolVersion::V_2025_11_25)
             .with_server_info(Implementation::new("mukade", env!("CARGO_PKG_VERSION")))
     }
     async fn initialize(
@@ -781,7 +782,7 @@ impl ServerHandler for ChatService {
         &self,
         params: CallToolRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
+    ) -> Result<CallToolResponse, ErrorData> {
         let operation = params.name.to_string();
         let args = Value::Object(params.arguments.unwrap_or_default());
         let request_id = args.get("request_id").cloned();
@@ -802,7 +803,8 @@ impl ServerHandler for ChatService {
                     }
                     CallToolResult::structured_error(value)
                 }
-            },
+            }
+            .into(),
         )
     }
 }

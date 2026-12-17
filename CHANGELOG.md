@@ -3,6 +3,14 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.8
+
+- Use `mukade ask remote --mcp … --vision` to let a vision-capable model see PNG and JPEG images returned by your tools. This works with OpenAI Chat Completions, OpenAI Responses and Anthropic Messages. Without `--vision`, the model continues to receive text placeholders.
+- Images go to the selected endpoint on the next turn only. Mukade keeps the tool history and checks the file format, dimensions and size before sending an image. Use `--max-vision-bytes` to lower the 128 MiB limit for a run. Mask sensitive pixels and remove private metadata before returning screenshots.
+- Mukade blocks recognizable image data in text and reasoning, keeps raw images out of SDK traces and preserves unrelated structured fields. Large captions no longer delay cancellation.
+- Remote asks reject blank or duplicate tool call IDs before running the batch. Failed runs keep token counts from empty answers and truncated tool calls when the provider supplies them.
+- Rust callers using `RemoteAskOpts` can set `vision` and `max_vision_bytes` or use `..Default::default()`. Callers supplying an MCP connection directly to `ChatClient` should use the rmcp 3.15 `ClientConfig` service type.
+
 ## 0.1.7
 
 - `mukade ask remote --mcp --json` that fails no longer loses what the run did: out of `--max-tool-rounds`, past `--timeout`, with a tool's server gone or with an answer that breaks `--schema`, the failure object carries `usage`, `tool_rounds`, `tool_calls` and `duration_ms` beside `error`, as an answer does.

@@ -38,6 +38,7 @@ harness with mukade, read its page in the [usage guide](usage/harnesses/README.m
 | document | read it when |
 |---|---|
 | [Session interchange specification](session-interchange-spec.md) | you change a reader, writer or the manifest: data model, conversion rules, contracts, requirement ids (L1…) |
+| [MCP images](usage/mcp-vision.md) | opt into screenshots from tools, set a byte budget and check how each protocol carries them |
 | [Architecture](architecture.md) | you change mukade's code: one adapter per harness (`Harness`, `Destination`, the registry), adding or changing a harness, the test that keeps it so |
 | [Tool conversion tables](tool-conversion-tables.md) | you need how one harness's tool call becomes another's |
 | [Harness catalog](reference/harness-catalog.md) | you need install and store locations per OS, store layouts, lineage (`catalog/harnesses.json`) |
@@ -59,6 +60,7 @@ Records of single runs, not guarantees for later versions, in [verification/](ve
 
 **Hops and reasoning:**
 
+- [MCP Vision](verification/2026-12-16-mcp-vision.md) covers the request bodies and real local vision models.
 - [Ask and models live](verification/ask-and-models-live.md): `mukade ask` with every option, and `mukade models`, against the six pinned harnesses and the mock; the design is [ask and models](superpowers/specs/2026-12-08-ask-and-models-design.md) (2026-12-08).
 - [The live runner, first runs](verification/2026-11-28-live-runner.md): all 36 pairs and four chat launches against pinned installs, no model (2026-11-28).
 - [Live hops and provider reasoning](verification/live-hops-and-provider-reasoning.md): Claude Code, Codex, OpenCode (2026-10-28).

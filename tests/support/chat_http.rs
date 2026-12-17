@@ -13,7 +13,7 @@ use mukade::chat::{
 };
 use rmcp::{
     ServiceExt,
-    model::{ClientInfo, ClientJsonRpcMessage},
+    model::{ClientConfig as McpClientConfig, ClientJsonRpcMessage},
     transport::streamable_http_client::{
         SseError, StreamableHttpClient, StreamableHttpClientTransport, StreamableHttpError,
         StreamableHttpPostResponse,
@@ -168,7 +168,7 @@ impl StreamableHttpClient for RouterHttp {
     async fn get_stream(
         &self,
         uri: Arc<str>,
-        session_id: Arc<str>,
+        session_id: Option<Arc<str>>,
         last_event_id: Option<String>,
         auth_header: Option<String>,
         mut custom_headers: HashMap<HeaderName, HeaderValue>,
@@ -183,7 +183,7 @@ impl StreamableHttpClient for RouterHttp {
             .request(
                 "GET",
                 &uri,
-                Some(&session_id),
+                session_id.as_deref(),
                 auth_header,
                 custom_headers,
                 Body::empty(),
@@ -218,7 +218,8 @@ pub async fn client_as(service: &ChatService, token: &str) -> ChatClient {
         serde_json::from_slice(&to_bytes(response.into_body(), 10000).await.unwrap()).unwrap();
     assert_eq!(health["service_id"], config.service_id);
     assert_eq!(health["instance_id"], config.instance_id);
-    let running = ClientInfo::default()
+    let running = McpClientConfig::default()
+        .with_protocol_version(rmcp::model::ProtocolVersion::V_2025_11_25)
         .serve(StreamableHttpClientTransport::with_client(
             RouterHttp(service.router()),
             config.transport_config().unwrap(),

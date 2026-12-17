@@ -95,11 +95,18 @@ fn scan(text: &str, shaped_only: bool) -> Vec<Finding> {
             "xoxp-",
             "AIza",
         ] {
+            // A second prefix within the same token can only match a shorter,
+            // fully covered suffix. Rescanning it makes long captions quadratic.
+            let mut scanned = 0;
             for (start, _) in line.match_indices(prefix) {
+                if start < scanned {
+                    continue;
+                }
                 let end = line[start..]
                     .char_indices()
                     .find(|(_, c)| !token(*c))
                     .map_or(line.len(), |(n, _)| start + n);
+                scanned = end;
                 let minimum = if prefix == "AKIA" {
                     20
                 } else {
@@ -119,6 +126,7 @@ fn scan(text: &str, shaped_only: bool) -> Vec<Finding> {
             }
         }
         for key in ["password", "passwd", "secret", "token", "api_key", "apikey"] {
+            let mut scanned = 0;
             for (start, _) in lower.match_indices(key) {
                 if start > 0
                     && (lower.as_bytes()[start - 1].is_ascii_alphanumeric()
@@ -137,8 +145,13 @@ fn scan(text: &str, shaped_only: bool) -> Vec<Finding> {
                 while at < line.len() && b" \t\"'".contains(&line.as_bytes()[at]) {
                     at += 1;
                 }
-                let end = value_end(line, at);
-                if line[at..end].chars().count() >= 6 {
+                // Nested assignments inside a value share its end. Check the
+                // value offset since quoted assignments can cross a delimiter.
+                if at >= scanned {
+                    scanned = value_end(line, at);
+                }
+                let end = scanned;
+                if line[at..end].chars().nth(5).is_some() {
                     add(SecretKind::Assignment, at, end);
                 }
             }
@@ -253,4 +266,25 @@ pub fn mask(text: &str) -> String {
         result.push_str(&line[offset..]);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_prefixes_keep_the_whole_secret_and_stop_at_delimiters() {
+        let repeated = "token=abc-".repeat(4_000);
+        let text = format!("{repeated}secretvalue, token=\"secondsecret\"");
+        assert_eq!(
+            mask(&text),
+            "token=[masked: assignment], token=\"[masked: assignment]\""
+        );
+        let keys = "sk-".repeat(10_000);
+        let text = format!("{keys} normal sk-anothersecret");
+        assert_eq!(
+            mask(&text),
+            "[masked: provider key] normal [masked: provider key]"
+        );
+    }
 }
