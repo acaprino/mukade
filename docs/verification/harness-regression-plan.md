@@ -20,6 +20,9 @@ plan has run on it, nor on the pre-release `dev-3ddc4a7`.
 
 ## When to run what
 
+Only Verify runs by itself. Every other round is run when the owner decides, and no release waits for one. The table says what
+to run once it is decided.
+
 | When | What |
 |---|---|
 | Every push to `develop` | Verify. Nothing by hand |
@@ -32,8 +35,8 @@ plan has run on it, nor on the pre-release `dev-3ddc4a7`.
 
 ## Tests to always run
 
-Both rounds below, whole: on Codex, Claude Code, Pi and OpenCode before the pull request of a version, and on the harness
-concerned when it publishes a new version. A test that was not run is written as not run: it is not a pass.
+The owner decides when, and on which harnesses. "Always" means that both rounds below are then run whole: they are the fixed
+part of every round. A test that was not run is written as not run: it is not a pass.
 
 On Windows one command runs the part of the [test kit](../../tests/live/windows-lab/README.md), one case at a time, after the
 test folder has been prepared. It has not been run yet. The scripts it calls ran on 17 December, except `condivisa.py`.
