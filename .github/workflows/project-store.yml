@@ -135,16 +135,26 @@ jobs:
           SHA256: ${{ steps.project.outputs.sha256 }}
         run: |
           exists=no released='' tagged=''
-          count=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq "[.[] | select(.ref == \"refs/tags/$TAG\")] | length")
-          if [ "$count" != 0 ]; then
+          # Read the tagged blob through Git. Project files can exceed the Contents API's raw response limit.
+          remote="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$remote.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          ref=$(git -C store ls-remote --refs "$remote" "refs/tags/$TAG")
+          if [ -n "$ref" ]; then
             exists=yes
-            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$FILE" --dir "$RUNNER_TEMP/released" 2> /dev/null; then
+            git -C store fetch --quiet --depth=1 --no-tags "$remote" "refs/tags/$TAG"
+            if git -C store cat-file -e "FETCH_HEAD^{commit}:$FILE"; then
+              tagged=$(git -C store show "FETCH_HEAD^{commit}:$FILE" | sha256sum | cut -d ' ' -f 1)
+            fi
+            # A draft can already have the .mp while the other assets or publication are still pending.
+            if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$FILE" --dir "$RUNNER_TEMP/released"
               released=$(sha256sum "$RUNNER_TEMP/released/$FILE" | cut -d ' ' -f 1)
             fi
-            if gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/$FILE?ref=$TAG" > "$RUNNER_TEMP/tagged.mp" 2> /dev/null; then
-              tagged=$(sha256sum "$RUNNER_TEMP/tagged.mp" | cut -d ' ' -f 1)
-            fi
           fi
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 auth
           python "$STORE" decide --tag "$TAG" --pushed "$SHA256" --exists "$exists" --released "$released" --tagged "$tagged"
       - name: The package validates
         if: steps.tag.outputs.action == 'release'
@@ -284,10 +294,26 @@ jobs:
           cp "$FILE" "$assets/$FILE"
           zip --quiet --recurse-paths "$assets/$SLUG-$VERSION.zip" "$SLUG"
           (cd "$assets" && for name in "$FILE" "$SLUG-$VERSION.zip"; do sha256sum "$name" > "$name.sha256"; done)
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$assets"/*
-          else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$NAME $VERSION" \
-              --notes-file "releases/$TAG.md" "$assets"/*
-          fi
+          # A failed create can still leave a draft. Resume only this tag's own draft.
+          view() {
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName,body,assets
+          }
+          for delay in 0 10 30; do
+            sleep "$delay"
+            if view >/dev/null 2>&1; then break; fi
+            if gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+                --title "$NAME $VERSION" --notes-file "releases/$TAG.md"; then break; fi
+          done
+          view > "$RUNNER_TEMP/release.json"
+          jq -e --arg tag "$TAG" --rawfile notes "releases/$TAG.md" --arg mp "$FILE" --arg zip "$SLUG-$VERSION.zip" '
+            .isDraft and .tagName == $tag and (.body | rtrimstr("\n")) == ($notes | rtrimstr("\n")) and
+            ([.assets[].name] - [$mp, $mp+".sha256", $zip, $zip+".sha256"] == [])
+          ' "$RUNNER_TEMP/release.json" >/dev/null || {
+            echo "::error::Refusing to replace a published release or a different draft for $TAG."
+            exit 1
+          }
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$assets"/*
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/staged"
+          for asset in "$assets"/*; do cmp "$asset" "$RUNNER_TEMP/staged/$(basename "$asset")"; done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           echo "$TAG: released $NAME $VERSION with $FILE and $SLUG-$VERSION.zip." >> "$GITHUB_STEP_SUMMARY"

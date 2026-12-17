@@ -455,6 +455,22 @@ def test_two_pushes_do_not_release_at_once():
     assert re.search(r"\nconcurrency:\n  group: project-store-\$\{\{ github\.ref \}\}\n  cancel-in-progress: false\n", TEXT)
 
 
+def test_retry_reads_the_tagged_binary_and_counts_only_a_published_asset():
+    gate = shell(GATE)
+    assert 'git -C store fetch --quiet --depth=1 --no-tags "$remote" "refs/tags/$TAG"' in gate
+    assert 'git -C store show "FETCH_HEAD^{commit}:$FILE" | sha256sum' in gate
+    assert '/contents/$FILE' not in gate
+    assert gate.index('--json isDraft --jq .isDraft') < gate.index('gh release download') < gate.index(' decide ')
+
+
+def test_retry_checks_the_draft_and_round_trips_assets_before_publishing():
+    publish = shell(PUBLISH)
+    order = ['--verify-tag --draft', '.isDraft and .tagName == $tag', 'gh release upload',
+             'gh release download', 'cmp "$asset"', 'gh release edit', '--draft=false']
+    assert [publish.index(step) for step in order] == sorted(publish.index(step) for step in order)
+    assert 'gh release delete' not in publish
+
+
 def test_the_gate_runs_the_checks_in_order_and_gives_the_tests_their_three_folders():
     run = shell(GATE)
     order = ["project verify", "project unpack", " identity ", " decide ", "--validate", "--check-sources", "--build --out",
