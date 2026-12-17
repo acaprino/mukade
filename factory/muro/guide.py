@@ -18,7 +18,7 @@ from .entries import load_entries
 from .factory import prompts_dir
 from .routing import (catalog_digest, catalog_entries, resolve_selection, selection_step_id, step_capability,
                       validate_classification, validate_stack)
-from .sources import parse_capabilities
+from .sources import NO_LICENSE, parse_capabilities
 from .system_section import injected_text
 
 
@@ -462,7 +462,8 @@ def _capability_html(cap: dict, catalog: list[dict], tr: dict[str, str]) -> str:
 
 def _public_source(source: dict) -> dict:
     """What the guide shows of a source: its name, pin, licence, copyright and public web address."""
-    public = {key: source[key] for key in ('id', 'pin', 'release', 'commit', 'license', 'copyright') if key in source}
+    public = {key: source[key] for key in ('id', 'pin', 'release', 'commit', 'copyright') if key in source}
+    public['license'] = source.get('license') or NO_LICENSE
     url = str(source.get('repo_url') or '')
     if url.startswith('https://'):  # a local checkout path never reaches the page
         public['repo_url'] = url

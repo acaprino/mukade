@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import fnmatch
 import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -411,22 +412,31 @@ def _license_matches(data: bytes, license_type: str) -> bool:
 
 
 _LICENSE_PREFIXES = ("license", "licence", "copying")
+NO_LICENSE = "NOASSERTION"
+_LICENSE_METADATA = ("package.json", "plugin.json", ".claude-plugin/plugin.json",
+                     ".codex-plugin/plugin.json", ".github/plugin/plugin.json")
 
 
-def licenses_in(folder: Path) -> list[dict[str, str]]:
-    """The files of a folder, at any depth, that are the complete MIT or Apache-2.0 text.
+def license_scan(folder: Path) -> tuple[list[dict[str, str]], bool]:
+    """Return matching files and whether any license candidate was present.
 
-    A file is tried when its name starts with LICENSE, LICENCE or COPYING in any letter case, and
-    passes when `_license_matches` accepts it. Folders named `.git` are not entered, links and
-    unreadable files are skipped, and no Git command runs. A preflight: it does not say which of the
-    files licenses a given path, which the pinned gate decides.
+    An unreadable or linked license cannot establish absence. Only the pinned
+    gate can determine which declarations cover the selected paths.
     """
     found: list[dict[str, str]] = []
-    for current, folders, names in os.walk(folder):
+    present = False
+
+    def failed(error: OSError) -> None:
+        raise error
+
+    for current, folders, names in os.walk(folder, onerror=failed):
         folders[:] = [name for name in folders if name != ".git"]
         for name in names:
+            if not name.lower().startswith(_LICENSE_PREFIXES):
+                continue
+            present = True
             path = Path(current) / name
-            if not name.lower().startswith(_LICENSE_PREFIXES) or path.is_symlink() or not path.is_file():
+            if path.is_symlink() or not path.is_file():
                 continue
             try:
                 data = path.read_bytes()
@@ -435,7 +445,46 @@ def licenses_in(folder: Path) -> list[dict[str, str]]:
             kind = next((kind for kind in ("MIT", "Apache-2.0") if _license_matches(data, kind)), None)
             if kind:
                 found.append({"path": path.relative_to(folder).as_posix(), "license": kind})
-    return sorted(found, key=lambda item: item["path"])
+    return sorted(found, key=lambda item: item["path"]), present
+
+
+def licenses_in(folder: Path) -> list[dict[str, str]]:
+    """The complete MIT and Apache-2.0 license files in a folder."""
+    return license_scan(folder)[0]
+
+
+def license_undeclared(src: dict[str, Any]) -> bool:
+    return src.get("license") in (None, NO_LICENSE)
+
+
+def _check_license_declaration(src: dict[str, Any]) -> None:
+    if license_undeclared(src):
+        if "license_path" in src or "license_section" in src:
+            raise ValueError("license_path and license_section require a declared license")
+    elif src["license"] not in ("MIT", "Apache-2.0"):
+        raise ValueError("license must be MIT or Apache-2.0 when declared")
+
+
+def license_evidence(names: dict[str, str], selected: list[str]) -> set[str]:
+    """License files and package metadata governing the selection, even outside it."""
+    folders = {parent for name in names if any(_covers(name, pattern) for pattern in selected)
+               for parent in PurePosixPath(name).parents}
+    metadata = {str(folder / path) for folder in folders for path in _LICENSE_METADATA}
+    candidates = {name for name in names if PurePosixPath(name).name.lower().startswith(_LICENSE_PREFIXES)
+                  and PurePosixPath(name).parent in folders}
+    return candidates | metadata.intersection(names)
+
+
+def _check_license_absence(entries: dict[str, str], selected: list[str], read_one: Callable[[str], bytes]) -> None:
+    for path in sorted(license_evidence(entries, selected)):
+        if PurePosixPath(path).name in ("package.json", "plugin.json") and entries[path] in ("100644", "100755"):
+            try:
+                package = json.loads(read_one(path))
+            except (UnicodeError, json.JSONDecodeError) as exc:
+                raise ValueError(f"cannot check license metadata in {path}") from exc
+            if isinstance(package, dict) and not (package.get("license") or package.get("licenses")):
+                continue
+        raise ValueError(f"license declaration requires review: {path}")
 
 
 def license_files(src: dict[str, Any]) -> tuple[str, str]:
@@ -464,6 +513,7 @@ def _check_source_paths(src: dict[str, Any]) -> tuple[list[str], list[str], list
     omission_patterns(src)
     # The license is the root LICENSE unless the source declares the file that
     # licenses its own folder; that file then covers only what lies under it.
+    _check_license_declaration(src)
     license_path, notice_path = license_files(src)
     if not _safe_pattern(license_path) or any(char in license_path for char in "*?["):
         raise ValueError("license_path must be a plain repository-relative file path")
@@ -476,19 +526,23 @@ def _check_source_paths(src: dict[str, Any]) -> tuple[list[str], list[str], list
 def _inspect_tree(src: dict[str, Any], entries: dict[str, str],
                   read_one: Callable[[str], bytes],
                   read_many: Callable[[list[str]], dict[str, bytes]],
-                  *, sizes: dict[str, int] | None = None, coverage: bool = False) -> tuple[bytes, bytes | None]:
+                  *, sizes: dict[str, int] | None = None, coverage: bool = False) -> tuple[bytes | None, bytes | None]:
     """Validate a source's tree (from Git or from a packaged `inputs/<id>/` copy) and return `(LICENSE, NOTICE)`."""
     selected, excluded, intake_only, media, license_path, notice_path, scope, rooted, license_label = _check_source_paths(src)
-    if license_path not in entries:
-        raise ValueError(f"{license_label} missing at pinned commit")
-    if entries[license_path] != "100644" and entries[license_path] != "100755":
-        raise ValueError(f"{license_label} is not a regular file")
-    license_bytes = read_one(license_path)
-    section = license_section(src)
-    checked_bytes = _extract_license_section(license_bytes, section) if section else license_bytes
-    if not _license_matches(checked_bytes, src.get("license", "")):
-        raise ValueError("LICENSE does not match the complete approved MIT/Apache-2.0 template"
-                         + ("" if rooted else f" (license_path {license_path})"))
+    license_bytes = None
+    if license_undeclared(src):
+        _check_license_absence(entries, selected, read_one)
+    else:
+        if license_path not in entries:
+            raise ValueError(f"{license_label} missing at pinned commit")
+        if entries[license_path] not in ("100644", "100755"):
+            raise ValueError(f"{license_label} is not a regular file")
+        license_bytes = read_one(license_path)
+        section = license_section(src)
+        checked_bytes = _extract_license_section(license_bytes, section) if section else license_bytes
+        if not _license_matches(checked_bytes, src["license"]):
+            raise ValueError("LICENSE does not match the complete approved MIT/Apache-2.0 template"
+                             + ("" if rooted else f" (license_path {license_path})"))
     declared_media: dict[str, bool] = {}
     for pattern in selected:
         matches = [name for name in entries if _covers(name, pattern)]
@@ -521,9 +575,13 @@ def _inspect_tree(src: dict[str, Any], entries: dict[str, str],
                 blobs[name] = b""      # no text in it: no SPDX header to read, no path it could name
                 continue
             raise ValueError(f"selected path is not UTF-8 text (binary media is declared in media_paths): {name}") from exc
+        if license_bytes is None and PurePosixPath(name).name == "SKILL.md":
+            frontmatter = re.match(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", content, re.S)
+            if frontmatter and re.search(r"^license[ \t]*:", frontmatter[1], re.M | re.I):
+                raise ValueError(f"skill license declaration requires review: {name}")
         headers = re.findall(r"SPDX-License-Identifier:\s*([^\r\n*<>]+)", content, re.I)
         # An HTML comment closes with "-->": the "--" is not part of the identifier.
-        if any(header.strip().rstrip("-").strip() != src["license"] for header in headers):
+        if any(header.strip().rstrip("-").strip() != (src.get("license") or NO_LICENSE) for header in headers):
             raise ValueError(f"selected path has a conflicting SPDX license: {name}")
     for pattern in intake_only:
         if not any(_covers(name, pattern) for name in blobs):
@@ -543,7 +601,7 @@ def _inspect_tree(src: dict[str, Any], entries: dict[str, str],
     return license_bytes, notice
 
 
-def inspect_source(src: dict[str, Any], base_dir: Path, *, coverage: bool = False) -> tuple[bytes, bytes | None]:
+def inspect_source(src: dict[str, Any], base_dir: Path, *, coverage: bool = False) -> tuple[bytes | None, bytes | None]:
     """Validate the pinned snapshot and return its actual LICENSE and optional NOTICE.
 
     With `coverage`, also refuse a selection that leaves out, unexplained, a file its own
@@ -586,7 +644,7 @@ def packaged_files(input_dir: Path) -> dict[str, Path]:
     return files
 
 
-def inspect_packaged_source(src: dict[str, Any], input_dir: Path) -> tuple[bytes, bytes | None]:
+def inspect_packaged_source(src: dict[str, Any], input_dir: Path) -> tuple[bytes | None, bytes | None]:
     """Validate a source's packaged `inputs/<id>/` copy offline and return its LICENSE and optional NOTICE.
 
     Used when rebuilding an unchanged project from its own `.mp` copies: every license, SPDX,
@@ -617,8 +675,7 @@ def _validate_source_shape(src: dict[str, Any]) -> None:
         raise ValueError("exactly one of repo_path and repo_url is required")
     if remote and (not isinstance(remote, str) or remote.startswith("-") or not remote.startswith(("https://", "file://"))):
         raise ValueError("repo_url must be an HTTPS or file URL")
-    if src.get("license") not in {"MIT", "Apache-2.0"}:
-        raise ValueError("license must be MIT or Apache-2.0")
+    _check_license_declaration(src)
     selected = src.get("selected_paths")
     excluded = src.get("excluded_paths", [])
     if not isinstance(selected, list) or not selected or not isinstance(excluded, list):
@@ -662,9 +719,9 @@ def check_sources(manifest: dict[str, Any], base_dir: Path, offline_pins: bool =
     return errors
 
 
-def fetch_license_text(src: dict[str, Any], base_dir: Path | None = None) -> str:
+def fetch_license_text(src: dict[str, Any], base_dir: Path | None = None) -> str | None:
     license_bytes, _ = inspect_source(src, base_dir or Path.cwd())
-    return license_bytes.decode("utf-8-sig")
+    return license_bytes.decode("utf-8-sig") if license_bytes is not None else None
 
 
 def parse_capabilities(cap_dir: Path) -> list:

@@ -16,7 +16,7 @@ from typing import Any
 
 from .baseline import _ls_remote, _split_tag, _tags, _PRERELEASE
 from .core import SLUG_PATTERN, validate_plugin_identity
-from .sources import check_sources
+from .sources import NO_LICENSE, check_sources
 
 
 def resolve_pin(base_dir: Path, remote: str, release: str | None, head: bool, static: bool = False) -> dict[str, Any]:
@@ -58,7 +58,7 @@ def _source_id(remote: str) -> str:
     return tail or "source"
 
 
-def scaffold_package(directory: Path, remote: str, *, slug: str | None, license_name: str,
+def scaffold_package(directory: Path, remote: str, *, slug: str | None, license_name: str | None = None,
                      goal: str, selected: list[str], release: str | None, head: bool,
                      static: bool = False) -> Path:
     """Write <directory>/sources.json for one pinned source and verify it.
@@ -86,7 +86,7 @@ def scaffold_package(directory: Path, remote: str, *, slug: str | None, license_
             "id": _source_id(remote),
             **repo_field,
             **pin,
-            "license": license_name,
+            "license": NO_LICENSE if license_name is None else license_name,
             "selected_paths": list(selected),
             "excluded_paths": [],
             "runtime_deps": [],

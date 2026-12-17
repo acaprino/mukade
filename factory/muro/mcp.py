@@ -91,12 +91,12 @@ def _all_definitions() -> list[dict[str, Any]]:
               "there now and head follows every commit), verifies the license gate, writes sources.json. "
               "The goal and the curated selection are yours to supply.",
               {"directory": {"type": "string"}, "repo_url": {"type": "string"},
-               "license": {"type": "string", "description": "MIT or Apache-2.0, as the source's LICENSE says"},
+               "license": {"type": "string", "description": "MIT or Apache-2.0. Omit only for a source with no declared license"},
                "goal": {"type": "string", "description": "The source-specific intake goal"},
                "select": {"type": "array", "items": {"type": "string"}, "description": "Selected paths/patterns"},
                "slug": {"type": "string"}, "release": {"type": "string"}, "static": {"type": "boolean"},
                "head": {"type": "boolean"}},
-              ["directory", "repo_url", "license", "goal", "select"]),
+              ["directory", "repo_url", "goal", "select"]),
         _tool("install_adapter",
               "Install a built host adapter into a harness home, with the host's own command "
               "(Claude Code, Codex, Pi, Hermes, DeepSeek or Antigravity) or config edit (OpenCode). The home path is the caller's.",
@@ -168,7 +168,7 @@ def call_tool(name: str, arguments: dict[str, Any], default_manifest: Path,
             from .scaffold import scaffold_package
             path = scaffold_package(
                 Path(arguments["directory"]), str(arguments["repo_url"]),
-                slug=arguments.get("slug"), license_name=str(arguments["license"]),
+                slug=arguments.get("slug"), license_name=arguments.get("license"),
                 goal=str(arguments["goal"]), selected=[str(s) for s in arguments["select"]],
                 release=arguments.get("release"), head=bool(arguments.get("head")),
                 static=bool(arguments.get("static")))

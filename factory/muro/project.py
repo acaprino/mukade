@@ -977,7 +977,8 @@ def _source_snapshot(src: dict[str, Any], package: Path, cache: Path | None) -> 
             files = _selected(repo, src["commit"], src["selected_paths"], tree)
         snapshot = {name: _Member(data, tree[name][0] == "100755") for name, data in files.items()}
         license_path, notice_path = license_files(src)
-        snapshot.setdefault(license_path, _Member(license_bytes, False))
+        if license_bytes is not None:
+            snapshot.setdefault(license_path, _Member(license_bytes, False))
         if notice is not None:
             snapshot.setdefault(notice_path, _Member(notice, False))
         for relative in snapshot:

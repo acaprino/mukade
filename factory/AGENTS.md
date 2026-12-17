@@ -189,8 +189,14 @@ installation, publication or replacement of existing dist output without request
   an arbitrary commit. Owner rule of 2026-12-04: an upstream without releases is
   held at the commit that was read (`static`), which moves only by a reviewed
   re-pin; `head` is for a source the owner asks to follow commit by commit
-  (ADR-0009). The license
-  is the root `LICENSE` unless `license_path` names the file that licenses the
+  (ADR-0009).
+  Accept sources with no declared license. Inspect the pinned files, package
+  metadata and terms covering the selection. If none declare a license, omit
+  `--license` and record `"license": "NOASSERTION"` in `sources.json`. Keep
+  upstream notices. This records absence and grants no redistribution rights.
+  Never use absence to override a declared, unreadable or unsupported license.
+  For a declared MIT or Apache-2.0 license, verify the full text in the root
+  `LICENSE` unless `license_path` names the file that licenses the
   source's own folder; that file covers only paths under its folder, and a
   license deeper than the verified one always needs review (ADR-0005, ADR-0006).
   Optional `license_section` (`{start, end, reason}`) declares the exact MIT or

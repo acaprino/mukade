@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .baseline import _newest_stable, _remote, _tags
-from .sources import _covers, _git, _matches, license_files, pin_mode
+from .sources import _covers, _git, _matches, license_evidence, license_files, license_undeclared, pin_mode
 
 # The files of a package that may name a pinned commit: the capabilities, the router and the delivery document.
 _TEXT_FILES = ("ROUTER.md", "delivery.json")
@@ -100,6 +100,8 @@ def compare(src: dict[str, Any], base_dir: Path, new_commit: str) -> dict[str, A
 
     def read(tree: dict[str, str]) -> dict[str, str]:
         names = {n for n in tree if any(_covers(n, p) for p in selected)} | {license_path, notice_path}
+        if license_undeclared(src):
+            names.update(license_evidence(tree, selected))
         return {n: tree[n] for n in names if n in tree}
 
     before, after = read(old), read(new)

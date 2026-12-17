@@ -20,7 +20,7 @@ from .core import (
     parse_capability,
     parse_router,
 )
-from .sources import check_sources, licenses_in
+from .sources import check_sources, license_scan
 from .installer import HARNESSES as INSTALL_HARNESSES
 from .release import build_release
 from .jsonrpc import capture_command as _captured
@@ -292,7 +292,7 @@ def _run_repin(manifest_path: Path, source_id: str, to: str | None, dry_run: boo
     return 2 if row["status"] == "needs-ai" else 0
 
 
-def _run_init(directory: Path, repo_url: str, *, slug: str | None, license_name: str,
+def _run_init(directory: Path, repo_url: str, *, slug: str | None, license_name: str | None,
               goal: str, selected: list[str], release: str | None, head: bool, static: bool = False) -> int:
     from .scaffold import scaffold_package
     try:
@@ -327,12 +327,16 @@ def _run_marketplace(repository: Path, folder: str) -> int:
 
 
 def _run_license_check(folder: Path) -> int:
-    """`muro license-check FOLDER`: the license files of a folder, as JSON; the bare reason on stderr when none."""
+    """`muro license-check FOLDER`: the license files of a folder, as JSON; refuse unrecognized license files."""
     if not folder.is_dir():
         print(f"folder not found: {folder}", file=sys.stderr)
         return 1
-    licenses = licenses_in(folder)
-    if not licenses:
+    try:
+        licenses, present = license_scan(folder)
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if present and not licenses:
         print("no file in the source is the complete MIT or Apache-2.0 text the factory accepts", file=sys.stderr)
         return 1
     _print_json({"licenses": licenses})
@@ -560,7 +564,7 @@ def _run_agent(step: str, source_id: str | None, manifest: dict, project_root: P
         return 1
 
 
-def _run_absorb(directory: Path, repo_url: str, *, slug: str | None, license_name: str,
+def _run_absorb(directory: Path, repo_url: str, *, slug: str | None, license_name: str | None,
                 goal: str, selected: list[str], release: str | None, head: bool,
                 static: bool,
                 harness: str | None, home: Path | None,
@@ -683,8 +687,8 @@ def _modern_main(argv: list[str]) -> int:
     p.add_argument("repo_url", help="Git URL (or local path) of the skill/plugin to absorb")
     p.add_argument("directory", type=Path, help="New package directory (sources.json is written there)")
     p.add_argument("--slug", help="Package slug (default: derived from the repository name)")
-    p.add_argument("--license", required=True, dest="license_name",
-                   help="MIT or Apache-2.0, as the source's LICENSE says; the gate verifies it")
+    p.add_argument("--license", dest="license_name",
+                   help="MIT or Apache-2.0 when declared. Omit only when the source declares no license")
     p.add_argument("--goal", required=True, help="The source-specific intake goal")
     p.add_argument("--select", action="append", default=[], metavar="PATH",
                    help="Selected path/pattern (repeatable; the selection is curated, not implicit)")
@@ -705,7 +709,7 @@ def _modern_main(argv: list[str]) -> int:
     p.add_argument("repository", type=Path, help="The repository's folder")
     p.add_argument("folder", help="The release's folder inside it (holds adapters/<harness>), e.g. my-package")
     p = sub.add_parser("license-check", help="List the files of a folder that are the complete MIT or Apache-2.0 text "
-                                             "(a preflight, not the license gate; exit 1 when there is none)")
+                                             "(accept absent files, refuse unrecognized license text)")
     p.add_argument("folder", type=Path, help="The folder to search, e.g. a source's repository root")
     p = sub.add_parser("mcp", parents=[common],
                        help="Serve the factory as an MCP stdio server, for Claude Code, Codex or any MCP client")
@@ -728,7 +732,7 @@ def _modern_main(argv: list[str]) -> int:
     p.add_argument("repo_url")
     p.add_argument("directory", type=Path)
     p.add_argument("--slug")
-    p.add_argument("--license", required=True, dest="license_name")
+    p.add_argument("--license", dest="license_name")
     p.add_argument("--goal", required=True)
     p.add_argument("--select", action="append", default=[], metavar="PATH")
     p.add_argument("--release")

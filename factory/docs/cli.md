@@ -78,7 +78,7 @@ and score decisions supplied by a model.
 ### `muro check-sources [--manifest PATH] [--offline-pins]`
 
 Verifies every pinned source against its upstream: the commit, the release
-tag, the license gate (MIT/Apache-2.0 template match), selected paths, nested
+tag, the license gate (verified MIT/Apache-2.0 or no declared license), selected paths, nested
 licenses, SPDX conflicts and that every declared `notice_paths` file is a
 selected file that ships. Two declared fields are checked against the pinned
 tree: a binary file (an image, a font, a video) is refused unless `media_paths`
@@ -259,18 +259,28 @@ only the runs in which a skill loaded. With `--fleet`, a package's in-scope case
 that the host answered only with skills of other packages is counted in
 `sibling_capture_count`, apart from `zero_load_count` (the host invoked nothing).
 
-### `muro init <repo-url> <directory> --license L --goal G --select P [--select P]... [--slug S] [--release TAG | --static | --head]`
+### `muro init <repo-url> <directory> [--license L] --goal G --select P [--select P]... [--slug S] [--release TAG | --static | --head]`
 
 Scaffolds a new single-source package: resolves the pin upstream (the newest
 non-prerelease tag; `--release <tag>` to name one; for an upstream without
 releases, `--static` to hold the commit that is its HEAD now, or `--head` to
 follow it, in which case each upstream commit stops the check until the pin is
 moved), verifies the license gate **before** writing, and writes
-`<directory>/sources.json`. Required: `--license` (MIT or Apache-2.0, as the
-source's LICENSE says), `--goal` (the source-specific intake goal) and at
-least one `--select` (the selection is curated, never implicit). A local path
-as `<repo-url>` becomes `repo_path`; anything else must be an HTTPS or
-`file://` URL.
+`<directory>/sources.json`. Supply `--goal` and at least one `--select`.
+For a declared license, pass `--license MIT` or `--license Apache-2.0`.
+If the source declares no license, omit the option. The scaffold records
+`"license": "NOASSERTION"`. Existing manifests can also omit the key.
+The same rule applies to `absorb` and MCP `init_package`.
+
+Review the terms at the pin before choosing this option. License files covering
+selected paths, license fields in skill headers or package and plugin
+metadata, and conflicting SPDX headers require review even when the manifest
+omits the license. A declared license still needs its verified text.
+Without a declaration, the build records
+the absence in `NOTICE.md`, preserves upstream notices and creates no license
+file for that source. Acceptance grants no permission to redistribute.
+
+A local `<repo-url>` becomes `repo_path`. Remote sources use HTTPS or `file://`.
 
 ```sh
 muro init https://github.com/DietrichGebert/ponytail pkg/ponytail \
@@ -335,14 +345,17 @@ muro marketplace ./package my-package
 Walks `<folder>` (the folders named `.git` are not entered) and tests every
 regular file whose name starts with `LICENSE`, `LICENCE` or `COPYING`, in any
 letter case, against the factory's own template check, first for MIT and then for
-Apache-2.0. Links and unreadable files are skipped. It runs no Git command and
-contacts nothing. It exists for a caller that wants to know before an AI run
+Apache-2.0. Links and unreadable files count as candidates and cannot pass.
+The command runs without Git or network access. It exists for a caller that wants to know before an AI run
 whether the source has any license text the factory could accept.
 
 - When at least one file passes: exit `0` and one JSON document on stdout, the
   paths relative to `<folder>` with `/` separators, sorted by path:
   `{"licenses": [{"path": "LICENSE", "license": "MIT"}]}`.
-- When none passes: exit `1`, nothing on stdout and the bare line `no file in the
+- When no candidate file exists, exit `0` with `{"licenses": []}`. Review
+  other declarations at the pinned commit before proceeding.
+- When candidates exist but none passes, including links or unreadable files,
+  exit `1` with nothing on stdout and the bare line `no file in the
   source is the complete MIT or Apache-2.0 text the factory accepts` on stderr.
 - When `<folder>` does not exist or is not a folder: exit `1` and the bare line
   `folder not found: <folder>` on stderr.
@@ -498,7 +511,7 @@ The request/response mechanics are covered by tests against a scripted
 endpoint; no claim is made about any particular model's intake or
 harmonization quality (ADR-0022, Open).
 
-### `muro absorb <repo-url> <directory> --license L --goal G --select P... --model M [init options] [agent options] [--harness H --home PATH] [--out DIR]`
+### `muro absorb <repo-url> <directory> [--license L] --goal G --select P... --model M [init options] [agent options] [--harness H --home PATH] [--out DIR]`
 
 The keeper chain in one command: `init` → `agent intake` → `agent harmonize`
 → `validate` → `build` → `install` (when `--harness` and `--home` are both
@@ -545,7 +558,7 @@ everything about a unified plugin. Its first member, stored uncompressed, is `mi
 | `project.json` | `{schema: 1, name, slug, version, author, created, changed, repository: {url, branch, tag_prefix} \| null, builtin}`; times ISO 8601 in UTC; `slug` is the plugin's slug in `sources.json`; the version lives once, in `sources.json`: `pack` writes the plugin's version there into the packed file, whatever the source `project.json` says (it is carried byte for byte when they agree) |
 | the package | `sources.json`, `delivery.json`, `ROUTER.md`, `entries.json`, `guide-examples.json`, `eval-cases.json`, `trigger-eval-cases.json`, `context-eval-cases.json` (each when present), `capabilities/`, `custom-instructions/` and `prompts/` (when the package has its own); nothing else in the folder travels |
 | `records.json`, `history.json`, `CHANGELOG.md` | `{records: [...]}`, `{runs: [...]}` and the release notes; a package without them gets empty ones |
-| `inputs/<source id>/…` | each source's selected paths (media and `notice_paths` files included), its license file and the `NOTICE` beside it (the files the build's license gate carries with a source; Apache-2.0 asks for the NOTICE to travel), at the pinned commit |
+| `inputs/<source id>/…` | each source's selected paths (media and `notice_paths` files included), its license file when present and any accompanying `NOTICE` (the files the build's license gate carries with a source; Apache-2.0 asks for the NOTICE to travel), at the pinned commit |
 | `release/<slug>/…` | a built release, as `build --out` lays it out |
 
 `pack` reads the package named by `--manifest` (its folder is the package) and refuses a package that does not

@@ -121,12 +121,16 @@ def build_release(manifest_path: Path, project_root: Path, out_root: Path,
         licenses = dist / "LICENSES"
         licenses.mkdir()
         for src, license_bytes, _ in verified:
-            (licenses / f"{src['id']}.txt").write_bytes(license_bytes)
+            if license_bytes is not None:
+                (licenses / f"{src['id']}.txt").write_bytes(license_bytes)
         lines = [f"{name} v{version} — Aggregated NOTICE", "",
                  f"The following upstream works are adapted and merged into {name}:", ""]
         for src, license_bytes, upstream_notice in verified:
-            lines.append(f"- {src['id']} — {src['license']} (see LICENSES/{src['id']}.txt)")
-            lines += [f"  {notice}" for notice in copyright_notices(license_bytes, src["license"], src.get("license_section"))]
+            if license_bytes is None:
+                lines.append(f"- {src['id']} — No license declared. No permission to redistribute is implied.")
+            else:
+                lines.append(f"- {src['id']} — {src['license']} (see LICENSES/{src['id']}.txt)")
+                lines += [f"  {notice}" for notice in copyright_notices(license_bytes, src["license"], src.get("license_section"))]
             lines.append(f"  Modified and merged into {name}.")
             if upstream_notice:
                 lines.append(upstream_notice.decode("utf-8"))
@@ -135,7 +139,7 @@ def build_release(manifest_path: Path, project_root: Path, out_root: Path,
                 lines.append(f"  Third-party notices for material included in this source: "
                              f"scripts/{src['id']}/{_helper_name(src['id'], declared)}")
             lines.append("")
-        if any(src["license"] == "Apache-2.0" for src, _, _ in verified):
+        if any(src.get("license") == "Apache-2.0" for src, _, _ in verified):
             for cap_file in (dist / "capabilities").glob("*.md"):
                 lines_ = cap_file.read_text(encoding="utf-8").splitlines()
                 end = next((i for i in range(1, len(lines_)) if lines_[i].strip() == "---"), None)
