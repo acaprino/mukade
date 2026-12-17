@@ -15,7 +15,7 @@ New here: the [project README](../README.md), then the [usage guide](usage/READM
 | [Desktop app](desktop.md) | you want the window: browse, read, hop, export, import, resume, chat |
 | [Open points](../next.md) | you want the status board: done, to verify, known limits |
 | [Windows checklist](verification/windows-checklist.md) | you settle an open check: steps, pass criterion |
-| [Harness regression plan](verification/harness-regression-plan.md) | you release Mukade, or a harness publishes a new version: 261 cases for the seven harnesses, the basic ones first, with their last results |
+| [Harness regression plan](verification/harness-regression-plan.md) | you release Mukade, a harness publishes a new version, or a case fails: the playbook, with 261 cases for the seven harnesses, the basic ones first, and their last results |
 | [Finding installations (formerly Vago)](vago/superpowers/specs/2026-12-08-harness-app-design.md) | you work on `crates/vago-core` or `crates/vago` (`vago.exe`: `list`, `describe`, `scan`, `versions`): the finder's design, its later phases (system operations, portable copies) and the [per-harness facts](vago/superpowers/specs/2026-12-08-vago-harness-facts.md); recorded runs are in [vago/verification](vago/verification) |
 | [Live tests](live-tests.md) | you check mukade against real installs of the six harnesses, or a harness update: `node tests/live/run.mjs` |
 

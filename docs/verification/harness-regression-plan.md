@@ -1,8 +1,8 @@
 # Harness regression plan
 
-What to test on each harness so that a change in Mukade, or a new version of a harness, does not bring back a solved
-problem. It covers finding and maintaining the harnesses, plugins and the projects they are built from, sessions, `ask` and
-chat.
+The regression playbook of Mukade: what to test on each harness so that a change in Mukade, or a new version of a harness,
+does not bring back a solved problem, and what to do when a case fails. It covers finding and maintaining the harnesses,
+plugins and the projects they are built from, sessions, `ask` and chat.
 
 It has 261 cases: 128 basic ones for seven harnesses, 45 on copies, profiles, moves and running sessions, 17 on the tray, the
 window and concurrency, 62 on what each harness has of its own, and 9 for the upgrade of a harness.
@@ -22,6 +22,7 @@ next build.
 | When | What |
 |---|---|
 | Every push to `develop` | Verify. Nothing by hand |
+| A case fails | The steps of [When a case fails](#when-a-case-fails) |
 | Before the pull request of a version | On its pre-release, the [first round](#first-round) and the [minimum round](#minimum-round) of Codex, Claude Code, Pi and OpenCode, then every case of the area that changed |
 | A harness publishes a new version | Its [upgrade checks](#when-a-harness-publishes-a-new-version) and its [own cases](#cases-of-one-harness), then its [basic cases](#basic-cases) |
 | `rusqlite` changes | F.1, F.2, 4.6 and 4.7 on Codex and OpenCode, F.1 and F.2 on Hermes and Antigravity |
@@ -36,6 +37,21 @@ next build.
 - Sentinel files in the profiles that were not selected are unchanged, byte by byte.
 - The programs come from an official build whose identity and SHA-256 were checked. Homes, data and npm folders are test
   folders with spaces, parentheses and non-ASCII letters in the path. Personal profiles and sessions are left alone.
+
+## When a case fails
+
+1. Repeat the case alone on the same build, with a new data folder and no other test running. Keep the commands, the files
+   on disk, Mukade's list and what the model received.
+2. Reduce it to the smallest case that still fails, and run that one on the last release too: it says whether the defect is
+   new. A case that is not in this plan gets an ID and a row.
+3. Find the cause, then look for the same cause on the other harnesses and in the code beside it.
+4. Correct it on `develop`, with an automatic test that fails without the correction. Verify proves it: nothing is compiled
+   on the owner's computer.
+5. When every correction is in and Verify is green, start one pre-release: `gh workflow run release.yml --ref develop`.
+6. Download `dev-<commit>`. Check its SHA-256 against the asset's digest, and its commit with `mukade.exe --identity`.
+7. On that build run the failed cases, those of the same group and the [minimum round](#minimum-round).
+8. Update this plan: the mark of each case, the build, the date, the cause and the commit. A case that was not run stays
+   "to confirm", and one that still fails goes to the [open points](#open-points).
 
 ## Results and marks
 
@@ -63,8 +79,8 @@ What is left of the basic cases, by harness:
 | Claude Code | 51 of 127: 36 on Windows, 14 on Linux, 1 with no system named | 10 | 1 | 19 | 46 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, J.1, L.1 to L.5, L.9, L.10 |
 | Pi | 53 of 117: 38 on Windows, 13 on Linux, 2 with no system named | 4 | 0 | 22 | 38 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.9 to C.15, D.4, D.5, E.12, E.16, E.18, E.20 to E.22, E.28, F.11, G.8, H.10, I.5, J.1, K.1, L.2, L.3, L.5 |
 | OpenCode | 43 of 121: 28 on Windows, 12 on Linux, 3 with no system named | 9 | 0 | 18 | 51 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.11, C.13 to C.15, D.4 to D.7, E.3, E.5, E.6, E.15, E.16, E.18 to E.25, E.27, E.28, F.4, F.10 to F.12, H.9, H.10, I.5, I.6, J.1, K.1, K.2, L.2, L.4, L.5, L.7 |
-| Hermes | 24 of 112: 14 on Windows, 10 on Linux | 6 | 0 | 17 | 65 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
-| DeepSeek | 20 of 112: 12 on Windows, 8 on Linux | 7 | 0 | 14 | 71 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, L.1 to L.5 |
+| Hermes | 24 of 111: 14 on Windows, 10 on Linux | 6 | 0 | 17 | 64 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12, C.14, C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
+| DeepSeek | 20 of 111: 12 on Windows, 8 on Linux | 7 | 0 | 14 | 70 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, L.1 to L.5 |
 | Antigravity | 12 of 110: 12 on Windows | 7 | 0 | 24 | 67 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, L.2 |
 
 ## First round
@@ -136,7 +152,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 | C.10 | Uninstall of a portable copy removes its folder and nothing else | CI | new | new | W | n/a | new | n/a | 4.12 |
 | C.11 | Roll back starts the previous version | CI | new | new | new | n/a | new | n/a |  |
 | C.12 | A plan that changed after its preview is refused | CI | new | new | CI | new | new | new |  |
-| C.13 | An interrupted reset is recovered | CI | new | new | new | new | new | new |  |
+| C.13 | An interrupted reset is recovered | CI | new | new | new | n/a | n/a | new |  |
 | C.14 | An install that loses the network fails, says so, and leaves the copy in use as it was | new | new | new | new | new | new | new |  |
 | C.15 | `--yes` alone does not approve a deletion or a downloaded installer | CI | CI | new | new | new | new | new |  |
 
