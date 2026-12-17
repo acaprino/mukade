@@ -5,6 +5,8 @@
 //! prints the provider's response body, and for an answer it cannot read the whole request (the
 //! room's text). Every failure is mapped here to a short reason of mukade's own (INV-008).
 
+mod interactions;
+
 use super::context::{Context, TurnRole};
 use super::profile::{self, Endpoint, OutputField};
 use genai::adapter::AdapterKind;
@@ -115,7 +117,14 @@ pub enum TurnOutcome {
 pub struct Conversation {
     request: ChatRequest,
     options: ChatOptions,
+    history: ToolHistory,
     pub(crate) vision: Option<super::vision::Vision>,
+}
+
+enum ToolHistory {
+    Standard,
+    SeparateResults,
+    Interactions(interactions::History),
 }
 
 fn uses_messages(model: &ModelIden) -> bool {
@@ -131,9 +140,78 @@ fn uses_messages(model: &ModelIden) -> bool {
     }
 }
 
+// Match genai 0.7.7 bedrock/converse.rs, including cross-region inference profiles.
+fn bedrock_model(id: &str) -> (&str, &str) {
+    let (prefix, rest) = id.split_once('.').unwrap_or((id, ""));
+    match prefix {
+        "us" | "us-gov" | "eu" | "apac" | "au" | "ca" | "jp" | "in" | "global" => {
+            rest.split_once('.').unwrap_or((rest, ""))
+        }
+        _ => (prefix, rest),
+    }
+}
+
+// The SDK's Messages and Converse builders use a fixed thinking budget only
+// when the model lacks output_config.effort (ant_model.rs, ant_reasoning.rs).
+// A manual budget must leave room for the reply. Never raise the user's cap.
+fn validate_thinking(
+    id: &str,
+    effort: &ReasoningEffort,
+    limit: Option<u32>,
+    bedrock: bool,
+) -> Result<(), &'static str> {
+    let mut segments = id.strip_prefix("claude-").unwrap_or_default().split('-');
+    let family = segments.next().unwrap_or_default();
+    let mut version = || {
+        segments
+            .next()
+            .filter(|s| s.len() <= 2)
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or_default()
+    };
+    let (major, minor) = (version(), version());
+    let direct_effort = match family {
+        "opus" => (major, minor) >= (4, 5),
+        "sonnet" => (major, minor) == (4, 6) || major == 5,
+        "haiku" => major >= 5,
+        "fable" | "mythos" => true,
+        _ => false,
+    };
+    let budget = match effort {
+        ReasoningEffort::Zero => {
+            // 0.7.7 either drops the opt-out on Bedrock or sends "disabled"
+            // even for models that reject it (rust-genai #416).
+            if (bedrock && major >= 5)
+                || matches!(family, "fable" | "mythos")
+                || id.starts_with("claude-sonnet-5-5")
+                || id.starts_with("claude-opus-5-5")
+            {
+                return Err("this adapter cannot disable thinking for this model");
+            }
+            return Ok(());
+        }
+        _ if direct_effort => return Ok(()),
+        ReasoningEffort::Minimal | ReasoningEffort::Low => 1024,
+        ReasoningEffort::Medium => 8000,
+        ReasoningEffort::High | ReasoningEffort::XHigh | ReasoningEffort::Max => 24000,
+        ReasoningEffort::Budget(n) => *n,
+    };
+    if limit.is_some_and(|tokens| tokens <= budget) {
+        return Err(
+            "the output limit must exceed the thinking budget (low 1024, medium 8000, high 24000). Lower --effort or raise --max-tokens",
+        );
+    }
+    Ok(())
+}
+
 // genai treats these custom names as provider-hosted tools. An MCP tool must always
 // run on its configured server, even when its name collides with a built-in.
 fn reserved_tool(model: &ModelIden, name: &str) -> bool {
+    if name == "web_search"
+        && (model.adapter_kind == AdapterKind::OpenAIResp || uses_messages(model))
+    {
+        return true;
+    }
     match model.adapter_kind {
         AdapterKind::GeminiIx => matches!(
             name,
@@ -189,11 +267,13 @@ impl Conversation {
         request
     }
 
-    /// Append tool execution results for the most recent [`TurnOutcome::ToolCalls`] turn as a
-    /// single tool-role message (which `genai` fans out per tool on OpenAI and combines into one
-    /// `user` turn on Anthropic).
+    /// Append results in call order, using the grouping this protocol requires.
     pub fn push_tool_results(&mut self, results: Vec<ToolResult>) {
         if results.is_empty() {
+            return;
+        }
+        if let ToolHistory::Interactions(history) = &mut self.history {
+            history.push_results(results);
             return;
         }
         let responses: Vec<GenaiToolResponse> = results
@@ -202,7 +282,14 @@ impl Conversation {
                 GenaiToolResponse::new(result.call_id, result.content).with_fn_name(result.name)
             })
             .collect();
-        self.request.messages.push(ChatMessage::from(responses));
+        // genai 0.7.7 overwrites earlier parts of a native Ollama tool message (#419).
+        if matches!(self.history, ToolHistory::SeparateResults) {
+            self.request
+                .messages
+                .extend(responses.into_iter().map(ChatMessage::from));
+        } else {
+            self.request.messages.push(ChatMessage::from(responses));
+        }
     }
 }
 
@@ -470,6 +557,19 @@ protocols! {
 }
 
 impl Protocol {
+    /// Match the selected SDK builder's suffix parsing when no effort is supplied.
+    /// Native Ollama, Cohere, Converse and OpenCode Go Messages send literal IDs.
+    pub(super) fn rewrites_suffix(self, model: &str) -> bool {
+        match self {
+            Self::Ollama | Self::OllamaCloud | Self::Cohere | Self::BedrockApi => false,
+            Self::OpenCodeGo if model.to_ascii_lowercase().starts_with("minimax-") => false,
+            Self::Gemini | Self::Vertex if !model.starts_with("claude") => model
+                .rsplit_once('-')
+                .is_some_and(|(_, suffix)| valid_effort(suffix)),
+            _ => ReasoningEffort::from_model_name(model).1 != model,
+        }
+    }
+
     /// These adapters replace the supplied endpoint in genai 0.7.7. Refuse mismatches
     /// before a request can send credentials or prompts to an unexpected host.
     pub(crate) fn fixed_base_url(self) -> Option<&'static str> {
@@ -607,6 +707,73 @@ impl Model {
         }
     }
 
+    /// All checks that can be made without starting or contacting an MCP server.
+    /// Also used by direct callers of start_conversation.
+    pub(crate) fn validate_options(
+        &self,
+        tools: bool,
+        max_tokens: Option<u32>,
+        effort: Option<&str>,
+        schema: bool,
+    ) -> Result<(), &'static str> {
+        let model = &self.target.model;
+        let adapter = model.adapter_kind;
+        let go_messages = adapter == AdapterKind::OpenCodeGo && uses_messages(model);
+        if tools && adapter == AdapterKind::Cohere {
+            return Err("the Cohere v1 adapter does not send tools");
+        }
+        if schema
+            && (matches!(adapter, AdapterKind::Cohere | AdapterKind::BedrockApi) || go_messages)
+        {
+            return Err("this adapter does not send JSON schemas for this model");
+        }
+        let Some(effort) = effort else { return Ok(()) };
+        let effort = ReasoningEffort::from_keyword(effort).ok_or("unsupported reasoning effort")?;
+        if adapter == AdapterKind::Cohere || go_messages {
+            return Err("this adapter does not send reasoning effort for this model");
+        }
+        if matches!(
+            adapter,
+            AdapterKind::Gemini | AdapterKind::GeminiIx | AdapterKind::Vertex
+        ) && self.model.starts_with("gemini-4-hydrogen")
+            && matches!(effort, ReasoningEffort::Zero | ReasoningEffort::Minimal)
+        {
+            return Err("Gemini 4 Hydrogen needs at least low reasoning effort");
+        }
+        if adapter == AdapterKind::BedrockApi {
+            let (publisher, name) = bedrock_model(&self.model);
+            match publisher {
+                "openai" => return Ok(()),
+                "amazon" => {
+                    if max_tokens.is_some()
+                        && matches!(
+                            effort,
+                            ReasoningEffort::High | ReasoningEffort::XHigh | ReasoningEffort::Max
+                        )
+                    {
+                        return Err("Bedrock Nova cannot combine high effort with an output limit");
+                    }
+                    if !name.starts_with("nova-2") && !matches!(effort, ReasoningEffort::Zero) {
+                        return Err(
+                            "only Nova 2 models support this Bedrock reasoning configuration",
+                        );
+                    }
+                    return Ok(());
+                }
+                "anthropic" => return validate_thinking(name, &effort, max_tokens, true),
+                _ => {
+                    return Err(
+                        "the Bedrock adapter does not send reasoning effort for this publisher",
+                    );
+                }
+            }
+        }
+        if uses_messages(model) {
+            return validate_thinking(&self.model, &effort, max_tokens, false);
+        }
+        Ok(())
+    }
+
     /// Prepare a conversation with optional tools and strict JSON Schema constraint.
     pub fn start_conversation(
         &self,
@@ -618,38 +785,11 @@ impl Model {
     ) -> Result<Conversation, ProviderError> {
         let model = &self.target.model;
         let adapter = model.adapter_kind;
-        // These paths in 0.7.7 drop the corresponding options. Do not send an
-        // unconstrained request when a caller explicitly asked for a constraint.
-        if adapter == AdapterKind::Cohere && !tools.is_empty() {
-            return Err(ProviderError::Other(
-                "the Cohere v1 adapter does not send tools",
-            ));
-        }
-        let go_messages = adapter == AdapterKind::OpenCodeGo && uses_messages(model);
-        if schema.is_some()
-            && (matches!(adapter, AdapterKind::Cohere | AdapterKind::BedrockApi) || go_messages)
-        {
-            return Err(ProviderError::Other(
-                "this adapter does not send JSON schemas for this model",
-            ));
-        }
-        if effort.is_some() && (adapter == AdapterKind::Cohere || go_messages) {
-            return Err(ProviderError::Other(
-                "this adapter does not send reasoning effort for this model",
-            ));
-        }
-        if adapter == AdapterKind::BedrockApi
-            && self.model.split('.').take(2).any(|s| s == "amazon")
-            && matches!(effort, Some("high" | "xhigh" | "max"))
-            && max_tokens.is_some()
-        {
-            return Err(ProviderError::Other(
-                "Bedrock Nova cannot combine high effort with an output limit",
-            ));
-        }
+        self.validate_options(!tools.is_empty(), max_tokens, effort, schema.is_some())
+            .map_err(ProviderError::Other)?;
         if tools.iter().any(|tool| reserved_tool(model, &tool.name)) {
             return Err(ProviderError::Other(
-                "an MCP tool name is reserved for a Gemini built-in tool",
+                "an MCP tool name is reserved for a provider-hosted tool",
             ));
         }
         let messages: Vec<ChatMessage> = context
@@ -682,6 +822,16 @@ impl Model {
         }
         // The output limit under the name the profile gives it, or the one the library chooses.
         let mut options = ChatOptions::default();
+        if adapter == AdapterKind::OpenCodeGo {
+            // Both OpenCode Go APIs require one session across all tool turns (#421).
+            options = options.with_extra_headers((
+                "x-opencode-session",
+                format!("ses_{}", uuid::Uuid::new_v4()),
+            ));
+        }
+        if adapter == AdapterKind::GeminiIx {
+            options = options.with_capture_raw_body(true);
+        }
         if let Some(limit) = max_tokens {
             options = match self.output_field {
                 Some(field) => {
@@ -708,7 +858,15 @@ impl Model {
                 schema.schema.clone(),
             )));
         }
+        let history = match adapter {
+            AdapterKind::Ollama | AdapterKind::OllamaCloud => ToolHistory::SeparateResults,
+            AdapterKind::GeminiIx if !tools.is_empty() => {
+                ToolHistory::Interactions(interactions::History::new(context))
+            }
+            _ => ToolHistory::Standard,
+        };
         Ok(Conversation {
+            history,
             request,
             options,
             vision: None,
@@ -722,13 +880,25 @@ impl Model {
         &self,
         conversation: &mut Conversation,
     ) -> Result<TurnOutcome, ProviderError> {
-        let response = self
-            .client
-            .exec_chat(
-                self.target.clone(),
+        // Override only the Interactions input on continuation. genai still handles
+        // authentication, the system instruction, tools, schema, budget and response.
+        let continuation;
+        let (request, options) = match &conversation.history {
+            ToolHistory::Interactions(history) if history.has_calls() => {
+                continuation = conversation
+                    .options
+                    .clone()
+                    .with_extra_body(history.continuation(conversation.vision.as_mut()));
+                (conversation.request.clone(), &continuation)
+            }
+            _ => (
                 conversation.next_request(&self.target.model),
-                Some(&conversation.options),
-            )
+                &conversation.options,
+            ),
+        };
+        let mut response = self
+            .client
+            .exec_chat(self.target.clone(), request, Some(options))
             // The SDK traces raw response bodies on both success and refusal.
             .with_subscriber(tracing::Dispatch::none())
             .await
@@ -785,15 +955,20 @@ impl Model {
                 arguments: call.fn_arguments.clone(),
             })
             .collect();
+        if truncated && !calls.is_empty() {
+            return Err(ProviderError::Empty { cut: true, usage });
+        }
+        if !accepted_turn(&self.target.model, &response, truncated, !calls.is_empty()) {
+            return Err(ProviderError::BadResponse(
+                "the provider refused or did not finish the turn",
+            ));
+        }
         if !calls.is_empty() {
-            if truncated {
-                return Err(ProviderError::Empty { cut: true, usage });
-            }
+            // Check the actual continuation before handing any calls to MCP.
+            let body = response.captured_raw_body.take();
             let assistant = response.into_assistant_message_for_tool_use().ok_or(
                 ProviderError::BadResponse("missing assistant tool call message"),
             )?;
-            // Check the actual continuation, including signed thinking, custom provider
-            // fields and per-call signatures. Never edit signed metadata or replay pixels.
             let unsafe_history =
                 conversation.vision.is_some() && assistant.content.iter().any(replays_image);
             if unsafe_history
@@ -813,7 +988,11 @@ impl Model {
                     usage,
                 }));
             }
-            conversation.request.messages.push(assistant);
+            if let ToolHistory::Interactions(history) = &mut conversation.history {
+                history.push_turn(body, self, conversation.vision.is_some())?;
+            } else {
+                conversation.request.messages.push(assistant);
+            }
             return Ok(TurnOutcome::ToolCalls {
                 calls,
                 reported_model,
@@ -842,6 +1021,48 @@ impl Model {
             reported_model,
             usage,
         }))
+    }
+}
+
+// A 200 response may still be a refusal, a failed job or an unfinished turn.
+// Some APIs, e.g. native Ollama, omit the stop reason on valid tool turns.
+fn accepted_turn(
+    model: &ModelIden,
+    response: &genai::chat::ChatResponse,
+    truncated: bool,
+    calls: bool,
+) -> bool {
+    use genai::chat::StopReason;
+    let reason = response.stop_reason.as_ref().map(StopReason::raw);
+    match model.adapter_kind {
+        AdapterKind::GeminiIx => interactions::accepted(
+            response.captured_raw_body.as_ref(),
+            reason,
+            truncated,
+            calls,
+        ),
+        // generateContent legitimately ends a function call with STOP.
+        AdapterKind::Gemini | AdapterKind::Vertex if !uses_messages(model) => {
+            truncated || reason == Some("STOP")
+        }
+        AdapterKind::OpenAIResp => truncated || reason == Some("completed"),
+        AdapterKind::BedrockApi if calls => reason == Some("tool_use"),
+        _ => {
+            !matches!(response.stop_reason, Some(StopReason::ContentFilter(_)))
+                && !matches!(
+                    reason,
+                    Some(
+                        "failed"
+                            | "cancelled"
+                            | "in_progress"
+                            | "queued"
+                            | "error"
+                            | "ERROR"
+                            | "guardrail_intervened"
+                            | "content_filtered"
+                    )
+                )
+        }
     }
 }
 
@@ -936,6 +1157,22 @@ async fn read_bounded_body(
 /// response size is bounded, control/bidi characters are sanitized, and any text containing
 /// the configured key is dropped.
 pub async fn list_models(
+    protocol: Protocol,
+    base_url: &str,
+    key: Option<&str>,
+    timeout: Duration,
+) -> Result<RemoteModelsPage, ProviderError> {
+    let listing = list_pages(protocol, base_url, key, timeout);
+    if timeout == Duration::MAX {
+        return listing.await;
+    }
+    tokio::time::timeout(timeout, listing)
+        .await
+        .map_err(|_| ProviderError::Timeout)?
+}
+
+// A single deadline covers all pages, including reading each response body.
+async fn list_pages(
     protocol: Protocol,
     base_url: &str,
     key: Option<&str>,

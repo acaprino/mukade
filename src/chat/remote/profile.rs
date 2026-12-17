@@ -22,11 +22,6 @@ pub const MIN_CONTEXT_WINDOW: u32 = 1024;
 pub const MAX_CONTEXT_WINDOW: u32 = 100_000_000;
 /// The longest model id a profile may name.
 const MAX_MODEL: usize = 256;
-/// The suffixes genai 0.7.7 turns into a reasoning setting (`ReasoningEffort::from_keyword`): a
-/// model named `x-high` would be sent as `x` with `reasoning_effort: high`.
-const REWRITTEN_SUFFIXES: [&str; 8] = [
-    "zero", "none", "low", "medium", "high", "xhigh", "max", "minimal",
-];
 
 // Keep the public profile API while the adapter mapping lives beside the SDK.
 pub use super::provider::Protocol;
@@ -105,15 +100,6 @@ pub fn valid_key_env(name: &str) -> bool {
         && bytes
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-}
-
-/// Whether the provider library would send a model under another name: a `ns::` prefix is taken as
-/// a namespace and a reasoning keyword after the last `-` as a reasoning setting.
-fn rewritten_model(model: &str) -> bool {
-    model.contains("::")
-        || model
-            .rsplit_once('-')
-            .is_some_and(|(_, last)| REWRITTEN_SUFFIXES.contains(&last))
 }
 
 /// Whether `host` is this computer: a key may travel to it over plain `http`.
@@ -308,8 +294,12 @@ pub fn check_base_url(protocol: Protocol, text: &str, keyed: bool) -> Result<Str
     Ok(url)
 }
 
-/// Check and trim a provider model id, refusing names `genai` would silently rewrite.
+/// Check a bare model ID using the default OpenAI Chat adapter rules.
 pub fn check_model(model: &str) -> Result<String, ChatError> {
+    check_name(Protocol::OpenaiChat, model)
+}
+
+fn check_name(protocol: Protocol, model: &str) -> Result<String, ChatError> {
     let model = model.trim();
     if model.is_empty()
         || model.len() > MAX_MODEL
@@ -319,11 +309,10 @@ pub fn check_model(model: &str) -> Result<String, ChatError> {
             "the model is the provider's id for it: no spaces, at most 256 characters",
         ));
     }
-    if rewritten_model(model) {
+    if model.contains("::") || protocol.rewrites_suffix(model) {
         return Err(invalid(format!(
-            "model {} cannot be used as it is named: the provider library would send a name ending in -{} as a reasoning setting, and a name with :: as a namespace",
-            secrets::mask(model),
-            REWRITTEN_SUFFIXES.join(", -")
+            "model {} cannot be used as it is named: the adapter interprets a namespace or a reasoning suffix",
+            secrets::mask(model)
         )));
     }
     Ok(model.to_string())
@@ -331,7 +320,7 @@ pub fn check_model(model: &str) -> Result<String, ChatError> {
 
 /// Extra rules for the adapters that interpolate the id into a URL or select a publisher.
 pub(crate) fn check_target_model(protocol: Protocol, model: &str) -> Result<String, ChatError> {
-    let model = check_model(model)?;
+    let model = check_name(protocol, model)?;
     if matches!(
         protocol,
         Protocol::Gemini | Protocol::GeminiIx | Protocol::Vertex

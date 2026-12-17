@@ -63,7 +63,8 @@ model list.
 `mukade models remote` reads the selected endpoint on demand. With `--json`, look for
 `source: "endpoint"`, the protocol, the URL, the model IDs and the note about the source or
 truncation. A missing limit means the endpoint supplied no usable value. The command keeps up to
-10,000 models and follows up to 10 pages on paginated routes.
+10,000 models and follows up to 10 pages on paginated routes. One `--timeout` covers the
+entire listing, including all pages and response bodies. Use `--timeout 0` for no deadline.
 
 | Adapter | Where the list comes from |
 |---|---|
@@ -85,8 +86,11 @@ refuses redirects and reads only the named key variable.
 
 The tables use canonical names from `mukade endpoints protocols`. The SDK's lowercase
 names, such as `gemini_ix` and `open_router`, are also accepted. Use plain IDs without an SDK
-namespace such as `gemini::`. Names with `::` or ending in `-zero`, `-none`, `-minimal`, `-low`,
-`-medium`, `-high`, `-xhigh` or `-max` are refused because the SDK can reinterpret them.
+namespace such as `gemini::`. Mukade refuses `::` and filters out IDs that the selected
+adapter would silently shorten. For example, OpenAI Chat interprets `o3-mini-high` as
+`o3-mini` with high effort. Use `--model o3-mini --effort high` instead. The SDK preserves
+IDs such as `deepseek-r1-zero` and `qwen3.8-max` on this route. Native Ollama accepts
+literal tags such as `local-small-high`. Discovery and saved profiles use the same rules.
 
 **Where the IDs come from.** Hosted examples use the [models.dev catalog](https://models.dev/api.json)
 consulted on 2026-12-17. IDs marked *SDK* come from the [genai examples](https://docs.rs/crate/genai/0.7.7/source/README.md)
@@ -195,10 +199,17 @@ leaves the default to the adapter and provider.
 | Bedrock Converse | `inferenceConfig.maxTokens` | `toolConfig.tools` | Unavailable with this adapter |
 | Cohere v1 | `max_tokens` | Unavailable with this adapter | Unavailable with this adapter |
 
-`--output-field` overrides the field name only for `openai-chat`. Mukade refuses a Bedrock Nova
-output limit together with high, xhigh or max effort because the SDK would omit the limit.
-For Gemini 4 Hydrogen, `genai 0.7.7` maps `xhigh` and `max` to high on both Google APIs.
-Cohere v1 and the MiniMax route on OpenCode Go cannot forward `--effort` or `--schema`.
+`--output-field` overrides the field name only for `openai-chat`. Mukade checks known
+incompatible combinations before starting an MCP process or contacting a server. They return
+exit code 2 with `kind: "unsupported"`. Mukade never increases the output budget automatically.
+
+| Route | How to choose `--effort` |
+|---|---|
+| Claude with a fixed thinking budget, including Sonnet 4.5 on Anthropic, Vertex and Bedrock | The output limit must exceed 1,024 for `minimal` or `low`, 8,000 for `medium`, and 24,000 for `high`, `xhigh` or `max`. For example, use `--effort high --max-tokens 32000` if your deployment allows it. The default profile limit of 1,024 leaves no room for an answer even at low effort. |
+| Claude with adaptive thinking | The fixed budgets above do not apply. Mukade rejects `zero` and its alias `none` where the SDK cannot disable thinking reliably, including Sonnet 5.5 and Opus 5.5. |
+| Gemini 4 Hydrogen | Use `low`, `medium` or `high`. Both Google APIs map `xhigh` and `max` to high in `genai 0.7.7`. Mukade refuses `zero`, `none` and `minimal`. |
+| Bedrock Converse | The adapter forwards effort for Claude, Nova 2 and OpenAI. Leave it unset for other publishers such as Meta and Mistral. With Nova, the SDK drops the output limit at `high`, `xhigh` or `max`, so Mukade refuses that combination. |
+| Cohere v1 and OpenCode Go's MiniMax route | Omit both `--effort` and `--schema`. Cohere v1 also requires omitting `--mcp`. |
 
 ```powershell
 # Request a JSON object from the model. The shell quotes preserve the inline schema.
@@ -213,11 +224,21 @@ Enforcement depends on the route and model. Mukade locally parses JSON and check
 root type and required keys, skipping those checks for a root with `$ref`, `oneOf` or `anyOf`.
 Validate nested fields in your application before acting on them.
 
-`--mcp` offers the server's tools and returns tool results to the model until it answers or
-hits a limit. The SDK carries provider-specific tool call IDs and thought signatures across
-turns in memory. Mukade refuses MCP names that the Gemini adapter would reinterpret as built-in
-tools. Verify support for tools, schemas, their combination and [images](mcp-vision.md) on your
-exact route. See [ask options and failure reports](ask-and-models.md#remote-api-endpoints-mukade-ask-remote-and-mukade-models-remote).
+`--mcp` offers the server's tools and returns their results until the model answers or hits
+a limit. Verify support for tools, schemas, their combination and [images](mcp-vision.md)
+on your exact route. See [ask options and failure reports](ask-and-models.md#remote-api-endpoints-mukade-ask-remote-and-mukade-models-remote).
+
+- After tool discovery, Mukade refuses names that would enable hosted tools. Rename
+  `web_search` on your MCP server for OpenAI Responses, Anthropic, Vertex Claude, MiniMax
+  and OpenCode Go's MiniMax route. Gemini reserves names such as `googleSearch`
+  (generateContent) and `google_search` (Interactions).
+- Gemini generateContent must finish a tool request with `STOP`. Interactions must report
+  `requires_action` with fresh function call IDs. A failed, cancelled or pending interaction
+  cannot trigger an MCP action. A repeated ID, echoed result or unsupported step stops the batch.
+- With `store=false`, Interactions replays ordered text, thought signatures, summaries, calls
+  and results from memory. Only the next request receives this round's tool images.
+- Native Ollama and Ollama Cloud receive one tool message per result, in call order.
+  OpenCode Go receives one `x-opencode-session` identifier across all turns of the same ask.
 
 ## Sources and verification
 
@@ -226,6 +247,12 @@ exact route. See [ask options and failure reports](ask-and-models.md#remote-api-
   [shared adapters](https://docs.rs/crate/genai/0.7.7/source/src/adapter/adapters/all_adapters.rs)
   and [native implementations](https://docs.rs/crate/genai/0.7.7/source/src/adapter/adapters/).
   [Mukade's provider module](../../src/chat/remote/provider.rs) maps each profile to its adapter.
+- **Compatibility rules** follow [Claude thinking budgets](https://platform.claude.com/docs/en/build-with-claude/extended-thinking),
+  [Hydrogen thinking levels](https://aistudio.google.com/docs/whats-new-gemini-4-hydrogen#understanding-thinking-levels)
+  and [stateless function calls](https://aistudio.google.com/docs/function-calling#stateless-function-calling).
+  Upstream describes the pinned SDK limitations for [Claude thinking](https://github.com/jeremychone/rust-genai/pull/416),
+  [parallel Ollama results](https://github.com/jeremychone/rust-genai/pull/419) and
+  [OpenCode Go sessions](https://github.com/jeremychone/rust-genai/pull/421).
 - **Example IDs** come from the [SDK examples](https://docs.rs/crate/genai/0.7.7/source/README.md),
   the [models.dev catalog](https://models.dev/api.json) and the [provider recipes](chat-remote.md#where-the-recipes-come-from).
   In models.dev, `limit.context` and `limit.output` describe capacities. `tool_call` and

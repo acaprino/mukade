@@ -1874,9 +1874,8 @@ async fn run_mcp_loop(
     }
 }
 
-/// Send one `prompt` to a remote API endpoint (OpenAI Chat Completions, OpenAI Responses, or
-/// Anthropic Messages), asynchronously. Supports optional strict JSON Schema structured output
-/// (`--schema`) and multi-round MCP tool loops (`--mcp`).
+/// Ask the selected remote adapter for one answer. Structured output and
+/// multi-round MCP tool calls depend on the protocol and model.
 #[cfg(feature = "remote")]
 pub async fn ask_remote_async(
     prompt: &str,
@@ -2013,6 +2012,14 @@ pub(crate) async fn ask_remote_cancellable(
         opts.timeout,
     )
     .map_err(map_provider_error)?;
+    model
+        .validate_options(
+            !opts.mcp_servers.is_empty(),
+            max_tokens,
+            opts.effort.as_deref(),
+            response_schema.is_some(),
+        )
+        .map_err(AskError::unsupported)?;
     let context = Context {
         system: opts.system.clone().unwrap_or_default(),
         turns: vec![Turn {
