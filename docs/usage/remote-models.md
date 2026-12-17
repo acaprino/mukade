@@ -13,9 +13,10 @@ Three choices determine what happens when you ask a question.
 | `--base-url` | The API root supplied by the service, including its version or deployment path | `https://generativelanguage.googleapis.com/v1beta` |
 | `--model` | The exact model ID or deployment name accepted at that root | `gemini-4-hydrogen` |
 
-The adapter is an explicit choice. For example, Claude through Anthropic uses `anthropic` and
+Choose an adapter explicitly or use [`endpoints add --from`](model-registry.md) to import
+one from the provider's metadata. For example, Claude through Anthropic uses `anthropic` and
 `claude-sonnet-5-5`. Claude through Vertex uses `vertex`, a Google access token and a Vertex ID
-such as `claude-sonnet-5-5@default`. An OpenRouter profile uses `openrouter` and OpenRouter's
+such as `claude-sonnet-5-5@default`. The native OpenRouter adapter uses `openrouter` and OpenRouter's
 own ID. Changing just `--model` keeps the same adapter, address and credentials.
 
 ## Find a model and try it
@@ -60,7 +61,8 @@ Use the provider's catalog to confirm that an ID supports chat and the features 
 may include models for other tasks. An endpoint can also accept chat requests while offering no
 model list.
 
-`mukade models remote` reads the selected endpoint on demand. With `--json`, look for
+Use [`mukade models search`](model-registry.md) to compare variants in a local snapshot of
+models.dev. `mukade models remote` reads the selected endpoint on demand. With `--json`, look for
 `source: "endpoint"`, the protocol, the URL, the model IDs and the note about the source or
 truncation. A missing limit means the endpoint supplied no usable value. The command keeps up to
 10,000 models and follows up to 10 pages on paginated routes. One `--timeout` covers the
@@ -220,7 +222,8 @@ mukade ask remote --endpoint hydrogen --mcp http://127.0.0.1:8765/mcp --max-tool
 ```
 
 `--json` wraps Mukade's own output for scripts. `--schema` asks the model for structured text.
-Enforcement depends on the route and model. Mukade locally parses JSON and checks only the
+Use [`--schema-mode`](model-registry.md#structured-answers-and-tools) to control how the schema
+is sent. Enforcement depends on the route and model. Mukade locally parses JSON and checks only the
 root type and required keys, skipping those checks for a root with `$ref`, `oneOf` or `anyOf`.
 Validate nested fields in your application before acting on them.
 
@@ -256,8 +259,10 @@ on your exact route. See [ask options and failure reports](ask-and-models.md#rem
 - **Example IDs** come from the [SDK examples](https://docs.rs/crate/genai/0.7.7/source/README.md),
   the [models.dev catalog](https://models.dev/api.json) and the [provider recipes](chat-remote.md#where-the-recipes-come-from).
   In models.dev, `limit.context` and `limit.output` describe capacities. `tool_call` and
-  `structured_output` are useful hints. Mukade does not download this catalog, learn settings
-  from failures or silently change profiles. The selected endpoint supplies live listings.
+  `structured_output` guide `--schema-mode auto` for linked profiles. The
+  [local registry](model-registry.md) refreshes on catalog commands and imports. Mukade never
+  learns settings from failures or silently changes saved profiles. The selected endpoint
+  supplies live listings.
 - **Provider details** are in [OpenAI's model guide](https://developers.openai.com/api/docs/models),
   [Claude models](https://platform.claude.com/docs/en/models/overview),
   [Gemini 4 Hydrogen](https://aistudio.google.com/docs/models/gemini-4-hydrogen),

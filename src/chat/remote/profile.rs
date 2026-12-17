@@ -72,6 +72,11 @@ pub struct Endpoint {
     /// How an `openai-chat` request names its output limit; `None`: as the library chooses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_field: Option<OutputField>,
+    /// Explicit local catalog link. Never inferred from the destination or name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<super::registry::Reference>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_mode: Option<super::plan::SchemaMode>,
 }
 
 fn invalid(message: impl Into<String>) -> ChatError {
@@ -170,7 +175,11 @@ fn looks_like_a_key(name: &str) -> bool {
 }
 
 /// Check an HTTP(S) URL for credentials, fragment, scheme, host and plain-HTTP rules.
-fn parse_http_url(text: &str, keyed: bool, what: &str) -> Result<reqwest::Url, ChatError> {
+pub(super) fn parse_http_url(
+    text: &str,
+    keyed: bool,
+    what: &str,
+) -> Result<reqwest::Url, ChatError> {
     let holds_credential = || {
         invalid(format!(
             "{what} holds what looks like a credential; put credentials in environment variables"
@@ -391,6 +400,14 @@ impl Endpoint {
                 self.context_window / 2
             )));
         }
+        if let Some(id) = &self.registry
+            && (id.model != self.model
+                || super::registry::Reference::new(&id.provider, &id.model).is_none())
+        {
+            return Err(invalid(
+                "the registry reference must name the profile model",
+            ));
+        }
         check_output_field(self.protocol, self.output_field)?;
         Ok(self)
     }
@@ -525,6 +542,8 @@ mod tests {
             context_window: 32_000,
             max_output: 1024,
             output_field: None,
+            registry: None,
+            schema_mode: None,
         }
     }
 

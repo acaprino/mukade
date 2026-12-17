@@ -70,6 +70,7 @@ remote options (`mukade ask remote` only):
   --output-field <name>   openai-chat output limit field: max_tokens or max_completion_tokens
   --schema <file|{json}>  request structured output with JSON Schema (inline JSON if starting
                           with '{', else path to a JSON file)
+  --schema-mode <mode>    auto, strict, tool, json or prompt (overrides the profile)
   --schema-name <name>    name for --schema (default: response; ASCII letters, digits, '-' and '_')
   --mcp <spec>            repeatable MCP server for a tool-calling loop: Streamable HTTP URL,
                           inline JSON, or JSON file (mcpServers map or single url/command entry)
@@ -84,6 +85,15 @@ to remove (the error names the command).
 pub const MODELS_USAGE: &str = "\
 mukade models [<harness>] [options]
 mukade models remote --endpoint <name> | --base-url <url> [options]
+mukade models sync [--previous] [--json]
+mukade models status [--json]
+mukade models search <text> [--provider <id>] [--offline] [--json]
+mukade models inspect <provider>/<model> | --endpoint <profile> [--offline] [--json]
+
+The local models.dev registry refreshes on search, inspect and endpoints add --from
+after 24 hours. Use --offline or MUKADE_MODELS_SYNC=off to skip automatic downloads.
+Only sync --previous restores the preceding snapshot. Status reads local files only.
+These four registry commands report mukade.models.registry/1 with --json.
 
 List the models a harness or remote API endpoint can be asked to use, one per line: the value
 `mukade ask --model` takes. Codex, OpenCode and Pi are asked through their own commands, so the
@@ -281,6 +291,8 @@ fn first_remote_ask_flag(
         Some("--output-field")
     } else if has_schema || remote_opts.schema.is_some() {
         Some("--schema")
+    } else if remote_opts.schema_mode.is_some() {
+        Some("--schema-mode")
     } else if remote_opts.schema_name.is_some() {
         Some("--schema-name")
     } else if has_mcp || !remote_opts.mcp_servers.is_empty() {
@@ -358,6 +370,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
                 remote_opts.max_tokens = Some(limit);
             }
             "--schema" => raw_schema = Some(super::next(rest, &mut i)?),
+            "--schema-mode" => remote_opts.schema_mode = Some(super::next(rest, &mut i)?),
             "--schema-name" => remote_opts.schema_name = Some(super::next(rest, &mut i)?),
             "--mcp" => raw_mcps.push(super::next(rest, &mut i)?),
             "--vision" => remote_opts.vision = true,
@@ -466,6 +479,15 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             Ok(reply) => {
                 let printed = write_ask_ok(&mut out, &reply, &reply.text, shared.json)?;
                 printed?;
+                for warning in &reply.warnings {
+                    eprintln!("mukade: remote: {warning}");
+                }
+                if !shared.json
+                    && let Some(via) = reply.structured_via
+                    && via != "strict"
+                {
+                    eprintln!("mukade: remote: structured output via {via}");
+                }
                 if !shared.json && reply.truncated {
                     eprintln!(
                         "mukade: remote: the model stopped at its output limit; raise --max-tokens if the answer is incomplete"
@@ -607,7 +629,20 @@ fn error_json(error: &AskError) -> Value {
 
 // ---------------------------------------------------------------------------------------- models
 
+#[cfg(feature = "remote")]
+mod registry;
+
 pub fn run_models(rest: &[String]) -> Result<()> {
+    if rest
+        .iter()
+        .find(|arg| !matches!(arg.as_str(), "--json" | "--offline"))
+        .is_some_and(|arg| matches!(arg.as_str(), "sync" | "status" | "search" | "inspect"))
+    {
+        #[cfg(not(feature = "remote"))]
+        return super::forward_command("mukade-chat", "models", rest);
+        #[cfg(feature = "remote")]
+        return registry::run(rest);
+    }
     let mut shared = Common::default();
     let mut offline = false;
     let mut remote_opts = RemoteModelsOpts::default();

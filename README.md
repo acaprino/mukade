@@ -33,6 +33,7 @@ Start a task in Claude Code and pick it up in Pi, Codex CLI, or another supporte
 - **Carry sessions between machines.** Export a session as JSON, then import it into a writable harness.
 - **Find every installation.** `vago.exe`, beside `mukade.exe`, inventories system installations and portable copies (`vago list`), inspects one (`describe`), finds portable copies in a folder (`scan`) and reads the upstream version feeds (`versions`).
 - **Ask a harness from a script.** Find installed harnesses and available models, send a prompt, and capture the answer as text or JSON.
+- **Compare remote models.** Search the [local models.dev registry](docs/usage/model-registry.md), inspect each provider's limits and save a profile for direct API calls.
 - **Connect running agents.** Use a local MCP room when agents need to exchange messages or follow work across harnesses.
 
 ## Quickstart

@@ -99,6 +99,14 @@ async fn handle_post(
     .await
 }
 
+async fn handle_catalog(state: State<Mock>, uri: Uri, headers: HeaderMap) -> Response {
+    let mut response = handle_models(state, uri, headers).await;
+    response
+        .headers_mut()
+        .insert("etag", r#""v1""#.parse().unwrap());
+    response
+}
+
 async fn handle_models(State(mock): State<Mock>, uri: Uri, headers: HeaderMap) -> Response {
     mock.seen.lock().unwrap().push(Recorded {
         path: uri.path().to_string(),
@@ -161,6 +169,7 @@ impl Mock {
             .route("/v1/responses", post(handle_post))
             .route("/v1/messages", post(handle_post))
             .route("/v1/models", get(handle_models))
+            .route("/api.json", get(handle_catalog))
             .route("/v1/api/tags", get(handle_models))
             .route("/catalog/models", get(handle_models))
             .route("/v1/{*path}", post(handle_post))
@@ -1108,6 +1117,8 @@ async fn ask_remote_supports_saved_profile_and_model_override() {
             context_window: 32_768,
             max_output: 512,
             output_field: None,
+            registry: None,
+            schema_mode: None,
         }
         .checked()
         .unwrap(),
@@ -4880,3 +4891,6 @@ async fn vision_sigterm_while_provider_has_image_preserves_the_call() {
     assert_eq!(json_out(&out)["error"]["kind"], "interrupted");
     assert_eq!(json_out(&out)["tool_calls"][0]["name"], "lookup");
 }
+
+#[path = "ask_remote/registry.rs"]
+mod registry;

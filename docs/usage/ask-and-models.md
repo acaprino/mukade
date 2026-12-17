@@ -3,7 +3,8 @@
 Use this page to send one prompt headless and read its answer (`mukade ask`), and to list the
 models available (`mukade models`) for local coding-agent harnesses and remote APIs.
 For a direct API call, start with [remote models and providers](remote-models.md) to choose
-a protocol, model ID and base URL.
+a protocol, model ID and base URL. To compare providers offline and import a saved profile,
+use the [local models.dev registry](model-registry.md).
 
 ## Examples
 
@@ -495,7 +496,9 @@ OpenAI-compatible services and local servers.
   [adapter and model](remote-models.md#output-limits-tools-and-json) determine the request field
   and how strictly generation is constrained. Mukade parses the final JSON and checks root type
   and required keys unless the root uses `$ref`, `anyOf` or `oneOf`. A failed local check
-  returns exit 4 with `kind: answer`.
+  returns exit 4 with `kind: answer`. Use [`--schema-mode`](model-registry.md#structured-answers-and-tools)
+  to choose `auto`, `strict`, `tool`, `json` or `prompt`. Successful JSON reports include
+  `structured_via` for schema requests and `warnings` when the linked variant suggests a conflict.
 - **MCP tool loop (`--mcp`)**: repeatable `--mcp <spec>` connects to Streamable HTTP (`http(s)://…`)
   or stdio MCP servers, lists their tools, and runs a bounded multi-round tool-calling loop up to
   `--max-tool-rounds <n>` (default 20, max 200; within the overall `--timeout` deadline). A `<spec>`

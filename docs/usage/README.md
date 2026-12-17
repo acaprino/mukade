@@ -64,6 +64,7 @@ mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'   # 
 |---|---|
 | know which harnesses can be asked, and how their models are listed | [`mukade harnesses --json`](finding-sessions.md#mukade-harnesses---json) (`ask`, `models`) |
 | list the models a harness can be asked to use | [`mukade models <harness>`](ask-and-models.md#mukade-models) |
+| compare providers for a model and import a profile | [`mukade models search hydrogen`](model-registry.md) |
 | find remote adapters and model families | [`mukade endpoints protocols`](remote-models.md#adapter-reference) |
 | find model IDs at a saved endpoint | [`mukade models remote --endpoint <name>`](remote-models.md#which-models-are-available) |
 | send a harness one prompt from a script, with a model, an effort or a session of my choice, and read its answer | [`mukade ask <harness> <prompt>`](ask-and-models.md#mukade-ask) |

@@ -335,6 +335,8 @@ impl Fixture {
             context_window: 32_000,
             max_output: 1_024,
             output_field,
+            registry: None,
+            schema_mode: None,
         }
         .checked()
         .unwrap();
@@ -1017,11 +1019,15 @@ fn endpoints_take_a_profile_and_never_a_key() {
         .unwrap(),
         Command::Endpoints(Endpoints::Add {
             name: "gpt".into(),
-            protocol: "openai-chat".into(),
-            base_url: "https://api.openai.com/v1".into(),
-            model: "gpt-5-mini".into(),
+            protocol: Some("openai-chat".into()),
+            base_url: Some("https://api.openai.com/v1".into()),
+            model: Some("gpt-5-mini".into()),
             key_env: Some("OPENAI_API_KEY".into()),
-            context_window: 400_000,
+            context_window: Some(400_000),
+            from: None,
+            offline: false,
+            use_catalog_url: false,
+            schema_mode: None,
             max_output: None,
             output_field: None,
             replace: false,
@@ -1366,6 +1372,8 @@ fn endpoint(base: &str, protocol: Protocol) -> Endpoint {
         context_window: 8_192,
         max_output: 512,
         output_field: None,
+        registry: None,
+        schema_mode: None,
     }
     .checked()
     .unwrap()

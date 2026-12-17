@@ -8,6 +8,7 @@
 mod interactions;
 
 use super::context::{Context, TurnRole};
+use super::plan::SchemaMode;
 use super::profile::{self, Endpoint, OutputField};
 use genai::adapter::AdapterKind;
 use genai::chat::{
@@ -33,10 +34,6 @@ const ANTHROPIC_VERSION: &str = "2023-06-01";
 pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
 /// The longest model name a provider's answer may report.
 const MAX_PROVIDER_MODEL: usize = 128;
-/// The longest model id accepted from `GET /models` (matches `profile::MAX_MODEL`).
-const MAX_LISTED_MODEL_ID: usize = 256;
-/// The longest metadata field kept from `GET /models` (`provider`, `name`, `description`).
-const MAX_LISTED_TEXT: usize = 1024;
 /// Maximum HTTP response body read from `GET /models` (16 MiB).
 const MAX_MODELS_BODY: usize = 16 * 1024 * 1024;
 /// Maximum pages followed for any paginated model list.
@@ -49,6 +46,7 @@ pub const EFFORTS: [&str; 8] = [
 ];
 /// Default name sent for strict structured output schemas when `--schema-name` is omitted.
 pub const DEFAULT_SCHEMA_NAME: &str = "response";
+const SCHEMA_TOOL: &str = "mukade_structured_response";
 /// Maximum length of a schema name (OpenAI structured output requirement).
 const MAX_SCHEMA_NAME: usize = 64;
 
@@ -478,6 +476,7 @@ pub struct Model {
     key: Option<String>,
     /// The output limit's name in an `openai-chat` request, when the profile names one.
     output_field: Option<OutputField>,
+    schema_mode: SchemaMode,
 }
 
 // One table for profile serialization, CLI discovery and explicit SDK dispatch. The first
@@ -585,7 +584,10 @@ fn count(value: Option<i32>) -> Option<u64> {
     value.and_then(|n| u64::try_from(n).ok())
 }
 
-fn build_http_client(base_url: &str, timeout: Duration) -> Result<reqwest::Client, ProviderError> {
+pub(super) fn build_http_client(
+    base_url: &str,
+    timeout: Duration,
+) -> Result<reqwest::Client, ProviderError> {
     // A redirect is not followed, so a key is never sent to a host the profile does not name.
     // The proxy variables are honoured for another computer; a server on this one is reached
     // directly: a proxy cannot reach it, and a key would cross the proxy in clear over `http`.
@@ -658,7 +660,13 @@ impl Model {
             model: model.to_string(),
             key,
             output_field: output_field.filter(|_| protocol == Protocol::OpenaiChat),
+            schema_mode: SchemaMode::Strict,
         })
+    }
+
+    pub(crate) fn with_schema_mode(mut self, mode: Option<SchemaMode>) -> Self {
+        self.schema_mode = mode.unwrap_or(SchemaMode::Strict);
+        self
     }
 
     /// The model's id, as the profile names it.
@@ -723,6 +731,7 @@ impl Model {
             return Err("the Cohere v1 adapter does not send tools");
         }
         if schema
+            && self.schema_mode == SchemaMode::Strict
             && (matches!(adapter, AdapterKind::Cohere | AdapterKind::BedrockApi) || go_messages)
         {
             return Err("this adapter does not send JSON schemas for this model");
@@ -853,10 +862,34 @@ impl Model {
             if !valid_schema_name(&schema.name) {
                 return Err(ProviderError::Other("invalid schema name"));
             }
-            options = options.with_response_format(ChatResponseFormat::JsonSpec(JsonSpec::new(
-                schema.name.clone(),
-                schema.schema.clone(),
-            )));
+            match self.schema_mode {
+                SchemaMode::Strict => {
+                    options = options.with_response_format(ChatResponseFormat::JsonSpec(
+                        JsonSpec::new(schema.name.clone(), schema.schema.clone()),
+                    ));
+                }
+                SchemaMode::Tool => {
+                    if !tools.is_empty() {
+                        return Err(ProviderError::Other(
+                            "forced schema tool conflicts with MCP",
+                        ));
+                    }
+                    let tool = GenaiTool::new(GenaiToolName::Custom(SCHEMA_TOOL.into()))
+                        .with_schema(schema.schema.clone());
+                    request = request.with_tools(vec![tool]);
+                    options = options.with_tool_choice(genai::chat::ToolChoice::tool(SCHEMA_TOOL));
+                }
+                SchemaMode::Json | SchemaMode::Prompt => {
+                    if self.schema_mode == SchemaMode::Json {
+                        options = options.with_response_format(ChatResponseFormat::JsonMode);
+                    }
+                    request = request.with_system(format!(
+                        "{}\nReturn only JSON matching this schema.\n{}",
+                        context.system, schema.schema
+                    ));
+                }
+                SchemaMode::Auto => return Err(ProviderError::Other("unresolved schema mode")),
+            }
         }
         let history = match adapter {
             AdapterKind::Ollama | AdapterKind::OllamaCloud => ToolHistory::SeparateResults,
@@ -962,6 +995,31 @@ impl Model {
             return Err(ProviderError::BadResponse(
                 "the provider refused or did not finish the turn",
             ));
+        }
+        // The synthetic output tool never enters MCP. Its arguments go through
+        // the same key checks and local schema validation as a textual answer.
+        if self.schema_mode == SchemaMode::Tool {
+            let [call] = calls.as_slice() else {
+                return Err(ProviderError::BadResponse(
+                    "expected exactly one structured response",
+                ));
+            };
+            if call.name != SCHEMA_TOOL || !call.arguments.is_object() {
+                return Err(ProviderError::BadResponse("unexpected structured response"));
+            }
+            let mut text = call.arguments.to_string();
+            let withheld = self.contains_key(&text);
+            if withheld {
+                text.clear();
+            }
+            return Ok(TurnOutcome::Final(Reply {
+                text,
+                withheld,
+                truncated,
+                provider_model,
+                reported_model,
+                usage,
+            }));
         }
         if !calls.is_empty() {
             // Check the actual continuation before handing any calls to MCP.
@@ -1089,19 +1147,7 @@ fn replays_image(part: &ContentPart) -> bool {
     }
 }
 
-/// Whether `c` is safe to show on a terminal without control or bidi formatting effects.
-pub(crate) fn is_safe_display_char(c: char) -> bool {
-    !(c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{2069}'
-                | '\u{FEFF}'
-                | '\u{FFF9}'..='\u{FFFB}'
-        ))
-}
+pub(crate) use mukade_model_registry::is_safe_display_char;
 
 /// Keep discovery on the configured host, including any OpenAI deployment query.
 pub(crate) fn models_url(
@@ -1128,7 +1174,7 @@ pub(crate) fn models_url(
 }
 
 /// Read an HTTP response body up to `max_bytes`, failing without buffering past the ceiling.
-async fn read_bounded_body(
+pub(super) async fn read_bounded_body(
     mut response: reqwest::Response,
     max_bytes: usize,
 ) -> Result<Vec<u8>, ProviderError> {
@@ -1195,15 +1241,8 @@ async fn list_pages(
         } else {
             raw
         };
-        // Reject leading/trailing or embedded whitespace, control/bidi chars, leading '-', and
-        // oversized ids so plain-text output cannot forge lines or emit unusable `--model` values.
-        if raw.is_empty()
-            || raw.len() > MAX_LISTED_MODEL_ID
-            || raw.starts_with('-')
+        if !mukade_model_registry::valid_id(raw)
             || profile::check_target_model(protocol, raw).is_err()
-            || raw
-                .chars()
-                .any(|c| c.is_whitespace() || !is_safe_display_char(c))
             || contains_key(raw)
         {
             return None;
@@ -1215,17 +1254,7 @@ async fn list_pages(
         if contains_key(raw) {
             return None;
         }
-        let cleaned: String = raw
-            .chars()
-            .filter_map(|c| match c {
-                '\n' | '\r' | '\t' => Some(' '),
-                c if is_safe_display_char(c) => Some(c),
-                _ => None,
-            })
-            .take(MAX_LISTED_TEXT)
-            .collect();
-        let trimmed = cleaned.trim();
-        (!trimmed.is_empty() && !contains_key(trimmed)).then(|| trimmed.to_string())
+        mukade_model_registry::clean_text(raw).filter(|text| !contains_key(text))
     };
 
     let mut models = Vec::new();

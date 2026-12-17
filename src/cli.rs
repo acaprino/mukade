@@ -34,6 +34,7 @@ pub const USAGE: &str = "\
 mukade harnesses [[<harness>] --json]
 mukade models [<harness>] [--json] [--offline]          (mukade models --help)
 mukade models remote --endpoint <name> | --base-url <url>
+mukade models sync | status | search <text> | inspect <provider>/<model>
 mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
 mukade ask   remote [<prompt> | -] --endpoint <name> | --base-url <url> --model <id>
 mukade endpoints [list | protocols | add | remove]     (mukade endpoints --help)

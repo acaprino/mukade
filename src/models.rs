@@ -79,6 +79,8 @@ pub enum ModelSource {
     Catalog,
     /// A remote API endpoint's model listing.
     Endpoint,
+    /// A snapshot of the public chat catalog.
+    ModelsDev,
 }
 
 impl ModelSource {
@@ -87,6 +89,7 @@ impl ModelSource {
             ModelSource::Harness => "harness",
             ModelSource::Catalog => "catalog",
             ModelSource::Endpoint => "endpoint",
+            ModelSource::ModelsDev => "models_dev",
         }
     }
 }
