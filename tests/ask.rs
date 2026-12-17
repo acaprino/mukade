@@ -3421,27 +3421,31 @@ fn fake_dsh_shipped(dir: &Path, dump: &str, composed: &str, shipped: &str) -> St
     std::fs::write(&file, dump).unwrap();
     std::fs::write(&after, composed).unwrap();
     std::fs::write(&default, shipped).unwrap();
-    let got = dir.join("dump-args.txt");
-    support::launcher(
-        dir,
-        "dsh",
-        &format!(
-            "echo %* >> \"{}\"\r\necho %* | findstr /c:\"no-tools.patch.yml\" > nul && (type \"{}\") || (echo %* | findstr /c:\"--dump-default-config\" > nul && (type \"{}\") || (type \"{}\"))",
-            got.display(),
-            after.display(),
-            default.display(),
-            file.display()
-        ),
-        &format!(
-            "echo \"$@\" >> '{}'\ncase \"$*\" in *no-tools.patch.yml*) cat '{}' ;; *--dump-default-config*) cat '{}' ;; *) cat '{}' ;; esac",
-            got.display(),
-            after.display(),
-            default.display(),
-            file.display()
-        ),
-    )
-    .display()
-    .to_string()
+    // Only the profiles change between cases. Rewriting the executable lets a parallel
+    // fork inherit its writable descriptor and makes exec fail with ETXTBSY on Linux.
+    let launcher = dir.join(if cfg!(windows) { "dsh.cmd" } else { "dsh" });
+    if !launcher.exists() {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/dsh.sh"),
+            &launcher,
+        )
+        .unwrap();
+        #[cfg(windows)]
+        support::launcher(
+            dir,
+            "dsh",
+            &format!(
+                "echo %* >> \"{}\"\r\necho %* | findstr /c:\"no-tools.patch.yml\" > nul && (type \"{}\") || (echo %* | findstr /c:\"--dump-default-config\" > nul && (type \"{}\") || (type \"{}\"))",
+                dir.join("dump-args.txt").display(),
+                after.display(),
+                default.display(),
+                file.display()
+            ),
+            "",
+        );
+    }
+    launcher.display().to_string()
 }
 
 /// A composed profile that mounts no tool: what dsh prints once mukade's patch is applied.
