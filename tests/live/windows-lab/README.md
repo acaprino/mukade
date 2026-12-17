@@ -37,6 +37,9 @@ python -I -X utf8 prova.py ferma-modello      # stops the mock model
 - Without `PROGRAMMA` the build under test is 0.1.9.
 - The cases of group 4, and 2.1 to 2.12 on portable copies, need the copies made with 0.1.8: `s4.py crea`, then
   `s4_stato0.py prepara salva`.
+- `giro_dev.sh sempre` runs what the kit covers of the [tests to always run](../../../docs/verification/harness-regression-plan.md#tests-to-always-run),
+  on the four harnesses or on those named after it. It starts and stops the mock model itself. It has never run.
 - `giro_dev.sh uno`, `due`, `tre` and `quattro` run a whole round, one part each.
+- `tabella.py "<folder of the build>"` prints the count of each case and every `FAIL`.
 - Each verdict is a line of `R019\prove\registro.jsonl`: `PASS`, `FAIL`, `BLOCKED` or `NOTA`. The commands and their output are
   in `comandi.jsonl`. Both can hold the name of the computer and of the user: they are never committed.

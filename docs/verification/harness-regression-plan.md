@@ -24,11 +24,59 @@ plan has run on it, nor on the pre-release `dev-3ddc4a7`.
 |---|---|
 | Every push to `develop` | Verify. Nothing by hand |
 | A case fails | The steps of [When a case fails](#when-a-case-fails) |
-| Before the pull request of a version | On its pre-release, the [first round](#first-round) and the [minimum round](#minimum-round) of Codex, Claude Code, Pi and OpenCode, then every case of the area that changed |
-| A harness publishes a new version | Its [upgrade checks](#when-a-harness-publishes-a-new-version) and its [own cases](#cases-of-one-harness), then its [basic cases](#basic-cases) |
+| Before the pull request of a version | On its pre-release, the [tests to always run](#tests-to-always-run) on Codex, Claude Code, Pi and OpenCode, then every case of the area that changed |
+| A harness publishes a new version | Its [upgrade checks](#when-a-harness-publishes-a-new-version), which include the [tests to always run](#tests-to-always-run) and its [own cases](#cases-of-one-harness), then its [basic cases](#basic-cases) |
 | `rusqlite` changes | F.1, F.2, 4.6 and 4.7 on Codex and OpenCode, F.1 and F.2 on Hermes and Antigravity |
 | Projects, builds or cleanup change | Group L, then E.15 and E.19 |
 | The tray, the timer, the local monitor or Tauri change | The [tray and window cases](#tray-window-and-concurrency) with the real interval of 3600 seconds, then E.27 and E.28 |
+
+## Tests to always run
+
+Both rounds below, whole: on Codex, Claude Code, Pi and OpenCode before the pull request of a version, and on the harness
+concerned when it publishes a new version. A test that was not run is written as not run: it is not a pass.
+
+On Windows one command runs the part of the [test kit](../../tests/live/windows-lab/README.md), one case at a time, after the
+test folder has been prepared. It has not been run yet. The scripts it calls ran on 17 December, except `condivisa.py`.
+
+```bash
+cd "/d/Mukade Test/strumenti-2"
+export PROGRAMMA="D:/Mukade Test/<folder of the build>/Mukade"
+bash giro_dev.sh sempre                        # the four harnesses, or one: sempre claude_code
+python -I tabella.py "<folder of the build>"   # the count of each case, and every FAIL
+```
+
+The kit writes 1.1 to 1.4 for the cases of groups A, B and E, 2.R for those of group C and 4.2 for 4.2b. B.1, the sessions,
+`ask` and chat are outside that command: the first table says how to run them.
+
+### First round
+
+The basic cases to run first on any harness. When one fails, the ones after it say little.
+
+| Step | Cases | What must be true | Command |
+|---|---|---|---|
+| 1 | A.1, A.4, B.1, B.2 | It starts, it answers, Mukade finds it | `s1.py npm`. B.1 by hand: `mukade harnesses` |
+| 2 | E.1, E.2, E.7 to E.10 | One plugin is installed, used and updated | `s1.py npm`, `s1_vuoto.py <harness>` |
+| 3 | F.1, F.2, G.1 to G.4 | Sessions are read, written and resumed | `node tests/live/run.mjs --mukade <mukade.exe>` from the repository. By hand: title, folder and date in `mukade list <harness>`, and G.4 on Pi, OpenCode and Hermes, which the runner opens without a model |
+| 4 | C.1, C.7, D.2 | Maintenance touches only what it says | `s2_reset.py <harness>`, `tolta_rimessa.py copiato <harness>` |
+| 5 | H.1, H.2, I.1, I.2, I.5 | `ask` and chat work, and Ctrl+C leaves no process | I.1 and I.2 are in `run.mjs`. I.5 with `chat_member.py` on Hermes and DeepSeek. The others by hand: `mukade ask <harness>`, then the same with `--session <id>` |
+
+What is by hand uses the mock model and a test profile too. For a new version of a harness `run.mjs` takes `--latest`.
+
+The kit does not know Hermes, DeepSeek and Antigravity. There [`lifecycle.py`](../live-tests.md#cross-application-lifecycle)
+runs A.1, B.1, E.2, E.9 and E.10, on the disk and with no model, and the rest of steps 1, 2 and 4 is by hand. `run.mjs` leaves
+out Antigravity, so its steps 3 and 5 are by hand as well.
+
+### Minimum round
+
+About 12 minutes for each harness when its programs are already installed, from the times of 17 December.
+
+| Step | Cases | What must be true | Command |
+|---|---|---|---|
+| 1 | E.2, E.7 to E.10, 1.11 | The plugin arrives, and only where it was asked | `s1.py npm` |
+| 2 | 1.I, and 1.J on Claude Code | The profile left out stays at its version | `isolamento.py <harness>`, `condivisa.py` |
+| 3 | 1.X, 1.Y | No second copy, and a copy turned off stays off | `tolta_rimessa.py <harness>`, `spenta.py <harness>` (Codex and Claude Code) |
+| 4 | 2.1, 2.2, 2.11, 2.12, 2.U | Running sessions block the maintenance of what they use, and of nothing else | `s2.py npm <harness>`, `s2.py portabile <harness>`, `s1_vuoto.py <harness>` |
+| 5 | 4.2, 4.2b, 4.6 to 4.9 | The moved copy starts, with its sessions and its plugin | `s4_giro.py d`, then `s4_extra.py gemelli`. Always the four copies together |
 
 ## When a case passes
 
@@ -83,26 +131,6 @@ What is left of the basic cases, by harness:
 | Hermes | 21 of 111: 13 on Windows, 8 on Linux | 9 | 0 | 17 | 64 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12, C.14, C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
 | DeepSeek | 17 of 111: 10 on Windows, 7 on Linux | 10 | 0 | 14 | 70 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, L.1 to L.5 |
 | Antigravity | 11 of 110: 11 on Windows | 8 | 0 | 24 | 67 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, L.2 |
-
-## First round
-
-The basic cases to run first on any harness. When one fails, the ones after it say little.
-
-1. A.1, A.4, B.1 and B.2: it starts, it answers, Mukade finds it.
-2. E.1, E.2 and E.7 to E.10: one plugin is installed, used and updated.
-3. F.1, F.2 and G.1 to G.4: sessions are read, written and resumed.
-4. C.1, C.7 and D.2: maintenance touches only what it says.
-5. H.1, H.2, I.1, I.2 and I.5: `ask` and chat.
-
-## Minimum round
-
-About 12 minutes for each harness when its programs are already installed, from the times of 17 December.
-
-1. E.2, E.7 to E.10 and 1.11: the plugin arrives, and only where it was asked.
-2. 1.I, and 1.J on Claude Code: the profile left out stays at its version.
-3. 1.X and 1.Y: no second copy, and a copy turned off stays off.
-4. 2.1, 2.2, 2.11, 2.12 and 2.U: running sessions.
-5. 4.2, 4.2b and 4.6 to 4.9: the moved copy, its sessions and its plugin.
 
 ## Basic cases
 
@@ -519,7 +547,7 @@ version must be left (1.X and 4.9).
 2. Run the [lifecycle](../live-tests.md#cross-application-lifecycle) with `--latest --harness <name>` and the
    [hops and chat](../live-tests.md#after-a-harness-update) with `--latest`.
 3. Go through the [cases of that harness](#cases-of-one-harness).
-4. Run the cases below, then the [first round](#first-round) and the [minimum round](#minimum-round).
+4. Run the cases below, then the [tests to always run](#tests-to-always-run).
 5. When everything passes, raise the pin in `tests/live/harnesses.json` and record the version in
    [Harness compatibility](harness-support.md). When something fails, keep the old pin and add the case to the open points
    with both versions.
