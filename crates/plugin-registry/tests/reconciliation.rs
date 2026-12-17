@@ -562,8 +562,8 @@ fn a_second_copy_of_a_plugin_from_elsewhere_waits_for_review() {
 }
 
 /// A Claude Code whose record, marketplace and installed files are where the real one keeps them. It
-/// refuses to install version `n` while a file `refuse-n` is in its folder, and lists its plugin as
-/// switched off while a file `off` is there, until it installs it.
+/// refuses to install version `n` while a file `refuse-n` is in its folder and to uninstall while a file
+/// `busy` is there, and lists its plugin as switched off while a file `off` is there, until it installs it.
 #[cfg(unix)]
 fn claude(home: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -591,8 +591,15 @@ marketplace)
             echo '[]'
         fi ;;
     add) printf %s "$4" > market ;;
+    remove)
+        rm -rf market installed
+        record '' ;;
     esac ;;
 uninstall)
+    if [ -f busy ] || ! grep -q "$id" plugins/installed_plugins.json; then
+        echo "Failed to uninstall plugin" >&2
+        exit 1
+    fi
     rm -rf installed
     record '' ;;
 install)
@@ -611,6 +618,74 @@ esac
     fs::write(&program, script).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
     program
+}
+
+/// The version a session of the profile `home` gets: Claude Code runs a plugin from its marketplace's folder.
+#[cfg(unix)]
+fn served(home: &Path) -> Value {
+    let market = PathBuf::from(fs::read_to_string(home.join("market")).unwrap());
+    let catalog = read(&market.join(".claude-plugin/marketplace.json"));
+    let source = catalog["plugins"][0]["source"].as_str().unwrap();
+    read(&market.join(source).join(".claude-plugin/plugin.json"))["version"].clone()
+}
+
+#[cfg(unix)]
+#[test]
+fn an_update_of_one_claude_profile_never_changes_what_another_runs() {
+    let list = List::new();
+    let manifest = |dir: &Path, version: &str| {
+        write(
+            &dir.join(".claude-plugin/plugin.json"),
+            json!({"name":"alpha","version":version}),
+        );
+    };
+    let [a, b] = ["a", "b"].map(|id| {
+        let home = list.profile.join(id);
+        write(
+            &home.join("plugins/installed_plugins.json"),
+            json!({"plugins":{}}),
+        );
+        let program = claude(&home);
+        list.edit("save_target",json!({"target":{"id":id,"name":id,"harness":"claude-code","enabled":true,"root":home,"executable":program}}));
+        home
+    });
+    manifest(&list.source, "1");
+    list.add(json!({"targets":["a","b"]}), Value::Null);
+    assert_eq!(list.sync()["applied"], 2);
+    assert_eq!([served(&a), served(&b)], ["1", "1"]);
+
+    manifest(&list.source, "2");
+    list.add(json!({"targets":["a"]}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    assert_eq!([served(&a), served(&b)], ["2", "1"]);
+
+    // An update that stops before it replaces the copy puts the marketplace back too.
+    manifest(&list.source, "3");
+    let busy = a.join("busy");
+    fs::write(&busy, "").unwrap();
+    let failed = list.sync();
+    assert!(
+        failed["failures"].to_string().contains("was restored"),
+        "{failed}"
+    );
+    assert_eq!(served(&a), "2");
+    fs::remove_file(busy).unwrap();
+
+    // 0.1.9 kept one folder for every profile: the next update gives this one its own.
+    let shared = list.data.join("native-markets/claude-code/row");
+    let catalog = shared.join(".claude-plugin/marketplace.json");
+    write(
+        &catalog,
+        json!({"name":"mukade-row","plugins":[{"name":"alpha","source":"./old","version":"1"}]}),
+    );
+    manifest(&shared.join("old"), "1");
+    fs::write(b.join("market"), shared.to_str().unwrap()).unwrap();
+    list.add(json!({"targets":["a","b"]}), Value::Null);
+    let synced = list.sync();
+    assert_eq!(synced["applied"], 2, "{synced}");
+    assert_eq!([served(&a), served(&b)], ["3", "3"]);
+    assert_eq!(read(&catalog)["plugins"][0]["version"], "1");
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
 }
 
 #[cfg(unix)]

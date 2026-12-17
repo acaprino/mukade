@@ -1221,8 +1221,8 @@ pub fn native_id(h: &str, plugin_id: &str, name: &str, artifact: &Path) -> Resul
 /// The marketplace Mukade installs one artifact from on Claude Code or Codex. Claude Code reads the
 /// plugin's name and version from its entry when the plugin's manifest lacks them, so the entry
 /// carries the ones the plan resolved.
-fn market_document(h: &str, plugin_id: &str, name: &str, version: &str, digest: &str) -> Value {
-    let relative = format!("./releases/{digest}");
+fn market_document(h: &str, plugin_id: &str, name: &str, version: &str, build: &str) -> Value {
+    let relative = format!("./releases/{build}");
     let entry = if h == "claude-code" {
         json!({"name":name,"source":relative,"version":version})
     } else {
@@ -1265,6 +1265,39 @@ fn prepare_native_release(artifact: &Path, release: &Path, digest: &str) -> Resu
         return Err(error).context("Cannot publish verified native marketplace copy");
     }
     Ok(())
+}
+/// Makes `artifact` the one plugin of the marketplace `target` installs `plugin_id` from, and returns
+/// the marketplace's folder.
+///
+/// Claude Code runs the plugin from this folder, not from the copy in its profile (seen on 2.1.351):
+/// each profile has its own, so that an update of one does not reach the others. Codex runs its copy.
+pub fn publish_market(
+    target: &Value,
+    plugin_id: &str,
+    artifact: &Path,
+    (name, version): (&str, &str),
+) -> Result<PathBuf> {
+    let h = str_field(target, "harness")?;
+    let file = marketplace(h).with_context(|| format!("{h} has no marketplace"))?;
+    let data = artifact
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+        .context("Artifact data root")?;
+    let digest = tree_hash(artifact)?;
+    let mut market = data.join("native-markets").join(h).join(plugin_id);
+    let mut build = digest.as_str();
+    if h == "claude-code" {
+        // Short names: many programs on Windows cannot open a path of more than 260 characters.
+        market.push(&hash(&json!(crate::service::profile_identity(target)))[..16]);
+        build = &digest[..16];
+    }
+    prepare_native_release(artifact, &market.join("releases").join(build), &digest)?;
+    write(
+        &market.join(file),
+        &market_document(h, plugin_id, name, version, build),
+    )?;
+    Ok(market)
 }
 /// Installs `artifact` on `target` as the plugin `name` at `version`, the identity the plan
 /// resolved for it (`distribution_identity`).
@@ -1478,20 +1511,8 @@ pub fn install(
             let _ = remove(target, old);
         }
     } else {
-        let data = artifact
-            .parent()
-            .and_then(Path::parent)
-            .and_then(Path::parent)
-            .context("Artifact data root")?;
-        let digest = tree_hash(artifact)?;
-        let market = data.join("native-markets").join(h).join(plugin_id);
-        let release = market.join("releases").join(&digest);
-        prepare_native_release(artifact, &release, &digest)?;
-        let file = marketplace(h).with_context(|| format!("{h} has no marketplace"))?;
-        write(
-            &market.join(file),
-            &market_document(h, plugin_id, name, version, &digest),
-        )?;
+        let market = publish_market(target, plugin_id, artifact, (name, version))?;
+        let mut moved = false;
         let market_name = format!("mukade-{plugin_id}");
         match marketplace_state(target, &market_name, &market)? {
             MarketplaceState::Missing => {
@@ -1506,6 +1527,7 @@ pub fn install(
                 )?;
             }
             MarketplaceState::Relocated => {
+                moved = true;
                 run(
                     target,
                     &[
@@ -1540,7 +1562,8 @@ pub fn install(
         }
         for (args, ignored) in install_commands(h, &id, previous) {
             let done = run(target, &args);
-            if !ignored {
+            // Claude Code uninstalls the plugins of a marketplace it removes: the old copy may be gone.
+            if !ignored && !(moved && args[1] == "uninstall") {
                 done?;
             }
         }

@@ -1093,7 +1093,7 @@ fn follow_moved_copies(registry: &mut Value) -> Result<bool> {
     }
     Ok(changed)
 }
-fn profile_identity(target: &Value) -> String {
+pub(crate) fn profile_identity(target: &Value) -> String {
     if let Some(id) = target["portable_id"].as_str() {
         if let Some(profile) = target["receipt_profile"].as_str() {
             return profile.to_owned();
@@ -3742,18 +3742,34 @@ fn recover_replacement(root: &Path, target: &Value, receipts: &Value) -> Result<
     // The receipt is written only after verification. A crash between that write and deleting
     // the rollback file must not undo the committed version.
     let current = receipt_for(receipts, target_id, plugin_id, None);
-    if installed.is_some_and(|entry| {
+    let committed = installed.is_some_and(|entry| {
         current.is_some_and(|receipt| {
             receipt["digest"] == saved["next_digest"]
                 && entry["version"] == receipt["version"]
                 && installed_files_match(entry, receipt)
-        }) || (entry["version"] == kept["version"] && installed_files_match(entry, kept))
-    }) {
+        })
+    });
+    if committed {
         cache_inventories(root, [(target, &observed)])?;
         fs::remove_file(path)?;
         return Ok(());
     }
     let artifact = retained_artifact(root, kept, "claude-code")?;
+    let copy = Path::new(str_field(&artifact, "path")?);
+    let identity = (
+        str_field(&artifact, "name")?,
+        str_field(&artifact, "version")?,
+    );
+    if installed.is_some_and(|entry| {
+        entry["version"] == kept["version"] && installed_files_match(entry, kept)
+    }) {
+        // The old copy was not touched, but Claude Code runs the plugin from the marketplace, which may
+        // already offer the new one.
+        native::publish_market(target, plugin_id, copy, identity)?;
+        cache_inventories(root, [(target, &observed)])?;
+        fs::remove_file(path)?;
+        return Ok(());
+    }
     ensure!(
         current == Some(old),
         "Installed plugin ownership changed since the interrupted update"
@@ -3761,11 +3777,8 @@ fn recover_replacement(root: &Path, target: &Value, receipts: &Value) -> Result<
     let changed = native::install(
         target,
         plugin_id,
-        Path::new(str_field(&artifact, "path")?),
-        (
-            str_field(&artifact, "name")?,
-            str_field(&artifact, "version")?,
-        ),
+        copy,
+        identity,
         installed.map(|_| native_id),
         "reinstall",
     )?;
