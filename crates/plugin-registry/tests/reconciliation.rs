@@ -446,6 +446,61 @@ fn unsupported_shims_are_refused_before_saving_any_profile() {
     }
 }
 
+#[test]
+fn a_chosen_program_must_exist_and_its_profile_is_turned_off_after_it_is_uninstalled() {
+    let list = List::new();
+    let target = |h: &str, program: &Path, enabled: bool| json!({"target":{"id":"a","name":"A","harness":h,"root":list.profile,"executable":program,"enabled":enabled}});
+    let npm = list.profile.with_file_name("npm");
+    for h in ["codex", "claude-code", "pi", "opencode"] {
+        for chosen in [&npm.join("program.exe"), &list.profile] {
+            let mut args = target(h, chosen, true);
+            args["revision"] = json!(1);
+            let err = request(&list.data, "save_target", args).unwrap_err();
+            assert!(format!("{err:#}").contains("no program at"), "{err:#}");
+        }
+    }
+    assert_eq!(list.call("registry", json!({}))["targets"], json!([]));
+    let package = npm.join("node_modules/@openai/codex");
+    write(
+        &package.join("package.json"),
+        json!({"name":"@openai/codex","bin":{"codex":"bin/codex.js"}}),
+    );
+    write(&package.join("bin/codex.js"), json!(""));
+    let shim = npm.join("codex.cmd");
+    fs::write(
+        &shim,
+        r#""%dp0%\node_modules\@openai\codex\bin\codex.js" %*"#,
+    )
+    .unwrap();
+    list.edit("save_target", target("codex", &shim, true));
+    fs::remove_dir_all(&npm).unwrap();
+    let off = list.edit("save_target", target("codex", &shim, false));
+    assert_eq!(off["registry"]["targets"][0]["enabled"], false);
+}
+
+#[test]
+fn a_profile_whose_folder_is_away_is_turned_off_without_losing_its_plugins() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "alpha", "1");
+    list.add(json!({}), Value::Null);
+    assert_eq!(list.sync()["applied"], 1);
+    let receipts = read(&list.data.join("receipts.json"));
+    let away = list.profile.with_file_name("away");
+    let target = |program: &str, enabled: bool| json!({"target":{"id":"a","name":"Renamed","harness":"pi","root":list.profile,"executable":program,"enabled":enabled}});
+    fs::rename(&list.profile, &away).unwrap();
+    let off = list.edit("save_target", target("", false));
+    assert_eq!(off["registry"]["targets"][0]["name"], "Renamed");
+    let mut other = target("pi", false);
+    other["revision"] = off["registry"]["revision"].clone();
+    let err = request(&list.data, "save_target", other).unwrap_err();
+    assert!(format!("{err:#}").contains("existing absolute"), "{err:#}");
+    fs::rename(&away, &list.profile).unwrap();
+    list.edit("save_target", target("", true));
+    assert_eq!(read(&list.data.join("receipts.json")), receipts);
+    assert_eq!(list.sync()["applied"], 0);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_unowned_native_copy_can_be_adopted_on_codex_then_claude_without_replacing_the_row() {

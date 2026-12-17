@@ -220,32 +220,43 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                         fields.remove("receipt_profile");
                         fields.remove("receipt_folder");
                     }
-                    let canonical = validate_target(&t, &registry)?;
-                    let exe = native::target_program(&t)?;
-                    let managed = marker::canonicalize_clean(&exe)
-                        .parent()
-                        .and_then(managed_at);
-                    if let Some((_, proof)) = &managed {
-                        t["portable_id"] = json!(proof.id);
-                    }
-                    t["root"] = json!(canonical);
                     let tid = str_field(&payload["target"], "id")?;
                     let previous = registry["targets"]
                         .as_array()
                         .context("targets")?
                         .iter()
                         .find(|old| old["id"] == tid);
-                    if let Some(old) = previous {
-                        if let Some((copy, proof)) = &managed
-                            && matches_copy(old, copy, proof)
-                        {
-                            preserve_ownership(old, &mut t);
+                    match (validate_target(&t, &registry), previous) {
+                        // Its folder or its program may be gone: it can still be renamed or turned off.
+                        (Err(_), Some(old)) if same_place(old, &t) => {
+                            let mut kept = old.clone();
+                            kept["name"] = t["name"].take();
+                            kept["enabled"] = t["enabled"].take();
+                            t = kept;
                         }
-                        if profile_identity(old) != profile_identity(&t)
-                            || (old["portable_id"].is_string()
-                                && old["portable_id"] != t["portable_id"])
-                        {
-                            retired_target = Some(tid);
+                        (canonical, _) => {
+                            let canonical = canonical?;
+                            let exe = native::target_program(&t)?;
+                            let managed = marker::canonicalize_clean(&exe)
+                                .parent()
+                                .and_then(managed_at);
+                            if let Some((_, proof)) = &managed {
+                                t["portable_id"] = json!(proof.id);
+                            }
+                            t["root"] = json!(canonical);
+                            if let Some(old) = previous {
+                                if let Some((copy, proof)) = &managed
+                                    && matches_copy(old, copy, proof)
+                                {
+                                    preserve_ownership(old, &mut t);
+                                }
+                                if profile_identity(old) != profile_identity(&t)
+                                    || (old["portable_id"].is_string()
+                                        && old["portable_id"] != t["portable_id"])
+                                {
+                                    retired_target = Some(tid);
+                                }
+                            }
                         }
                     }
                     upsert(&mut registry["targets"], t)?;
@@ -940,6 +951,15 @@ fn validate_plugin(p: &Value, reg: &Value) -> Result<()> {
     }
     Ok(())
 }
+/// Whether `t` is the saved profile `old` with another name or switch.
+fn same_place(old: &Value, t: &Value) -> bool {
+    let root = |v: &Value| Some(marker::canonicalize_clean(Path::new(v["root"].as_str()?)));
+    old["harness"] == t["harness"]
+        && old["executable"] == t["executable"]
+        && root(old) == root(t)
+        && t["name"].is_string()
+        && t["enabled"].is_boolean()
+}
 fn validate_target(t: &Value, reg: &Value) -> Result<std::path::PathBuf> {
     id(str_field(t, "id")?)?;
     for k in ["name", "harness", "executable"] {
@@ -963,7 +983,13 @@ fn validate_target(t: &Value, reg: &Value) -> Result<std::path::PathBuf> {
     if harness == "antigravity" {
         native::antigravity_home(root)?;
     }
-    native::target_program(t)?;
+    let exe = native::target_program(t)?;
+    // A Microsoft Store alias cannot be followed: `is_file` would deny it.
+    ensure!(
+        !exe.is_absolute() || (exe.symlink_metadata().is_ok() && !exe.is_dir()),
+        "There is no program at {}. Choose an existing executable.",
+        exe.display()
+    );
     let canonical = root.canonicalize()?;
     for other in reg["targets"].as_array().context("targets")? {
         if other["id"] == t["id"] {

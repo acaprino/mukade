@@ -621,7 +621,7 @@ fn scan(target: &Value) -> Result<(Vec<Value>, String, Vec<Value>)> {
     ensure!(
         root.is_dir(),
         "Target configuration directory does not exist: {}",
-        root.display()
+        native_arg(&root.to_string_lossy())
     );
     ensure!(
         !root.is_symlink(),
