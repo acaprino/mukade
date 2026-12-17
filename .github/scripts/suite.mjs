@@ -82,7 +82,8 @@ for (const lockPath of tracked('*Cargo.lock')) {
   if (FROM_GIT.test(current)) {
     run('cargo', ['update', '-p', CRATE], cwd);
   } else if (LEGACY_GIT.test(current)) {
-    run('cargo', ['metadata', '--format-version', '1'], cwd);
+    // Resolve the new dependency without buffering the workspace's entire metadata in Node.
+    run('cargo', ['fetch'], cwd);
   } else {
     continue;
   }

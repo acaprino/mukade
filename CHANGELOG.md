@@ -3,6 +3,16 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.11
+
+- Open **Plugin Synthesis** (formerly **Projects**) to create or update a plugin. The desktop app
+  now uses Sigrid for its window, command palette and theme.
+- You can add a source that declares no license. Leave out `--license` during intake and the factory
+  records `NOASSERTION` and keeps the source notices. Check your rights before redistributing it.
+  The factory still checks declared licenses and rejects conflicting terms.
+- Plugin packages now include local CommonJS helpers when a hook loads a JavaScript file with
+  `require()` and omits the `.js` extension.
+
 ## 0.1.10
 
 - Open **Projects** to create a plugin from skills and repositories or continue working on a Muro `.mp` file.
