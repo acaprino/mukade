@@ -258,12 +258,16 @@ def copy_source_helpers(src: dict[str, Any], project_root: Path, dist: Path,
                     r"(?:import|require)\s*\(\s*['\"](\.[^'\"]+)['\"]",
                     r"new URL\s*\(\s*['\"](\.[^'\"]+)['\"]\s*,\s*import\.meta\.url"]
         for pattern in patterns:
-            for dependency in re.findall(pattern, source):
+            for match in re.finditer(pattern, source):
+                dependency = match[1]
                 # `new URL('./', import.meta.url)` is a module base directory,
                 # not a missing file dependency.
                 if dependency.endswith("/"):
                     continue
                 resolved = posixpath.normpath(posixpath.join(posixpath.dirname(relative), dependency))
+                # CommonJS tries a .js file for require('./runtime'). ES imports and URLs need the exact path.
+                if match[0].startswith("require") and not posixpath.splitext(resolved)[1] and resolved not in packaged:
+                    resolved += ".js"
                 if resolved.startswith("../") or resolved not in packaged:
                     raise ValueError(f"Missing helper dependency {dependency} ({resolved}) required by {name}")
     return [relative_name(name) for name in evidence]
