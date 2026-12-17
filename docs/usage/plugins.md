@@ -1,6 +1,7 @@
 # Keep a list of plugins in sync
 
 Open **Plugins** in Mukade. Each row is a plugin you chose. Each column is a harness profile you manage.
+Open a local `.mp` file or use a repository with a project at its root. Choose `#name.mp` when several files are present. See [Projects](projects.md) for authoring and migration.
 A repository can provide several variants of one plugin. A store can offer many different plugins.
 Selecting one row never subscribes you to the rest of the store.
 
@@ -38,11 +39,11 @@ line while the window is hidden, the paused icon stays available until you reope
 An open review pauses automatic changes, including while the window is hidden in the tray.
 Finish or dismiss the review to allow the next automatic check.
 
-Automatic sync installs and updates selected plugins on enabled profiles. It leaves removals,
+Automatic sync can install and update selected plugins and restore managed copies. Each category has its own switch. By default it leaves removals,
 replacements of unowned copies and plans with warnings for review. Only add sources you trust.
 Plugins can run code in the harnesses where you install them.
 
-Removing a row stops tracking its copies and leaves them installed. The section **Installed, not in
+With the default policy, removing a row stops tracking its copies and leaves them installed. The section **Installed, not in
 your list** lets you adopt a local copy. To follow upstream updates for an adopted plugin, edit
 its source and check again. When a copy on another profile matches a row, **Adopt as**
 names the existing row. Adoption keeps that row's other profiles, source and update policy.
@@ -117,3 +118,17 @@ Use the current `registry.revision` for each edit. For example, after saving a p
 ```
 
 Omit `store_plugin` for a direct plugin source. Run `mukade plugins --help` for the action list.
+
+
+## Explicit cleanup policy
+
+By default, unlisted plugins stay installed. The CLI action `set_removal_policy` takes the current
+`revision` and a `mode`. The choices are `keep`, `remove` for reviewed removals and `immediate` for
+automatic cleanup on a successful full sync. Cleanup can remove plugins installed outside Mukade.
+It applies to the enabled profiles at the time of the request. New profiles need a new opt-in.
+To revert, select **Keep unlisted plugins** or set `mode` to `keep`. Always check the plan first.
+
+For factory builds sharing a profile, the plan reports `fleet_folding`. When the total exceeds
+15 discoverable skills, Mukade groups entries under their package while preserving explicit commands.
+It derives copies in its cache. On Codex it maintains the delimited system block in the profile's
+`AGENTS.md`. A changed file invalidates the plan. Personal text outside the block is preserved.

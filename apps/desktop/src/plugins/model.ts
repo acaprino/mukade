@@ -355,6 +355,7 @@ export function versionOf(p: Plugin): { version: string; commit: string } {
 export const PLUGIN_HARNESSES = ['claude-code', 'codex', 'opencode', 'pi', 'hermes', 'antigravity', 'deepseek'] as const;
 export const harnessNames: Record<string, string> = {
   'claude-code': 'Claude Code',
+  'vscode-copilot': 'VS Code Copilot',
   codex: 'Codex',
   opencode: 'OpenCode',
   pi: 'Pi',
@@ -392,3 +393,37 @@ export function listing(installed: InstalledPlugin, target: Target, revision: nu
 export const inList = (_snapshot: Snapshot, _target: Target, installed: InstalledPlugin): boolean => installed.managed;
 /** What a line of an inventory adds for an entry whose files are gone (`present === false`): its record is still there, its folder is not. */
 export const filesMissing = (installed: InstalledPlugin): string => (installed.present === false ? ' · files missing' : '');
+
+export const obj=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
+export const text=(v:unknown,fallback=''):string=>typeof v==='string'?v:fallback;
+export const amount=(v:unknown):number|null=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
+/** The AI engine as the pages say it: what answers a free-text simulation (a coding agent or an API) and an AI adaptation (a coding agent today). */
+export interface Engine {api:boolean;harness:string;harnessModel:string;budget:number|null;model:string;base:string}
+/** `registry.settings.ai` of the snapshot. A service that has none yet has its agent: the old `agent` setting is the harness. The one reading of the engine, for the simulator and for the Adapt with AI dialog. */
+export function engineOf(settings:unknown):Engine {
+ const s=obj(settings)??{},ai=obj(s.ai)??{};
+ return {api:ai.engine==='api',harness:text(ai.harness)||text(s.agent)||'claude-code',harnessModel:text(ai.harness_model).trim(),budget:amount(ai.budget_usd),model:text(ai.model).trim(),base:text(ai.api_base).trim()};
+}
+/** The model an AI run starts with, as the dialog that starts it says it. Without one the agent picks its own, and Mukade cannot say which before it runs. */
+export const modelLine=(e:Engine):string=>e.harnessModel?`Model: ${e.harnessModel}. It is chosen in Settings → AI.`:`No model is chosen in Settings → AI: ${harnessNames[e.harness]??e.harness} picks one.`;
+/** Coding agents the AI settings can name (the registry's `ai::HARNESSES`). Each task says what it takes: a project run Claude Code, Hermes Agent or OpenCode, a simulation Claude Code or Codex, an adaptation Claude Code. */
+export const AI_HARNESSES = ['claude-code', 'codex', 'hermes', 'opencode'] as const;
+export const isAiHarness = (harness:string):boolean => (AI_HARNESSES as readonly string[]).includes(harness);
+/** Dynamic coding-agent options built from the user's configured harnesses: AI-capable harnesses are selectable (always keeping Claude Code and the saved agent reachable so project runs remain possible), and sync-only harnesses appear in a labeled secondary group. */
+export function configuredAiAgents(targets:readonly Target[], current:string):{ options:{value:string;label:string}[]; syncOnly:{value:string;label:string;name:string}[] } {
+ const seen = new Set<string>(), options:{value:string;label:string}[] = [], syncOnly:{value:string;label:string;name:string}[] = [];
+ for (const t of targets) {
+  if (seen.has(t.harness)) continue;
+  seen.add(t.harness);
+  const label = harnessNames[t.harness] ?? t.name ?? t.harness;
+  if (isAiHarness(t.harness)) options.push({ value: t.harness, label });
+  else syncOnly.push({ value: `unsupported:${t.harness}`, label: `${label} — sync only`, name: label });
+ }
+ for (const required of [current, ...AI_HARNESSES]) {
+  if (required && isAiHarness(required) && !seen.has(required)) {
+   seen.add(required);
+   options.unshift({ value: required, label: harnessNames[required] ?? required });
+  }
+ }
+ return { options, syncOnly };
+}

@@ -2259,6 +2259,7 @@ dependencies = [
  "genai",
  "http-body-util",
  "libc",
+ "mukade-plugin-factory",
  "mukade-plugin-registry",
  "png",
  "process-wrap",
@@ -2303,6 +2304,19 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
+ "vago-core",
+]
+
+[[package]]
+name = "mukade-plugin-factory"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fs2",
+ "mukade-plugin-registry",
+ "serde_json",
+ "tempfile",
+ "uuid",
  "vago-core",
 ]
 

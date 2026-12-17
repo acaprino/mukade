@@ -3,7 +3,7 @@
 // shell's regions and tells the window what the shell cannot know: the view in its title. Sessions has the installations and the
 // folders in its sidebar and the details of the session in its inspector; Chat the rooms and the members, and only while the service
 // runs; Harnesses is a page of cards with the details of the chosen copy in its inspector. Settings are a dialog of the palette, not a view.
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, ScreenBoundary, useNotify, useWindow, type AppView } from '@acaprino/imago';
 import { Note } from '@acaprino/sigrid/components';
 import { Button, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Icon } from '@acaprino/sigrid/primitives';
@@ -27,10 +27,19 @@ import { RegistryProvider } from '../plugins/registry.tsx';
 import { SyncProvider } from '../plugins/useSync.tsx';
 import { PluginsScreen, PluginStatus, SyncActions } from '../plugins/Sync.tsx';
 
+import { ProjectProvider, useProject } from '../plugins/state/useProject.tsx';
+import { ProjectJobsProvider, useJobs } from '../plugins/pages/project/write/useJobs.tsx';
+import { Projects } from '../plugins/pages/Projects.tsx';
+import { ProjectActions, ProjectInspector } from '../plugins/pages/project/Workspace.tsx';
+import { indexProjectPlugins } from '../plugins/pages/project/write/jobs.ts';
+import { useRegistry } from '../plugins/registry.tsx';
+import type { SyncEntry } from '../plugins/Sync.tsx';
+
 const VIEWS: AppView<ViewId>[] = [
   { id: 'sessions', label: 'Sessions', icon: 'history', command: 'Go to Sessions' },
   { id: 'chat', label: 'Chat', icon: 'threads', command: 'Go to Chat' },
   { id: 'harnesses', label: 'Harnesses', icon: 'package', command: 'Go to Harnesses' },
+  { id: 'projects', label: 'Projects', icon: 'structure', command: 'Go to Projects' },
   { id: 'plugins', label: 'Plugins', icon: 'refresh', command: 'Go to Plugins' },
 ];
 
@@ -65,6 +74,17 @@ function Actions({ c }: { c: Controller }) {
 
 function Window() {
   const c = useController();
+  const project = useProject();
+  const { snapshot, error, reload } = useRegistry();
+  const { active } = useJobs();
+  const [entry, setEntry] = useState<SyncEntry>();
+  function installProject() {
+    const { info, view } = project;
+    if (!info?.file || !view || !snapshot) return;
+    const plugin = indexProjectPlugins(snapshot.registry.plugins)({ id: view.id, path: info.file });
+    setEntry(plugin ? { pluginId: plugin.id } : { source: info.file, name: info.project.name || info.plugin.name });
+    c.chooseView('plugins');
+  }
   const chat = c.chat;
   useStore(chat);
   useStore(c.harnesses);
@@ -93,7 +113,10 @@ function Window() {
   let screen;
   if (view === 'sessions') screen = <SessionsScreen field={field} />;
   else if (view === 'chat') screen = <ChatScreen />;
-  else if (view === 'plugins') screen = <PluginsScreen field={field} />;
+  else if (view === 'projects') screen = error
+    ? <Note tone="error" title="Could not read projects" actions={<Button onAction={reload}>Retry</Button>}>{error}</Note>
+    : <Projects />;
+  else if (view === 'plugins') screen = <PluginsScreen field={field} entry={entry} onEntered={() => setEntry(undefined)} />;
   else screen = <HarnessesScreen />;
   const place = view === 'sessions' && s.reader ? 'reader' : view;
   // Without the command line nothing can be read or written: the view gives its place to why, said once, with Retry. The Harnesses
@@ -122,14 +145,17 @@ function Window() {
         ? () => field.current?.focus()
         : view === 'chat'
           ? () => c.focusChatFilter()
-          : () => c.focusHarnessFilter()}
-      status={view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
+          : view === 'harnesses' ? () => c.focusHarnessFilter() : undefined}
+      status={view === 'projects' ? active[0]?.phase ?? 'Plugin projects' : view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
       sidebar={blocked ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
       inspector={blocked ? undefined : view === 'sessions'
         ? <ScreenBoundary of={s.selected}><SessionInspector /></ScreenBoundary>
         : chatOn ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary>
+          : view === 'projects' ? <ScreenBoundary><ProjectInspector /></ScreenBoundary>
           : view === 'harnesses' ? <ScreenBoundary of={c.finder.selected}><InstallationInspector /></ScreenBoundary> : undefined}
-      actions={view === 'plugins' ? <SyncActions /> : <Actions c={c} />}
+      actions={view === 'projects' ? (project.view && project.info
+        ? <ProjectActions onInstall={installProject} checkingProject={!snapshot} />
+        : <Button variant="outline" onClick={() => c.open({ kind: 'settings' })}>AI settings</Button>) : view === 'plugins' ? <SyncActions /> : <Actions c={c} />}
       hints={FOOTER[place]}
     >
       {screen}
@@ -142,7 +168,7 @@ export function Mukade() {
   const controller = useMemo(() => new Controller(), []);
   return (
     <ControllerContext value={controller}>
-      <RegistryProvider><SyncProvider><Window /></SyncProvider></RegistryProvider>
+      <RegistryProvider><SyncProvider><ProjectJobsProvider><ProjectProvider><Window /></ProjectProvider></ProjectJobsProvider></SyncProvider></RegistryProvider>
     </ControllerContext>
   );
 }

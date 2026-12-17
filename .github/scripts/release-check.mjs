@@ -47,6 +47,8 @@ try {
     const commit = process.env.GITHUB_SHA;
     if (commit && name !== 'vago') expect(identity.commit === commit, `${program} --identity names commit ${commit}`, identity);
   }
+  const factoryHelp = run('mukade', ['factory', '--help']);
+  expect(factoryHelp.includes('project') && factoryHelp.includes('harmonize'), 'Bundled factory and private Python', factoryHelp);
   // The small mukade has no chat of its own: an answer means it found mukade-chat beside it.
   const status = JSON.parse(run('mukade', ['chat', 'status']));
   expect(status.status === 'stopped' && typeof status.data_dir === 'string' && samePlace(status.data_dir, env.MUKADE_DATA_DIR), 'mukade chat status reaches mukade-chat', { ...status, expected: env.MUKADE_DATA_DIR });

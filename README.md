@@ -154,6 +154,8 @@ Tool history, reasoning, branching, and compaction capabilities depend on the so
 
 Open `mukade-ui.exe` to browse and search sessions, inspect transcripts, and preview a hop before writing. The app can export, import, and resume sessions from the receipt, and it can manage MCP rooms. [Desktop guide](docs/desktop.md)
 
+Open **Projects** to [create and harmonize plugins](docs/usage/projects.md), open existing Muro `.mp` files, review decisions, simulate requests and export builds. The factory is available through `mukade factory`.
+
 Open **Plugins** to [manage your plugin list](docs/usage/plugins.md), choose the harnesses for each plugin and review or schedule updates. The CLI uses the same list through `mukade plugins`.
 
 ## Automation

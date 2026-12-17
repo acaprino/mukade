@@ -1,7 +1,7 @@
 // The packaged Windows apps in their real WebView2 window. Run it under processes.py, whose Job Object holds the
 // app, its CLI, the harnesses it starts and the WebView2 engine, and fails the run when any of them outlives it:
 //   python tests/live/processes.py node tests/live/desktop.mjs --app mukade --release <folder of the portable zip>
-// For Muro, --opencode <opencode.exe> also makes a project with OpenCode against the local mock model (mock-model.mjs):
+// For Mukade, --opencode <opencode.exe> also makes a project with OpenCode against the local mock model (mock-model.mjs):
 // the dialog's words before the run, the task the model receives, the window while the run is held, Cancel, and a
 // run that fails.
 // A temporary profile stands in for the person's: home, AppData, temp, WebView2's data folder and the app's own data
@@ -42,10 +42,6 @@ const APPS = {
     exe: 'mukade-ui.exe', cli: 'mukade.exe', cliVar: 'MUKADE_CLI', dataVar: 'MUKADE_DATA_DIR', id: 'dev.mukade.desktop', tray: false,
     views: ['Harnesses', 'Sessions'], retry: 'Retry',
     finder: { cli: 'vago.exe', cliVar: 'VAGO_CLI', listCall: 'finder_list' },
-  },
-  muro: {
-    exe: 'Muro.exe', cli: null, dataVar: 'MURO_DATA_DIR', id: 'dev.muro.registry', tray: true,
-    views: ['Projects'], retry: 'Try again',
   },
 };
 const app = APPS[opts.app];
@@ -121,7 +117,6 @@ const env = {
   HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl,
 };
 if (app.dataVar) env[app.dataVar] = paths.data;
-if (opts.app === 'muro') env.MURO_AUTOSTART_NAME = `MuroSuite${process.pid}`;
 // OpenCode on the profile's PATH, configured for the mock model in the profile's own config folder.
 let mock;
 if (opts.opencode) {
@@ -136,7 +131,10 @@ if (opts.opencode) {
 }
 const cli = app.cli && join(paths.bin, app.cli);
 if (cli) env[app.cliVar] = cli;
-const installCli = () => copyFileSync(join(release, app.cli), cli);
+const installCli = () => {
+  copyFileSync(join(release, app.cli), cli);
+  if (opts.opencode) cpSync(join(release, 'resources'), join(paths.bin, 'resources'), { recursive: true });
+};
 const breakCli = () => writeFileSync(cli, 'not a program');
 // The finder the window runs once per request, from the same temporary folder.
 const finderCli = app.finder && join(paths.bin, app.finder.cli);
@@ -151,7 +149,7 @@ const digest = (folder) => !existsSync(folder) ? {} : Object.fromEntries(readdir
   .filter((f) => statSync(join(folder, f)).isFile())
   .map((f) => [f, createHash('sha256').update(readFileSync(join(folder, f))).digest('hex')]));
 const before = digest(personal);
-const ownFiles = Object.keys(before).length && opts.app !== 'muro';
+const ownFiles = Object.keys(before).length;
 if (ownFiles) cpSync(personal, join(backup, app.id), { recursive: true });
 
 function processes() {
@@ -381,61 +379,35 @@ async function mukade() {
   await button('Harnesses').click();
   await page.getByText('Claude Code').first().waitFor({ timeout: 30000 });
   step('a second start lists the harness');
+  if (opts.opencode) {
+    const invoke = (command, payload) => page.evaluate(([c, p]) => window.__TAURI_INTERNALS__.invoke(c, p), [command, payload]);
+    await makeProject(invoke);
+  }
   step('a normal close ends Mukade', { exitCode: await quit('close') });
   await finder();
 }
 
-async function muro() {
-  // A registry that cannot be read: Muro says why in a message box, and ends when it is read.
-  writeFileSync(join(paths.data, 'registry.json'), '{ not json');
-  child = spawn(exe, [], { env, stdio: ['ignore', 'ignore', 'pipe'], cwd: root });
-  child.exitCodeSeen = null;
-  let said = '';
-  child.stderr.on('data', (chunk) => { said += chunk; });
-  child.on('exit', (code) => { child.exitCodeSeen = code; });
-  // Muro also shows these words in a message box of Windows (class #32770, seen when started by hand) and ends once
-  // it is answered. Under the test runner the box closed by itself within seconds, so the check reads the words Muro
-  // writes to stderr and its exit code.
-  await waitFor('Muro to end', () => child.exitCodeSeen !== null, 120);
-  assert.equal(child.exitCodeSeen, 1);
-  assert.match(said, /Muro could not start/);
-  assert.match(said, /registry\.json/);
-  const left = await gone(15);
-  assert.deepEqual(left, [], `processes left after the refused start: ${JSON.stringify(left)}`);
-  step('an unreadable registry is said, and Muro ends with nothing left', { said: said.trim().split(/\r?\n/).slice(0, 3).join(' | '), exitCode: 1 });
-
-  rmSync(join(paths.data, 'registry.json'));
-  await launch();
-  await button(app.views[0]).waitFor();
-  step('started again with the registry whole, Muro opens its window');
-  step('the window answers', await responsive('idle'));
-  // Close goes to the notification area by default; with close_to_tray off it ends Muro.
-  const invoke = (command, payload) => page.evaluate(([c, p]) => window.__TAURI_INTERNALS__.invoke(c, p), [command, payload]);
-  const { revision, settings } = await invoke('request', { action: 'status', payload: {} });
-  await invoke('request', { action: 'settings', payload: { revision, settings: { ...settings, close_to_tray: false } } });
-  if (opts.opencode) await muroProject(invoke);
-  step('a normal close ends Muro', { exitCode: await quit('close') });
-}
-
 // A project made with OpenCode, which holds no dollar budget (ADR-0046 of Muro), against the mock model.
-async function muroProject(invoke) {
+async function makeProject(invoke) {
   // OpenCode is one of the person's harnesses (Sync → Add harness), so Settings offer it as the coding agent.
-  const status = await invoke('request', { action: 'status', payload: {} });
-  await invoke('request', { action: 'save_target', payload: { revision: status.revision, target: { id: 'oc', harness: 'opencode',
+  const status = await invoke('plugins', { action: 'status', payload: {} });
+  await invoke('plugins', { action: 'save_target', payload: { revision: status.revision, target: { id: 'oc', harness: 'opencode',
     name: 'OpenCode', root: dir('xdg', 'config', 'opencode'), executable: opts.opencode, exclusive: true, enabled: true } } });
   await page.reload();
   await page.waitForSelector('[data-window-control="close"]', { state: 'attached' });
   await measureKeys();
-  await button('Settings').click();
+  await button('Projects').click();
+  await button('AI settings').click();
   const agent = page.getByRole('combobox', { name: 'Coding agent' });
   await agent.click();
   await page.getByRole('option', { name: 'OpenCode', exact: true }).click();
-  await waitFor('OpenCode to be saved', async () => (await invoke('request', { action: 'status', payload: {} })).settings.ai.harness === 'opencode', 15);
+  await waitFor('OpenCode to be saved', async () => (await invoke('plugins', { action: 'status', payload: {} })).settings.ai.harness === 'opencode', 15);
   const model = page.getByLabel('Agent model');
   await model.fill('mock/mock-model');
   await model.press('Enter');
-  await waitFor('the model to be saved', async () => (await invoke('request', { action: 'status', payload: {} })).settings.ai.harness_model === 'mock/mock-model', 15);
+  await waitFor('the model to be saved', async () => (await invoke('plugins', { action: 'status', payload: {} })).settings.ai.harness_model === 'mock/mock-model', 15);
   await agent.filter({ hasText: 'OpenCode' }).waitFor();
+  await page.keyboard.press('Escape');
   step('Settings name OpenCode as the coding agent');
 
   const input = dir('input', 'demo-skill');
@@ -446,7 +418,7 @@ async function muroProject(invoke) {
     await page.getByRole('button', { name: /New project/ }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();
-    const note = dialog.getByText(/Muro cannot hold OpenCode to a dollar budget/).first();
+    const note = dialog.getByText(/Mukade cannot hold OpenCode to a dollar budget/).first();
     await note.waitFor();
     assert.equal(await dialog.getByLabel('Maximum budget (USD)').count(), 0, 'no budget field for an agent that holds none');
     const submit = dialog.getByRole('button', { name: 'Create project · no dollar limit' });
@@ -463,7 +435,7 @@ async function muroProject(invoke) {
   };
   const task = () => readFileSync(mockLog, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
     .find((r) => r.method === 'POST' && JSON.stringify(r.body).includes('This is a new project'));
-  const jobs = async () => (await invoke('request', { action: 'jobs', payload: {} })) ?? [];
+  const jobs = async () => (await invoke('plugins', { action: 'jobs', payload: {} })) ?? [];
   const job = async (slug) => (await jobs()).find((j) => j.project_id === slug);
 
   writeFileSync(mockHold, '');
@@ -509,7 +481,6 @@ try {
   const baseline = ours();
   assert.deepEqual(baseline, [], `processes of this release are already running: ${JSON.stringify(baseline)}`);
   if (opts.app === 'mukade') await mukade();
-  else if (opts.app === 'muro') await muro();
   else throw new Error(`${opts.app}: not written yet`);
   results.status = 'passed';
 } catch (error) {

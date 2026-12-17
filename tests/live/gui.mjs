@@ -1,5 +1,5 @@
 // The desktop frontends on Imago and Sigrid: Mukade's sessions, Mukade's Harnesses page (Vago's window before it
-// came into Mukade) and Muro. Hold one backend request open and operate the window.
+// came into Mukade) and its project editor. Hold one backend request open and operate the window.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
 
 const [workspace, ctl] = process.argv.slice(2);
-if (!workspace || !ctl) throw new Error('Usage: node tests/live/gui.mjs SUITE_CHECKOUT_DIRECTORY MUROCTL');
+if (!workspace || !ctl) throw new Error('Usage: node tests/live/gui.mjs SUITE_CHECKOUT_DIRECTORY MUKADE');
 const command = promisify(execFile);
 const temp = await mkdtemp(join(tmpdir(), 'suite-window-'));
 let browser;
@@ -22,9 +22,9 @@ try {
     harnesses: { repo: 'mukade', page: 'Harnesses', action: 'Check for updates', method: 'finderList', other: 'Sessions' },
     mukade: { repo: 'mukade', page: null, action: 'Reload', method: 'installations', other: 'Harnesses' },
   };
-  for (const app of ['harnesses', 'mukade', 'muro']) {
+  for (const app of ['harnesses', 'mukade', 'projects']) {
     const view = views[app];
-    const directory = resolve(workspace, view?.repo ?? app);
+    const directory = resolve(workspace, view?.repo ?? 'mukade');
     const require = createRequire(join(directory, 'package.json'));
     const { createServer } = await import(require.resolve('vite'));
     const server = await createServer({
@@ -39,39 +39,37 @@ try {
       page.setDefaultTimeout(5000);
       await server.listen();
       const url = server.resolvedUrls.local[0];
-      if (app === 'muro') {
-        // The real CLI reads a new local registry. The webview bridge holds its first snapshot only.
-        await page.exposeFunction('readRegistry', async () => {
-          const { stdout } = await command(resolve(ctl), ['--data', temp, 'request', 'snapshot'], {
-            timeout: 10000,
+      if (app === 'projects') {
+        // Keep the rest of the window on its development transport. The real CLI reads an isolated registry.
+        await page.exposeFunction('readRegistry', async (action) => {
+          assert.ok(['snapshot', 'projects', 'jobs', 'status', 'models'].includes(action));
+          if (action === 'models') return { models: [] };
+          const { stdout } = await command(resolve(ctl), ['plugins', action], {
+            env: { ...process.env, MUKADE_DATA_DIR: temp }, timeout: 10000,
           });
           return JSON.parse(stdout);
         });
-        await page.addInitScript(() => {
-          let first = true;
-          window.__TAURI_INTERNALS__ = {
-            metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-            transformCallback: () => 1,
-            unregisterCallback: () => {},
-            invoke: async (cmd, args) => {
-              if (cmd !== 'request' || args.action !== 'snapshot') return null;
-              if (first) {
-                first = false;
-                await new Promise((resolve) => {
-                  window.releaseRequest = resolve;
-                });
+        await page.route('**/src/plugins/mock.ts*', route => route.fulfill({
+          contentType: 'text/javascript',
+          body: `
+            let first = true;
+            export async function previewPlugins(action) {
+              if (!window.canRetry && action === 'snapshot') {
+                if (first) {
+                  first = false;
+                  await new Promise(resolve => { window.releaseRequest = resolve; });
+                }
                 throw new Error('Temporary registry read failure');
               }
-              const snapshot = await window.readRegistry();
-              window.registryRecovered = true;
-              return snapshot;
-            },
-          };
-        });
+              const result = await window.readRegistry(action);
+              if (action === 'snapshot') window.registryRecovered = true;
+              return result;
+            }`,
+        }));
       }
       await page.goto(url);
       const button = (name) => page.getByRole('button', { name, exact: true }).first();
-      if (app !== 'muro') {
+      if (app !== 'projects') {
         const { action, method } = view;
         if (view.page) await button(view.page).click();
         // The page's own first read ends before the next one is held.
@@ -96,26 +94,31 @@ try {
         await button(action).click();
       }
       await page.waitForFunction(() => typeof window.releaseRequest === 'function');
+      if (app === 'projects') await button('Projects').click();
       const started = Date.now();
       await button('Commands').click();
       const input = page.getByRole('combobox').or(page.getByRole('textbox')).first();
       await input.fill('settings');
       assert.equal(await input.inputValue(), 'settings');
       await page.keyboard.press('Escape');
-      if (app !== 'muro') {
+      if (app !== 'projects') {
         const { other } = view;
         await button(other).click();
         await page.getByRole('heading', { name: other, exact: true }).first().waitFor();
       }
       assert.ok(Date.now() - started < 4000, 'Navigation and keyboard input stalled during pending work');
       await page.evaluate(() => window.releaseRequest());
-      if (app === 'muro') {
-        await page.getByText('Registry not available', { exact: true }).waitFor();
-        await button('Try again').click();
+      if (app === 'projects') {
+        await page.getByText('Temporary registry read failure').waitFor();
+        await page.evaluate(() => { window.canRetry = true; });
+        await button('Retry').click();
         await page.waitForFunction(() => window.registryRecovered === true);
-        await page.getByText('Registry not available', { exact: true }).waitFor({ state: 'hidden' });
-        await button('Projects').click();
-        await button('New project…').waitFor();
+        await page.getByText('Temporary registry read failure').waitFor({ state: 'hidden' });
+        await button('New project…').click();
+        await page.getByLabel('Plugin id').first().waitFor();
+        await page.keyboard.press('Escape');
+        await button('AI settings').click();
+        await page.getByRole('combobox', { name: 'Coding agent' }).waitFor();
       } else {
         await button(view.page ?? 'Sessions').click();
         await page.waitForFunction(() => window.completedReads >= 1);

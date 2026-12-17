@@ -1,0 +1,95 @@
+"""Explicit AI-response/catalog fixtures; these do not simulate semantic reasoning."""
+import json
+import shutil
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# An invented package that validates as a whole (tests/test_fixture_package.py): eight capabilities, entries,
+# a session policy, guide examples and eval cases, with remotes that do not exist. Read it in place; write
+# only in a copy (`copy_fixture`).
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "package"
+INTENTS = 'intents: [{"id":"testing.verify","description":"Verify the requested test artifact.","excludes":[]}]\ntools: []\nhooks: []\nconflicts: []\n'
+ROUTER_HEADER = "| id | role | when | after | outputs | intents |\n|---|---|---|---|---|---|\n"
+
+
+def copy_fixture(destination):
+    """A copy of the fixture package that a test may change, with the prompts a release carries beside it."""
+    copy_prompts(destination)      # its stand-in guide example is replaced by the fixture's own just below
+    shutil.copytree(FIXTURE, destination, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".*"))
+    return destination
+
+
+def copy_delivery(package, source=FIXTURE):
+    """What a copied catalog needs beside capabilities and router once it declares an active hook.
+
+    The runtime refuses such a catalog without its delivery document (ADR-0016), and the document
+    binds the owner Markdown and names the sources. A fixture with no manifest of its own gets the
+    source ids only, so it keeps the default plugin identity and has no branded command declarations.
+    """
+    shutil.copy2(source / "delivery.json", package / "delivery.json")
+    if (source / "custom-instructions").is_dir():      # owner Markdown is optional in a package
+        shutil.copytree(source / "custom-instructions", package / "custom-instructions", dirs_exist_ok=True)
+    if not (package / "sources.json").exists():
+        ids = [{"id": item["id"]} for item in json.loads((source / "sources.json").read_text(encoding="utf-8"))["sources"]]
+        (package / "sources.json").write_text(json.dumps({"sources": ids}), encoding="utf-8")
+        document = json.loads((package / "delivery.json").read_text(encoding="utf-8"))
+        if "commands" in document:
+            del document["commands"]
+            document["decisions"] = [decision for decision in document["decisions"] if decision["form"] != "command"]
+            (package / "delivery.json").write_text(json.dumps(document), encoding="utf-8")
+
+
+def copy_prompts(project):
+    shutil.copytree(ROOT / "prompts", project / "prompts", dirs_exist_ok=True)
+    # Generic documentation fixture: an explicitly unsupported task needs no
+    # capability IDs and remains valid for each test's custom catalog.
+    (project / "guide-examples.json").write_text(json.dumps({"examples": [{
+        "title": "Unsupported fixture request", "task": "An outcome outside this test catalog",
+        "stack_tokens": [], "status": "no_match", "selections": [],
+        "reason": "Explicit documentation fixture; no capability is selected.", "questions": [],
+    }]}), encoding="utf-8")
+
+
+def declare_prerequisite(package, capability, prerequisite):
+    """Fixture edge for testing prerequisite mechanics; the shipped catalog declares none."""
+    path = package / "capabilities" / f"{capability}.md"
+    text = path.read_text(encoding="utf-8")
+    assert "\nafter: []\n" in text
+    path.write_text(text.replace("\nafter: []\n", f'\nafter: ["{prerequisite}"]\n'), encoding="utf-8")
+    router = package / "ROUTER.md"
+    rows = router.read_text(encoding="utf-8").splitlines(keepends=True)
+    prefix = f"| {capability} |"
+    for index, row in enumerate(rows):
+        if row.startswith(prefix):
+            cells = row.split("|")
+            assert cells[4].strip() == "—"
+            cells[4] = f" {prerequisite} "
+            rows[index] = "|".join(cells)
+    router.write_text("".join(rows), encoding="utf-8")
+
+
+def response(request, ids, status="selected"):
+    assert request["mode"] == "classification-required"
+    catalog = {item["id"]: item for item in request["catalog"] if "id" in item}   # index groups carry no id
+    def judged(name):
+        # Fixture judgment of conditional prerequisites: it applies exactly when the
+        # test also selected the required capability. Real judgments come from the AI.
+        needs = catalog[name].get("needs", [])
+        return {"needs": [{"requires": need["capability"], "applies": need["capability"] in ids,
+                           "reason": "Fixture judgment supplied by the test."} for need in needs]} if needs else {}
+    return {
+        **request["context"], "status": status,
+        "selections": [{"capability": name, "intent": catalog[name]["intents"][0]["id"],
+                        "reason": "Fixture: this competence matches the requested outcome.", **judged(name)} for name in ids],
+        "reason": "Fixture decision supplied by the test, not generated by Python.",
+        "questions": ["Which outcome do you need?"] if status == "needs_clarification" else [],
+    }
+
+
+def decision(coordinator, task, ids, stack=None, status="selected"):
+    return response(coordinator.propose(task, stack or set()), ids, status)
+
+
+def proposed(coordinator, task, ids, stack=None, new=False):
+    route = decision(coordinator, task, ids, stack)
+    return coordinator.propose(task, stack or set(), new=new, classification=route)

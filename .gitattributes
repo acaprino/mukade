@@ -2,3 +2,5 @@
 * text=auto eol=lf
 fixtures/** -text
 *.bat text eol=crlf
+factory/muro/vendor/cytoscape/* -text
+**/custom-instructions/** -text

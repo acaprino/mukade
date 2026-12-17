@@ -1,4 +1,4 @@
-use crate::{native, storage::*};
+use crate::{native, projects, storage::*};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -7,9 +7,23 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+/// The private Windows tools shipped with the factory. A source build uses PATH.
+fn source_tool(relative: &str, fallback: &str) -> String {
+    if cfg!(windows)
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(root) = exe.parent()
+    {
+        let path = root.join("resources/tools").join(relative);
+        if path.is_file() {
+            return path.to_string_lossy().into_owned();
+        }
+    }
+    fallback.to_owned()
+}
+
 fn git(args: &[&str], cwd: Option<&Path>) -> Result<String> {
     native::command(
-        "git",
+        &source_tool("git/cmd/git.exe", "git"),
         &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
         &[("GIT_TERMINAL_PROMPT", "0")],
         cwd,
@@ -75,7 +89,7 @@ fn latest_release(url: &url::Url) -> Result<Option<String>> {
     );
     let exe = if cfg!(windows) { "curl.exe" } else { "curl" };
     let output = native::command(
-        exe,
+        &source_tool("curl/bin/curl.exe", exe),
         &[
             "--silent".into(),
             "--show-error".into(),
@@ -173,6 +187,72 @@ pub(crate) fn normalized_source(input: &str) -> Result<String> {
     Ok(url.into())
 }
 
+fn is_mp(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp"))
+}
+
+/// Only the selected folder is inspected. In a store, its .mp owns the release even if a
+/// previous release has left adapter folders beside it. Several files require an explicit choice.
+fn plugin_source(path: &Path, source: &str) -> Result<PathBuf> {
+    if !path.is_dir() {
+        ensure!(is_mp(path), "Choose a plugin folder or a .mp project file");
+        ensure!(
+            !path.is_symlink(),
+            "A .mp source must be a regular file: {}",
+            path.display()
+        );
+        return Ok(path.canonicalize()?);
+    }
+    let folder = path.canonicalize()?;
+    let mut files = vec![];
+    for entry in fs::read_dir(&folder)? {
+        let entry = entry?;
+        if is_mp(&entry.path()) && !entry.file_type()?.is_dir() {
+            files.push(entry.path());
+        }
+    }
+    files.sort();
+    match files.as_slice() {
+        [] => Ok(folder),
+        [file] => {
+            ensure!(
+                fs::symlink_metadata(file)?.is_file(),
+                "A .mp source must be a regular file: {}",
+                file.display()
+            );
+            Ok(file.clone())
+        }
+        _ => {
+            let choices: Vec<_> = files
+                .iter()
+                .map(|p| {
+                    if path == Path::new(source) || is_local_path(source) {
+                        p.display().to_string()
+                    } else {
+                        narrowed(source, &p.file_name().unwrap_or_default().to_string_lossy())
+                    }
+                })
+                .collect();
+            bail!("Choose one .mp file: {}", choices.join(" or "))
+        }
+    }
+}
+
+/// `checkout` for a given home folder, which a test sets and the user's own never changes.
+/// `source` narrowed to `folder`, a folder of what it resolves to.
+fn narrowed(source: &str, folder: &str) -> String {
+    if is_local_path(source) {
+        return Path::new(source)
+            .join(folder)
+            .to_string_lossy()
+            .into_owned();
+    }
+    match source.split_once('#') {
+        Some((base, sub)) => format!("{base}#{}/{folder}", sub.trim_end_matches('/')),
+        None => format!("{source}#{folder}"),
+    }
+}
 fn checkout(
     root: &Path,
     plugin: &Value,
@@ -181,7 +261,10 @@ fn checkout(
 ) -> Result<(PathBuf, String, String)> {
     let path = Path::new(source);
     if path.is_absolute() {
-        ensure!(path.is_dir(), "Source folder not found: {source}");
+        ensure!(
+            path.is_dir() || (is_mp(path) && path.is_file() && !path.is_symlink()),
+            "Source folder or project not found: {source}"
+        );
         let selected = path.canonicalize()?;
         ensure!(
             !root.canonicalize()?.starts_with(&selected),
@@ -264,6 +347,10 @@ fn checkout(
         fs::rename(staged, &destination)?;
     }
     let source = if let Some(sub) = sub {
+        ensure!(
+            !destination.join(&sub).is_symlink(),
+            "Source cannot be a symbolic link"
+        );
         let candidate = destination
             .join(&sub)
             .canonicalize()
@@ -276,7 +363,10 @@ fn checkout(
     } else {
         destination
     };
-    ensure!(source.is_dir(), "Choose a plugin or store folder");
+    ensure!(
+        source.is_dir() || (is_mp(&source) && source.is_file()),
+        "Choose a plugin or store folder or a .mp file"
+    );
     Ok((source, revision, reference))
 }
 /// A store supplies choices, never extra entries in the user's list. Keep the
@@ -418,7 +508,13 @@ fn valid_commit(revision: &str) -> bool {
     revision.len() == 40 && revision.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
+pub(crate) fn inspect(
+    root: &Path,
+    plugin: &Value,
+    preview: bool,
+    settings: &Value,
+    reader: &projects::ProjectReader<'_>,
+) -> Result<Value> {
     let address = normalized_source(str_field(plugin, "source")?)?;
     let pinned = plugin["policy"] == "pinned";
     let lock = &plugin["pin_lock"];
@@ -439,6 +535,85 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
     };
     let (source, revision, version) = checkout(root, plugin, &address, parent.as_deref())?;
     let source = source.canonicalize()?;
+    // A selected marketplace entry stays scoped to that entry. A project
+    // store with no explicit selection owns the archive at the checked ref.
+    if !plugin["store_plugin"].is_string() {
+        let file = plugin_source(&source, &address)?;
+        if file.is_file() {
+            let build = reader(settings, &file).context("Cannot use the .mp plugin source")?;
+            let slug = build
+                .release
+                .file_name()
+                .and_then(|s| s.to_str())
+                .context("Missing project slug")?;
+            if let Some(id) = plugin["project"].as_str() {
+                ensure!(
+                    id == slug,
+                    "The project file now holds {slug}, but this plugin belongs to {id}"
+                );
+            }
+            if let Some(previous) = plugin["resolved_source"]
+                .as_str()
+                .filter(|_| plugin["resolved_project"].is_object())
+            {
+                ensure!(
+                    Path::new(previous).file_name() == build.release.file_name(),
+                    "The .mp source now holds another plugin. Choose it again."
+                );
+            }
+            let local = revision.is_empty();
+            if local && pinned {
+                ensure!(
+                    plugin["pinned_version"] == build.version,
+                    "The local .mp has version {}, but this plugin is pinned to {}",
+                    build.version,
+                    str_field(plugin, "pinned_version")?
+                );
+            }
+            let commit = if local { &build.digest } else { &revision };
+            let mut builds = vec![];
+            let mut offered = vec![];
+            for h in native::HARNESSES {
+                let dir = build.release.join("adapters").join(h);
+                if !dir.join("INSTALL.md").is_file() {
+                    continue;
+                }
+                let Ok((name, version)) = identity_in(h, &dir, None, commit) else {
+                    continue;
+                };
+                if version.is_empty() {
+                    continue;
+                }
+                let mut dist = json!({"harness":h,"path":dir.canonicalize()?,"name":name,"version":version,
+                    "origin":"native","source_revision":commit,"project_digest":build.digest,"project_artifact_digest":tree_hash(&dir)?});
+                let companion = build.release.join("adapters").join(native::HERMES_MCP);
+                if h == "hermes" && companion.try_exists()? {
+                    dist["project_companion_digest"] = json!(tree_hash(&companion)?);
+                }
+                offered.push(h);
+                builds.push(dist);
+            }
+            ensure!(
+                !offered.is_empty(),
+                "The .mp contains no installable harness variants; build the project in Mukade first"
+            );
+            let mut metadata = json!({"resolved_source":build.release,"upstream_revision":commit,
+                "upstream_version":if local {&build.version} else {&version},"selection":"direct",
+                "last_checked":event("resolve","complete","")["time"],"distributions":builds,
+                "resolved_project":{"path":file,"digest":build.digest,"version":build.version,"harnesses":offered}});
+            if pinned && !local {
+                metadata["pin_lock"] = json!({"source":address,"version":plugin["pinned_version"],"selection":null,"commit":revision});
+            }
+            if preview {
+                return Ok(json!({"plugins":[],"harnesses":offered,"resolved":metadata}));
+            }
+            return resolved(plugin, &address, metadata);
+        }
+        ensure!(
+            plugin["resolved_project"].is_null(),
+            "The .mp source disappeared. Choose the plugin source again."
+        );
+    }
     let mut entries = catalog(&source)?;
     let names: BTreeSet<_> = entries.iter().map(|e| e.name.clone()).collect();
     let selected = match plugin["store_plugin"].as_str().filter(|s| !s.is_empty()) {
@@ -674,11 +849,33 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
     if let Some(name) = selected {
         metadata["store_plugin"] = json!(name);
     }
+    // Reuse an adaptation only for the exact revision and owner instructions.
+    if !preview && let Some(previous) = plugin["distributions"].as_array() {
+        let custom = crate::instructions::read(root, plugin)?;
+        let current = metadata["distributions"]
+            .as_array_mut()
+            .context("distributions")?;
+        for d in previous.iter().filter(|d| {
+            d["origin"] == "muro"
+                && d["source_revision"] == revision
+                && crate::instructions::distribution_matches(&custom, d)
+        }) {
+            current.retain(|other| other["harness"] != d["harness"]);
+            current.push(d.clone());
+        }
+    }
     if preview {
         let harnesses: Vec<_> = builds.iter().map(|d| &d["harness"]).collect();
         return Ok(json!({"plugins":names,"harnesses":harnesses,"resolved":metadata}));
     }
+    resolved(plugin, &address, metadata)
+}
+fn resolved(plugin: &Value, address: &str, metadata: Value) -> Result<Value> {
     let mut next = plugin.clone();
+    let pinned = plugin["policy"] == "pinned";
+    next.as_object_mut()
+        .context("Expected plugin")?
+        .remove("project_source_error");
     next["source"] = json!(address);
     if !pinned {
         next.as_object_mut()
@@ -692,13 +889,6 @@ fn inspect(root: &Path, plugin: &Value, preview: bool) -> Result<Value> {
         .context("Expected plugin")?
         .remove("source_error");
     Ok(next)
-}
-
-pub fn resolve(root: &Path, plugin: &Value) -> Result<Value> {
-    inspect(root, plugin, false)
-}
-pub fn preview(root: &Path, plugin: &Value) -> Result<Value> {
-    inspect(root, plugin, true)
 }
 
 pub fn missing(plugin: &Value, h: &str) -> String {

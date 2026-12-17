@@ -2,7 +2,8 @@ export interface Distribution {
   harness: string;
   path: string;
   version: string;
-  origin?: 'native' | 'manual';
+  origin?: 'native' | 'manual' | 'muro';
+  custom_instructions_digest?: string;
   source_revision?: string;
   source_digest?: string;
   name?: string;
@@ -15,6 +16,10 @@ export interface Plugin {
   pinned_version: string;
   targets: string[];
   distributions: Distribution[];
+  project?: string;
+  resolved_project?: ResolvedProject;
+  project_source_error?: string;
+  custom_instructions_dir?: string;
   resolved_source?: string;
   store_plugin?: string;
   selection?: 'direct' | 'store';
@@ -37,7 +42,8 @@ export interface Registry {
   revision: number;
   plugins: Plugin[];
   targets: Target[];
-  settings: { auto_sync: boolean; background_sync?: boolean };
+  projects?: ProjectFile[];
+  settings: { ai?: AiSettings; auto_sync: boolean; auto_install_update?: boolean; auto_restore?: boolean; removal_policy?: 'keep' | 'remove' | 'immediate'; background_sync?: boolean };
 }
 export interface InstalledPlugin {
   id: string;
@@ -102,6 +108,9 @@ export interface SyncStatus {
 }
 /** Apply adds a verified count, its outcome, deferred changes and blockers, and the number of removals skipped by request. */
 export interface Snapshot {
+  jobs?: Job[];
+  data_dir?: string;
+  custom_instructions?: InstructionState[];
   registry: Registry;
   inventory: Inventory[];
   activity: Activity[];
@@ -174,3 +183,52 @@ export interface ApplyProgress {
   names: string;
 }
 export type Transport = <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
+
+export interface ResolvedProject { path:string; digest:string; harnesses:string[] }
+export interface InstructionState { plugin_id:string; path:string; files:string[]; digest:string; error?:string; stale_harnesses:string[] }
+export type AiEngine = 'harness'|'api';
+export type AiHarness = 'claude-code'|'codex'|'hermes'|'opencode';
+/** `harness_model` is the model the coding agent starts with, empty when none was chosen and the agent picks its own; `model` is the API's. */
+export interface AiSettings { engine:AiEngine; harness:AiHarness; harness_model:string; budget_usd:number; api_base:string; model:string; api_key_env:string }
+/** A model a coding agent lists (`models {harness}`): `value` is what the agent takes as its model. */
+export interface AgentModel { value:string; name:string; description:string }
+export interface ProjectFile { id:string; path:string }
+/** What a running AI run did last, from its log (`jobs::activity`): the last tool it used or line it said, and when the log last grew (Unix seconds). */
+export interface JobActivity { action:string|null; updated:number|null }
+export interface Job { id:string; kind?:'project'; plugin_id?:string; harness?:string; project_id?:string; operation?:string; title?:string; file?:string; status:string; phase:string; budget_usd:number|null; model?:string; log_path:string; message:string; time:string|number; activity?:JobActivity|null; cost_usd?:number }
+export interface McpStatus { target_id:string; supported:boolean; registered:boolean; current:boolean }
+export interface ProjectMeta { schema:number; name:string; slug:string; version:string; author:string; created:string; changed:string; repository:{url:string;branch:string;tag_prefix:string}|null; builtin:boolean }
+/** What the action `projects` returns for each listed project: its id and file, then what `muro project info` knows in short (a count the runtime does not send is absent), or `error` when the file is missing or invalid. */
+export interface ProjectSummary extends ProjectFile { project?:ProjectMeta; plugin?:{name:string;slug:string;version:string}; inputs?:number; capabilities?:number; entries?:number; examples?:number; records?:number; runs?:number; digest?:string; built_with_muro?:string|null; muro_version?:string|null; export_harnesses?:string[]; error?:string; missing?:boolean; relocated?:boolean }
+export type DecisionForm = 'capability'|'always-on'|'hook'|'mcp-server'|'package-tool'|'command'|'dropped';
+export interface ProjectInput { id:string; url:string|null; pin:string; release:string|null; commit:string|null; license:string|null; paths:string[]; became:Record<DecisionForm,number> }
+export interface ProjectDecision { source:string; content:string; form:DecisionForm; targets:string[]; reason:string }
+export interface ProjectRecord { id:string; date:string; subjects:string[]; text:string; author:'muro'|'you'; binding:boolean }
+export interface ProjectRun { id:string; time:string; version:string; status:'completed'|'cancelled'|'failed'; budget_usd:number|null; cost_usd:number|null; engine:string|null; operation?:string; pins:Record<string,string>; changelog:string }
+/** One capability and one documented example as the guide's data model carries them (`guide_data`): the keys the graph reads are its own to name. */
+export interface GraphCapability { id:string; title:string; [key:string]:unknown }
+export interface GraphExample { [key:string]:unknown }
+/** What the action `project {id}` returns: `muro project info` of the file as it is. */
+export interface ProjectInfo { project:ProjectMeta; plugin:{name:string;slug:string;version:string;description:string}; inputs:ProjectInput[]; decisions:ProjectDecision[]; records:ProjectRecord[]; history:ProjectRun[]; changelog:string; prompts:{file:string;text:string}[]; instructions?:InstructionFile[]; system_prompt?:string; export_harnesses?:string[]; built_with_muro?:string|null; muro_version?:string|null; graph:{entries:{name:string;description:string;capabilities:string[]}[];capabilities:GraphCapability[];examples:GraphExample[]}; files:{part:string;path:string;detail:string}[]; digest:string }
+/** One of the owner's Markdown files under `custom-instructions/` as `muro project info` reads it: its path relative to that folder and its text. */
+export interface InstructionFile { path:string; text:string }
+/** The repository a project is published from: the https address, the branch and the prefix of its release tags. */
+export type ProjectRepository = { url:string; branch:string; tag_prefix:string };
+/** The changes of a project that an AI run makes (`project_job` `operation`), and the run that makes a new project. */
+export type ChangeOperation = 'harmonize'|'add_input'|'remove_input'|'move_pin'|'instructions';
+export type ProjectOperation = ChangeOperation|'create'|'rebuild';
+/** How the version of a project moves after an AI run. */
+export type VersionStep = 'patch'|'minor'|'major';
+/** What a change of an instruction file says: the file written whole, or `text` null to remove it. */
+export type InstructionEdit = { path:string; text:string|null };
+/** How one input's pin stands against its upstream (`project_updates`, from `muro baseline`): `behind` names the newest release or commit in `upstream`. A `frozen` input stays frozen
+ * whatever its upstream did: when that is at another commit, `upstream` names it and `upstream_commit` is the whole commit, which a Move pin can name. */
+export interface ProjectUpdate { id:string; pin:string; pinned:string; upstream:string|null; upstream_commit?:string; status:'current'|'behind'|'frozen'|'drifted'|'unknown'|'error'; note:string }
+/** What `release_project` answers, the document `muro project release` prints: where the file went (`repository` without a user name or a password, `branch`, `file`), the `version` and its `tag`,
+ * whether a commit was `pushed` (false when the repository already holds this file) and which, whether it carries the release workflow (`initialized`), and `reason`: what happened, in a sentence
+ * or two, then the command's warnings. */
+export interface ProjectRelease { repository:string; branch:string; file:string; version:string; tag:string; pushed:boolean; commit:string|null; initialized:boolean; reason:string }
+/** What `extract_project` answers, the document `muro project extract` prints: the harness and the folders written (Hermes can have its server package beside it). */
+export interface ProjectExtract { harness:string; folders:string[] }
+/** The last update check of a project's inputs, for the file it was made on (`digest`). */
+export interface ProjectUpdates { id:string; digest:string; inputs:ProjectUpdate[] }

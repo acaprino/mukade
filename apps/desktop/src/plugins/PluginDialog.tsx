@@ -1,3 +1,4 @@
+import { PluginTools } from './PluginTools.tsx';
 import { api } from '../api.ts';
 import * as React from 'react';
 import { Button, Cell, Checkbox, Cluster, Column, Icon, Input, RadioGroup, RadioGroupItem, Select, Text } from '@acaprino/sigrid/primitives';
@@ -110,7 +111,7 @@ export function newPlugin(id: string, form: PluginForm, targets: readonly Target
 }
 
 /** What a changed source leaves behind: the resolved source, version and revision of the old one, and when it was checked. */
-const UPSTREAM = ['resolved_source', 'source_error', 'upstream_revision', 'upstream_version', 'last_checked', 'pin_lock', 'selection'] as const;
+const UPSTREAM = ['project', 'resolved_project', 'project_source_error', 'resolved_source', 'source_error', 'upstream_revision', 'upstream_version', 'last_checked', 'pin_lock', 'selection'] as const;
 
 export function editedPlugin(latest: Plugin, base: PluginForm, form: PluginForm, targets: readonly Target[]): Plugin {
   const next: Plugin = { ...latest };
@@ -172,7 +173,7 @@ export interface PluginFieldsProps {
 /** Source, name, harnesses, update policy, and under Advanced the update policy and builds. */
 export function PluginFields({ ids, form, onChange, problems, targets, saved, sourcePreview, advanced, onAdvanced }: PluginFieldsProps) {
   const [fileProblem, setFileProblem] = React.useState<string | null>(null);
-  async function chooseFile(kind: 'folder'): Promise<void> {
+  async function chooseFile(kind: 'folder' | 'project'): Promise<void> {
     setFileProblem(null);
     try {
       const path = await api.pick(kind);
@@ -197,13 +198,14 @@ export function PluginFields({ ids, form, onChange, problems, targets, saved, so
         id={fieldId(ids, 'source')}
         label="Source"
         required
-        help={saved ? 'Changing the source removes the prepared builds. Check for updates after saving.' : 'Enter owner/repository, an HTTPS Git URL or a local folder. Append #folder for a subdirectory. Check the source to choose a plugin from a store.'}
+        help={saved ? 'Changing the source removes the prepared builds. Check for updates after saving.' : 'Enter owner/repository, an HTTPS Git URL, a local folder or a .mp file. Append #folder for a subdirectory. Check the source to choose a plugin from a store.'}
         error={problems.source}
       >
         <Input name="source" mono autoFocus autoComplete="off" spellCheck={false} placeholder="https://github.com/owner/repository" value={form.source} onChange={e => { setFileProblem(null); onChange({ source: e.currentTarget.value }); }} />
       </FormField>
       <Cluster gap="sm">
         <Button type="button" variant="outline" size="sm" onAction={() => chooseFile('folder')}>Choose folder…</Button>
+        <Button type="button" variant="outline" size="sm" onAction={() => chooseFile('project')}>Choose .mp file…</Button>
       </Cluster>
       {sourcePreview}
       {saved || form.storePlugin ? <FormField id={fieldId(ids, 'store')} label="Plugin in store" help="Leave blank for a direct plugin source.">
@@ -435,6 +437,7 @@ export function PluginDialog({ pluginId, open, onOpenChange, restoreFocusTo }: P
         {sourceFailure && fault?.text !== sourceFailure ? <RefusalLine>{sourceFailure}</RefusalLine> : null}
         <PluginFields ids={ids} form={form} onChange={change} problems={problems} targets={targets} saved advanced={ui.advanced} onAdvanced={advanced => patchUi({ advanced })} />
         <Fold label="Other actions" open={ui.more} onToggle={() => patchUi({ more: !ui.more })}>
+          {plugin ? <PluginTools key={plugin.id} plugin={plugin} busy={dirty || working !== null || sync.busy} /> : null}
           <Cluster gap="sm">
             <Button variant="outline" disabled={working !== null || sync.busy || sync.resolvingSources.includes(pluginId)} onClick={checkUpdates}><Icon name="refresh" />Check for updates</Button>
             <Button variant="outline" loading={working === 'reinstall'} loadingText="Planning…" disabled={working !== null && working !== 'reinstall'} onClick={planReinstall}>Plan a reinstall</Button>

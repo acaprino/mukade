@@ -59,7 +59,7 @@ export const api = {
   handoffOptions: (installation: string, id: string) => invoke<HandoffOptions>('handoff_options', { installation, id }),
   /** Saves the note and starts the destination's harness on it, in a new terminal. */
   handoff: (installation: string, id: string, dest: string, note: string) => invoke<HandedOff>('handoff', { installation, id, dest, note }),
-  pick: (kind: 'open' | 'save' | 'folder', name?: string) => invoke<string | null>('pick', { kind, name }),
+  pick: (kind: 'open' | 'save' | 'folder' | 'project', name?: string) => invoke<string | null>('pick', { kind, name }),
   chatStatus: () => invoke<ChatStatus>('chat_status'),
   chatRooms: (cursor?: string) => invoke<Page<Room>>('chat_rooms', { cursor }),
   chatMembers: (roomId: string) => invoke<Page<Member>>('chat_members', { roomId }),

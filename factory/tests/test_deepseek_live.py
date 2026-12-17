@@ -1,0 +1,98 @@
+"""Model-free installation tests live in Mukade. This test observes the request of a real dsh turn."""
+
+import json
+import os
+from pathlib import Path
+import selectors
+import subprocess
+
+import pytest
+
+from muro.release import build_release
+
+
+@pytest.mark.skipif(
+    not all(os.environ.get(key) for key in ("MURO_LIVE_DSH", "MURO_LIVE_MOCK")),
+    reason="set MURO_LIVE_DSH and MURO_LIVE_MOCK to run with the native harness and local model",
+)
+def test_generated_bundle_reaches_model_and_registers_coordinator(portable_project, tmp_path):
+    exe = Path(os.environ["MURO_LIVE_DSH"]).resolve()
+    mock = Path(os.environ["MURO_LIVE_MOCK"]).resolve()
+    dist = build_release(portable_project / "sources.json", portable_project, tmp_path / "dist")
+    adapter = dist / "adapters" / "deepseek"
+    env = {
+        k: os.environ[k]
+        for k in (
+            "PATH",
+            "LANG",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY",
+            "SSL_CERT_FILE",
+            "NODE_EXTRA_CA_CERTS",
+        )
+        if k in os.environ
+    }
+    env.update(
+        HOME=str(tmp_path),
+        DSH_HOME=str(tmp_path / ".dsh"),
+        XDG_CACHE_HOME=str(tmp_path / "cache"),
+        MOCK_API_KEY="fixture",
+        CI="1",
+    )
+
+    def cli(*args):
+        result = subprocess.run(
+            [exe, *args],
+            env=env,
+            cwd=tmp_path,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=True,
+        )
+        return result.stdout
+
+    cli("plugin", "--profile", "headless", "add", f"file:{adapter}")
+    log = tmp_path / "requests.jsonl"
+    server = subprocess.Popen(["node", mock, log], cwd=tmp_path, env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(server.stdout, selectors.EVENT_READ)
+            assert selector.select(10), "local model did not start"
+        port = int(server.stdout.readline())
+        patch = tmp_path / "model.yml"
+        patch.write_text(
+            json.dumps(
+                [
+                    {
+                        "id": "llm-pi-ai",
+                        "config": {
+                            "providers": {
+                                "mock": {
+                                    "apiKeyEnv": "MOCK_API_KEY",
+                                    "api": "anthropic-messages",
+                                    "baseURL": f"http://127.0.0.1:{port}",
+                                    "models": [{"id": "mock-model"}],
+                                }
+                            }
+                        },
+                    },
+                    {"id": "agent-default-model", "config": {"provider": "mock", "model": "mock-model"}},
+                ]
+            )
+        )
+        assert "MOCK-REPLY" in cli("--profile", "headless", "--patch", patch, "List the available skills.")
+        requests = [json.loads(line)["body"] for line in log.read_text().splitlines()]
+        body = next(b for b in requests if b.get("messages"))
+        system = body["system"]
+        instruction = system if isinstance(system, str) else "\n".join(part["text"] for part in system)
+        assert (adapter / "policy.md").read_text().strip() in instruction
+        assert "mcp__muro-coordinator__coordinate" in {tool["name"] for tool in body["tools"]}
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+        server.stdout.close()
+    cli("plugin", "--profile", "headless", "remove", "muro")
+    assert "muro-muro" not in cli("--profile", "headless", "--dump-config")

@@ -44,7 +44,7 @@ const NO_TARGETS: readonly Target[] = [];
 interface SourceBuilds {
   harnesses: string[];
   plugins: string[];
-  resolved?: Pick<Plugin, 'distributions' | 'resolved_source' | 'upstream_revision' | 'upstream_version' | 'last_checked' | 'store_plugin' | 'selection' | 'pin_lock'>;
+  resolved?: Pick<Plugin, 'distributions' | 'resolved_source' | 'resolved_project' | 'upstream_revision' | 'upstream_version' | 'last_checked' | 'store_plugin' | 'selection' | 'pin_lock'>;
 }
 
 function addedNotice(plugin: Plugin): string {
@@ -53,11 +53,12 @@ function addedNotice(plugin: Plugin): string {
 }
 
 export interface AddPluginDialogProps {
+  project?: { source: string; name: string };
   open: boolean;
   onOpenChange(open: boolean): void;
 }
 
-export function AddPluginDialog({ open, onOpenChange }: AddPluginDialogProps) {
+export function AddPluginDialog({ open, onOpenChange, project }: AddPluginDialogProps) {
   const { snapshot, request } = useRegistry();
   const sync = useSync();
   const notify = useNotify();
@@ -73,6 +74,7 @@ export function AddPluginDialog({ open, onOpenChange }: AddPluginDialogProps) {
   let session = held;
   if (open && !held.open) {
     session = opened(true);
+    if (project) session.form = { ...session.form, ...project, named: true };
     opener.current =
       document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     added.current = null;

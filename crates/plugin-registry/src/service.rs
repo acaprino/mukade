@@ -1,4 +1,6 @@
-use crate::{holds, native, sources, storage::*, sync_status};
+mod migration;
+use crate::fleet;
+use crate::{ai, holds, instructions, native, projects, sources, storage::*, sync_status};
 use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
 use serde_json::{Value, json};
@@ -45,7 +47,31 @@ fn locked_registry(data_dir: &Path) -> Result<(WriterLock, Value)> {
     Ok((WriterLock(lock), load_registry(data_dir)?))
 }
 
+/// The registry as it is now, read without the writer lock: `registry.json` is only ever replaced
+/// whole (`storage::write`), so a reader sees one revision or the next, never half of one. For a
+/// caller that only reads it (the projects of the desktop window, each of which then waits for a
+/// Python process): a check or a save that holds the lock for minutes does not hold it back.
+pub fn read_registry(data_dir: &Path) -> Result<Value> {
+    ensure_registry_folder(data_dir)?;
+    load_registry(data_dir)
+}
+
+/// Run a cache operation while the registry and the set of builds it refers to are stable.
+pub fn with_registry<T>(data_dir: &Path, read: impl FnOnce(&Value) -> Result<T>) -> Result<T> {
+    let (_lock, registry) = locked_registry(data_dir)?;
+    read(&registry)
+}
+
 pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
+    request_with_projects(data_dir, action, payload, &projects::no_factory)
+}
+
+pub fn request_with_projects(
+    data_dir: &Path,
+    action: &str,
+    payload: Value,
+    reader: &projects::ProjectReader<'_>,
+) -> Result<Value> {
     // Display reads can use the last complete observation while a writer is active.
     if action == "status" {
         ensure_registry_folder(data_dir)?;
@@ -69,9 +95,20 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
     let mut receipts = load_receipts(data_dir, &registry)?;
     match action {
         "registry" => Ok(registry),
+        "import_muro" => migration::import(data_dir, &registry, &payload),
         "scan" => {
             sync_status::invalidate_plan(data_dir, true)?;
             snapshot(data_dir, &registry, &receipts, true)
+        }
+        "custom_instructions" => {
+            let key = str_field(&payload, "id")?;
+            let plugin = registry["plugins"]
+                .as_array()
+                .context("plugins")?
+                .iter()
+                .find(|p| p["id"] == key)
+                .context("Plugin not found")?;
+            instructions::info(data_dir, plugin, payload["create"] == true)
         }
         "inspect_plugin_source" => {
             // Only the source and its revision policy determine what the source offers.
@@ -81,13 +118,17 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                 "policy":draft["policy"], "pinned_version":draft["pinned_version"],
                 "store_plugin": draft["store_plugin"], "targets":[], "distributions":[]});
             validate_plugin(&input, &registry)?;
-            sources::preview(data_dir, &input)
+            sources::inspect(data_dir, &input, true, &registry["settings"], reader)
         }
         "save_plugin"
         | "select_plugin_target"
         | "remove_plugin"
         | "save_target"
         | "remove_target"
+        | "set_removal_policy"
+        | "save_projects"
+        | "relocate_project"
+        | "remove_project"
         | "settings" => {
             revision(&registry, &payload)?;
             // The receipt written for an adopted installation, until the registry is saved.
@@ -114,6 +155,10 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                         }
                     }
                     validate_plugin(&p, &registry)?;
+                    instructions::directory(data_dir, &p)?;
+                    if let Some(expected) = payload.get("expected_custom_instructions_digest") {
+                        instructions_unchanged(data_dir, &p, expected)?;
+                    }
                     p["source"] = json!(sources::normalized_source(str_field(&p, "source")?)?);
                     if let Some(old) = registry["plugins"]
                         .as_array()
@@ -126,6 +171,10 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                             || old["store_plugin"] != p["store_plugin"]
                         {
                             if let Some(fields) = p.as_object_mut() {
+                                for field in ["project", "resolved_project", "project_source_error"]
+                                {
+                                    fields.remove(field);
+                                }
                                 fields.remove("selection");
                                 fields.remove("pin_lock");
                                 if old["store_plugin"].is_string()
@@ -152,7 +201,13 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                             );
                         } else {
                             // Edits from older clients may omit the source binding.
-                            for field in ["selection", "pin_lock"] {
+                            for field in [
+                                "selection",
+                                "pin_lock",
+                                "project",
+                                "resolved_project",
+                                "project_source_error",
+                            ] {
                                 if let Some(value) = old.get(field) {
                                     p[field] = value.clone();
                                 }
@@ -216,6 +271,21 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                 "save_target" => {
                     let mut t = payload["target"].clone();
                     if let Some(fields) = t.as_object_mut() {
+                        // A new or moved profile never inherits a cleanup policy.
+                        fields.remove("exclusive");
+                        if registry["targets"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .any(|old| {
+                                old["id"] == fields["id"]
+                                    && old["root"] == fields["root"]
+                                    && old["harness"] == fields["harness"]
+                                    && old["exclusive"] == true
+                            })
+                        {
+                            fields.insert("exclusive".into(), json!(true));
+                        }
                         fields.remove("portable_id");
                         fields.remove("receipt_profile");
                         fields.remove("receipt_folder");
@@ -295,16 +365,64 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                         .retain(|t| t["id"] != key);
                     retired_target = Some(key);
                 }
-                "settings" => {
-                    if let Some(tray) = payload.get("background_sync") {
-                        registry["settings"]["background_sync"] =
-                            json!(tray.as_bool().context("Expected background_sync")?);
-                    }
-                    registry["settings"]["auto_sync"] = json!(
-                        payload["auto_sync"]
-                            .as_bool()
-                            .context("Expected auto_sync")?
+                "set_removal_policy" => {
+                    let mode = str_field(&payload, "mode")?;
+                    ensure!(
+                        matches!(mode, "keep" | "remove" | "immediate"),
+                        "Unknown removal policy"
                     );
+                    registry["settings"]["removal_policy"] = json!(mode);
+                    // Opt in only the profiles reviewed with this revision.
+                    for target in registry["targets"].as_array_mut().context("targets")? {
+                        target["exclusive"] = json!(mode != "keep" && target["enabled"] == true);
+                    }
+                }
+                "save_projects" => {
+                    registry["projects"] = projects::validate_list(&payload["projects"])?;
+                }
+                "relocate_project" => {
+                    let key = str_field(&payload, "id")?;
+                    let path = str_field(&payload, "path")?;
+                    let digest = str_field(&payload, "digest")?;
+                    projects::relocate(&mut registry, key, path, digest)?;
+                }
+                "remove_project" => {
+                    let key = str_field(&payload, "id")?;
+                    id(key)?;
+                    registry["projects"] = projects::remove(&registry["projects"], key)?;
+                }
+                "settings" => {
+                    if let Some(change) = payload.get("settings") {
+                        ensure!(change.is_object(), "Expected settings object");
+                        let mut settings = change.clone();
+                        ai::apply(&mut settings, &registry["settings"])?;
+                        for key in ["agent", "ai"] {
+                            registry["settings"][key] = settings[key].clone();
+                        }
+                        // Integration fixtures use a stand-in launcher. The public CLI never accepts paths.
+                        #[cfg(debug_assertions)]
+                        for key in ["python", "factory_path", "test_agent_script"] {
+                            if let Some(value) = settings.get(key) {
+                                registry["settings"][key] = value.clone();
+                            }
+                        }
+                    } else {
+                        for option in ["auto_install_update", "auto_restore"] {
+                            if let Some(value) = payload.get(option) {
+                                registry["settings"][option] =
+                                    json!(value.as_bool().context("Expected a sync switch")?);
+                            }
+                        }
+                        if let Some(tray) = payload.get("background_sync") {
+                            registry["settings"]["background_sync"] =
+                                json!(tray.as_bool().context("Expected background_sync")?);
+                        }
+                        registry["settings"]["auto_sync"] = json!(
+                            payload["auto_sync"]
+                                .as_bool()
+                                .context("Expected auto_sync")?
+                        );
+                    }
                 }
                 _ => unreachable!(),
             }
@@ -406,9 +524,47 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                 })
                 .collect();
             for (index, plugin) in plugins {
-                match sources::resolve(data_dir, plugin) {
-                    Ok(resolved) => registry["plugins"][index] = resolved,
+                match resolve_plugin(data_dir, &registry, plugin, reader) {
+                    Ok(mut resolved) => {
+                        // Stable tracks a release version. A repack may change exports, but
+                        // must not replace verified bytes already running under that version.
+                        if plugin["policy"] == "stable"
+                            && plugin["resolved_project"].is_object()
+                            && plugin["resolved_project"]["version"]
+                                == resolved["resolved_project"]["version"]
+                            && plugin["resolved_project"]["digest"]
+                                != resolved["resolved_project"]["digest"]
+                            && plugin["resolved_project"]["path"]
+                                == resolved["resolved_project"]["path"]
+                            && plugin["source_error"].is_null()
+                            && plugin["targets"].as_array().is_some_and(|targets| {
+                                !targets.is_empty()
+                                    && targets.iter().all(|target| {
+                                        receipt_for(
+                                            &receipts,
+                                            target.as_str().unwrap_or(""),
+                                            plugin["id"].as_str().unwrap_or(""),
+                                            None,
+                                        )
+                                        .is_some_and(|r| {
+                                            r["version"] == plugin["resolved_project"]["version"]
+                                                && r["unverified"] != true
+                                                && r["adopted"] != true
+                                        })
+                                    })
+                            })
+                        {
+                            let latest = resolved["resolved_project"]["digest"].clone();
+                            resolved = plugin.clone();
+                            resolved["resolved_project"]["observed_digest"] = latest;
+                        }
+                        registry["plugins"][index] = resolved;
+                    }
                     Err(e) => {
+                        if plugin["resolved_project"].is_object() {
+                            registry["plugins"][index]["project_source_error"] =
+                                json!(format!("{e:#}"));
+                        }
                         registry["plugins"][index]["source_error"] = json!(format!("{e:#}"));
                         errors.push(json!({"plugin_id":plugin["id"],"message":format!("{e:#}")}))
                     }
@@ -466,19 +622,34 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                 )?;
             }
             if sync {
-                // Check and apply share the writer lock. Unowned copies, removals and
-                // potentially conflicting changes always wait for manual review.
+                // A removal needs explicit opt-in on the target and an error-free full check.
                 if plan["operations"]
                     .as_array()
                     .is_some_and(|ops| !ops.is_empty())
                     && plan["warnings"].as_array().is_none_or(Vec::is_empty)
                 {
+                    let removals = plan["operations"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|op| uninstalls(op))
+                        .count();
+                    let cleanup = registry["settings"]["removal_policy"] == "immediate"
+                        && (payload["automatic"] != true
+                            || (registry["settings"]["auto_install_update"] != false
+                                && registry["settings"]["auto_restore"] != false))
+                        && errors.is_empty()
+                        && plan["blockers"].as_array().is_some_and(Vec::is_empty)
+                        && !registry["plugins"].as_array().is_none_or(Vec::is_empty);
                     return apply(
                         data_dir,
                         &registry,
                         &mut receipts,
                         &json!({
-                            "plan_id": plan["id"], "allow_blocked": true, "skip_removals": true, "skip_replacements": true
+                            "plan_id": plan["id"], "allow_blocked": true,
+                            "skip_install_update":payload["automatic"] == true && registry["settings"]["auto_install_update"] == false,
+                            "skip_restore":payload["automatic"] == true && registry["settings"]["auto_restore"] == false,
+                            "skip_removals": !cleanup, "confirm_removals":if cleanup {removals}else{0}, "skip_replacements": true
                         }),
                     );
                 }
@@ -500,7 +671,7 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
                 .position(|p| p["id"] == key)
                 .context("Plugin not found")?;
             let plugin = registry["plugins"][index].clone();
-            let resolved = match sources::resolve(data_dir, &plugin) {
+            let resolved = match resolve_plugin(data_dir, &registry, &plugin, reader) {
                 Ok(found) => found,
                 Err(error) => {
                     let message = json!(format!("{error:#}"));
@@ -523,13 +694,178 @@ pub fn request(data_dir: &Path, action: &str, payload: Value) -> Result<Value> {
             )?;
             snapshot(data_dir, &registry, &receipts, false)
         }
+        // The result of an AI adaptation is merged into the plugin as it is now, so a registry
+        // that changed while the job ran (a setting, a rename) does not discard the run. The
+        // caller carries no revision: only the plugin's source and revision must still be the ones
+        // the job started from.
+        "register_distributions" => {
+            let key = str_field(&payload, "id")?;
+            id(key)?;
+            let index = registry["plugins"]
+                .as_array()
+                .context("plugins")?
+                .iter()
+                .position(|p| p["id"] == key)
+                .context("Plugin not found")?;
+            let plugin = registry["plugins"][index].clone();
+            ensure!(
+                plugin["source"] == payload["source"]
+                    && plugin["upstream_revision"] == payload["upstream_revision"],
+                "The plugin's source changed during adaptation; adapt again"
+            );
+            instructions_unchanged(
+                data_dir,
+                &plugin,
+                &payload["expected_custom_instructions_digest"],
+            )?;
+            let digest = str_field(&payload, "expected_custom_instructions_digest")?;
+            let asked = str_field(&payload, "asked")?;
+            let version = str_field(&payload, "version")?;
+            let adapters = payload["adapters"]
+                .as_array()
+                .context("adapters must be an array")?;
+            let current = plugin["distributions"]
+                .as_array()
+                .context("distributions")?;
+            let mut merged = merged_distributions(
+                current,
+                adapters,
+                asked,
+                version,
+                &plugin["upstream_revision"],
+                digest,
+            );
+            if let Some(expected) = payload["adaptation_digest"].as_str() {
+                ensure!(
+                    tree_hash(Path::new(str_field(&plugin, "resolved_source")?))? == expected,
+                    "Local source changed during adaptation"
+                );
+                for build in &mut merged {
+                    if build["origin"] == "muro"
+                        && adapters.iter().any(|a| a["path"] == build["path"])
+                    {
+                        build["adaptation_digest"] = json!(expected);
+                    }
+                }
+            }
+            let mut updated = plugin;
+            updated["distributions"] = json!(merged);
+            validate_plugin(&updated, &registry)?;
+            registry["plugins"][index] = updated;
+            save_registry(data_dir, &mut registry)?;
+            log(
+                data_dir,
+                action,
+                "complete",
+                "The adapted build is saved with the plugin.",
+            )?;
+            snapshot(data_dir, &registry, &receipts, false)
+        }
         _ => bail!("Unknown registry action: {action}"),
     }
 }
 
+fn resolve_plugin(
+    data: &Path,
+    registry: &Value,
+    plugin: &Value,
+    reader: &projects::ProjectReader<'_>,
+) -> Result<Value> {
+    let mut rebound;
+    let input = if let Some(id) = plugin["project"].as_str() {
+        let path =
+            projects::listed_path(registry, id).context("The project is no longer in your list")?;
+        projects::validate_path(path)?;
+        ensure!(
+            Path::new(path).is_file(),
+            "The project file is missing: {path}"
+        );
+        rebound = plugin.clone();
+        rebound["source"] = json!(path);
+        &rebound
+    } else {
+        plugin
+    };
+    sources::inspect(data, input, false, &registry["settings"], reader)
+}
+
+/// Publish the verified archive and the user's target selection in one registry revision.
+/// Every embedded variant is discoverable, including those without a selected target.
+pub fn save_project_install(
+    data: &Path,
+    id: &str,
+    name: &str,
+    file: &Path,
+    build: &projects::VerifiedBuild,
+    selected: &[(&str, &str)],
+) -> Result<Value> {
+    let (_lock, mut registry) = locked_registry(data)?;
+    ensure!(
+        projects::listed_path(&registry, id).map(Path::new) == Some(file),
+        "The listed project changed. Open the project again."
+    );
+    ensure!(
+        projects::file_digest(file)? == build.digest,
+        "The project file changed. Open the project again."
+    );
+    let old = registry["plugins"]
+        .as_array()
+        .context("plugins")?
+        .iter()
+        .find(|p| p["id"] == id);
+    ensure!(
+        old.is_none_or(|plugin| plugin["project"] == id),
+        "A plugin named {id} is already in your list and is not this project's; remove it first"
+    );
+    let draft = old.cloned().unwrap_or_else(|| {
+        json!({
+            "id":id,"project":id,"name":name,"source":file,"policy":"head","pinned_version":"",
+            "targets":[],"distributions":[]
+        })
+    });
+    let mut plugin = resolve_plugin(data, &registry, &draft, &|_, _| Ok(build.clone()))?;
+    let offered = plugin["resolved_project"]["harnesses"]
+        .as_array()
+        .context("Missing archive variants")?;
+    let managed = registry["targets"].as_array().context("targets")?;
+    let mut targets = vec![];
+    for &(target, harness) in selected {
+        ensure!(
+            managed
+                .iter()
+                .any(|t| t["id"] == target && t["harness"] == harness && t["enabled"] == true),
+            "The selected harness {target} changed. Open the project again."
+        );
+        ensure!(
+            offered.iter().any(|h| h == harness),
+            "This project's build has no adapter for {harness}"
+        );
+        targets.push(json!(target));
+    }
+    for held in draft["targets"].as_array().into_iter().flatten() {
+        if managed
+            .iter()
+            .any(|t| t["id"] == *held && t["enabled"] != true)
+        {
+            targets.push(held.clone());
+        }
+    }
+    plugin["targets"] = json!(targets);
+    validate_plugin(&plugin, &registry)?;
+    upsert(&mut registry["plugins"], plugin.clone())?;
+    save_registry(data, &mut registry)?;
+    log(
+        data,
+        "save_plugin",
+        "complete",
+        "The project's builds and the harnesses it installs on are saved.",
+    )?;
+    Ok(plugin)
+}
+
 fn load_registry(root: &Path) -> Result<Value> {
     let path = root.join("registry.json");
-    let v = if path.exists() {
+    let mut v = if path.exists() {
         let mut v = read(&path)?;
         ensure!(
             v["schema"] == 1
@@ -557,6 +893,12 @@ fn load_registry(root: &Path) -> Result<Value> {
     } else {
         json!({"schema":1,"revision":0,"plugins":[],"targets":[],"settings":{"auto_sync":false}})
     };
+    if v.get("projects").is_none() {
+        v["projects"] = json!([]);
+    }
+    projects::validate_list(&v["projects"])?;
+    ai::migrate(&mut v["settings"]);
+    v["settings"]["agent"] = v["settings"]["ai"]["harness"].clone();
     Ok(v)
 }
 
@@ -880,6 +1222,46 @@ fn adopted_receipt(target_id: &str, plugin: &Value, entry: &Value) -> Result<Val
     )
 }
 /// Plugin entries as a check compares them: the time of the check itself is not a change.
+fn instructions_unchanged(root: &Path, plugin: &Value, expected: &Value) -> Result<()> {
+    ensure!(
+        expected.as_str() == Some(instructions::read(root, plugin)?.digest().as_str()),
+        "custom-instructions changed during adaptation; regenerate before recording"
+    );
+    Ok(())
+}
+/// The distributions of a plugin once an adaptation for the harness `asked` has built `adapters`
+/// (`harness`, `path`), in the order given. A harness takes the adapter when it is the one asked
+/// for, when the plugin has no distribution for it, or when its distribution is an earlier
+/// adaptation (`origin` `muro`); any other distribution, one found in the source or entered by a
+/// person, is left as it is. The adapter replaces a distribution in its place and is added at the
+/// end otherwise. `revision` is the upstream revision the adaptation was made from and `digest` the
+/// custom instructions it read.
+pub fn merged_distributions(
+    current: &[Value],
+    adapters: &[Value],
+    asked: &str,
+    version: &str,
+    revision: &Value,
+    digest: &str,
+) -> Vec<Value> {
+    let mut all = current.to_vec();
+    for adapter in adapters {
+        let harness = &adapter["harness"];
+        let existing = all.iter().position(|d| d["harness"] == *harness);
+        let takes = harness.as_str() == Some(asked)
+            || existing.is_none_or(|at| all[at]["origin"] == "muro");
+        if !takes {
+            continue;
+        }
+        let built = json!({"harness":harness,"path":adapter["path"],"version":version,"origin":"muro",
+            "source_revision":revision,"custom_instructions_digest":digest});
+        match existing {
+            Some(at) => all[at] = built,
+            None => all.push(built),
+        }
+    }
+    all
+}
 fn without_check_times(plugins: &Value) -> Value {
     let mut plugins = plugins.clone();
     for plugin in plugins.as_array_mut().into_iter().flatten() {
@@ -1166,7 +1548,7 @@ fn snapshot(root: &Path, reg: &Value, receipts: &Value, fresh: bool) -> Result<V
         }
     }
     sync["plan"] = plan;
-    let result = json!({"registry":reg,"inventory":inventory,"activity":activity,
+    let result = json!({"registry":reg,"inventory":inventory,"activity":activity,"custom_instructions":instructions::states(root,reg),
                 "sync":sync});
     let cache_path = root.join(DISPLAY_SNAPSHOT);
     if let Err(error) = (|| -> Result<()> {
@@ -1241,6 +1623,19 @@ fn prepare(root: &Path, plugin: &Value, h: &str) -> Result<Value> {
         .iter()
         .find(|d| d["harness"] == h)
         .with_context(|| sources::missing(plugin, h))?;
+    let custom = instructions::ensure_distribution(root, plugin, d)?;
+    if d["origin"] == "muro" {
+        if let Some(expected) = d["adaptation_digest"].as_str() {
+            ensure!(
+                tree_hash(Path::new(str_field(plugin, "resolved_source")?))? == expected,
+                "The local source changed. Adapt this plugin again."
+            );
+        }
+        ensure!(
+            d["source_revision"] == plugin["upstream_revision"],
+            "AI adaptation is stale; regenerate for the current source revision"
+        );
+    }
     let source = Path::new(str_field(d, "path")?);
     if !source.is_dir() {
         bail!("Distribution not found: {}", source.display());
@@ -1270,6 +1665,12 @@ fn prepare(root: &Path, plugin: &Value, h: &str) -> Result<Value> {
     }
     let excluded = excluded_paths(d)?;
     let digest = tree_hash_except(source, &excluded)?;
+    if let Some(expected) = d["project_artifact_digest"].as_str() {
+        ensure!(
+            digest == expected,
+            "Project adapter differs from its verified archive. Check for updates before applying"
+        );
+    }
     if d["origin"] == "native" && d["source_digest"].is_string() {
         ensure!(
             d["source_digest"] == digest,
@@ -1281,7 +1682,7 @@ fn prepare(root: &Path, plugin: &Value, h: &str) -> Result<Value> {
     let native_id = native::native_id(h, str_field(plugin, "id")?, &name, &artifact)?;
     Ok(
         json!({"source":source,"path":artifact,"digest":digest,"name":name,
-        "version":version,"native_id":native_id,"excluded":excluded}),
+        "version":version,"native_id":native_id,"excluded":excluded,"custom_instructions_digest":custom}),
     )
 }
 
@@ -1330,6 +1731,29 @@ fn publish_copy(
     Ok(())
 }
 
+fn set_profile_destination(
+    root: &Path,
+    target: &Value,
+    h: &str,
+    pid: &str,
+    artifact: &mut Value,
+) -> Result<()> {
+    if matches!(h, "pi" | "opencode") {
+        // These harnesses run the configured directory directly. Keep each
+        // profile's mutable files separate from the verified repair copy.
+        let digest = str_field(artifact, "digest")?;
+        let parent = root
+            .join("installed")
+            .join(profile_identity(target))
+            .join(digest);
+        let destination = verified_slot(&parent, digest)?;
+        let name = str_field(artifact, "name")?;
+        let id = native::native_id(h, pid, name, &destination)?;
+        artifact["native_id"] = json!(id);
+        artifact["destination"] = json!(destination);
+    }
+    Ok(())
+}
 fn install_artifacts(
     root: &Path,
     plugin: &Value,
@@ -1354,21 +1778,51 @@ fn install_artifacts(
     } else {
         prepare(root, plugin, h)?
     };
-    if matches!(h, "pi" | "opencode") {
-        // These harnesses run the configured directory directly. Keep each
-        // profile's mutable files separate from the verified repair copy.
-        let digest = str_field(&artifact, "digest")?;
-        let parent = root
-            .join("installed")
-            .join(profile_identity(target))
-            .join(digest);
-        let destination = verified_slot(&parent, digest)?;
-        let name = str_field(&artifact, "name")?;
-        let id = native::native_id(h, pid, name, &destination)?;
-        artifact["native_id"] = json!(id);
-        artifact["destination"] = json!(destination);
+    set_profile_destination(root, target, h, pid, &mut artifact)?;
+    let mut artifacts = vec![artifact];
+    if h == "hermes" {
+        if reinstall && artifacts[0]["retained"] == true {
+            if let Some(server) = receipt_for(receipts, tid, pid, Some(native::HERMES_MCP)) {
+                artifacts.push(retained_artifact(root, server, h)?);
+            }
+        } else if let Some(build) = plugin["distributions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|d| d["harness"] == h && d["project_digest"].is_string())
+        {
+            let main = &artifacts[0];
+            let source = Path::new(str_field(main, "source")?)
+                .parent()
+                .context("Hermes adapter parent")?
+                .join(native::HERMES_MCP);
+            let expected = build["project_companion_digest"].as_str();
+            ensure!(
+                source.try_exists()? == expected.is_some(),
+                "Hermes MCP package changed"
+            );
+            if let Some(expected) = expected {
+                let digest = tree_hash(&source)?;
+                ensure!(digest == expected, "Hermes MCP package changed");
+                let (name, version) = native::distribution_identity(
+                    h,
+                    &source,
+                    &json!({"component":native::HERMES_MCP,"version":main["version"]}),
+                )?;
+                ensure!(
+                    name == format!("{}-mcp", str_field(main, "name")?),
+                    "The Hermes MCP package belongs to another plugin"
+                );
+                let path = verified_slot(&root.join("artifacts").join(&digest), &digest)?;
+                publish_copy(&source, &path, &digest, &[])?;
+                let native_id = native::native_id(h, pid, &name, &path)?;
+                let server = json!({"name":name,"version":version,"native_id":native_id,"component":native::HERMES_MCP,
+                    "source":source,"path":path,"digest":digest,"custom_instructions_digest":main["custom_instructions_digest"]});
+                artifacts.push(server);
+            }
+        }
     }
-    Ok(vec![artifact])
+    Ok(artifacts)
 }
 
 fn installed_files_match(entry: &Value, artifact: &Value) -> bool {
@@ -1392,9 +1846,27 @@ fn retained_artifact(root: &Path, receipt: &Value, harness: &str) -> Result<Valu
     // A receipt written before receipts kept the name has a plugin whose manifest names it.
     let (name, version) = native::distribution_identity(harness, path, receipt)
         .context("Recorded artifact version changed")?;
+    let (source_path, source_digest) =
+        if receipt.get("source_path").is_none() && receipt.get("source_digest").is_none() {
+            (path, digest)
+        } else {
+            let sp = Path::new(str_field(receipt, "source_path")?);
+            let sd = str_field(receipt, "source_digest")?;
+            ensure!(
+                sp.is_dir()
+                    && sp
+                        .canonicalize()
+                        .ok()
+                        .is_some_and(|c| c.starts_with(&owned))
+                    && tree_hash(sp)? == sd,
+                "Recorded base artifact is missing or changed"
+            );
+            (sp, sd)
+        };
     Ok(
-        json!({"source":path,"path":path,"digest":digest,"name":name,"version":version,
-         "native_id":str_field(receipt,"native_id")?,"retained":true}),
+        json!({"source":source_path,"source_path":source_path,"source_digest":source_digest,"path":path,"digest":digest,"name":name,"version":version,
+         "native_id":str_field(receipt,"native_id")?,"retained":true,
+         "component":receipt["component"],"custom_instructions_digest":receipt["custom_instructions_digest"]}),
     )
 }
 /// The optional `target_id` of a `plan` or `check` payload.
@@ -1472,7 +1944,7 @@ fn check_plan(
             .as_array_mut()
             .context("operations")?
             .retain(|op| {
-                op["plugin_id"] == pid
+                (op["plugin_id"] == pid || op["fleet_reconcile"] == true)
                     && matches!(
                         op["kind"].as_str(),
                         Some("install" | "activate" | "update" | "reinstall")
@@ -2102,6 +2574,41 @@ struct PreparedCandidate<'a> {
     pid: &'a str,
     repairing: bool,
     artifacts: Vec<Value>,
+    version_is_current: bool,
+    muro_meta: Option<fleet::MuroPackageMeta>,
+}
+
+fn count_unmanaged_skills(
+    target: &Value,
+    h: &str,
+    installed: &[Value],
+    desired_native: &[Value],
+    removed_native: &BTreeSet<&str>,
+) -> usize {
+    let desired_keys: BTreeSet<String> = desired_native
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|id| native::id_key(h, id))
+        .collect();
+    let removed_keys: BTreeSet<String> = removed_native
+        .iter()
+        .map(|id| native::id_key(h, id))
+        .collect();
+    let mut unmanaged = 0usize;
+    for old in installed.iter().filter(|old| active_copy(old)) {
+        let Some(oid) = old["id"].as_str() else {
+            continue;
+        };
+        let key = native::id_key(h, oid);
+        let removed = removed_keys.contains(&key);
+        if desired_keys.contains(&key) || (target["exclusive"] == true && !removed) || removed {
+            continue;
+        }
+        if let Some(pkg_dir) = old["path"].as_str().filter(|s| !s.is_empty()) {
+            unmanaged += artifact_skills(h, Path::new(pkg_dir)).map_or(0, |found| found.len());
+        }
+    }
+    unmanaged
 }
 
 fn collect_removal_operations(
@@ -2125,8 +2632,16 @@ fn collect_removal_operations(
                             .as_array()
                             .is_some_and(|ids| ids.contains(&target["id"]))
                 });
-            if retired && !desired_native.contains(&old["id"]) {
+            let exclusive = target["exclusive"] == true
+                && matches!(
+                    reg["settings"]["removal_policy"].as_str(),
+                    Some("remove" | "immediate")
+                );
+            if (retired || exclusive) && !desired_native.contains(&old["id"]) {
                 let mut removal = json!({"target_id":tid,"plugin_id":old["registry_id"].as_str().unwrap_or(""),"name":old["name"],"kind":"remove","from_version":old["version"],"to_version":"","reason":"The plugin no longer includes its Hermes MCP package","native_id":old["id"]});
+                if !retired {
+                    removal["reason"] = json!("Not in the list for this harness");
+                }
                 if old["present"] == false {
                     removal["present"] = json!(false);
                 }
@@ -2144,6 +2659,8 @@ fn plan(
     (only_target, selected_plugin, reinstall): (Option<&str>, Option<&str>, Option<&str>),
     observed: Option<Value>,
 ) -> Result<Value> {
+    let currency = projects::Currency::new(reg);
+    let bindings = instructions::bindings(root, reg)?;
     let targets = planned_targets(reg, only_target)?;
     let targets_for_review: BTreeMap<_, _> = targets
         .iter()
@@ -2169,6 +2686,9 @@ fn plan(
     let mut overlaps: Vec<Value> = vec![];
     let mut surface_warnings: Vec<Value> = vec![];
     let mut surface_lines: Vec<SurfaceLine> = vec![];
+    let mut fleet_folding = serde_json::Map::new();
+    let mut codex_agents = serde_json::Map::new();
+    let mut fleet_requires_removals: Vec<Value> = vec![];
     for target in targets {
         let tid = str_field(target, "id")?;
         let h = str_field(target, "harness")?;
@@ -2193,6 +2713,7 @@ fn plan(
         let mut protected_installs = BTreeSet::new();
         let mut replaces_by_plugin: BTreeMap<&str, (String, BTreeSet<String>)> = BTreeMap::new();
         let mut skills_by_plugin: BTreeMap<&str, (String, BTreeSet<String>)> = BTreeMap::new();
+        let mut prepare_failed_pids = BTreeSet::new();
         let mut candidates: Vec<PreparedCandidate<'_>> = Vec::new();
         for plugin in reg["plugins"]
             .as_array()
@@ -2231,7 +2752,9 @@ fn plan(
                 if let Some(reason) = plugin["source_error"].as_str().filter(|_| !repairing) {
                     Err(anyhow::anyhow!("{reason}"))
                 } else {
-                    install_artifacts(root, plugin, target, receipts, repairing)
+                    currency
+                        .check(plugin, h)
+                        .and_then(|_| install_artifacts(root, plugin, target, receipts, repairing))
                 };
             let artifacts = match prepared {
                 Ok(artifacts) => artifacts,
@@ -2251,9 +2774,29 @@ fn plan(
                             .filter(|i| i["registry_id"] == pid)
                             .map(|i| i["id"].clone()),
                     );
+                    prepare_failed_pids.insert(pid);
                     continue;
                 }
             };
+            let mut muro_meta = None;
+            for artifact in &artifacts {
+                if artifact["component"].is_null() {
+                    let base_path = artifact["source_path"]
+                        .as_str()
+                        .or_else(|| artifact["path"].as_str());
+                    if let Some(bp) = base_path {
+                        muro_meta = fleet::read_muro_package(Path::new(bp))?;
+                    }
+                }
+            }
+            let version_is_current = !repairing
+                && receipt_for(receipts, tid, pid, None).is_some_and(|receipt| {
+                    receipt["unverified"] != true
+                        && artifacts.first().is_some_and(|a| {
+                            a["digest"]
+                                == *receipt.get("source_digest").unwrap_or(&receipt["digest"])
+                        })
+                });
             for artifact in &artifacts {
                 let native_id = str_field(artifact, "native_id")?;
                 let key = native::id_key(h, native_id);
@@ -2293,6 +2836,8 @@ fn plan(
                 plugin,
                 pid,
                 repairing,
+                version_is_current,
+                muro_meta,
                 artifacts,
             });
         }
@@ -2331,6 +2876,244 @@ fn plan(
             }
         }
 
+        let prelim_removals = if selected_plugin.is_none() {
+            collect_removal_operations(
+                reg,
+                target,
+                tid,
+                installed,
+                &desired_native,
+                blockers.len() == blocked_before && broken_markets(inv).next().is_none(),
+            )
+        } else {
+            Vec::new()
+        };
+        let prelim_removed_native = prelim_removals
+            .iter()
+            .filter_map(|op| op["native_id"].as_str())
+            .collect();
+        let mut unmanaged_skills = count_unmanaged_skills(
+            target,
+            h,
+            installed,
+            &desired_native,
+            &prelim_removed_native,
+        );
+
+        let live_holds: BTreeMap<String, String> = holds::live(&held, tid).into_iter().collect();
+        let is_active_updatable_candidate = |cand: &PreparedCandidate<'_>| -> bool {
+            if blocked_plugins.contains(cand.pid) || live_holds.contains_key(cand.pid) {
+                return false;
+            }
+            let installed_main = installed
+                .iter()
+                .find(|old| old["registry_id"] == cand.pid && old["component"].is_null());
+            let currently_active = installed_main.is_some_and(active_copy);
+            if let Some(sel) = selected_plugin
+                && cand.pid != sel
+                && !currently_active
+            {
+                return false;
+            }
+            if let Some(old) = installed_main
+                && old["enabled"] == false
+            {
+                if h == "antigravity" {
+                    return false;
+                }
+                let rec = receipt_for(receipts, tid, cand.pid, None).unwrap_or(&Value::Null);
+                if h == "claude-code" && !rec.is_null() && rec["adopted"] != true {
+                    return true;
+                }
+                let market_broken = old["id"]
+                    .as_str()
+                    .and_then(|id| id.split_once('@'))
+                    .is_some_and(|(_, market)| broken_markets(inv).any(|b| b["name"] == market));
+                return cand.repairing
+                    || !cand.version_is_current
+                    || old["present"] == false
+                    || rec["unverified"] == true
+                    || market_broken;
+            }
+            true
+        };
+
+        let desired_keys: BTreeSet<String> = desired_native
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|id| native::id_key(h, id))
+            .collect();
+        let prelim_removed_keys: BTreeSet<String> = prelim_removed_native
+            .iter()
+            .map(|id| native::id_key(h, id))
+            .collect();
+        let mut retained_muro: Vec<fleet::MuroPackageMeta> = Vec::new();
+        let mut retained_non_muro_skills = 0usize;
+        let mut retained_carrier_exists = false;
+        for old in installed
+            .iter()
+            .filter(|old| active_copy(old) && old["component"].is_null())
+        {
+            if let Some(pid) = old["registry_id"].as_str().filter(|pid| {
+                prepare_failed_pids.contains(*pid)
+                    || blocked_plugins.contains(*pid)
+                    || live_holds.contains_key(*pid)
+            }) {
+                let installed_dir = old["path"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(Path::new);
+                let base_dir = receipt_for(receipts, tid, pid, None)
+                    .and_then(|r| r["source_path"].as_str().or_else(|| r["path"].as_str()))
+                    .map(Path::new)
+                    .or(installed_dir);
+                if let (Some(bdir), Some(idir)) = (base_dir, installed_dir)
+                    && let Some(disk_meta) = fleet::installed_meta_reflecting_disk(bdir, idir)?
+                {
+                    if h != "codex" && fleet::installed_has_system_block(idir) {
+                        retained_carrier_exists = true;
+                    }
+                    retained_muro.push(disk_meta);
+                } else if let Some(idir) = installed_dir {
+                    retained_non_muro_skills += artifact_skills(h, idir).map_or(0, |s| s.len());
+                }
+                continue;
+            }
+            if h == "codex"
+                && let Some(oid) = old["id"].as_str()
+            {
+                let key = native::id_key(h, oid);
+                if !desired_keys.contains(&key)
+                    && !prelim_removed_keys.contains(&key)
+                    && !(target["exclusive"] == true && selected_plugin.is_none())
+                    && let Some(idir) = old["path"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(Path::new)
+                    && !fleet::has_codex_session_context_hook(idir)
+                    && let Some(disk_meta) = fleet::installed_meta_reflecting_disk(idir, idir)?
+                {
+                    let counted = artifact_skills("codex", idir).map_or(0, |s| s.len());
+                    unmanaged_skills = unmanaged_skills.saturating_sub(counted);
+                    retained_muro.push(disk_meta);
+                }
+            }
+        }
+
+        let mut updatable_muro: Vec<fleet::MuroPackageMeta> = candidates
+            .iter()
+            .filter(|cand| is_active_updatable_candidate(cand))
+            .filter_map(|cand| cand.muro_meta.clone())
+            .collect();
+        updatable_muro.sort_by(|a, b| a.slug.cmp(&b.slug));
+        let updatable_muro_slugs: BTreeSet<String> =
+            updatable_muro.iter().map(|m| m.slug.clone()).collect();
+
+        let mut active_muro = updatable_muro.clone();
+        for disk_meta in &retained_muro {
+            if !active_muro.iter().any(|m| m.slug == disk_meta.slug) {
+                active_muro.push(disk_meta.clone());
+            }
+        }
+        active_muro.sort_by(|a, b| a.slug.cmp(&b.slug));
+
+        let non_muro_managed_skills: usize = candidates
+            .iter()
+            .filter(|cand| is_active_updatable_candidate(cand) && cand.muro_meta.is_none())
+            .flat_map(|cand| cand.artifacts.iter())
+            .filter_map(|a| a["path"].as_str())
+            .map(|p| artifact_skills(h, Path::new(p)).map_or(0, |s| s.len()))
+            .sum::<usize>()
+            + retained_non_muro_skills;
+        let unfolded_muro_skills: usize =
+            active_muro.iter().map(|m| m.unfolded_skill_count()).sum();
+        let folded = !active_muro.is_empty()
+            && (unfolded_muro_skills + non_muro_managed_skills + unmanaged_skills)
+                > SKILL_SURFACE_WARNING_THRESHOLD;
+
+        let mut effective_muro: Vec<fleet::MuroPackageMeta> = updatable_muro
+            .into_iter()
+            .map(|mut meta| {
+                if folded {
+                    meta.entries.clear();
+                }
+                meta
+            })
+            .collect();
+        for disk_meta in retained_muro {
+            if !effective_muro.iter().any(|m| m.slug == disk_meta.slug) {
+                effective_muro.push(disk_meta);
+            }
+        }
+        effective_muro.sort_by(|a, b| a.slug.cmp(&b.slug));
+        let exposed_muro_skills: usize = effective_muro
+            .iter()
+            .map(|m| m.exposed_skill_count(false))
+            .sum();
+        if !active_muro.is_empty() {
+            fleet_folding.insert(
+                tid.to_owned(),
+                json!({
+                    "folded": folded,
+                    "unfolded_muro_skills": unfolded_muro_skills,
+                    "exposed_muro_skills": exposed_muro_skills,
+                    "unmanaged_skills": unmanaged_skills + non_muro_managed_skills,
+                    "threshold": SKILL_SURFACE_WARNING_THRESHOLD,
+                }),
+            );
+        }
+
+        let system_block = fleet::fleet_system_block(&effective_muro, false);
+        let first_muro_slug = if retained_carrier_exists {
+            None
+        } else {
+            active_muro
+                .iter()
+                .find(|m| updatable_muro_slugs.contains(&m.slug))
+                .map(|m| m.slug.clone())
+        };
+
+        for cand in &mut candidates {
+            let active_cand = is_active_updatable_candidate(cand);
+            let updating_inactive_cand = !active_cand
+                && !blocked_plugins.contains(cand.pid)
+                && !live_holds.contains_key(cand.pid)
+                && selected_plugin.is_none_or(|sel| sel == cand.pid)
+                && (!cand.version_is_current || cand.repairing);
+            if (active_cand || updating_inactive_cand)
+                && let Some(meta) = &cand.muro_meta
+            {
+                let is_carrier =
+                    active_cand && first_muro_slug.as_deref() == Some(meta.slug.as_str());
+                let desired_policy = if h == "codex" {
+                    String::new()
+                } else {
+                    fleet::non_codex_plugin_policy(&system_block, meta, is_carrier)
+                };
+                for artifact in &mut cand.artifacts {
+                    if artifact["component"].is_null() {
+                        let re_derived_stable = artifact["retained"] == true;
+                        *artifact = fleet::derive_muro_artifact(
+                            root,
+                            h,
+                            cand.pid,
+                            artifact,
+                            meta,
+                            &desired_policy,
+                            folded,
+                            re_derived_stable,
+                            user_only_skill,
+                        )?;
+                        if matches!(h, "pi" | "opencode") {
+                            set_profile_destination(root, target, h, cand.pid, artifact)?;
+                        }
+                        desired_native.push(artifact["native_id"].clone());
+                    }
+                }
+            }
+        }
+
+        let mut codex_carrier_op: Option<Value> = None;
         for cand in &candidates {
             for artifact in &cand.artifacts {
                 if let Some(artifact_path) = artifact["path"].as_str() {
@@ -2375,8 +3158,38 @@ fn plan(
                     receipt_for(receipts, tid, cand.pid, artifact["component"].as_str())
                         .unwrap_or(&Value::Null)
                 };
-                if selected_plugin.is_some_and(|sel| sel != cand.pid) {
-                    continue;
+                if h == "codex"
+                    && codex_carrier_op.is_none()
+                    && cand.muro_meta.is_some()
+                    && artifact["component"].is_null()
+                    && let Some(prev) = owned
+                    && active_copy(prev)
+                    && !live_holds.contains_key(cand.pid)
+                    && selected_plugin.is_none_or(|sel| sel == cand.pid)
+                {
+                    codex_carrier_op = Some(json!({
+                        "target_id": target["id"],
+                        "plugin_id": cand.plugin["id"],
+                        "name": cand.plugin["name"],
+                        "kind": "update",
+                        "from_version": prev["version"],
+                        "to_version": artifact["version"],
+                        "reason": "Files missing",
+                        "artifact": artifact,
+                        "previous_id": prev["id"],
+                        "codex_agents_only": true,
+                    }));
+                }
+
+                let is_sibling_in_scoped_plan = selected_plugin.is_some_and(|sel| sel != cand.pid);
+                if is_sibling_in_scoped_plan {
+                    let needs_fleet_reconcile = cand.muro_meta.is_some()
+                        && owned.is_some()
+                        && receipt["digest"].is_string()
+                        && receipt["digest"] != artifact["digest"];
+                    if !needs_fleet_reconcile {
+                        continue;
+                    }
                 }
                 if let Some(mut op) = install_operation(
                     target,
@@ -2391,6 +3204,9 @@ fn plan(
                         op["replaces_existing"] = json!(true);
                         op["reason"] =
                             json!("An installed copy already uses this name on Antigravity CLI");
+                    }
+                    if is_sibling_in_scoped_plan {
+                        op["fleet_reconcile"] = json!(true);
                     }
                     ops.push(op);
                 }
@@ -2427,8 +3243,47 @@ fn plan(
                 tid,
                 installed,
                 &desired_native,
-                blockers.len() == blocked_before,
+                blockers.len() == blocked_before && broken_markets(inv).next().is_none(),
             ));
+        }
+
+        if h == "codex" {
+            let desired_codex_prompt = fleet::codex_system_prompt(&effective_muro, false);
+            match fleet::plan_codex_agents(
+                Path::new(str_field(target, "root")?),
+                &desired_codex_prompt,
+            ) {
+                Ok(codex_plan) => {
+                    if codex_plan.needs_change && !ops.iter().any(|op| op["target_id"] == tid) {
+                        if let Some(carrier) = codex_carrier_op {
+                            ops.push(carrier);
+                        } else if selected_plugin.is_none() && blockers.len() == blocked_before {
+                            ops.push(json!({
+                                "target_id": tid,
+                                "plugin_id": "",
+                                "name": "Codex AGENTS.md",
+                                "kind": "update",
+                                "from_version": "",
+                                "to_version": "",
+                                "reason": "Remove Muro system block from Codex AGENTS.md",
+                                "codex_agents_cleanup": true,
+                            }));
+                        }
+                    }
+                    codex_agents.insert(
+                        tid.to_owned(),
+                        json!({
+                            "expected_sha256": codex_plan.before_sha256,
+                            "desired_content": codex_plan.desired_content,
+                            "needs_change": codex_plan.needs_change,
+                        }),
+                    );
+                }
+                Err(err) => {
+                    blockers.push(format!("{}: {err:#}", text(&target["name"])));
+                    ops.retain(|op| op["target_id"] != tid);
+                }
+            }
         }
 
         let removed_native: BTreeSet<&str> = ops
@@ -2437,6 +3292,40 @@ fn plan(
             .filter(|op| op["kind"] == "remove")
             .filter_map(|op| op["native_id"].as_str())
             .collect();
+        if !active_muro.is_empty() && !removed_native.is_empty() {
+            let removed_keys: BTreeSet<String> = removed_native
+                .iter()
+                .map(|id| native::id_key(h, id))
+                .collect();
+            let removed_enabled: Vec<&Value> = installed
+                .iter()
+                .filter(|old| {
+                    active_copy(old)
+                        && old["id"]
+                            .as_str()
+                            .is_some_and(|oid| removed_keys.contains(&native::id_key(h, oid)))
+                })
+                .collect();
+            let removed_has_system_block = h != "codex"
+                && removed_enabled
+                    .iter()
+                    .filter_map(|old| old["path"].as_str().filter(|s| !s.is_empty()))
+                    .any(|dir| fleet::installed_has_system_block(Path::new(dir)));
+            let removed_skills: usize = removed_enabled
+                .iter()
+                .filter_map(|old| old["path"].as_str().filter(|s| !s.is_empty()))
+                .map(|dir| artifact_skills(h, Path::new(dir)).map_or(0, |s| s.len()))
+                .sum();
+            let skipping_removals_breaks_budget = !folded
+                && (unfolded_muro_skills
+                    + non_muro_managed_skills
+                    + unmanaged_skills
+                    + removed_skills)
+                    > SKILL_SURFACE_WARNING_THRESHOLD;
+            if removed_has_system_block || skipping_removals_breaks_budget {
+                fleet_requires_removals.push(json!(tid));
+            }
+        }
         record_duplicates(
             target,
             h,
@@ -2474,6 +3363,10 @@ fn plan(
             &mut surface_warnings,
         );
     }
+    ensure!(
+        bindings == instructions::bindings(root, reg)?,
+        "Custom instructions changed while planning"
+    );
     warnings.extend(surface_messages(&surface_lines));
     ops.sort_by_key(uninstalls);
     let inventory_hashes: BTreeMap<_, _> = invs
@@ -2491,7 +3384,10 @@ fn plan(
         "warnings": warnings,
         "overlaps": overlaps,
         "surface_warnings": surface_warnings,
-        "profiles": targets_for_review,
+        "fleet_folding": fleet_folding,
+        "fleet_requires_removals": fleet_requires_removals,
+        "codex_agents": codex_agents,
+        "profiles": targets_for_review, "custom_instructions_hash":hash(&bindings),
         "inventory_scope": only_target,
         "inventory_hash": hash(&invs),
         "inventory_hashes": inventory_hashes,
@@ -2975,7 +3871,7 @@ fn reconcile_interrupted_install(
 }
 
 fn verify_operation_inputs(op: &Value) -> Result<()> {
-    if uninstalls(op) {
+    if op["codex_agents_cleanup"] == true || uninstalls(op) {
         return Ok(());
     }
     let a = &op["artifact"];
@@ -2991,6 +3887,9 @@ fn verify_operation_inputs(op: &Value) -> Result<()> {
 }
 
 fn execute_operation(root: &Path, target: &Value, receipts: &mut Value, op: &Value) -> Result<()> {
+    if op["codex_agents_cleanup"] == true || op["codex_agents_only"] == true {
+        return Ok(());
+    }
     native::target_program(target)?;
     let mut next = receipts.clone();
     let mut install = None;
@@ -3102,12 +4001,75 @@ fn put_install_receipt(
                 || receipt["component"].as_str() != component
         });
     let mut record = json!({"profile":profile_identity(target),"target_id":target_id,"plugin_id":plugin_id,"native_id":native_id,
-        "name":name,"version":op["to_version"],"digest":artifact["digest"],"path":artifact["path"]});
+        "name":name,"version":op["to_version"],"digest":artifact["digest"],"path":artifact["path"],"custom_instructions_digest":artifact["custom_instructions_digest"]});
+    if artifact["source_digest"].is_string() {
+        record["source_digest"] = artifact["source_digest"].clone();
+    }
+    if artifact["source_path"].is_string() {
+        record["source_path"] = artifact["source_path"].clone();
+    }
     if let Some(part) = component {
         record["component"] = json!(part);
     }
     receipts[&key] = record;
     Ok(key)
+}
+
+fn reconcile_codex_agents_from_installed(
+    reg: &Value,
+    target: &Value,
+    receipts: &Value,
+) -> Result<()> {
+    let tid = str_field(target, "id")?;
+    let codex_root = Path::new(str_field(target, "root")?);
+    let observed = native::inventory(target, receipts);
+    observed_complete(&observed)?;
+    let installed = observed["plugins"].as_array().context("plugins")?;
+
+    let mut active_muro: Vec<fleet::MuroPackageMeta> = Vec::new();
+    for entry in installed.iter().filter(|old| active_copy(old)) {
+        let installed_dir = entry["path"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(Path::new);
+        let managed_pid = entry["registry_id"].as_str().filter(|pid| {
+            reg["plugins"].as_array().into_iter().flatten().any(|p| {
+                p["id"].as_str() == Some(*pid)
+                    && p["targets"]
+                        .as_array()
+                        .is_some_and(|ids| ids.contains(&json!(tid)))
+            })
+        });
+        if let Some(pid) = managed_pid {
+            let base_dir = receipt_for(receipts, tid, pid, None)
+                .and_then(|r| r["source_path"].as_str().or_else(|| r["path"].as_str()))
+                .map(Path::new)
+                .or(installed_dir);
+            if let Some(bdir) = base_dir {
+                let idir = installed_dir.unwrap_or(bdir);
+                if let Some(disk_meta) = fleet::installed_meta_reflecting_disk(bdir, idir)?
+                    && !active_muro.iter().any(|m| m.slug == disk_meta.slug)
+                {
+                    active_muro.push(disk_meta);
+                }
+            }
+            continue;
+        }
+        if let Some(idir) = installed_dir
+            && !fleet::has_codex_session_context_hook(idir)
+            && let Some(disk_meta) = fleet::installed_meta_reflecting_disk(idir, idir)?
+            && !active_muro.iter().any(|m| m.slug == disk_meta.slug)
+        {
+            active_muro.push(disk_meta);
+        }
+    }
+    active_muro.sort_by(|a, b| a.slug.cmp(&b.slug));
+    let prompt = fleet::codex_system_prompt(&active_muro, false);
+    let codex_plan = fleet::plan_codex_agents(codex_root, &prompt)?;
+    if codex_plan.needs_change {
+        fleet::write_codex_agents_atomic(codex_root, codex_plan.desired_content.as_deref())?;
+    }
+    Ok(())
 }
 
 fn apply_failure_summary(in_use: &BTreeSet<String>) -> String {
@@ -3160,6 +4122,12 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
         plan["revision"] == reg["revision"],
         "Registry revision changed; calculate a new plan"
     );
+    if let Some(expected) = plan.get("custom_instructions_hash") {
+        ensure!(
+            expected == &hash(&instructions::bindings(root, reg)?),
+            "Custom instructions changed; calculate a new plan"
+        );
+    }
     let left_out = plan["blockers"].as_array().context("blockers")?;
     ensure!(
         allow_blocked || left_out.is_empty(),
@@ -3167,6 +4135,32 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
     );
     let ops = plan["operations"].as_array().context("operations")?;
     for op in ops {
+        if op["codex_agents_cleanup"] == true
+            && !plan["plugin_id"].is_string()
+            && plan["codex_agents"]
+                .get(str_field(op, "target_id")?)
+                .is_some_and(|v| v["needs_change"] == true)
+        {
+            continue;
+        }
+        if uninstalls(op)
+            && !plan["plugin_id"].is_string()
+            && matches!(
+                reg["settings"]["removal_policy"].as_str(),
+                Some("remove" | "immediate")
+            )
+            && reg["targets"]
+                .as_array()
+                .context("targets")?
+                .iter()
+                .any(|target| {
+                    target["id"] == op["target_id"]
+                        && target["exclusive"] == true
+                        && target["enabled"] == true
+                })
+        {
+            continue;
+        }
         ensure!(
             reg["plugins"]
                 .as_array()
@@ -3329,6 +4323,24 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
                 !rollback_path(root, target)?.try_exists()?,
                 "An interrupted update on this target still needs recovery"
             );
+            if skip_removals
+                && plan["fleet_requires_removals"]
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().any(|id| id == target_id))
+            {
+                bail!(
+                    "Confirm plugin removals on this harness so its Fleet Surface stays within the 15-skill budget and free of duplicate Muro system policies"
+                );
+            }
+            if target["harness"] == "codex"
+                && let Some(codex_state) = plan["codex_agents"].get(target_id)
+                && codex_state.is_object()
+            {
+                fleet::verify_codex_agents_unchanged(
+                    Path::new(str_field(target, "root")?),
+                    codex_state["expected_sha256"].as_str(),
+                )?;
+            }
             if operations.iter().any(|op| uninstalls(op)) {
                 ensure!(
                     !plan["blocked"]
@@ -3339,7 +4351,21 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
                     "A wanted plugin is blocked; calculate a new plan before uninstalling"
                 );
             }
+            let currency = projects::Currency::new(reg);
             for op in operations {
+                for plugin in reg["plugins"].as_array().context("plugins")? {
+                    if plugin["id"] == op["plugin_id"]
+                        || (uninstalls(op)
+                            && plugin["targets"]
+                                .as_array()
+                                .is_some_and(|ids| ids.contains(&target["id"])))
+                    {
+                        currency.check(plugin, str_field(target, "harness")?)?;
+                        if !uninstalls(op) {
+                            instructions::ensure_distribution(root, plugin, &op["artifact"])?;
+                        }
+                    }
+                }
                 verify_operation_inputs(op)?;
             }
             // The JSON adapters atomically replace a single file. They never
@@ -3461,6 +4487,47 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
             &journal,
             &json!({"plan_id":pid,"status":"running","completed":done,"blockers":left_out,"left_out":deferred}),
         )?;
+    }
+    for &target in &changed {
+        let target_id = str_field(target, "id")?;
+        if target["harness"] != "codex"
+            || blocked_targets.contains_key(target_id)
+            || !done.iter().any(|op| op["target_id"] == target_id)
+        {
+            continue;
+        }
+        let planned_count = ops.iter().filter(|op| op["target_id"] == target_id).count();
+        let done_count = done
+            .iter()
+            .filter(|op| op["target_id"] == target_id)
+            .count();
+        let codex_update = if planned_count == done_count
+            && let Some(codex_state) = plan["codex_agents"].get(target_id)
+            && codex_state.is_object()
+        {
+            if codex_state["needs_change"] == true {
+                fleet::verify_codex_agents_unchanged(
+                    Path::new(str_field(target, "root")?),
+                    codex_state["expected_sha256"].as_str(),
+                )
+                .and_then(|_| {
+                    fleet::write_codex_agents_atomic(
+                        Path::new(str_field(target, "root")?),
+                        codex_state["desired_content"].as_str(),
+                    )
+                })
+            } else {
+                Ok(())
+            }
+        } else {
+            reconcile_codex_agents_from_installed(reg, target, receipts)
+        };
+        if let Err(error) = codex_update {
+            deferred.push(json!(format!(
+                "{} / Codex AGENTS.md: {error:#}",
+                text(&target["name"])
+            )));
+        }
     }
     let refresh: Vec<_> = changed
         .iter()

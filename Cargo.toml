@@ -45,12 +45,13 @@ ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 vago-core = { path = "crates/vago-core" }
 
 mukade-plugin-registry = { path = "crates/plugin-registry", optional = true }
+mukade-plugin-factory = { path = "crates/plugin-factory", optional = true }
 
 [features]
 # The local chat service (MCP server and client, HTTP, async runtime). The session readers and
 # writers need none of it: `default-features = false` keeps their small dependency set.
 default = ["chat", "remote", "plugins"]
-plugins = ["dep:mukade-plugin-registry"]
+plugins = ["dep:mukade-plugin-registry", "dep:mukade-plugin-factory"]
 chat = ["dep:rmcp", "dep:tokio", "dep:tokio-util", "dep:axum", "dep:reqwest", "dep:subtle", "dep:futures-util"]
 # A room member that is a remote model (`mukade chat remote`). It needs the chat service.
 remote = ["chat", "dep:genai", "dep:tracing", "dep:base64", "dep:png", "dep:zune-jpeg", "reqwest/native-tls"]
@@ -75,7 +76,7 @@ name = "mukade"
 path = "src/bin/mukade.rs"
 
 [workspace]
-members = ["crates/plugin-registry", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
+members = ["crates/plugin-factory", "crates/plugin-registry", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
 default-members = [".", "crates/vago-core", "crates/vago"]
 resolver = "3"
 

@@ -211,7 +211,7 @@ def install(h, root, env, latest, record, pinned=None):
         600,
     )
     if WINDOWS:
-        # Muro runs no .cmd launcher: where the package ships the harness's own executable, that is the one tested.
+        # Mukade runs no .cmd launcher: where the package ships the harness's own executable, that is the one tested.
         native = sorted(
             (p for p in (prefix / "node_modules").rglob(h["bin"] + ".exe") if ".bin" not in p.parts),
             key=lambda p: len(p.parts),
@@ -475,14 +475,14 @@ def interrupted_console(exe, args, env, root):
         cleanup(token)
 
 
-def sync_muro(h, exe, ctl, plugin, env, root):
+def sync_plugins(h, exe, ctl, plugin, env, root):
     """Apply a real Sync plan, prove convergence and let Sync remove its own artifact."""
     data = root / "registry"
     payload = root / "request.json"
 
     def request(action, **params):
         payload.write_text(json.dumps(params))
-        return json.loads(run([ctl, "--data", data, "request", action, "--input", payload], env, root, 180))
+        return json.loads(run([ctl, "plugins", action, "--input", payload], {**env, "MUKADE_DATA_DIR": str(data)}, root, 180))
 
     def revision():
         return request("registry")["revision"]
@@ -571,6 +571,7 @@ def sync_muro(h, exe, ctl, plugin, env, root):
         )
     entry["targets"] = []
     request("save_plugin", revision=revision(), plugin=entry)
+    request("set_removal_policy", revision=revision(), mode="remove")
     apply("remove")
 
 
@@ -579,7 +580,6 @@ def main():
     parser.add_argument("--sigrid", required=True, type=Path, help="Sigrid source checkout")
     parser.add_argument("--vago", required=True, type=lambda s: Path(s).resolve())
     parser.add_argument("--mukade", required=True, type=lambda s: Path(s).resolve())
-    parser.add_argument("--muroctl", required=True, type=lambda s: Path(s).resolve())
     parser.add_argument("--update-docs", action="store_true", help="refresh the tracked compatibility record")
     parser.add_argument("--latest", action="store_true", help="install the current upstream release")
     parser.add_argument("--harness", choices=HARNESS, action="append")
@@ -641,8 +641,8 @@ def main():
                     )
                     record["steps"].append(name + " discovery")
                 lifecycle(h, exe, market, root, env, record["steps"])
-                sync_muro(h, exe, args.muroctl, market / "plugins/sigrid", env, root)
-                record["steps"].append("Muro Sync install, update, converge and remove")
+                sync_plugins(h, exe, args.mukade, market / "plugins/sigrid", env, root)
+                record["steps"].append("Mukade Sync install, update, converge and remove")
                 if hid in ("deepseek_harness", "claude_code"):
                     protocol_session(h, exe, env, market)
                     record["steps"].append("protocol startup, initialization, disconnect and descendant exit")
