@@ -103,6 +103,13 @@ test('adoption on a second profile keeps one row and its original source and pol
   assert.equal(adoptionRow(snapshot, codex, { ...installed, id: 'different', name: plugin.name }), undefined);
 });
 
+test('an older copy turned off in the harness waits for no update once the plan leaves it alone', () => {
+  const copy = { ...snapshot.inventory[0].plugins[0], enabled: false };
+  const off = { ...snapshot, inventory: [{ ...snapshot.inventory[0], plugins: [copy] }] };
+  assert.equal(cellState(plugin, pi, off, null).kind, 'update');
+  assert.deepEqual(cellState(plugin, pi, off, { ...plan, operations: [] }), { kind: 'disabled', from: '1', to: '2' });
+});
+
 test('a copy that holds a plugin back is offered to its row, whatever its id', () => {
   const left = { ...snapshot.inventory[0].plugins[1], id: '/data/plugins/installed/a/b/plugin' };
   const held = { ...plan, operations: [], blocked: [{ target_id: pi.id, plugin_id: plugin.id, reason: 'Adopt it', native_id: left.id }] };

@@ -2531,6 +2531,12 @@ fn install_operation(
         Some("install")
     } else if reinstall {
         Some("reinstall")
+    } else if receipt["adopted"] == true
+        && !matches!(h, "antigravity" | "deepseek")
+        && previous.is_some_and(|p| p["enabled"] == false)
+    {
+        // These harnesses switch a plugin on when they update it.
+        None
     } else if receipt["unverified"] == true
         || receipt["digest"] != artifact["digest"]
         || previous.is_some_and(|p| p["version"] != artifact["version"])

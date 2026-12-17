@@ -48,6 +48,12 @@ its source and check again. When a copy on another profile matches a row, **Adop
 names the existing row. Adoption keeps that row's other profiles, source and update policy.
 A deselected copy that is still present is marked **Still installed**.
 
+If you add a removed plugin again, Mukade finds the copy it left behind and waits for you to choose
+**Adopt as** before updating it. It does not add a second one. When a copy with the same plugin name
+comes from somewhere else, the review names both copies and automatic sync leaves them for you to
+decide. An adopted copy that you turn off in Codex or Claude Code stays at its version until you turn
+it on again.
+
 On Windows, you can choose a recognized npm launcher for Codex or Claude Code. Mukade
 checks the package and runs its entry point directly. If several copies share the same
 profile, choose the executable you want Mukade to run. A portable launcher always uses
@@ -63,6 +69,9 @@ Mukade opening a moved profile after the upgrade can propose a second installati
 Changing the harness type or configuration folder starts a new installation inventory.
 The row selections stay in place. Copies in the new profile require their own adoption
 or review if they conflict with a selection. The review shows the destination folder.
+The same applies after you move or copy a profile folder by hand: save the new folder, then adopt
+the copies found there. Claude Code records full paths, so after a move its plugins have no files at
+the recorded place and the next sync installs them again.
 
 Pi and OpenCode run separate copies for each profile. Mukade keeps a verified build for
 repair. If the installed files change, the next check proposes a fresh copy. A damaged

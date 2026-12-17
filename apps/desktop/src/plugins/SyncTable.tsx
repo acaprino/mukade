@@ -284,7 +284,7 @@ function Cell({ state, plugin, target, checked, showReason = false }: { state: C
     case 'blocked': return showReason && state.reason
       ? <Column gap="xs" align="start"><Badge tone="warning">Not ready</Badge><Text variant="note">{state.reason}</Text></Column>
       : <Badge tone="warning" title={state.reason}>Not ready</Badge>;
-    case 'disabled': return <Badge variant="outline" title={`${plugin.name} ${state.to} is installed on ${target.name} and turned off there`}>Turned off</Badge>;
+    case 'disabled': return <Badge variant="outline" title={`${plugin.name} ${state.from} is installed on ${target.name} and turned off there`}>Turned off</Badge>;
     case 'source-error': return showReason && state.reason
       ? <Column gap="xs" align="start"><Badge tone="warning">Check plugin source</Badge><Text variant="note">{state.reason}</Text></Column>
       : <Badge tone="warning" title={state.reason}>Check plugin source</Badge>;

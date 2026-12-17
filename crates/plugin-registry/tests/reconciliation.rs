@@ -562,7 +562,8 @@ fn a_second_copy_of_a_plugin_from_elsewhere_waits_for_review() {
 }
 
 /// A Claude Code whose record, marketplace and installed files are where the real one keeps them. It
-/// refuses to install version `n` while a file `refuse-n` is in its folder.
+/// refuses to install version `n` while a file `refuse-n` is in its folder, and lists its plugin as
+/// switched off while a file `off` is there, until it installs it.
 #[cfg(unix)]
 fn claude(home: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -576,7 +577,8 @@ field() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$2"; }
 case "$2" in
 list)
     if grep -q "$id" plugins/installed_plugins.json; then
-        printf '[{"id":"%s","scope":"user","enabled":true}]' "$id"
+        if [ -f off ]; then enabled=false; else enabled=true; fi
+        printf '[{"id":"%s","scope":"user","enabled":%s}]' "$id" "$enabled"
     else
         echo '[]'
     fi ;;
@@ -601,6 +603,7 @@ install)
         echo "refused" >&2
         exit 1
     fi
+    rm -f off
     cp -r "$release" installed
     record "\"$id\":[{\"scope\":\"user\",\"installPath\":\"$PWD/installed\",\"version\":\"$version\"}]" ;;
 esac
@@ -612,7 +615,7 @@ esac
 
 #[cfg(unix)]
 #[test]
-fn an_adopted_claude_copy_is_updated_comes_back_on_failure_and_follows_a_moved_profile() {
+fn an_adopted_claude_copy_stays_off_is_updated_comes_back_on_failure_and_follows_a_moved_profile() {
     let list = List::new();
     let native = "alpha@mukade-row";
     let manifest = |dir: &Path, version: &str| {
@@ -636,6 +639,13 @@ fn an_adopted_claude_copy_is_updated_comes_back_on_failure_and_follows_a_moved_p
     );
     target(&list.profile, &claude(&list.profile));
     list.add(json!({}), json!({"target_id":"a","native_id":native}));
+
+    // The person switched it off: an update would switch it on.
+    let off = list.profile.join("off");
+    fs::write(&off, "").unwrap();
+    assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+    assert_eq!(version(&list.profile), "1");
+    fs::remove_file(off).unwrap();
 
     let refusal = list.profile.join("refuse-2");
     fs::write(&refusal, "").unwrap();

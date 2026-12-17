@@ -89,8 +89,9 @@ export function cellState(plugin: Plugin, target: Target, snapshot: Snapshot, pl
   if (!installed) return cell('install', undefined, wanted.version);
   // A record whose files are gone is put back (the service plans an update); one turned off in the harness is not in sync, and only a check says whether Mukade turns it on again.
   if (installed.present === false) return { kind: 'update', from: installed.version, to: wanted.version, reason: 'Files missing' };
-  if (installed.version !== wanted.version) return cell('update', installed.version, wanted.version);
-  return installed.enabled === false ? cell('disabled', installed.version, wanted.version) : cell('ok', installed.version, wanted.version);
+  // An older copy the person adopted and turned off is left as it is: the plan then has no change for it.
+  if (installed.enabled === false && (operations || installed.version === wanted.version)) return cell('disabled', installed.version, wanted.version);
+  return cell(installed.version === wanted.version ? 'ok' : 'update', installed.version, wanted.version);
 }
 export interface HarnessStatus {
   kind:
