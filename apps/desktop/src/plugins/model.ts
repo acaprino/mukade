@@ -73,7 +73,10 @@ export function cellState(plugin: Plugin, target: Target, snapshot: Snapshot, pl
   const op = operations?.[0];
   if (op?.replaces_existing) return cell('replace', op.from_version, op.to_version);
   if (op) return CHANGES.has(op.kind) ? cell(op.kind as CellKind, op.from_version, op.to_version) : cell('unknown');
-  if (!wantedHere) return cell('none');
+  if (!wantedHere) {
+    const installed = readable(target, snapshot) && installedOn(plugin, target, snapshot);
+    return cell('none', installed && installed.present !== false ? installed.version || 'Installed' : undefined);
+  }
   const wanted = distributionFor(plugin, target);
   // What the current plan holds back: never read as what the snapshot shows.
   const held = currentPlan(snapshot, plan)?.blocked?.find(b => b.target_id === target.id && b.plugin_id === plugin.id);
@@ -367,17 +370,22 @@ export const listedPlugin = (installed: InstalledPlugin, target: Target): Plugin
   targets: [target.id],
   distributions: [{ harness: target.harness, path: installed.path, version: installed.version }],
 });
-export const listing = (installed: InstalledPlugin, target: Target, revision: number) => ({
-  revision,
-  plugin: listedPlugin(installed, target),
-  adopt: { target_id: target.id, native_id: installed.id },
-});
-/** Whether the list already holds this installed plugin: Mukade put it there, or a plugin of the list targets the harness with a build in the folder it is installed in. */
-export const inList = (snapshot: Snapshot, target: Target, installed: InstalledPlugin): boolean =>
-  installed.managed ||
-  (!!installed.path &&
-    snapshot.registry.plugins.some(
-      p => p.targets.includes(target.id) && p.distributions.some(d => d.harness === target.harness && d.path === installed.path),
-    ));
+/** An existing row can take ownership only after the person chooses the named row.
+ * Never infer a match from the display name alone. */
+export function adoptionRow(snapshot: Snapshot, target: Target, installed: InstalledPlugin): Plugin | undefined {
+  if (installed.managed || installed.present === false) return;
+  const rows = snapshot.registry.plugins.filter(p =>
+    installed.id.endsWith("@mukade-" + p.id) ||
+    (!!installed.path && p.distributions.some(d => d.harness === target.harness && d.path === installed.path)) ||
+    snapshot.inventory.some(i => i.plugins.some(other => other.registry_id === p.id && other.id === installed.id &&
+      snapshot.registry.targets.some(t => t.id === i.target_id && t.harness === target.harness))));
+  return rows.length === 1 ? rows[0] : undefined;
+}
+export function listing(installed: InstalledPlugin, target: Target, revision: number, row?: Plugin) {
+  const plugin = row ? { ...row, targets: Array.from(new Set([...row.targets, target.id])) } : listedPlugin(installed, target);
+  return { revision, plugin, adopt: { target_id: target.id, native_id: installed.id } };
+}
+/** A matching path without a receipt still needs adoption. */
+export const inList = (_snapshot: Snapshot, _target: Target, installed: InstalledPlugin): boolean => installed.managed;
 /** What a line of an inventory adds for an entry whose files are gone (`present === false`): its record is still there, its folder is not. */
 export const filesMissing = (installed: InstalledPlugin): string => (installed.present === false ? ' · files missing' : '');

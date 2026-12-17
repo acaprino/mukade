@@ -144,7 +144,12 @@ fn install_flags(h: &str) -> &'static [&'static str] {
     }
 }
 
-fn launch_command(root: &Path, m: &PortableMarker, args: &[OsString]) -> Result<Command> {
+fn launch_command(
+    root: &Path,
+    profile: &Path,
+    m: &PortableMarker,
+    args: &[OsString],
+) -> Result<Command> {
     let h = &m.harness;
     ensure!(!guarded(h, args), "Manage portable versions from Mukade");
     let entry = catalog::entry(h).unwrap();
@@ -178,12 +183,44 @@ fn launch_command(root: &Path, m: &PortableMarker, args: &[OsString]) -> Result<
     } else {
         Command::new(program)
     };
-    configure(&mut command, root, m)?;
+    configure(&mut command, profile, m)?;
     if h == "codex" && !args.iter().any(|arg| arg == "--no-daemon") {
         command.arg("--no-daemon");
     }
     command.args(args);
     Ok(command)
+}
+
+// Serialize first launch with other launchers after a move. Publish the
+// new location last so a failed migration is retried rather than forgotten.
+fn relocate_if_needed(root: &Path, m: &mut PortableMarker) -> Result<()> {
+    if m.last_location.as_deref().map(Path::new) == Some(root) {
+        return Ok(());
+    }
+    let id = root.join(".vago/id");
+    guard::contained(root, &id)?;
+    let own_id = fs::read(&id)?;
+    let lock = File::open(&id)?;
+    lock.try_lock()
+        .context("Portable migration already in progress")?;
+    *m = read(root)?;
+    if let Some(old) = m.last_location.as_deref().map(Path::new) {
+        if old == root {
+            return Ok(());
+        }
+        ensure!(
+            fs::read(old.join(".vago/id")).ok() != Some(own_id),
+            "The original copy is still present. Only manage the original installation."
+        );
+        relocate::migrate(root, old, m)
+            .context("Could not migrate portable settings. Close the harness and retry.")?;
+    }
+    let mut stamp = tempfile::NamedTempFile::new_in(root.join(".vago"))?;
+    stamp.write_all(root.to_string_lossy().as_bytes())?;
+    stamp.as_file().sync_all()?;
+    stamp.persist(root.join(".vago/relocated"))?;
+    m.last_location = Some(root.display().to_string());
+    write_marker(root, m)
 }
 
 pub(crate) fn launcher(args: &[OsString]) -> Option<Result<u8>> {
@@ -206,11 +243,8 @@ pub(crate) fn launcher(args: &[OsString]) -> Option<Result<u8>> {
         );
         // The runtime and all environment paths are relative to the launcher.
         // Leave registry discovery to the explicit scan of the new location.
-        if m.last_location.as_deref().map(Path::new) != Some(root) {
-            m.last_location = Some(root.display().to_string());
-            write_marker(root, &m)?;
-        }
-        let status = launch_command(root, &m, args)?.status()?;
+        relocate_if_needed(root, &mut m)?;
+        let status = launch_command(root, root, &m, args)?.status()?;
         Ok(status
             .code()
             .and_then(|c| u8::try_from(c).ok())
@@ -257,8 +291,27 @@ pub fn validate(p: &Plan, ctx: &FinderContext) -> Result<()> {
         "This installation has no local receipt. Scanning alone grants no deletion rights.",
     )?)?;
     let original = Path::new(proof["folder"].as_str().context("Invalid local receipt")?);
+    let id = fs::read(root.join(".vago/id"))?;
+    let distinct = |folder: &Path| -> Result<bool> {
+        if marker::canonicalize_clean(folder) == *root || !folder.try_exists()? {
+            return Ok(true);
+        }
+        let file = folder.join(".vago/id");
+        Ok(!file.try_exists()? || fs::read(file)? != id)
+    };
+    if let Some(registry) = ctx.portables_path.as_ref() {
+        for item in
+            marker::load_registry_carried_over(registry, ctx.legacy_portables_path.as_deref())?
+                .portables
+        {
+            ensure!(
+                distinct(Path::new(&item.folder))?,
+                "Duplicate portable installation identifier. Only manage the original installation."
+            );
+        }
+    }
     ensure!(
-        proof["harness"] == m.harness && (original == root || !original.try_exists()?),
+        proof["harness"] == m.harness && distinct(original)?,
         "The original copy is still present. Only manage the original installation."
     );
     ensure!(
@@ -406,14 +459,21 @@ fn write_marker(root: &Path, m: &PortableMarker) -> Result<()> {
     Ok(())
 }
 
-fn build(p: &Plan, root: &Path, m: &mut PortableMarker, j: &mut Journal) -> Result<()> {
+fn build(
+    p: &Plan,
+    root: &Path,
+    profile: &Path,
+    m: &mut PortableMarker,
+    j: &mut Journal,
+) -> Result<()> {
     let pkg = m.program.package.as_ref().unwrap();
     let dir = tempfile::Builder::new()
         .prefix("build-")
         .tempdir_in(root.join("versions"))?;
     let v = p.requested_version.as_deref().unwrap_or("latest");
     let mut tools = node::get(j)?;
-    configure(&mut tools.npm, root, m)?;
+    configure(&mut tools.npm, profile, m)?;
+    isolate(&mut tools.npm, profile);
     j.note(
         "step",
         &format!("Install {pkg}@{v} in a new version folder"),
@@ -475,7 +535,13 @@ fn build(p: &Plan, root: &Path, m: &mut PortableMarker, j: &mut Journal) -> Resu
 pub fn initialize(h: &str, root: &Path, home: &Path) -> Result<()> {
     match h {
         "codex" => {
-            let mut file = File::create_new(home.join("config.toml"))?;
+            let path = home.join("config.toml");
+            if path.try_exists()? {
+                guard::contained(root, &path)?;
+                ensure!(path.is_file(), "Expected a portable Codex configuration");
+                return Ok(());
+            }
+            let mut file = File::create_new(path)?;
             file.write_all(b"cli_auth_credentials_store = \"file\"\nmcp_oauth_credentials_store = \"file\"\ncheck_for_update_on_startup = false\n")?;
         }
         "opencode" => {
@@ -485,6 +551,56 @@ pub fn initialize(h: &str, root: &Path, home: &Path) -> Result<()> {
         }
         _ => {}
     }
+    Ok(())
+}
+
+fn isolate(cmd: &mut Command, profile: &Path) {
+    for name in [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_CONFIG_HOME",
+    ] {
+        if !cmd.get_envs().any(|(key, _)| key == name) {
+            cmd.env(name, profile.join("home"));
+        }
+    }
+}
+
+// Even --version can create sessions or logs. Test the program with a
+// disposable profile before renaming any of the user's data.
+pub fn preflight_reset(p: &Plan) -> Result<()> {
+    let Some(exe) = &p.executable else {
+        return Ok(());
+    };
+    let temp = tempfile::tempdir()?;
+    let profile = temp.path();
+    prepare(profile, relative_home(&p.harness))?;
+    let mut command = if let Some(root) = &p.folder {
+        launch_command(root, profile, &read(root)?, &[])?
+    } else {
+        let mut command = Command::new(exe);
+        let trial = profile.join(relative_home(&p.harness));
+        command.envs(home::probe_env_for_home(&p.harness, Some(&trial)));
+        command
+    };
+    isolate(&mut command, profile);
+    command.current_dir(profile);
+    let probe = exe::probe_command(command, exe::VERSION_TIMEOUT);
+    ensure!(
+        probe.succeeded && !probe.placeholder,
+        "Program failed its isolated version check. Repair it before resetting the profile."
+    );
+    let mut checked = p.clone();
+    guard::fingerprint(&mut checked)?;
+    ensure!(
+        checked.fingerprint == p.fingerprint,
+        "Profile changed during the program check. Review the plan again."
+    );
     Ok(())
 }
 
@@ -505,6 +621,9 @@ fn activate(root: &Path, p: &Plan, j: &mut Journal) -> Result<()> {
             "env":environment(&p.harness),"program":{"source":"npm","package":entry.npm_package,"current":""}
         }).to_string())?
     };
+    if before.is_some() {
+        relocate_if_needed(root, &mut m)?;
+    }
     m.last_location = Some(root.display().to_string());
     for name in ["versions", "tmp", "cache/npm", relative_home(&p.harness)] {
         prepare(root, name)?;
@@ -512,17 +631,23 @@ fn activate(root: &Path, p: &Plan, j: &mut Journal) -> Result<()> {
     if p.action == "install" {
         initialize(&p.harness, root, &p.home)?;
     }
+    let trial = tempfile::tempdir_in(root.join("tmp"))?;
+    prepare(trial.path(), relative_home(&p.harness))?;
+    prepare(trial.path(), "cache/npm")?;
     if p.action == "rollback" {
         let prev = m.program.previous.take().unwrap();
         m.program.previous = Some(std::mem::replace(&mut m.program.current, prev));
     } else {
-        build(p, root, &mut m, j)?;
+        build(p, root, trial.path(), &mut m, j)?;
     }
     j.note(
         "step",
         "Verify the staged program before switching versions",
     )?;
-    let probe = exe::probe_command(launch_command(root, &m, &[])?, exe::VERSION_TIMEOUT);
+    let mut candidate = launch_command(root, trial.path(), &m, &[])?;
+    isolate(&mut candidate, trial.path());
+    candidate.current_dir(trial.path());
+    let probe = exe::probe_command(candidate, exe::VERSION_TIMEOUT);
     ensure!(
         probe.succeeded && !probe.placeholder && probe.version.as_ref() == Some(&m.program.current),
         "The staged program failed its version check. Expected {}, received {:?}",
@@ -530,21 +655,16 @@ fn activate(root: &Path, p: &Plan, j: &mut Journal) -> Result<()> {
         probe.version
     );
     j.note("step", "Publish the launcher and version marker")?;
-    if !launcher.try_exists()? || p.action == "repair" {
+    if !launcher.try_exists()? || matches!(p.action.as_str(), "repair" | "update") {
         ensure!(!launcher.is_symlink(), "Unexpected launcher link");
         let tmp = tempfile::NamedTempFile::new_in(root)?;
         fs::copy(std::env::current_exe()?, tmp.path())
             .context("Copy the Vago launcher. If Mukade was updated, reopen it and retry.")?;
         tmp.persist(&launcher)?;
     }
-    write_marker(root, &m)?;
-    if let Err(e) = system::verify(p, &launcher, Some(&m.program.current), j) {
-        if let Some(old) = before {
-            write_marker(root, &old)?;
-        }
-        return Err(e);
-    }
-    Ok(())
+    // The verified entry is exactly what the launcher dispatches. Running
+    // it again against the live profile could mutate it before a failure.
+    write_marker(root, &m)
 }
 
 pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
@@ -558,14 +678,49 @@ pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
         j.note("step", &format!("Remove portable {}", root.display()))?;
         let proof = receipt(ctx, root)?;
         fs::remove_dir_all(root)?;
-        fs::remove_file(proof)?;
+        fs::remove_file(&proof)?;
+        if let Some(id) = proof.file_name() {
+            let original = data(ctx)?.join("managed-original").join(id);
+            if original.is_file() {
+                fs::remove_file(original)?;
+            }
+        }
         marker::update_registry(registry, |list| {
             list.portables.retain(|r| Path::new(&r.folder) != root);
         })?;
         return Ok(());
     }
     if p.action != "install" {
-        return activate(root, p, j);
+        let path = receipt(ctx, root)?;
+        // A 0.1.8 launcher may already have changed last_location without
+        // rebasing any settings. Its installation receipt still names the
+        // previous folder. Only use that fallback on an explicit repair.
+        let copy = marker::read_portable(root, &ctx.platform)?;
+        let managed =
+            marker::managed_copy(data(ctx)?, &copy).context("Missing portable receipt")?;
+        if marker::needs_repair(&copy, &managed) {
+            ensure!(
+                p.action == "repair",
+                "Use Repair to migrate this moved profile first."
+            );
+            relocate::migrate(root, &managed.folder, &read(root)?)?;
+        }
+        // Keep the original local proof so a 0.1.8 plugin registry can
+        // still identify the old profile even when Repair ran first.
+        if managed.folder != *root && managed.original.is_none() {
+            let dir = data(ctx)?.join("managed-original");
+            fs::create_dir_all(&dir)?;
+            let mut original = tempfile::NamedTempFile::new_in(&dir)?;
+            original.write_all(&fs::read(&path)?)?;
+            original.as_file().sync_all()?;
+            original.persist_noclobber(dir.join(&managed.id))?;
+        }
+        activate(root, p, j)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+        serde_json::to_writer(&mut tmp, &json!({"harness":p.harness,"folder":root}))?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(path)?;
+        return Ok(());
     }
     j.note("step", "Create the portable folder")?;
     #[cfg(unix)]
@@ -586,10 +741,16 @@ pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
             bail!("Cannot restrict the portable folder to your Windows account");
         }
     }
-    if let Err(e) = activate(root, p, j).and_then(|_| issue_receipt(ctx, p, root)) {
-        let _ = fs::remove_dir_all(root);
-        return Err(e);
-    }
+    // The chosen path is visible to other programs from creation onward.
+    // Never recursively delete it on failure: it may now hold unrelated data.
+    activate(root, p, j)
+        .and_then(|_| issue_receipt(ctx, p, root))
+        .with_context(|| {
+            format!(
+                "Installation incomplete. Inspect {} before retrying.",
+                root.display()
+            )
+        })?;
     let copy = marker::read_portable(root, &ctx.platform)?;
     marker::update_registry(registry, |list| {
         marker::merge_into_registry(list, std::slice::from_ref(&copy), &ctx.platform)

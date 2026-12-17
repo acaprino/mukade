@@ -54,6 +54,10 @@ try {
   expect(true, 'mukade endpoints list reaches mukade-chat');
   const list = JSON.parse(run('vago', ['list', '--json']));
   expect(list.schema === 'vago.installations/1' && Array.isArray(list.installations), 'vago list --json', list.schema);
+  if (windows && process.env.GITHUB_ACTIONS) {
+    const { checkWindowsProfiles } = await import('./release-windows-profiles.mjs');
+    await checkWindowsProfiles(exe);
+  }
 } finally {
   rmSync(home, { recursive: true, force: true });
 }

@@ -54,6 +54,8 @@ struct Transaction {
     folder: Option<PathBuf>,
     #[serde(default)]
     extra: Vec<PathBuf>,
+    #[serde(default)]
+    executable: Option<PathBuf>,
     nonce: String,
 }
 
@@ -106,6 +108,17 @@ impl Transaction {
         Ok(())
     }
 
+    fn verify_fresh(&self, j: &mut Journal) -> Result<()> {
+        let p = j.plan;
+        if let Some(folder) = &self.folder {
+            portable::initialize(&p.harness, folder, &self.home)?;
+        }
+        if let Some(exe) = &p.executable {
+            system::verify(p, exe, None, j)?;
+        }
+        Ok(())
+    }
+
     fn finish(&self, j: &mut Journal) -> Result<()> {
         let (new, old) = self.dirs();
         for path in [&new, &old, &self.home] {
@@ -150,12 +163,21 @@ impl Transaction {
                 self.home.is_dir() && self.keep.iter().all(|k| self.home.join(k).exists()),
                 "Fresh home is incomplete"
             );
+            // Keep the old data and journal until the fresh profile is usable.
+            // OpenCode's old config lives outside the data home and must be
+            // removed before initializing its replacement.
+            if j.plan.harness != "opencode" {
+                self.verify_fresh(j)?;
+            }
             for path in &self.extra {
                 if path.try_exists()? {
                     guard::plain(path)?;
                     j.note("step", &format!("Erase {}", path.display()))?;
                     guard::remove(path)?;
                 }
+            }
+            if j.plan.harness == "opencode" {
+                self.verify_fresh(j)?;
             }
             j.note("step", &format!("Erase {}", old.display()))?;
             fs::remove_dir_all(old)?;
@@ -177,17 +199,44 @@ fn read(ctx: &FinderContext, harness: &str) -> Result<Transaction> {
 pub fn recovery_plan(ctx: &FinderContext, harness: &str) -> Result<Plan> {
     let tx = read(ctx, harness)?;
     let (new, old) = tx.dirs();
+    // Resolve the executable from the installation, never run a command
+    // supplied by the recovery journal. Older transactions store no exe.
+    let mut discovery = ctx.clone();
+    discovery.probe_versions = false;
+    let list = finder::find_installations(&discovery, Some(harness));
+    let executable = list
+        .installations
+        .iter()
+        .filter(|r| {
+            r.folder.as_deref().map(Path::new) == tx.folder.as_deref()
+                && r.home.path.as_deref().map(Path::new) == Some(&tx.home)
+        })
+        .filter_map(|r| r.executable.as_ref().map(|e| PathBuf::from(&e.path)))
+        .find(|exe| {
+            tx.executable.as_ref() == Some(exe) || (tx.executable.is_none() && tx.folder.is_some())
+        });
+    if tx.executable.is_some() && !new.try_exists()? && old.try_exists()? {
+        ensure!(
+            executable.is_some(),
+            "The original program is missing. Restore it before finishing recovery."
+        );
+    }
     let mut p = Plan {
         harness: harness.into(),
         action: "recover".into(),
         target: harness.into(),
         method: "reset".into(),
         home: tx.home,
+        folder: tx.folder,
+        executable,
         source: "journal".into(),
         explicit: true,
         fingerprint: tx.nonce,
         ..Default::default()
     };
+    if p.folder.is_some() {
+        portable::validate(&p, ctx)?;
+    }
     guard::check_processes(&p, &[])?;
     if new.try_exists()? {
         p.steps.push(format!(
@@ -205,6 +254,7 @@ pub fn recovery_plan(ctx: &FinderContext, harness: &str) -> Result<Plan> {
             p.remove_path(extra)?;
         }
         guard::check_processes(&p, &[])?;
+        guard::protect(ctx, &p)?;
         guard::fingerprint(&mut p)?;
     } else {
         p.steps.push("Clear the completed reset journal".into());
@@ -219,6 +269,7 @@ pub fn recover(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
 }
 
 pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
+    portable::preflight_reset(p)?;
     let tx = Transaction {
         pid: std::process::id(),
         operation: "reset".into(),
@@ -226,6 +277,7 @@ pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
         keep: p.keep.clone(),
         extra: p.remove.clone(),
         folder: p.folder.clone(),
+        executable: p.executable.clone(),
         nonce: p.id()?,
     };
     tx.validate(ctx, &p.harness)?;
@@ -259,12 +311,5 @@ pub fn apply(ctx: &FinderContext, p: &Plan, j: &mut Journal) -> Result<()> {
     tx.finish(j)
         .context("Reset interrupted. Use Recover to complete it.")?;
     fs::remove_file(lock)?;
-    staged?;
-    if let Some(folder) = &p.folder {
-        portable::initialize(&p.harness, folder, &p.home)?;
-    }
-    if let Some(executable) = &p.executable {
-        system::verify(p, executable, None, j)?;
-    }
-    Ok(())
+    staged
 }

@@ -3,6 +3,15 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.9
+
+- On Windows, **Plugins** accepts recognized npm launchers for Codex and Claude Code and shows both npm and native installations when they share a profile. Mukade checks that a portable launcher uses the profile you selected before syncing.
+- An open plugin review pauses automatic changes even when the window is hidden in the tray. Starting Mukade again on Windows brings back the existing window for the same data folder. If you disable sync from the command line while the window is hidden, the tray icon stays available until you reopen it.
+- **Harnesses** checks which profile a running program uses and detects working directories and quoted paths with spaces or Unicode on Windows. Clean, Reset and Uninstall have additional safeguards for shared folders, other installations and interrupted operations.
+- Managed portable copies keep their plugin selections and installation receipts when Mukade can verify the move. You can adopt a copy of the same plugin on another profile. The sync table shows when a deselected copy is still installed.
+- **Upgrading from 0.1.8** — Back up your data and use **Repair** before moving an older portable copy. If you already moved it, use **Scan folder**, follow any **Repair** prompt and refresh the plugin inventory. Use separate data folders if you also run 0.1.8. The older version can propose a second installation after a move.
+- The portable launcher updates supported internal configuration paths and Codex and OpenCode session paths after a move. Pi transcripts stay unchanged. A Pi session for a project inside the moved folder still needs its original working directory.
+
 ## 0.1.8
 
 - Open **Harnesses** or run `vago` to install, update, repair, clean, reset or uninstall a supported harness. Preview the changes first. Reset permanently erases the selected profile, including sessions and local logins. Uninstalling a portable copy deletes its folder and profile. Portable copies can also roll back to the previous program version.

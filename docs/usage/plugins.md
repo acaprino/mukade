@@ -31,6 +31,12 @@ Automatic sync is off initially. Enable it to check the list immediately, on sta
 while Mukade is open. Enable **Keep syncing in the system tray** to continue hourly checks after closing
 the window. **Open Mukade** brings the window back. **Quit Mukade** stops the background checks
 until you launch Mukade again. This setting leaves your system startup preferences unchanged.
+On Windows, starting Mukade again opens the existing window for the same data folder.
+A different data folder has its own window. If you turn off automatic sync from the command
+line while the window is hidden, the paused icon stays available until you reopen the window.
+
+An open review pauses automatic changes, including while the window is hidden in the tray.
+Finish or dismiss the review to allow the next automatic check.
 
 Automatic sync installs and updates selected plugins on enabled profiles. It leaves removals,
 replacements of unowned copies and plans with warnings for review. Only add sources you trust.
@@ -38,7 +44,21 @@ Plugins can run code in the harnesses where you install them.
 
 Removing a row stops tracking its copies and leaves them installed. The section **Installed, not in
 your list** lets you adopt a local copy. To follow upstream updates for an adopted plugin, edit
-its source and check again.
+its source and check again. When a copy on another profile matches a row, **Adopt as**
+names the existing row. Adoption keeps that row's other profiles, source and update policy.
+A deselected copy that is still present is marked **Still installed**.
+
+On Windows, you can choose a recognized npm launcher for Codex or Claude Code. Mukade
+checks the package and runs its entry point directly. If several copies share the same
+profile, choose the executable you want Mukade to run. A portable launcher always uses
+its own profile. After moving a managed copy, launch it, scan its new folder and refresh
+the plugin inventory. A saved installation identifier lets Mukade follow that copy even
+when another installation takes its old place. For a profile saved in 0.1.8, Mukade
+uses the local Vago receipt to recognize the original launcher and profile together.
+Keep the existing profile row. If Vago recommends **Repair**, complete that step before
+refreshing the inventory. The next update can then replace the installed version in place.
+Keep a backup before upgrading. Use separate data folders when comparing releases. An older
+Mukade opening a moved profile after the upgrade can propose a second installation.
 
 Changing the harness type or configuration folder starts a new installation inventory.
 The row selections stay in place. Copies in the new profile require their own adoption

@@ -374,7 +374,7 @@ pub fn describe_target(
 
     let moved_recovery = if record.moved {
         Some(format!(
-            "Portable folder moved from {} to {}. Paths inside its home may still name the old place: move it back there, or make the copy again in its new place.",
+            "Portable folder moved from {} to {}. Paths in the profile may still point to the old folder. For a copy managed here, close the harness and use Repair before syncing plugins.",
             record.old_location.as_deref().unwrap_or("(unknown)"),
             record.folder.as_deref().unwrap_or("(unknown)"),
         ))
@@ -418,12 +418,17 @@ pub fn scan_and_register(ctx: &FinderContext, folders: &[PathBuf]) -> Result<Sca
         .as_ref()
         .ok_or_else(marker::no_registry_reason)?;
     let outcome = marker::scan_folders_with_warnings(folders, &ctx.platform);
-    let copies = outcome.found;
+    let mut copies = outcome.found;
     let registry_path = Some(reg_path.to_string_lossy().into_owned());
 
     // An earlier release's list is carried over first, once; the change is then made under the lock.
     load_ctx_registry(ctx, reg_path)?;
     let added = marker::update_registry(reg_path, |reg| {
+        for copy in &mut copies {
+            if let Some(proof) = check_location(ctx, copy) {
+                marker::retire_moved(reg, copy, &proof, &ctx.platform);
+            }
+        }
         marker::merge_into_registry(reg, &copies, &ctx.platform)
     })
     .map_err(|err| format!("failed to update {}: {err}", reg_path.display()))?;
@@ -544,6 +549,13 @@ fn find_system_copies(
             continue;
         }
         let canon = canonicalize_clean(&candidate);
+        if canon
+            .parent()
+            .is_some_and(|parent| parent.join(marker::MARKER_FILE).is_file())
+        {
+            // A portable launcher always selects its own profile, even on PATH.
+            continue;
+        }
         let key = normalized_key(&canon, &ctx.platform);
         if seen.insert(key) && first_of_installation(&candidate) {
             system_copies.push((candidate, true, false, windows_apps_preceded));
@@ -555,6 +567,13 @@ fn find_system_copies(
             continue;
         }
         let canon = canonicalize_clean(&candidate);
+        if canon
+            .parent()
+            .is_some_and(|parent| parent.join(marker::MARKER_FILE).is_file())
+        {
+            // A portable launcher always selects its own profile, even on PATH.
+            continue;
+        }
         let key = normalized_key(&canon, &ctx.platform);
         if seen.insert(key) && first_of_installation(&candidate) {
             system_copies.push((candidate, false, false, windows_apps_preceded));
@@ -891,11 +910,25 @@ fn portable_method(origin: Option<&str>) -> &'static str {
     }
 }
 
+fn check_location(
+    ctx: &FinderContext,
+    copy: &mut marker::PortableCopy,
+) -> Option<marker::ManagedCopy> {
+    let proof = marker::managed_copy(ctx.vago_data_dir.as_deref()?, copy)?;
+    if marker::needs_repair(copy, &proof) {
+        copy.moved = true;
+        copy.old_location = Some(proof.folder.display().to_string());
+    }
+    Some(proof)
+}
+
 fn record_from_portable(
     ctx: &FinderContext,
     copy: PortableCopy,
     opts: DiscoveryOptions,
 ) -> InstallationRecord {
+    let mut copy = copy;
+    check_location(ctx, &mut copy);
     let display =
         catalog::entry(&copy.harness).map_or_else(|| copy.harness.clone(), |e| e.display.clone());
     let home = home::summarize_home_with_budget(
@@ -921,7 +954,8 @@ fn record_from_portable(
         },
         default: false,
     });
-    let interrupted = check_lock_file(&copy.folder.join(".vago").join("lock"), &ctx.pids);
+    let interrupted = check_system_interrupted_lock(ctx, &copy.harness)
+        .or_else(|| check_lock_file(&copy.folder.join(".vago").join("lock"), &ctx.pids));
     let running = opts.check_running
         && home::has_running_service(&copy.harness, &ctx.vars, Some(&copy.home), &ctx.pids);
     let launcher_exists = copy.launcher.is_file();
@@ -1210,7 +1244,14 @@ fn probe_copy_version(
     {
         return (Some(info.version), false);
     }
-    if !ctx.probe_versions {
+    if !ctx.probe_versions
+        || ctx.vago_data_dir.as_ref().is_some_and(|data| {
+            data.join("locks")
+                .join(format!("{harness}.lock"))
+                .try_exists()
+                .unwrap_or(true)
+        })
+    {
         return (None, false);
     }
     let env = home::probe_env_for_home(harness, home_path);

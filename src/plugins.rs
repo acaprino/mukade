@@ -71,7 +71,10 @@ pub(crate) fn request(action: &str, payload: Value) -> Result<Value> {
     let data = crate::portable::data_dir()
         .context("Plugin sync needs an absolute MUKADE_DATA_DIR or a portable data folder")?
         .join("plugins");
-    let _guard = if matches!(action, "apply" | "sync_now" | "recover_sync") {
+    let _guard = if matches!(
+        action,
+        "scan" | "check" | "plan" | "apply" | "sync_now" | "recover_sync"
+    ) {
         Some(vago_core::maintenance_lock(false).map_err(anyhow::Error::msg)?)
     } else {
         None
@@ -101,14 +104,20 @@ fn discover() -> Value {
         };
         let root = copy.config.and_then(|config| config.path);
         if copy.bundled
+            || copy.interrupted_operation.is_some()
             || !mukade_plugin_registry::HARNESSES.contains(&harness)
             || matches!(copy.status.as_str(), "missing" | "broken" | "not_found")
-            || !seen.insert((harness.to_owned(), root.clone()))
+            || !seen.insert((harness.to_owned(), root.clone(), executable.path.clone()))
         {
             continue;
         }
+        let executable = if harness == "codex" {
+            vago_core::exe::stable_codex_launcher(std::path::Path::new(&executable.path))
+        } else {
+            executable.path.into()
+        };
         rows.push(json!({
-            "harness":harness, "name":copy.display, "executable":executable.path,
+            "harness":harness, "name":copy.display, "executable":executable,
             "version":copy.version, "config_root":root
         }));
     }

@@ -1034,7 +1034,10 @@ fn detect_services(
         "claude_code" => {
             let pid = home_path.and_then(|h| find_claude_session_pid(h, pids));
             out.push(ServiceStatus {
-                name: "claude --bg sessions / claude remote-control".to_string(),
+                name: pid.map_or_else(
+                    || "Claude Code session".to_string(),
+                    |pid| format!("Claude Code session (PID {pid})"),
+                ),
                 running: pid.is_some(),
                 pid,
                 stop_command: None,
@@ -1717,6 +1720,22 @@ mod tests {
             Some("/tmp/c")
         );
         assert!(!parsed_unix.contains_key("EMPTY"));
+    }
+
+    #[test]
+    fn a_live_claude_session_is_not_assumed_to_be_remote_control() {
+        let dir = TempDir::new("foreground");
+        std::fs::create_dir(dir.0.join("sessions")).unwrap();
+        std::fs::write(dir.0.join("sessions/42.json"), "{}").unwrap();
+        let services = detect_services(
+            "claude_code",
+            &catalog::Vars::default(),
+            Some(&dir.0),
+            &[],
+            &PidTable::from_pids([42]),
+        );
+        assert!(services[0].running);
+        assert_eq!(services[0].name, "Claude Code session (PID 42)");
     }
 
     #[test]

@@ -2,9 +2,9 @@ use super::*;
 use semver::Version;
 use std::process::Stdio;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Program {
-    file: PathBuf,
+    pub(super) file: PathBuf,
     args: Vec<String>,
     script: Option<String>,
     env: Vec<(String, String)>,
@@ -23,6 +23,22 @@ fn npm_prefix(npm: &Path) -> Result<PathBuf> {
 }
 
 pub fn version(p: &mut Plan) -> Result<String> {
+    if p.version.is_none()
+        && p.harness == "codex"
+        && p.method == "standalone"
+        && p.action != "install"
+    {
+        let releases = p.home.join("packages/standalone/releases");
+        let dir = p
+            .exe()?
+            .ancestors()
+            .find(|f| f.parent() == Some(&releases))
+            .context("Unknown Codex release path")?;
+        let file = dir.join("codex-package.json");
+        guard::contained(&releases, &file)?;
+        let meta: Value = serde_json::from_slice(&fs::read(file)?)?;
+        p.version = meta["version"].as_str().map(str::to_owned);
+    }
     if p.action == "repair" {
         p.requested_version = Some(
             p.version
@@ -147,8 +163,18 @@ fn native_remove(p: &mut Plan, ctx: &FinderContext) -> Result<()> {
                 root.join("versions").is_dir(),
                 "Missing Claude versions folder"
             );
+            ensure!(
+                !root.starts_with(&p.home) && !p.home.starts_with(&root),
+                "Claude installation overlaps its profile"
+            );
+            let versions = root.join("versions");
+            guard::contained(&root, &versions)?;
+            ensure!(
+                p.exe()?.starts_with(&versions) || cfg!(windows),
+                "Unverified Claude launcher"
+            );
             p.remove_path(path)?;
-            p.remove_path(root)?;
+            p.remove_path(versions)?;
         }
         "antigravity" => p.remove_path(path)?,
         _ => bail!("No verified standalone removal method"),
@@ -287,7 +313,24 @@ pub fn plan(p: &mut Plan, req: &Request, ctx: &FinderContext) -> Result<()> {
         }
         ("opencode", "script") => {
             if action == "uninstall" {
-                direct(p.exe()?.to_owned(), vec!["uninstall", "--force"])
+                // OpenCode's curl uninstall leaves a manual removal step
+                // and deletes shared caches. Remove only the proven binary.
+                let bin = ctx
+                    .vars
+                    .home
+                    .as_deref()
+                    .context("Unknown user home")?
+                    .join(".opencode/bin");
+                let path = bin.join("opencode");
+                guard::contained(&bin, &path)?;
+                ensure!(
+                    path == p.exe()? && path.is_file(),
+                    "Unknown OpenCode launcher"
+                );
+                p.remove_path(path)?;
+                p.warnings
+                    .push("Shell profile, cache and PATH entries will remain.".into());
+                return Ok(());
             } else {
                 ensure!(!cfg!(windows), "Use npm on Windows");
                 let v = version(p)?;
