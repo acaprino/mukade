@@ -63,7 +63,7 @@ function OtherVersion({ chat }: { chat: ChatController }) {
   );
 }
 
-/** The kinds of event and the members the filter keeps, and the text it asks the service for. */
+/** The kinds of event and the members the filter keeps, and a local search of the loaded conversation. */
 function Filters({ chat, focusNow = false }: { chat: ChatController; focusNow?: boolean }) {
   const c = useController();
   const field = useRef<HTMLInputElement>(null);
@@ -75,7 +75,7 @@ function Filters({ chat, focusNow = false }: { chat: ChatController; focusNow?: 
   }, [c, focusNow]);
   return (
     <Column gap="sm">
-      <SearchField ref={field} aria-label="Filter the messages by text" placeholder="Filter messages" value={chat.textInput} onValueChange={(value) => chat.setText(value)} />
+      <SearchField ref={field} aria-label="Filter the messages by text" placeholder="Search messages by topic or text" title="Search by meaning or keywords. Use double quotes for a phrase." value={chat.textInput} onValueChange={(value) => chat.setText(value)} />
       <Cluster gap="sm">
         <Cluster role="group" aria-label="Kinds of events" gap="xs">
           {GROUPS.map((kind) => <Button key={kind} variant="outline" size="sm" aria-pressed={chat.kinds.includes(kind)} onClick={() => chat.toggleKind(kind)}>{KIND_LABEL[kind]}</Button>)}
@@ -252,8 +252,8 @@ export function ChatScreen() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [both, setBoth] = useState(true);
-  // A text search only returns matching events. Missing signals would make completed work look pending.
-  const tasks = useMemo(() => chat.text ? [] : instructions(chat.events, chat.members), [chat.text, chat.events, chat.members]);
+  // Task state always uses the complete ledger, including signals outside the search results.
+  const tasks = useMemo(() => instructions(chat.events, chat.members), [chat.events, chat.members]);
   const swarm = chat.view === 'swarm';
   const replay = chat.view === 'graph';
   const filtering = !swarm && (filtersOpen || chat.filtered);
@@ -340,7 +340,7 @@ export function ChatScreen() {
         </Cell>
       )}>
       {swarm ? <Swarm key={room.room_id} chat={chat} room={room} /> : !shown.length && chat.filtered ? (
-        <Empty fill title="No events match" action={<Button variant="outline" onClick={() => chat.clearFilter()}>Clear the filter</Button>} />
+        <Empty fill title={chat.searching ? "Searching events…" : "No events match"} action={<Button variant="outline" onClick={() => chat.clearFilter()}>Clear the filter</Button>} />
       ) : replay ? shown.length ? (
         <SplitPane start={<EventList chat={chat} events={shown} />} startLabel="Events" endLabel="Graph" label="Resize events"
           storageKey="mukade.split.replay" defaultSize={310} minStart={265} minEnd={355}

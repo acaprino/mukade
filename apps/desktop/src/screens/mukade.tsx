@@ -55,7 +55,7 @@ function Actions({ c }: { c: Controller }) {
     { icon: 'folder', label: 'Scan folder', title: 'Look for portable or custom installations in a folder', run: () => void c.scanFolder() },
     { icon: 'upload', label: 'Import', title: 'Write a dump document into an installation', run: () => c.importDocument() },
     { icon: 'refresh', label: 'Reload', title: 'Read every store again', run: () => void c.reload() },
-    { icon: 'search', label: 'Search everything', title: 'Search rooms, members, messages and sessions', run: () => c.open({ kind: 'search' }) },
+    { icon: 'search', label: 'Search everything', title: 'Search guides, rooms, members, messages and sessions', run: () => c.open({ kind: 'search' }) },
   ] as const;
   if (useAppShell().sidebar === 'drawer') {
     return (
@@ -155,7 +155,9 @@ function Window() {
       view={view}
       contentLabel={viewLabel}
       onView={(next) => c.chooseView(next)}
-      search={view === 'sessions' || view === 'plugins'
+      search={view === 'sessions' && s.reader?.tab === 'conversation' && s.reader.transcript
+        ? () => c.focusReaderSearch()
+        : view === 'sessions' || view === 'plugins'
         ? () => field.current?.focus()
         : view === 'chat'
           ? () => c.focusChatFilter()

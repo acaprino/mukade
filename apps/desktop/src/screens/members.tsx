@@ -56,7 +56,7 @@ export function MembersInspector() {
   useDocked(c, docked);
   const mine = room ? chat.mine[room.room_id] : undefined;
   const opened = chat.members.find((member) => member.member_id === chat.openMember);
-  const owed = chat.text ? [] : instructions(chat.events, chat.members).reverse();
+  const owed = instructions(chat.events, chat.members).reverse();
   return (
     <Inspector title="Members" open={open} onOpenChange={(next) => chat.setMembersOpen(next)}>
       <Column gap="lg">
@@ -86,7 +86,7 @@ export function MembersInspector() {
           </Section>
         ) : null}
         <Section title={`Instructions · ${owed.length}`} level={3}>
-          {chat.text ? <Text variant="muted">Clear the text filter to see instructions.</Text> : owed.length ? (
+          {owed.length ? (
             <ItemList aria-label="Instructions">
               {owed.map((one) => (
                 <ItemRow

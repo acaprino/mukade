@@ -1,48 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tree, type TreeNode } from '@acaprino/sigrid/assemblies';
-import { CopyButton, Dialog, Empty, ItemRow, SearchField, markdownHeadings } from '@acaprino/sigrid/components';
+import { CopyButton, Dialog, Empty, ItemRow, SearchField } from '@acaprino/sigrid/components';
 import { Panel, SplitPane, ToolbarButton, ToolbarGroup } from '@acaprino/sigrid/layout';
 import { MarkdownDocument } from '@acaprino/sigrid/markdown';
 import { Badge, Cell, Cluster, Column, Icon, Text } from '@acaprino/sigrid/primitives';
 import { VirtualList } from '@acaprino/sigrid/virtual';
-import { fold, home, linkTarget, search, type Topic } from '../help.ts';
+import { guides, pages, topics } from './guides.ts';
+import { useRanked } from '../search/useRanked.ts';
+import { home, linkTarget, search } from '../help.ts';
 import { examples } from './helpExamples.tsx';
 import { useController } from './hooks.ts';
 
-// Only user guides travel with the app. Vite resolves the files at build time, including on Windows.
-const files = import.meta.glob<string>([
-  '../../../../docs/{desktop,reading-large-sessions,README}.md',
-  '../../../../docs/usage/*.md', '../../../../docs/usage/harnesses/*.md',
-], { eager: true, query: '?raw', import: 'default' });
-
-const topics: Topic[] = [];
-const pages = new Map<string, { name: string; text: string }>();
-for (const [file, raw] of Object.entries(files)) {
-  const path = file.slice(file.indexOf('docs/') + 5);
-  // GitHub picture tags contain online screenshot alternatives. The offline guide needs no HTML.
-  const text = raw.replace(/\r\n/g, '\n').replace(/<picture>[\s\S]*?<\/picture>/gi, '');
-  const headings = markdownHeadings(text);
-  const name = headings[0]?.text ?? path;
-  pages.set(path, { name, text });
-  // Keep the reader's own heading IDs, including suffixes on repeated headings.
-  let fence = '', index = 0;
-  let section: Topic = { path, heading: name, anchor: '', body: '' };
-  for (const line of text.split('\n')) {
-    if (line.trimStart().startsWith('```')) fence = fence ? '' : '```';
-    if (!fence && /^#{1,6}\s/.test(line) && headings[index]) {
-      const h = headings[index++];
-      section = { path, heading: h.text, anchor: h.level === 1 ? '' : '#' + h.id, body: '' };
-      topics.push(section);
-    } else {
-      section.body += fold(line) + ' ';
-      // Copy a complete, single-line example straight from the matching search result.
-      if (!fence && (path === 'usage/examples.md' || path === 'usage/plugin-cli.md')) {
-        const row = /^\| `((?:mukade(?:-plugins|-synthesis)?|vago) [^`]+)` \| (.+) \|$/.exec(line);
-        if (row) topics.push({ path, heading: section.heading, anchor: section.anchor, command: row[1], body: fold(row[2]) });
-      }
-    }
-  }
-}
 const paths = new Set(pages.keys());
 const leaf = (id: string, name?: string): TreeNode => ({ id, name: name ?? pages.get(id)!.name, icon: 'file' });
 const group = (name: string, children: TreeNode[]): TreeNode => ({ id: name, name, icon: 'folder', openIcon: 'folderOpen', children });
@@ -79,13 +47,17 @@ export default function Help() {
   const [indexOpen, showIndex] = useState(false);
   const [expanded, expand] = useState(['Getting started', 'CLI commands']);
   const [external, showExternal] = useState('');
-  const [history, setHistory] = useState<{ location: string; command?: string }[]>([{ location: c.helpPage }]);
+  const [history, setHistory] = useState<{ location: string; command?: string }[]>([{ location: c.helpPage, command: c.helpCommand }]);
   const [position, setPosition] = useState(0);
   const [reset, setReset] = useState(0);
   const { location, command } = history[position];
   const [path, anchor] = location.split('#');
   const page = pages.get(path)!;
-  const results = useMemo(() => search(topics, query), [query]);
+  const ranked = useRanked(guides, query);
+  const results = useMemo(() => {
+    const matches = query.trim().startsWith('"') ? [] : search(topics, query);
+    return [...new Set([...matches, ...(ranked?.hits.map(i => topics[i]) ?? [])])];
+  }, [query, ranked]);
   const searching = !!query.trim();
   const open = (next: string, example?: string) => {
     showIndex(false);
@@ -96,6 +68,10 @@ export default function Help() {
     setHistory([...history.slice(0, position + 1), { location: next, command: example }]);
     setPosition(position + 1);
   };
+  useEffect(() => {
+    c.openTopic = open;
+    return () => { c.openTopic = undefined; };
+  });
   const follow = (href: string) => {
     const target = linkTarget(path, href, paths);
     if (target?.local) open(target.local);
@@ -104,6 +80,7 @@ export default function Help() {
   };
   useEffect(() => {
     c.helpPage = location;
+    c.helpCommand = command;
     const branch = tree.find(n => n.children?.some(child => child.id === path));
     if (branch) expand(prev => prev.includes(branch.id) ? prev : [...prev, branch.id]);
     if (anchor) {
@@ -125,7 +102,7 @@ export default function Help() {
   }, [c]);
 
   const index = (
-    <Panel title="Help" actions={<Badge variant="secondary">Offline</Badge>} tools={
+    <Panel title="Help" actions={<Badge variant="secondary" title="Local BM25 and multilingual embeddings. Double quotes search for a phrase.">{!searching ? 'Offline' : !ranked || ranked.mode === 'loading' ? 'Searching…' : ranked.mode === 'hybrid' ? 'Semantic + BM25' : 'BM25'}</Badge>} tools={
       <Cell grow>
         <SearchField ref={field} aria-label="Search all guides" placeholder="Search commands or topics"
           value={query} onValueChange={setQuery} onKeyDown={e => {
@@ -137,7 +114,8 @@ export default function Help() {
         <Tree fill aria-label="Help topics" nodes={tree} expanded={expanded} onExpandedChange={expand}
           selected={path} onSelect={(id, node) => { if (!node.children) open(id); }} />
       ) : !results.length ? (
-        <Empty fill title="No results" description="Try a command name or a shorter word." />
+        !ranked || ranked.mode === 'loading' ? <Empty fill title="Searching guides…" /> :
+          <Empty fill title="No results" description="Try a command name or a shorter word." />
       ) : (
         <VirtualList key={query} fill variable aria-label="Search results" count={results.length}
           rowKey={i => results[i].path + results[i].anchor + (results[i].command ?? '')} pad="sm">

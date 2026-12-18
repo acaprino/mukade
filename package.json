@@ -7,6 +7,9 @@
     "node": ">=24"
   },
   "scripts": {
+    "search:prepare": "node apps/desktop/scripts/pack-search.mjs",
+    "predev": "npm run search:prepare",
+    "prebuild": "npm run search:prepare",
     "dev": "vite --config apps/desktop/vite.config.ts",
     "build": "tsc --noEmit && vite build --config apps/desktop/vite.config.ts",
     "desktop": "cargo build -p mukade -p mukade-chat -p vago -p mukade-plugins -p mukade-synthesis && cd apps/desktop && tauri dev",

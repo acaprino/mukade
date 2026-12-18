@@ -63,6 +63,7 @@ export class Controller extends Store {
   onView: (view: ViewId) => void = () => {};
   /** The transcript is drawn and may take the focus (the reader sets it). */
   focusReader: () => void = () => {};
+  focusReaderSearch: () => void = () => {};
   /** The inspector is docked beside the content (the width says so): the details open by themselves. Set by the inspectors once drawn (`useDocked`). */
   docked = true;
   /** The list of sessions takes the focus on its selected row (the list sets it). */
@@ -73,6 +74,8 @@ export class Controller extends Store {
   focusHarnessFilter: () => void = () => {};
   focusHelp: () => void = () => {};
   helpPage = home;
+  helpCommand?: string;
+  openTopic?: (location: string, command?: string) => void;
   private beforeHelp: ViewId = 'sessions';
   /** What the keys do to the conversation drawn (the reader sets it while it is on the page). */
   readerKeys: { top(): void; end(): void; by(pixels: number): void } | null = null;
@@ -357,6 +360,7 @@ export class Controller extends Store {
       const rows = await api.sessions(key);
       if (ticket !== this.sessionListing) return false;
       state.rows = rows;
+      state.searchHits = undefined;
       state.sessionsRead = { kind: 'ready' };
       if (state.statusError && state.status === previousError) this.summary('Ready');
       if (!rows.some((row) => row.id === state.selected)) state.selected = visiblePlaces(state)[0]?.row.id ?? null;
@@ -387,8 +391,19 @@ export class Controller extends Store {
   setQuery(query: string): void {
     const state = this.state;
     state.query = query;
+    state.searchHits = undefined;
     const places = visiblePlaces(state);
     if (!places.some((place) => place.row.id === state.selected)) state.selected = places[0]?.row.id ?? null;
+    this.changed();
+  }
+
+  showSessionHits(rows: SessionRow[], query: string, indices: number[]): void {
+    const state = this.state;
+    if (rows !== state.rows || query !== state.query) return;
+    const ids = indices.map(i => rows[i].id);
+    state.searchHits = new Set(ids);
+    const visible = new Set(visiblePlaces(state).map(place => place.row.id));
+    if (!state.selected || !visible.has(state.selected)) state.selected = ids.find(id => visible.has(id)) ?? null;
     this.changed();
   }
 
@@ -422,6 +437,7 @@ export class Controller extends Store {
     if (!state.rows.some((row) => row.id === id)) { this.report(`${id} is not listed in ${currentInstallation(state)?.label}`, true); return false; }
     state.folder = null;
     state.query = '';
+    state.searchHits = undefined;
     for (const parent of ancestors(state.rows, id)) state.collapsed.delete(parent);
     state.selected = id;
     this.changed();

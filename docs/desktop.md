@@ -23,9 +23,23 @@ Use **Ctrl+K** to find commands available in the current view and **Shift+?** fo
 3. Select a row and open **Details** with **D**. Check the store path, date and parent. Press **Enter** to read the conversation. Expand individual tool calls or switch to **Raw** to inspect saved records.
 4. Press **T** to switch between recent turns and all turns. The reader opens at the end and refreshes a live session when its file changes. Wait for the current turn to finish before making a copy.
 
-**Search everything** searches session titles, IDs and folders across installations, plus room names, members and messages. For a phrase inside a long transcript, use the CLI's `dump --stream` and search its output locally.
+## Multilingual search
 
-### Ask about a session
+Type a topic in your own language, even when the answer is in another language. Try searching Help for agent permissions or exporting a session. A result can share the meaning of your query without sharing a word. Review the surrounding text before acting on a match.
+
+| Where | What to search |
+| --- | --- |
+| **Help** (F1) | Use the index for topics, commands and examples across all guides. Enter opens the first result. **Find in document** looks for text on the current page. |
+| **Sessions** | Filter titles, IDs and folders in the selected installation. Matching rows keep their position in the tree. Open a session to search its content. |
+| **Conversation** | Press **Ctrl+F** to search the loaded turns, including tool calls and results. Choose **All** for earlier turns. Use **Enter** and **Shift+Enter** to move through matches in relevance order. Expand collapsed blocks to read them. |
+| **Chat** | Press **Ctrl+F** in Conversation or Replay. Combine a topic with member and event filters. Matches stay in chronological order. Clear the query to restore the full view. |
+| **Search everything** (Ctrl+Shift+F) | Search guides, room names, members, messages, session listings across installations and the loaded conversation. Select a group for more results. Open a result with the arrow keys and **Enter**. |
+
+Double quotes limit results to a phrase, ignoring case and accents. For example, try `"mukade chat rooms"`. IDs, switches and paths work best as literal text. The global search uses a snapshot of up to 20 rooms for messages, prioritizing open rooms. It searches the first page of each room by meaning, plus events already loaded in the active room. It can also find literal message text beyond that page. Open a room to search its loaded history.
+
+Search runs locally. A background worker combines BM25 keyword ranking with the bundled [multilingual Potion model](https://huggingface.co/minishlab/potion-multilingual-128M). Keyword results are available while the model loads and if it fails to load. No provider, API key or Internet connection is needed. The index lives in memory. Long blocks use a limited excerpt for meaning. For a literal search of complete records beyond the reader preview, use `mukade dump --stream` and search its output locally.
+
+## Ask about a session
 
 Open **Ask** in the reader, choose an installed Claude Code, OpenCode or Pi and select how many recent turns to include. Mukade takes visible prompts and answers from the loaded turns, up to 16,000 characters. It leaves out tool calls, results, attachments, reasoning blocks and raw records. A follow-up can include the preceding question and a portion of the answer from the same harness.
 
@@ -46,6 +60,8 @@ The receipt gives the **new ID**, location, resume command and any losses. Inspe
 If the app reports an uncertain outcome, reload the destination and check the new ID or path first. A failed prompt or child write can leave a valid parent session behind.
 
 ## Move to another computer
+
+### Export a session
 
 Use **Export** or **Export session as…** to save a Mukade JSON document. Treat it as sensitive. Transfer the document and the project files separately. On the other machine choose **Import**, select the document and installation, and set **Folder** to the local checkout. Check the receipt just as you would after a hop.
 

@@ -56,6 +56,8 @@
   </tr>
 </table>
 
+Press **Ctrl+Shift+F** for [offline multilingual search](docs/desktop.md#multilingual-search) across Help, chat, session listings and the open conversation. Use **Ctrl+F** inside a conversation to find a turn by topic or phrase.
+
 ## Inside Mukade
 
 <picture>

@@ -6,6 +6,10 @@ A room links separate conversations. Each agent keeps its own profile, tools and
 
 ## Choose a role
 
+### Agent roles and permissions
+
+Choose a role for each agent when it joins. Give a reviewer the observer role for read-only access. Choose peer if the reviewer needs to reply.
+
 | Responsibility | Role | Room permissions |
 | --- | --- | --- |
 | Coordinator | `lead` | Send messages and assign tasks to a worker |

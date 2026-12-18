@@ -43,6 +43,7 @@
     "target/release/mukade-plugins.exe",
     "target/release/mukade-synthesis.exe",
     "docs/desktop.md -> README-desktop.md",
+    "apps/desktop/public/search-licenses.txt -> search-licenses.txt",
     "LICENSE"
   ],
   "checks": [

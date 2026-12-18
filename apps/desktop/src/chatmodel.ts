@@ -55,9 +55,10 @@ export function recipientsOf(event: ChatEvent, members: Member[]): string[] {
   return names.flatMap((name) => members.find((member) => member.name === name)?.member_id ?? []);
 }
 
-export interface Filter { kinds: readonly Group[]; members: readonly string[] }
+export interface Filter { kinds: readonly Group[]; members: readonly string[]; events?: ReadonlySet<string> }
 /** Whether the filter shows an event: its kind, and with members chosen, one of them did it or receives it. */
 export function passes(event: ChatEvent, filter: Filter, members: Member[]): boolean {
+  if (filter.events && !filter.events.has(event.event_id)) return false;
   if (!filter.kinds.includes(groupOf(event))) return false;
   if (!filter.members.length) return true;
   const actor = actorOf(event);

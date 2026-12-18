@@ -106,7 +106,7 @@ export function Feed({ chat, shown, tasks }: { chat: ChatController; shown: Chat
 export function RoomStatus({ chat, compact }: { chat: ChatController; compact: boolean }) {
   const at = chat.view === 'graph' ? chat.selected()?.timestamp : undefined;
   const members = chat.members.filter(m => at ? m.joined_at <= at && (!m.left_at || m.left_at > at) : !m.left_at);
-  const pending = useMemo(() => chat.text ? [] : instructions(chat.events, chat.members).filter(activeTask), [chat.text, chat.events, chat.members]);
+  const pending = useMemo(() => instructions(chat.events, chat.members).filter(activeTask), [chat.events, chat.members]);
   const replay = chat.view === 'graph';
   return (
     <>
@@ -195,7 +195,7 @@ export function Graph({ chat }: { chat: ChatController }) {
     const count = (type: Segment['type']) => used.filter((line) => line.type === type).reduce((sum, line) => sum + line.count, 0);
     const entries: GraphLegendEntry[] = (Object.keys(LINE) as Segment['type'][]).map((type) => ({ label: LINE[type].label, style: LINE[type].style, tone: LINE[type].tone, count: count(type) }));
     return { nodes: graphNodes, edges: graphEdges, legend: entries };
-  }, [events, members, current, at, filter.kinds, filter.members, mine]);
+  }, [events, members, current, at, filter.kinds, filter.members, filter.events, mine]);
   return (
     <Column fill>
       <Column fill>

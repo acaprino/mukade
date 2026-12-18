@@ -10,6 +10,7 @@ import {
   type Filter, type Group,
 } from './chatmodel.ts';
 import type { Controller } from './controller.ts';
+import { SearchScope, eventDocument } from './search/client.ts';
 import { Store } from './store.ts';
 import type { ChatEvent, ChatStatus, Joined, Member, Room } from './types.ts';
 
@@ -53,9 +54,11 @@ export class ChatController extends Store {
   room: string | null = null;
   members: Member[] = [];
   events: ChatEvent[] = [];
-  /** The text filter as it is typed; `text` is the part of it the service was asked for. */
+  private search = new SearchScope();
+  private documents?: ReturnType<typeof eventDocument>[];
+  private hits?: Set<string>;
   textInput = '';
-  text = '';
+  searching = false;
   kinds: Group[] = [...GROUPS];
   /** The members the filter keeps; none: all of them. */
   only: string[] = [];
@@ -154,22 +157,27 @@ export class ChatController extends Store {
 
   private async loadRoom(roomId: string): Promise<void> {
     const asked = Date.now();
-    const text = this.text;
     const members = (await api.chatMembers(roomId)).items;
     const since = this.events.length ? this.events[this.events.length - 1].timestamp : undefined;
     let cursor: string | undefined;
     const fresh: ChatEvent[] = [];
     for (let page = 0; page < MAX_PAGES; page += 1) {
-      const reply = await api.chatLedger(roomId, { cursor, since, text: text || undefined });
+      const reply = await api.chatLedger(roomId, { cursor, since });
       fresh.push(...reply.items);
       if (!reply.next_cursor) break;
       cursor = reply.next_cursor;
     }
     // A slower answer for a room no longer shown does not replace the one shown.
-    if (roomId !== this.room || text !== this.text) return;
+    if (roomId !== this.room) return;
     this.members = members;
     this.membersAsked = asked;
-    this.events = mergeEvents(this.events, fresh);
+    const merged = mergeEvents(this.events, fresh);
+    // Polling can repeat the last timestamp. Ledger events are immutable.
+    if (merged.length !== this.events.length) {
+      this.events = merged;
+      this.documents = undefined;
+      if (this.textInput.trim()) this.searchEvents();
+    }
   }
 
   /** The window's member of the shown room, forgotten once it has left (or was retired). */
@@ -204,6 +212,7 @@ export class ChatController extends Store {
   private enter(id: string | null): void {
     if (id === this.room) return;
     this.room = id;
+    this.resetText();
     this.events = [];
     this.members = [];
     this.openMember = null;
@@ -224,8 +233,7 @@ export class ChatController extends Store {
     if (at.member) { this.view = 'feed'; this.openMember = at.member; this.membersOpen = true; }
     if (at.event) {
       this.picked.set(roomId, at.event);
-      this.textInput = '';
-      this.text = '';
+      this.resetText();
       this.kinds = [...GROUPS];
       this.only = [];
       this.view = 'feed';
@@ -239,7 +247,7 @@ export class ChatController extends Store {
   // --- the selection and the filter ---------------------------------------------------------------
 
   filter(): Filter {
-    return { kinds: this.kinds, members: this.only };
+    return { kinds: this.kinds, members: this.only, events: this.hits };
   }
 
   shown(): ChatEvent[] {
@@ -263,7 +271,7 @@ export class ChatController extends Store {
     if (!this.room || !event) return;
     if (event === this.events.at(-1)) this.picked.delete(this.room); else this.picked.set(this.room, id);
     // An event the filter hides clears the filter, so the selection is always in sight.
-    if (!passes(event, this.filter(), this.members)) { this.kinds = [...GROUPS]; this.only = []; }
+    if (!passes(event, this.filter(), this.members)) this.clearFilter();
     this.changed();
   }
 
@@ -296,30 +304,46 @@ export class ChatController extends Store {
     this.changed();
   }
 
-  /** The text filter: the service is asked for it once the person pauses. */
-  setText(value: string): void {
-    this.textInput = value;
-    this.changed();
+  private resetText(): void {
     window.clearTimeout(this.debounce);
-    this.debounce = window.setTimeout(() => {
-      const next = value.trim();
-      if (next === this.text) return;
-      this.text = next;
-      this.events = [];
-      void this.poll(true);
-    }, 300);
+    this.textInput = '';
+    this.searching = false;
+    this.documents = undefined;
+    this.hits = undefined;
+    this.search.clear();
+  }
+
+  private searchEvents(): void {
+    const query = this.textInput.trim();
+    const events = this.events;
+    this.documents ??= events.map(eventDocument);
+    this.search.search(this.documents, query, ({ hits, mode }) => {
+      if (query !== this.textInput.trim() || events !== this.events) return;
+      this.searching = mode === 'loading';
+      this.hits = new Set(hits.map(i => events[i].event_id));
+      this.changed();
+    });
+  }
+
+  setText(value: string): void {
+    window.clearTimeout(this.debounce);
+    this.textInput = value;
+    if (!value.trim()) this.resetText();
+    else {
+      this.searching = true;
+      this.debounce = window.setTimeout(() => this.searchEvents(), 100);
+    }
+    this.changed();
   }
 
   clearFilter(): void {
     this.kinds = [...GROUPS];
     this.only = [];
-    window.clearTimeout(this.debounce);
-    this.textInput = '';
-    if (this.text) { this.text = ''; this.events = []; void this.poll(true); }
+    this.resetText();
     this.changed();
   }
 
-  get filtered(): boolean { return this.text !== '' || this.textInput.trim() !== '' || this.kinds.length < GROUPS.length || this.only.length > 0; }
+  get filtered(): boolean { return this.textInput.trim() !== '' || this.kinds.length < GROUPS.length || this.only.length > 0; }
 
   setView(view: ChatViewId): void {
     if (this.view === view) return;

@@ -14,6 +14,7 @@ export interface ReaderState {
   /** 0: every turn. */
   turns: number;
   tab: 'conversation' | 'raw' | 'ask';
+  jumpTo?: string;
   questions: Questions;
   /** The entry the Raw tab shows. */
   rawEntry: string | null;
@@ -36,6 +37,7 @@ export interface State {
   /** The folder filter: null All, '' Unknown, else the cwd. */
   folder: string | null;
   query: string;
+  searchHits?: ReadonlySet<string>;
   /** The parents folded away (a parent is open unless it is here). */
   collapsed: Set<string>;
   selected: string | null;
@@ -87,7 +89,7 @@ export function selectedRow(state: State): SessionRow | undefined {
 
 /** What the session list shows: the folder's rows as a tree, filtered by the search, less the folded parents' children. */
 export function visiblePlaces(state: State): Place[] {
-  return visible(state.rows, state.folder, state.query, state.collapsed);
+  return visible(state.rows, state.folder, state.query, state.collapsed, state.searchHits);
 }
 
 /** Normalized comparison key for a filesystem path (case- and slash-insensitive on Windows). */

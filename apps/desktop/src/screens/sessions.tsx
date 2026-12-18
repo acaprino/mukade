@@ -8,6 +8,8 @@ import { Tree } from '@acaprino/sigrid/assemblies';
 import { Empty, Note, SearchField } from '@acaprino/sigrid/components';
 import { Panel, SplitPane, useAppShell } from '@acaprino/sigrid/layout';
 import { Badge, Button, Cluster, Icon, Progress, Text } from '@acaprino/sigrid/primitives';
+import { sessionDocument } from '../search/client.ts';
+import { useRanked } from '../search/useRanked.ts';
 import { currentInstallation, selectedRow, visiblePlaces } from '../state.ts';
 import { foldedAfter, mark, nest, openBranches, placed, type Nested } from '../tree.ts';
 import { shortTime } from '../time.ts';
@@ -50,7 +52,13 @@ function SessionList({ field }: { field: Ref<HTMLInputElement> }) {
   const layout = useAppShell();
   const installation = currentInstallation(s);
   const searching = s.query.trim() !== '';
-  const nested = useMemo(() => nest(placed(s.rows, s.folder, s.query)), [s.rows, s.folder, s.query]);
+  const { rows, query } = s;
+  const documents = useMemo(() => searching ? rows.map(sessionDocument) : [], [searching, rows]);
+  const ranked = useRanked(documents, query);
+  useEffect(() => {
+    if (ranked) c.showSessionHits(rows, query, ranked.hits);
+  }, [c, rows, query, ranked]);
+  const nested = useMemo(() => nest(placed(rows, s.folder, query, s.searchHits)), [rows, s.folder, query, s.searchHits]);
   const nodes = useMemo(() => nested.map(nodeOf), [nested]);
   const open = useMemo(() => (searching ? nested.flatMap(function all(node): string[] { return node.children ? [node.place.row.id, ...node.children.flatMap(all)] : []; }) : openBranches(nested, s.collapsed)), [nested, searching, s.collapsed]);
   const count = visiblePlaces(s).length;
@@ -74,6 +82,8 @@ function SessionList({ field }: { field: Ref<HTMLInputElement> }) {
     body = <Empty fill title="The sessions could not be read" description={<Note tone="error" title={s.sessionsRead.message} actions={<Button variant="outline" onClick={() => void c.pickInstallation(installation.key, true)}>Retry</Button>} />} />;
   } else if (s.sessionsRead.kind === 'loading') {
     body = waiting ? <Empty fill title="Reading the sessions" action={<Progress inline aria-label="Reading the sessions" value={null} />} /> : null;
+  } else if (!nodes.length && searching && rows.length && (!ranked || ranked.mode === 'loading')) {
+    body = <Empty fill title="Searching sessions…" />;
   } else if (!nodes.length) {
     body = <Empty fill title={searching ? `No session matches “${s.query.trim()}”` : `${installation.label} has no sessions${s.folder !== null ? ' in this folder' : ''}`} />;
   } else {
@@ -106,13 +116,14 @@ function SessionList({ field }: { field: Ref<HTMLInputElement> }) {
   return (
     <Panel
       title="Sessions"
-      subtitle={<>{folder} · {searching ? `${count} match` : count}</>}
+      subtitle={<>{folder} · {searching ? `${count} shown` : count}</>}
       tools={(
         <Cluster gap="sm" wrap={false}>
           <SearchField
             ref={field}
             aria-label="Filter sessions"
-            placeholder="Filter by title, id, folder"
+            placeholder="Topic, title, ID or folder"
+            title="Search by meaning or keywords. Use double quotes for a phrase."
             value={s.query}
             onValueChange={(value) => c.setQuery(value)}
             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); focusCurrent(); } }}
