@@ -319,6 +319,10 @@ fn forward(program: &str, args: &[String]) -> Result<()> {
     );
     let mut command = std::process::Command::new(&sibling);
     command.args(args);
+    if program == "mukade-chat" {
+        // The one program that opens the vault: no other inherits its passphrase.
+        crate::passphrase::hand_to(&mut command);
+    }
     if program == "muro" && args.first().is_some_and(|command| command == "factory") {
         // The factory's help and errors name the command the person typed, `mukade factory`.
         command.env("MUKADE_FACTORY_CLI", "1");

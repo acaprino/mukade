@@ -1624,6 +1624,8 @@ pub(crate) fn map_chat_error(error: crate::bus::ChatError) -> AskError {
         | "data_folder_refused"
         | "key_missing"
         | "key_unusable"
+        | "vault_locked"
+        | "vault_unreadable"
         | "invalid_arguments" => ErrorKind::Invalid,
         _ => ErrorKind::Failed,
     };

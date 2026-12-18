@@ -1,16 +1,17 @@
 //! The profile vault: `<data dir>/endpoints.vault`, endpoint profiles and their keys sealed with a
 //! passphrase (ADR-0009).
 //!
-//! The file is portable: it opens on any computer with the passphrase alone, so a portable
-//! folder copied to another computer or a USB stick takes its profiles with it. Nothing in it is
-//! bound to a computer or an account. The passphrase is stretched with Argon2id into a 256-bit key
+//! The file is portable: nothing in it is bound to a computer or an account, so a portable folder
+//! copied to another computer takes its profiles with it and they open there with the passphrase
+//! alone. Like the rest of the data folder, it is opened from a private folder on a local disk
+//! that keeps permissions (not FAT32 or exFAT) and owned by the account that runs Mukade. The passphrase is stretched with Argon2id into a 256-bit key
 //! that seals the profiles with XChaCha20-Poly1305; the header (format, KDF and its parameters,
 //! cipher) is the associated data, so a header changed by hand fails to open as a wrong passphrase
 //! would. A save draws a new salt and a new nonce.
 //!
-//! The passphrase comes from `MUKADE_VAULT_PASSPHRASE`. `mukade` takes it out of its own
-//! environment when it starts ([`take_passphrase_from_env`]), so no harness, MCP server or other
-//! program it starts inherits it.
+//! The passphrase comes from `MUKADE_VAULT_PASSPHRASE`. `mukade` and `mukade-chat` take it out of
+//! their environment when they start ([`crate::passphrase`]), so no harness, MCP server or other
+//! program they start inherits it.
 
 use super::profile::{Endpoint, Endpoints, Secret};
 use crate::bus::ChatError;
@@ -22,18 +23,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 /// The vault's file, beside `endpoints.json`.
 pub const FILE: &str = "endpoints.vault";
 /// The environment variable that holds the passphrase.
-pub const PASSPHRASE_ENV: &str = "MUKADE_VAULT_PASSPHRASE";
+pub const PASSPHRASE_ENV: &str = crate::passphrase::ENV;
 /// The shortest passphrase a new vault takes.
 pub const MIN_PASSPHRASE: usize = 12;
 const FORMAT: &str = "mukade.endpoints-vault/1";
 const KDF: &str = "argon2id";
 const CIPHER: &str = "xchacha20poly1305";
-/// What a save uses: 64 MiB, three passes, one lane (RFC 9106's second recommended option).
+/// What a save uses: 64 MiB and three passes, as RFC 9106's second recommended option, with one
+/// lane instead of four.
 const MEMORY_KIB: u32 = if cfg!(test) { 8 } else { 64 * 1024 };
 const ITERATIONS: u32 = if cfg!(test) { 1 } else { 3 };
 /// What an open accepts: a file never asks for less than OWASP's floor or more than 1 GiB, 16
@@ -43,25 +44,23 @@ const MAX_MEMORY_KIB: u32 = 1024 * 1024;
 const MAX_ITERATIONS: u32 = 16;
 const MAX_PARALLELISM: u32 = 8;
 
-static PASSPHRASE: OnceLock<Option<Secret>> = OnceLock::new();
-
-/// Read `MUKADE_VAULT_PASSPHRASE` once and take it out of this process's environment, so that no
-/// program this process starts inherits it. Call it first thing in `main`, before any thread.
-pub fn take_passphrase_from_env() {
-    let value = std::env::var(PASSPHRASE_ENV).ok();
-    if value.is_some() {
-        // SAFETY: called at the start of `main`, before this process starts any thread, so no
-        // other thread reads or writes the environment at the same time.
-        unsafe { std::env::remove_var(PASSPHRASE_ENV) };
-    }
-    let _ = PASSPHRASE.set(value.and_then(Secret::new));
+/// The passphrase, as [`crate::passphrase`] took it at start. `None`: not set, empty, or not
+/// valid UTF-8 ([`why_sealed`] says which).
+pub fn passphrase() -> Option<Secret> {
+    crate::passphrase::get()
+        .and_then(|value| value.into_string().ok())
+        .and_then(Secret::new)
 }
 
-/// The passphrase: the one taken at start, or else the variable as it is now.
-pub fn passphrase() -> Option<Secret> {
-    PASSPHRASE
-        .get_or_init(|| std::env::var(PASSPHRASE_ENV).ok().and_then(Secret::new))
-        .clone()
+/// What to do about a sealed vault.
+pub fn why_sealed() -> String {
+    if crate::passphrase::get().is_some() {
+        format!(
+            "{PASSPHRASE_ENV} is set but empty or not valid UTF-8; set it to the vault's passphrase"
+        )
+    } else {
+        format!("set {PASSPHRASE_ENV} to its passphrase")
+    }
 }
 
 fn invalid(code: &str, message: impl Into<String>) -> ChatError {
@@ -71,7 +70,7 @@ fn invalid(code: &str, message: impl Into<String>) -> ChatError {
 fn locked() -> ChatError {
     invalid(
         "vault_locked",
-        format!("{FILE} is sealed: set {PASSPHRASE_ENV} to its passphrase"),
+        format!("{FILE} is sealed: {}", why_sealed()),
     )
 }
 
@@ -195,8 +194,9 @@ fn seal(profiles: &Endpoints, passphrase: &Secret) -> Result<Vec<u8>, ChatError>
     Ok(bytes)
 }
 
-/// Open the file's bytes with `passphrase`; every profile is checked as `endpoints.json`'s are.
-fn unseal(bytes: &[u8], passphrase: &Secret) -> Result<Endpoints, ChatError> {
+/// Open the file's bytes with `passphrase`; with `strict`, every profile is checked as
+/// `endpoints.json`'s are.
+fn unseal(bytes: &[u8], passphrase: &Secret, strict: bool) -> Result<Endpoints, ChatError> {
     let damaged =
         |why: String| invalid("vault_unreadable", format!("{FILE} cannot be used: {why}"));
     let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
@@ -252,8 +252,12 @@ fn unseal(bytes: &[u8], passphrase: &Secret) -> Result<Endpoints, ChatError> {
             }
             None => None,
         };
-        let endpoint = super::profile::checked_named(&name, endpoint)
-            .map_err(|error| damaged(error.message))?;
+        let endpoint = if strict {
+            super::profile::checked_named(&name, endpoint)
+                .map_err(|error| damaged(error.message))?
+        } else {
+            endpoint
+        };
         profiles.endpoints.insert(name, endpoint);
     }
     Ok(profiles)
@@ -267,8 +271,26 @@ pub fn exists(data_dir: &Path) -> bool {
     std::fs::symlink_metadata(path(data_dir)).is_ok()
 }
 
-/// The vault's profiles, with their keys. `Ok(None)`: there is no vault.
+/// The vault's profiles, with their keys, each checked. `Ok(None)`: there is no vault.
 pub fn open(data_dir: &Path, passphrase: Option<&Secret>) -> Result<Option<Endpoints>, ChatError> {
+    read(data_dir, passphrase, true)
+}
+
+/// The vault's profiles to change one of: a profile that no longer checks (written by a Mukade
+/// with other rules) is kept as it is, so that it can be replaced or removed. What is written back
+/// is never used before [`open`] checks it again.
+pub fn open_to_change(
+    data_dir: &Path,
+    passphrase: &Secret,
+) -> Result<Option<Endpoints>, ChatError> {
+    read(data_dir, Some(passphrase), false)
+}
+
+fn read(
+    data_dir: &Path,
+    passphrase: Option<&Secret>,
+    strict: bool,
+) -> Result<Option<Endpoints>, ChatError> {
     let path = path(data_dir);
     let unreadable = |error: io::Error| {
         invalid(
@@ -284,7 +306,7 @@ pub fn open(data_dir: &Path, passphrase: Option<&Secret>) -> Result<Option<Endpo
     let passphrase = passphrase.ok_or_else(locked)?;
     security::protect_file(&path).map_err(unreadable)?;
     let bytes = security::read_private(&path).map_err(unreadable)?;
-    unseal(&bytes, passphrase).map(Some)
+    unseal(&bytes, passphrase, strict).map(Some)
 }
 
 /// Seal `profiles` into the vault, replacing the file atomically. A new vault takes a passphrase
@@ -306,6 +328,17 @@ pub fn save(data_dir: &Path, passphrase: &Secret, profiles: &Endpoints) -> Resul
         )
     };
     let bytes = seal(profiles, passphrase)?;
+    // A vault past the read limit would never open again: the old file stays as it is.
+    if bytes.len() > security::MAX_PRIVATE_FILE {
+        return Err(invalid(
+            "invalid_endpoint",
+            format!(
+                "{FILE} would be {} bytes, over its limit of {}: remove a profile or shorten an extra_body",
+                bytes.len(),
+                security::MAX_PRIVATE_FILE
+            ),
+        ));
+    }
     security::create_private_directory(data_dir).map_err(failed)?;
     security::atomic_write(&path, &bytes).map_err(failed)
 }
@@ -315,9 +348,7 @@ pub fn required_passphrase() -> Result<Secret, ChatError> {
     passphrase().ok_or_else(|| {
         invalid(
             "vault_locked",
-            format!(
-                "set {PASSPHRASE_ENV} to the vault's passphrase (a new vault takes the one you set)"
-            ),
+            format!("{} (a new vault takes the one you set)", why_sealed()),
         )
     })
 }
@@ -373,9 +404,9 @@ mod tests {
         assert!(
             !text.contains(KEY) && !text.contains("openrouter") && !text.contains("some-model")
         );
-        let opened = unseal(&bytes, &pass("correct horse battery")).unwrap();
+        let opened = unseal(&bytes, &pass("correct horse battery"), true).unwrap();
         assert_eq!(opened.endpoints, profiles.endpoints);
-        let wrong = unseal(&bytes, &pass("wrong horse battery")).unwrap_err();
+        let wrong = unseal(&bytes, &pass("wrong horse battery"), true).unwrap_err();
         assert_eq!(wrong.code, "vault_locked");
         assert!(
             !format!("{opened:?}").contains(KEY),
@@ -391,7 +422,7 @@ mod tests {
         file["kdf"]["iterations"] = 2.into();
         let changed = serde_json::to_vec(&file).unwrap();
         assert_eq!(
-            unseal(&changed, &pass("correct horse battery"))
+            unseal(&changed, &pass("correct horse battery"), true)
                 .unwrap_err()
                 .code,
             "vault_locked"
@@ -399,7 +430,7 @@ mod tests {
         file["kdf"]["iterations"] = 99.into();
         let endless = serde_json::to_vec(&file).unwrap();
         assert_eq!(
-            unseal(&endless, &pass("correct horse battery"))
+            unseal(&endless, &pass("correct horse battery"), true)
                 .unwrap_err()
                 .code,
             "vault_unreadable"
@@ -417,6 +448,72 @@ mod tests {
         );
         assert_ne!(a.kdf.salt, b.kdf.salt);
         assert_ne!(a.nonce, b.nonce);
+    }
+
+    /// A save past the read limit is refused and leaves the vault as it was; a profile that no
+    /// longer checks blocks the vault's use, never its own removal.
+    #[test]
+    fn a_vault_stays_openable_and_changeable() {
+        let dir = std::env::temp_dir().join(format!("mukade-vault-{}", uuid::Uuid::new_v4()));
+        let pass = pass("correct horse battery");
+        let mut profiles = Endpoints::default();
+        profiles
+            .endpoints
+            .insert("openrouter-1".into(), keyed(endpoint(None), KEY).unwrap());
+        save(&dir, &pass, &profiles).unwrap();
+        let mut big = profiles.clone();
+        let body = serde_json::json!({"provider": {"order": ["x".repeat(15_000)]}});
+        for n in 0..5 {
+            let mut endpoint = endpoint(None);
+            endpoint.extra_body = Some(body.as_object().unwrap().clone());
+            big.endpoints.insert(format!("big-{n}"), endpoint);
+        }
+        assert_eq!(
+            save(&dir, &pass, &big).unwrap_err().code,
+            "invalid_endpoint"
+        );
+        assert_eq!(open(&dir, Some(&pass)).unwrap().unwrap().endpoints.len(), 1);
+
+        let mut stale = endpoint(None);
+        stale.max_output = 20_000;
+        profiles.endpoints.insert("stale".into(), stale);
+        save(&dir, &pass, &profiles).unwrap();
+        assert_eq!(
+            open(&dir, Some(&pass)).unwrap_err().code,
+            "vault_unreadable"
+        );
+        let mut changing = open_to_change(&dir, &pass).unwrap().unwrap();
+        changing.endpoints.remove("stale");
+        save(&dir, &pass, &changing).unwrap();
+        let opened = open(&dir, Some(&pass)).unwrap().unwrap();
+        let key = opened.endpoints["openrouter-1"].key(|_| panic!("no variable is read"));
+        assert_eq!(key.unwrap().as_deref(), Some(KEY));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `endpoints.json` never takes a key, nor the profiles of an opened vault.
+    #[test]
+    fn the_plain_file_never_takes_a_key() {
+        let dir = std::env::temp_dir().join(format!("mukade-vault-{}", uuid::Uuid::new_v4()));
+        let mut keyed_set = Endpoints::default();
+        keyed_set
+            .endpoints
+            .insert("k".into(), keyed(endpoint(None), KEY).unwrap());
+        assert_eq!(keyed_set.save(&dir).unwrap_err().code, "storage_failure");
+        let merged = Endpoints {
+            vault: super::super::profile::Vault::Open(Default::default()),
+            ..Endpoints::default()
+        };
+        assert_eq!(merged.save(&dir).unwrap_err().code, "storage_failure");
+        assert!(!Endpoints::path(&dir).exists());
+        // A key from a file a Windows editor saved, and one that is not a key.
+        assert_eq!(
+            Secret::new(format!("\u{FEFF}{KEY}\r\n")).unwrap().expose(),
+            KEY
+        );
+        assert!(keyed(endpoint(None), "sk key").unwrap().checked().is_err());
+        assert!(keyed(endpoint(None), "sk-é").unwrap().checked().is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The file on disk is copied as it is: it opens from another folder.

@@ -60,9 +60,11 @@ impl OutputField {
 pub struct Secret(String);
 
 impl Secret {
-    /// The text without the spaces and line breaks around it; `None` when that is empty.
+    /// The text without a byte order mark and the spaces and line breaks around it; `None` when
+    /// that is empty.
     pub fn new(text: String) -> Option<Self> {
-        let trimmed = text.trim();
+        // A file a Windows editor saved may start with a byte order mark.
+        let trimmed = text.trim_start_matches('\u{FEFF}').trim();
         (!trimmed.is_empty()).then(|| Secret(trimmed.to_string()))
     }
 
@@ -497,13 +499,14 @@ impl Endpoint {
     /// The profile checked, with its base URL ending in `/`.
     pub fn checked(mut self) -> Result<Self, ChatError> {
         check_key_source(self.protocol, self.key_env.as_deref(), self.key.is_some())?;
+        // A key travels in a header: printable ASCII only. It is never repeated.
         if self
             .key
             .as_ref()
-            .is_some_and(|k| k.expose().chars().any(char::is_control))
+            .is_some_and(|k| !k.expose().bytes().all(|b| b.is_ascii_graphic()))
         {
             return Err(invalid(
-                "the key holds a control character; give the key alone",
+                "the key holds a space or a character that is not printable ASCII; give the key alone",
             ));
         }
         let keyed = self.key_env.is_some() || self.key.is_some();

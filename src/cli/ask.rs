@@ -29,8 +29,9 @@ Send one prompt to a local harness's own program, headless, or to a remote API
 endpoint (`remote`), and print its answer. For local harnesses, the harness answers
 with its own credentials, configuration and tools. For `remote`, mukade calls the endpoint's API
 directly (OpenAI Chat Completions by default, see `mukade endpoints protocols`) using a
-saved profile (`mukade endpoints add`) or ad-hoc flags; keys come only from environment variables
-(--key-env), never from the command line. The prompt is the argument, else --prompt-file, else
+saved profile (`mukade endpoints add`) or ad-hoc flags; a key comes from an environment variable
+(--key-env) or, for a saved profile, from the vault (endpoints.vault, opened with
+MUKADE_VAULT_PASSPHRASE), never from the command line. The prompt is the argument, else --prompt-file, else
 what is piped in on stdin (`-` reads stdin too); local harnesses receive it on stdin intact
 (Antigravity CLI takes it as an argument).
 
@@ -63,8 +64,9 @@ options:
   -- <args>...            handed to a local harness as they are, before the prompt
 
 remote options (`mukade ask remote` only):
-  --endpoint <name>       saved endpoint profile from `mukade endpoints` (endpoints.json);
-                          --model, --max-tokens and --output-field override the profile's values
+  --endpoint <name>       saved endpoint profile from `mukade endpoints` (endpoints.json, or
+                          endpoints.vault with MUKADE_VAULT_PASSPHRASE set); --model,
+                          --max-tokens and --output-field override the profile's values
   --base-url <url>        endpoint base URL for an ad-hoc call (e.g. https://api.openai.com/v1
                           or http://localhost:11434/v1)
   --protocol <name>       ad-hoc adapter (default openai-chat, see `mukade endpoints protocols`)
@@ -114,7 +116,8 @@ options:
   --<harness>-exe <path>  a local harness's executable
 
 remote options (`mukade models remote` only):
-  --endpoint <name>       saved endpoint profile from `mukade endpoints` (endpoints.json)
+  --endpoint <name>       saved endpoint profile from `mukade endpoints` (endpoints.json, or
+                          endpoints.vault with MUKADE_VAULT_PASSPHRASE set)
   --base-url <url>        endpoint base URL for an ad-hoc listing
   --protocol <name>       ad-hoc adapter (default openai-chat, see `mukade endpoints protocols`)
   --key-env <VARIABLE>    ad-hoc environment variable holding the API key (omit if keyless)
@@ -401,7 +404,8 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             other if is_secret_flag(other) => {
                 anyhow::bail!(
                     "a key is never passed on the command line: put it in an environment variable \
-                     and name the variable with --key-env"
+                     and name the variable with --key-env, or seal it in a saved profile with \
+                     `mukade endpoints add --vault --key-stdin`"
                 )
             }
             "-h" | "--help" => {
@@ -677,7 +681,8 @@ pub fn run_models(rest: &[String]) -> Result<()> {
             other if is_secret_flag(other) => {
                 anyhow::bail!(
                     "a key is never passed on the command line: put it in an environment variable \
-                     and name the variable with --key-env"
+                     and name the variable with --key-env, or seal it in a saved profile with \
+                     `mukade endpoints add --vault --key-stdin`"
                 )
             }
             "-h" | "--help" => {

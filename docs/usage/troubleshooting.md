@@ -55,6 +55,7 @@ If **Ask** is unavailable in the reader, check for an installed harness with eph
 - **Unsupported options.** Review [harness restrictions](ask-and-models.md#what-each-harness-takes). Read `no_tools.partial` on Codex. Investigate plugins or policy conflicts before relaxing restrictions.
 - **Empty or incomplete answer.** Check `ok`, `truncated`, token budget and timeout. Reasoning may consume the reply budget. Inspect usage even after failure. Verify `structured_via` and parse `text` separately from the outer JSON.
 - **Tool or image error.** Check the actual route, MCP server, [file limits](mcp-vision.md#bounds-and-failures) and `tool_calls`. Confirm any external effects before rerunning.
+- **A saved profile is missing, or every profile fails.** A profile in the [vault](remote-models.md#keep-profiles-and-keys-in-the-vault) needs `MUKADE_VAULT_PASSPHRASE` in the calling terminal, and a wrong passphrase stops every saved profile. See [endpoint errors](#remote-members).
 - **No registry snapshot.** Run `mukade models status`. Refresh with `mukade models sync`, or restore a previous accepted snapshot with `--previous`. Saved profiles stay fixed.
 
 ## Chat
@@ -73,7 +74,9 @@ If **Ask** is unavailable in the reader, check for an installed harness with eph
 
 ## Remote members
 
-`unknown_endpoint` means the profile is missing from this data folder. For `key_missing` or `key_unusable` check the named variable in the calling terminal without printing the secret. For `invalid_endpoint` review the protocol, URL, deployment name, context window and output field. For `endpoints_unreadable` back up the profile file and check permissions and executable versions before editing.
+`unknown_endpoint` means the profile is missing from this data folder. When the message adds that `endpoints.vault` is sealed, the profile may be in the [vault](remote-models.md#keep-profiles-and-keys-in-the-vault): set `MUKADE_VAULT_PASSPHRASE` in the calling terminal. For `key_missing` or `key_unusable` check the named variable in the calling terminal without printing the secret. For `invalid_endpoint` review the protocol, URL, deployment name, context window and output field; a new vault also needs a passphrase of at least 12 characters. For `endpoints_unreadable` back up the profile file and check permissions and executable versions before editing. When it says a name is also in `endpoints.vault`, remove one of the two copies with `mukade endpoints remove NAME`.
+
+`vault_locked` means `MUKADE_VAULT_PASSPHRASE` is not set, is set but empty, or is wrong. A wrong passphrase stops every saved profile, `endpoints.json`'s included: correct it, or unset it to use the plain profiles alone. `vault_unreadable` means the vault is damaged, written by a newer Mukade, or refused by its folder's rules. Keep a backup copy of `endpoints.vault`: a damaged vault cannot be repaired, and a lost passphrase cannot be recovered.
 
 A reviewer answers addressed messages only. Read its `joined` name, `failed` or `withheld` status and final `done.reason`. On `provider_failure` check access and route limits. A server warning about low prompt counts can indicate silent truncation. [Remote member diagnostics](chat-remote.md#read-the-report).
 

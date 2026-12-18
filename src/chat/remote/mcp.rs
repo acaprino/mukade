@@ -437,6 +437,8 @@ async fn validate_stdio(
 /// so spawned stdio MCP servers never inherit them unless explicitly overridden in their own `env`.
 fn collect_sensitive_env_vars(specs: &[McpServerSpec], llm_key_env: Option<&str>) -> Vec<String> {
     let mut vars: HashSet<String> = HashSet::new();
+    // Taken out at start by every Mukade program; kept out here too for a library caller.
+    vars.insert(crate::passphrase::ENV.to_string());
     if let Some(env) = llm_key_env {
         vars.insert(env.to_string());
     }

@@ -1503,7 +1503,8 @@ fn cli(data: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> std::proc
         .arg("chat")
         .args(args)
         .env("MUKADE_DATA_DIR", data)
-        .env_remove("MUKADE_TEST_CLI_KEY");
+        .env_remove("MUKADE_TEST_CLI_KEY")
+        .env_remove("MUKADE_VAULT_PASSPHRASE");
     for (name, value) in env {
         command.env(name, value);
     }

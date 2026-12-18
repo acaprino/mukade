@@ -24,7 +24,7 @@ The [fixture walkthrough](usage/getting-started.md#try-the-same-conversion-from-
 | Feature | What it adds |
 | --- | --- |
 | `chat` | Shared local room service, MCP clients and launch adapters |
-| `remote` | Direct API calls, model registry and remote room members. Enables chat and native TLS. |
+| `remote` | Direct API calls, model registry, remote room members and the encrypted profile vault (`argon2`, `chacha20poly1305`). Enables chat and native TLS. |
 
 Both are on by default. Rust clients can disable default features for the session readers and writers. The release builds the main CLI with `--no-default-features` and delegates chat and remote commands to the sibling `mukade-chat`.
 

@@ -63,7 +63,7 @@ Changing the variable selects a different set of files. It does not migrate an i
 | `cache/`, `tmp/` | Probes, working files and temporary imports. A read-only folder can prevent operations that need scratch files. |
 | `registry/` | Recent transfer mappings and fingerprints, up to 32 records per source. Set `MUKADE_REGISTRY=off` to disable this history. |
 | `exports/`, `manifests/`, `handoffs/` | Default desktop exports, transfer reports and saved handoff notes. CLI output and manifest paths are explicit. |
-| `bus/`, `endpoints.json`, `endpoints.vault` | Room state, service credentials and endpoint profiles. Protect the entire folder. `endpoints.json` references API key variables by name; `endpoints.vault` seals profiles and their keys with `MUKADE_VAULT_PASSPHRASE`. |
+| `bus/`, `endpoints.json`, `endpoints.vault` | Room state, service credentials and endpoint profiles. Protect the entire folder. `endpoints.json` references API key variables by name; `endpoints.vault` seals profiles and their keys with `MUKADE_VAULT_PASSPHRASE` and opens on any computer with it. A lost passphrase cannot be recovered. [Profile vault](remote-models.md#keep-profiles-and-keys-in-the-vault). |
 | `models/registry.db` | Local models.dev catalog and prior snapshot. [Refresh and restore](model-registry.md#refresh-offline-use-and-recovery). |
 | `plugins/` | Registry, builds, source copies, activity and installation records. Some agents load plugin files directly from here. |
 | `portables.json` | Registered portable folders. `VAGO_PORTABLES_FILE` overrides this list. |

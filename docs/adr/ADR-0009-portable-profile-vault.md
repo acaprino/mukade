@@ -8,6 +8,9 @@ scope:
   paths:
     - src/chat/remote/vault.rs
     - src/chat/remote/profile.rs
+    - src/passphrase.rs
+    - src/cli.rs
+    - crates/mukade-chat/src/main.rs
     - src/cli/chat.rs
     - src/ask.rs
     - src/bin/mukade.rs
@@ -45,9 +48,9 @@ Version 1 · Proposed 2026-12-18 by Alfio Caprino · awaiting acceptance
 
 A profile in `endpoints.json` names the environment variable that holds its key, never the key.
 Pre-configuring a set of remote profiles therefore means setting one variable per provider on
-every computer. Mukade is portable by default: its data folder travels beside the executable,
-on another computer or a USB stick. The owner asked for profiles pre-configured in encrypted
-files inside Mukade, portable with it (2026-12-18), and chose a passphrase to open them.
+every computer. Mukade is portable by default: its data folder travels beside the executable to
+another computer. The owner asked for profiles pre-configured in encrypted files inside Mukade,
+portable with it (2026-12-18), and chose a passphrase to open them.
 
 ## Decision
 
@@ -57,24 +60,39 @@ memory, passes, lanes and salt, XChaCha20-Poly1305 and a nonce) and the sealed p
 passphrase in `MUKADE_VAULT_PASSPHRASE` is stretched with Argon2id (64 MiB, 3 passes, 1 lane)
 into the key that seals the profiles; the header is the associated data. Every save draws a new
 salt and nonce. Nothing is bound to a computer or an account, so the file opens wherever the
-passphrase is given.
+passphrase is given. An open accepts only bounded Argon2id parameters, and a save that would pass
+the 64 KiB read limit of the data folder's files is refused, the old file kept.
 
-`mukade endpoints add --vault [--key-stdin]` writes a profile into the vault, the key read from
-standard input. With the passphrase set, `Endpoints::load` merges the vault's profiles with
-`endpoints.json`'s, so every command that takes `--endpoint` sees them. A name lives in one file
-only. Without the passphrase the vault stays sealed and the plain profiles work as before.
-`endpoints.json` never takes a key, and a key is never printed or serialized with a profile.
+`mukade endpoints add --vault [--key-stdin]` writes a profile into the vault, the key read from a
+pipe or a file (a terminal is refused: the key would show). A `--replace` without a new key keeps
+the sealed one only for the same protocol and base URL. With the passphrase set,
+`Endpoints::load` merges the vault's profiles with `endpoints.json`'s, so every command that
+takes a profile sees them, and a wrong passphrase stops them all. A name lives in one file only:
+an add refuses a name the other file holds, and a plain add needs the passphrase while a vault
+exists. Without the passphrase the vault stays sealed and the plain profiles work as before.
+Removing the last vault profile deletes the file. `endpoints.json` never takes a key, and a key
+is never printed or serialized with a profile. A change opens the vault leniently, as
+`endpoints.json` is for a change, so that a profile that no longer checks can be replaced or
+removed.
 
-`mukade` reads the passphrase and takes it out of its own environment first thing in `main`, so
-no harness, MCP server or other program it starts inherits it.
+`mukade` and `mukade-chat` read the passphrase and take it out of their environment first thing
+in `main` (`mukade::passphrase`), in every build. The release `mukade`, built without `remote`,
+hands it only to the `mukade-chat` it forwards a command to. No harness, MCP server, chat service
+or other program they start inherits it; a stdio MCP server is denied it again for a library
+caller.
 
-Three exactly pinned RustCrypto crates enter under the `remote` feature: `argon2`,
-`chacha20poly1305` and `getrandom` (already in the lockfile).
+Two exactly pinned RustCrypto crates, `argon2` and `chacha20poly1305`, enter under the `remote`
+feature with `getrandom` 0.4.3 (rust-random's, already in the lockfile). Debug builds optimize
+`argon2` and `blake2`, so that tests open a vault in milliseconds.
 
 ## Consequences
 
-A vault copied with the portable folder opens on any computer with the same passphrase, and a
-lost passphrase loses the keys in it. Its strength is the passphrase's: a new vault takes at
-least 12 characters. A process that sets the passphrase in its environment exposes it to what
-can read that environment. Changing the passphrase, and a prompt that reads it from the terminal,
-are not part of this decision. Older binaries ignore the vault.
+A vault copied onto another computer opens there with the same passphrase, and a lost passphrase
+loses the keys in it. Like the rest of the data folder, it opens only from a private folder on a
+local disk with file permissions, owned by the account that runs Mukade: a USB stick formatted
+FAT32 or exFAT is a way to carry it, not a place to use it. Its strength is the passphrase's: a
+new vault takes at least 12 characters. A process that sets the passphrase in its environment
+exposes it to what can read that environment, and the desktop window, which reads no profile,
+does not take it out. Changing the passphrase, a hidden terminal prompt for it or for a key, and
+wiping keys from memory are not part of this decision. Older binaries ignore the vault; a vault
+written by a newer Mukade with profile fields an older one does not know does not open there.

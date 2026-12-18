@@ -30,6 +30,7 @@ pub mod model;
 pub mod models;
 pub mod native_compaction;
 pub mod output;
+pub mod passphrase;
 pub mod policy;
 pub mod portable;
 pub mod process;

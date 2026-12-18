@@ -19,7 +19,7 @@ mukade endpoints add review --from google/MODEL_ID --key-env GEMINI_API_KEY --of
 mukade models inspect --endpoint review --offline
 ```
 
-Inspect the resulting `origins`, URL, model, context window and output budget. Set the key in the named environment variable before making an [API call](remote-models.md). The profile stores only its name. Registry lookups need no provider credentials.
+Inspect the resulting `origins`, URL, model, context window and output budget. Set the key in the named environment variable before making an [API call](remote-models.md). The profile stores only its name. A profile saved with `--vault --key-stdin` keeps its key sealed in the [vault](remote-models.md#keep-profiles-and-keys-in-the-vault) instead, and `origins.key_env` reads `vault`. Registry lookups need no provider credentials.
 
 ## What an import takes from models.dev
 

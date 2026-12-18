@@ -42,16 +42,18 @@ mukade chat: one shared local chat service for harness instances
                                       to it, at most --max-replies times (10), and leaves after
                                       --listen seconds with nothing for it (3600); one JSON line
                                       per answer; Ctrl-C makes it leave
-  mukade chat endpoints               the endpoint profiles, one JSON line each
+  mukade chat endpoints               the endpoint profiles, one JSON line each (the vault's
+                                      too, with MUKADE_VAULT_PASSPHRASE set)
   mukade chat endpoints protocols     the available --protocol names (offline)
   mukade chat endpoints add <name> --protocol <name>
                      --base-url <url> --model <id> [--key-env <VARIABLE>]
                      --context-window <tokens> [--max-output <tokens>]
                      [--output-field max_tokens|max_completion_tokens]
                      [--extra-body <json object>] [--system-mode native|prepended]
-                     [--replace]
+                     [--vault [--key-stdin]] [--replace]
                                       add a profile; the key stays in the environment
-                                      variable, whose name alone is written
+                                      variable, whose name alone is written, or is sealed
+                                      with the profile in endpoints.vault
   mukade chat endpoints add <name> --from <provider>/<model> [options]
                                       import a model from the local registry
                                       (see mukade endpoints --help for overrides)
@@ -148,10 +150,15 @@ mukade endpoints remove <name>
 
 --vault saves the profile in `<data dir>/endpoints.vault`, sealed with the passphrase in
 MUKADE_VAULT_PASSPHRASE (at least 12 characters for a new vault), instead of endpoints.json.
---key-stdin reads the profile's key from standard input and seals it with the profile, so the key
-needs no environment variable: `mukade endpoints add openrouter-1 --vault --key-stdin ... < key.txt`.
-The vault is portable: copy it with the portable folder and set the same passphrase on the other
-computer. With the passphrase set, every command that takes --endpoint sees the vault's profiles.
+--key-stdin reads the profile's key from a pipe or a file and seals it with the profile, so the
+key needs no environment variable:
+  mukade endpoints add openrouter-1 --vault --key-stdin ... < key.txt
+  Get-Content key.txt | mukade endpoints add openrouter-1 --vault --key-stdin ...   (PowerShell)
+A --replace without --key-stdin keeps the sealed key for the same protocol and base URL.
+The vault is portable: copy the data folder, or endpoints.vault alone, onto the other computer and
+set the same passphrase there. With it set, every command that takes a profile sees the vault's;
+a wrong passphrase stops them all, endpoints.json's included. Removing the last vault profile
+deletes the file. A lost passphrase cannot be recovered.
 
 --system-mode prepended puts the system prompt ahead of the first user message, for a model that
 refuses or ignores the system role; native (the default) sends it in that role.
@@ -164,8 +171,9 @@ mukade sets itself (model, messages, tools, response_format, the output limit an
 Both forms of add accept --schema-mode auto|strict|tool|json|prompt.
 Use mukade models search or inspect to find a reference. Check the destination before
 using --use-catalog-url. The default budget is at most 1024 and respects limit.output.
-Manage remote endpoint profiles in `<data dir>/endpoints.json` (shared with `mukade chat endpoints`,
-`mukade chat remote`, `mukade ask remote --endpoint`, and `mukade models remote --endpoint`).
+Manage remote endpoint profiles in `<data dir>/endpoints.json` and `<data dir>/endpoints.vault`
+(shared with `mukade chat endpoints`, `mukade chat remote`, `mukade ask remote --endpoint`, and
+`mukade models remote --endpoint`).
 Keys are never written to disk in clear: pass the name of the environment variable holding the
 key with `--key-env`, or seal the key in the vault with `--vault --key-stdin`.
 ";
@@ -1380,11 +1388,21 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
         return print_value(out, &json!({"protocols": Protocol::ALL.as_slice()}));
     }
     let paths = lifecycle::Paths::from_env()?;
-    // The key is read before any lock: standard input may be a person typing.
+    // The key is read before any lock, from a pipe or a file only: typed, it would show on the
+    // screen and stay in the terminal's history.
     let sealed_key = match command {
         Endpoints::Add {
             key_stdin: true, ..
         } => {
+            use std::io::IsTerminal as _;
+            vault::required_passphrase()?;
+            if io::stdin().is_terminal() {
+                return Err(usage(
+                    "--key-stdin reads the key from a pipe or a file, never typed: \
+                     mukade endpoints add NAME --vault --key-stdin ... < key.txt, or in PowerShell \
+                     Get-Content key.txt | mukade endpoints add NAME --vault --key-stdin ...",
+                ));
+            }
             let mut text = String::new();
             io::stdin()
                 .take(16 * 1024)
@@ -1491,10 +1509,17 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
             } else if vault::exists(&paths.data_dir) {
                 let passphrase = vault::required_passphrase()?;
                 let mut sealed =
-                    vault::open(&paths.data_dir, Some(&passphrase))?.unwrap_or_default();
+                    vault::open_to_change(&paths.data_dir, &passphrase)?.unwrap_or_default();
                 sealed.get(name)?;
                 sealed.endpoints.remove(name);
-                vault::save(&paths.data_dir, &passphrase, &sealed)?;
+                if sealed.endpoints.is_empty() {
+                    // An empty vault goes: the next one may take another passphrase.
+                    std::fs::remove_file(vault::path(&paths.data_dir)).map_err(|error| {
+                        failed("storage_failure", format!("{}: {error}", vault::FILE))
+                    })?;
+                } else {
+                    vault::save(&paths.data_dir, &passphrase, &sealed)?;
+                }
             } else {
                 profiles.get(name)?;
             }
@@ -1568,8 +1593,20 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
             } else {
                 vault::passphrase()
             };
+            // Without the passphrase a plain add could not see the vault's names, and a name in
+            // both files stops every profile once the passphrase is set.
+            if passphrase.is_none() && vault::exists(&paths.data_dir) {
+                return Err(failed(
+                    "vault_locked",
+                    format!(
+                        "{} is sealed: {}, so that {name} can be checked against its profiles",
+                        vault::FILE,
+                        vault::why_sealed()
+                    ),
+                ));
+            }
             let mut sealed = match &passphrase {
-                Some(p) => vault::open(&paths.data_dir, Some(p))?,
+                Some(p) => vault::open_to_change(&paths.data_dir, p)?,
                 None => None,
             };
             let (here, there) = if *to_vault {
@@ -1595,6 +1632,33 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
                     format!("a profile named {name} exists; add --replace to change it"),
                 ));
             }
+            // A replace that gives no key keeps the sealed one, but only for the same protocol and
+            // address: the key never goes to a destination it was not given for.
+            let carried = match here.and_then(|p| p.endpoints.get(name)) {
+                Some(old) if *to_vault && sealed_key.is_none() && key_env.is_none() => {
+                    match &old.key {
+                        Some(key)
+                            if old.protocol == protocol
+                                && profile::check_base_url(protocol, base_url, true)
+                                    .is_ok_and(|url| url == old.base_url) =>
+                        {
+                            Some(key.clone())
+                        }
+                        Some(_) => {
+                            return Err(failed(
+                                "invalid_endpoint",
+                                format!(
+                                    "{name} holds a sealed key for {} over {}: give the key again with --key-stdin to use another address or protocol",
+                                    old.base_url,
+                                    old.protocol.as_str()
+                                ),
+                            ));
+                        }
+                        None => None,
+                    }
+                }
+                _ => None,
+            };
             let endpoint = Endpoint {
                 protocol,
                 base_url: base_url.into(),
@@ -1605,7 +1669,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
                 registry: row.map(|r| r.reference.clone()),
                 schema_mode,
                 key_env: key_env.clone(),
-                key: sealed_key,
+                key: sealed_key.or(carried),
                 context_window,
                 max_output: max_output.unwrap_or_else(|| {
                     profile::DEFAULT_MAX_OUTPUT
@@ -1630,7 +1694,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
                     "base_url": url_origin,
                     "context_window": context_origin,
                     "max_output": if max_output.is_some() { "explicit" } else { "bounded_default" },
-                    "key_env": if key_env.is_some() { "explicit" } else { "none" },
+                    "key_env": if endpoint.key.is_some() { "vault" } else if key_env.is_some() { "explicit" } else { "none" },
                     "schema_mode": if schema_mode.is_some() { "explicit" } else { "auto" },
                     "output_field": if output_field.is_some() { "explicit" } else { "adapter" }
                 });
