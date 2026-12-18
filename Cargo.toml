@@ -45,15 +45,13 @@ ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 vago-core = { path = "crates/vago-core" }
 
 mukade-model-registry = { path = "crates/model-registry", optional = true }
-mukade-plugins = { path = "crates/plugin-management", optional = true }
-mukade-synthesis = { path = "crates/plugin-synthesis", optional = true }
-mukade-plugin-factory = { path = "crates/plugin-factory", optional = true }
 
 [features]
 # The local chat service (MCP server and client, HTTP, async runtime). The session readers and
 # writers need none of it: `default-features = false` keeps their small dependency set.
-default = ["chat", "remote", "plugins"]
-plugins = ["dep:mukade-plugins", "dep:mukade-synthesis", "dep:mukade-plugin-factory"]
+# Plugins and plugin projects are Muro's (`crates/muro`, `crates/muro-core`): `mukade plugins …` and
+# `mukade factory …` are handed to the `muro` beside this program.
+default = ["chat", "remote"]
 chat = ["dep:rmcp", "dep:tokio", "dep:tokio-util", "dep:axum", "dep:reqwest", "dep:subtle", "dep:futures-util"]
 # A room member that is a remote model (`mukade chat remote`). It needs the chat service.
 remote = ["chat", "dep:mukade-model-registry", "dep:genai", "dep:tracing", "dep:base64", "dep:png", "dep:zune-jpeg", "reqwest/native-tls"]
@@ -78,12 +76,12 @@ name = "mukade"
 path = "src/bin/mukade.rs"
 
 [workspace]
-members = ["crates/model-registry", "crates/plugin-factory", "crates/plugin-registry", "crates/plugin-management", "crates/plugin-synthesis", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
-default-members = [".", "crates/vago-core", "crates/vago"]
+members = ["crates/model-registry", "crates/plugin-factory", "crates/plugin-registry", "crates/muro-core", "crates/muro", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
+default-members = [".", "crates/vago-core", "crates/vago", "crates/muro-core", "crates/muro"]
 resolver = "3"
 
 # The CLI stays the default build: `cargo build` and `cargo test` never pull the desktop app's
-# dependencies. The desktop app builds with npm (docs/desktop.md).
+# dependencies. `muro` is built with it: `mukade plugins` and `mukade factory` run the `muro` beside it. The desktop app builds with npm (docs/desktop.md).
 
 # The programs are files that are copied around (the release's four stay in one folder): small and
 # fast matter more than build time.

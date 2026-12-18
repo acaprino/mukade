@@ -1,0 +1,17 @@
+[package]
+name = "muro-core"
+description = "Muro's library: plugin sources, target profiles and sync, and plugin projects with their package factory."
+version = "0.1.13"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/acaprino/mukade"
+publish = false
+
+[dependencies]
+anyhow = "1"
+# As in plugin-registry: muro built alone keeps the key order of the files it rewrites.
+serde_json = { version = "1", features = ["preserve_order"] }
+serde = { version = "1", features = ["derive"] }
+mukade-plugin-factory = { path = "../plugin-factory" }
+mukade-plugin-registry = { path = "../plugin-registry" }
+vago-core = { path = "../vago-core" }

@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 from typing import Any, NamedTuple
 
+from . import invocation
 from .adapters import _skill_description
 from .core import parse_router, validate_plugin_identity
 from .delivery import load_delivery, session_text, unregistered_active_hooks, validate_delivery
@@ -433,7 +434,7 @@ def prepare_trigger_eval(project_root: Path, output_dir: Path, *, runs: int = 1)
         f"Run this prompt in {runs} SEPARATE, FRESH sessions with zero shared history between trials "
         f"(never generate multiple runs inside one response — autoregressive self-conditioning invalidates variance). "
         f"Save each independent run as `run-1.json` .. `run-{runs}.json` in one directory (each using {shape}) and pass "
-        "that directory to `muro eval score --trigger`, or assemble those separate outputs into `{\"runs\": [...]}`.\n"
+        f"that directory to `{invocation.command()} eval score --trigger`, or assemble those separate outputs into `{{\"runs\": [...]}}`.\n"
         if runs > 1 else
         f"Write `decisions.json` in the shape {shape}, copying each case's `task` and `surface_digest` exactly.\n"
     )
@@ -682,7 +683,7 @@ def _fleet_eval_prompt(surface: FleetSurface, contexts: dict[str, dict[str, str]
         f"Run this prompt in {runs} SEPARATE, FRESH sessions with zero shared history between trials "
         f"(never generate multiple runs inside one response — autoregressive self-conditioning invalidates variance). "
         f"Save each independent run as `run-1.json` .. `run-{runs}.json` in one directory (each using {shape}) and pass "
-        'that directory to `muro eval score --trigger --fleet`, or assemble those separate outputs into `{"runs": [...]}`.\n'
+        f'that directory to `{invocation.command()} eval score --trigger --fleet`, or assemble those separate outputs into `{{"runs": [...]}}`.\n'
         if runs > 1
         else f"Write `decisions.json` in the shape {shape}, copying each case's `task` and `surface_digest` exactly.\n"
     )

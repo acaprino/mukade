@@ -1,9 +1,10 @@
-use mukade_plugin_factory::command;
-use mukade_plugins::{ACTIONS, HELP, request};
+//! `mukade-plugins`, the command of 0.1.13: `muro`'s profile and sync actions.
+use muro_core::factory::command;
+use muro_core::management::{ACTIONS, HELP, request};
 
 fn main() {
     std::process::exit(command::program(
-        env!("CARGO_PKG_NAME"),
+        "mukade-plugins",
         env!("CARGO_PKG_VERSION"),
         |args| {
             command::run(args, "list", HELP, ACTIONS, request, std::io::stdout())?;
