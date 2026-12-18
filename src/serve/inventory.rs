@@ -42,13 +42,13 @@ pub struct HarnessView {
 
 /// Only adapters with ephemeral runs and complete tool exclusion qualify for the reader.
 pub fn can_ask_session(harness: HarnessId) -> bool {
-    matches!(
-        harness,
-        HarnessId::ClaudeCode | HarnessId::OpenCode | HarnessId::Pi
-    ) && matches!(
-        crate::harnesses::get(harness).no_tools(),
-        crate::harnesses::NoTools::Supported { .. }
-    )
+    let adapter = crate::harnesses::get(harness);
+    adapter.can_ask()
+        && adapter.can_ask_ephemeral()
+        && matches!(
+            adapter.no_tools(),
+            crate::harnesses::NoTools::Supported { .. }
+        )
 }
 
 /// Every harness, in the catalog's order. A version costs a `--version` the first time a binary

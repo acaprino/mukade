@@ -255,6 +255,10 @@ impl Harness for Codex {
         true
     }
 
+    fn can_ask_ephemeral(&self) -> bool {
+        true
+    }
+
     // Measured on Codex CLI 0.172.0 against a mock provider (docs/verification/no-tools-live.md):
     // with the switches of `NO_TOOLS`, every feature Codex lists as on and not known to be
     // tool-free disabled, and every MCP server disabled, `gpt-5.1-codex` is offered no tool, but

@@ -449,6 +449,10 @@ impl Harness for ClaudeCode {
         true
     }
 
+    fn can_ask_ephemeral(&self) -> bool {
+        true
+    }
+
     // `--tools ""` takes every built-in tool away, and `--strict-mcp-config` with no
     // `--mcp-config` every MCP server's (the user's, a project's, a plugin's). Two variables add
     // tools that `--tools ""` leaves: `CLAUDE_CODE_EXTRA_BODY` is merged into every request (its

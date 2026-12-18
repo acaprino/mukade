@@ -277,6 +277,8 @@ fn the_reader_cannot_enable_tools_change_the_executable_or_resume_a_session() {
         json!({"harness":"pi","prompt":"hello","exe":"anything"}),
         json!({"harness":"pi","prompt":"hello","session":"original"}),
         json!({"harness":"codex","prompt":"partial tool exclusion"}),
+        json!({"harness":"hermes","prompt":"retains sessions"}),
+        json!({"harness":"deepseek_harness","prompt":"retains sessions"}),
         json!({"harness":"pi","prompt":"   "}),
         json!({"harness":"pi","prompt":"a".repeat(96*1024+1)}),
     ] {

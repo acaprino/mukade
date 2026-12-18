@@ -262,6 +262,11 @@ pub trait Harness: Send + Sync {
         false
     }
 
+    /// Whether a fresh headless run supports [`AskOpts::ephemeral`]. Tool access is independent.
+    fn can_ask_ephemeral(&self) -> bool {
+        false
+    }
+
     /// Whether [`AskOpts::no_tools`] can be honoured: the switches of the harness's own that leave
     /// the model no tool at all, or why it cannot be asked without tools. Checked by
     /// [`crate::ask::ask_command`] before the adapter builds a command, and reported by

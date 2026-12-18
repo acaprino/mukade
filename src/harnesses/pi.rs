@@ -413,6 +413,10 @@ impl Harness for Pi {
         true
     }
 
+    fn can_ask_ephemeral(&self) -> bool {
+        true
+    }
+
     // `--no-tools` takes the built-in and the extensions' tools away; `--no-mcp` connects no MCP
     // server, so none of their tools is offered either. `--no-extensions` loads none of the user's
     // extensions: one may rewrite each request (`before_provider_request`) and add tools to it.
