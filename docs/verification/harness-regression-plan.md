@@ -4,7 +4,7 @@ The regression playbook of Mukade: what to test on each harness so that a change
 does not bring back a solved problem, and what to do when a case fails. It covers finding and maintaining the harnesses,
 plugins and the projects they are built from, sessions, `ask` and chat.
 
-It has 266 cases: 128 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 17 on the tray, the
+It has 268 cases: 128 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 19 on the tray, the
 window and concurrency, 64 on what each harness has of its own, and 9 for the upgrade of a harness.
 
 The cases on maintenance and plugins ran on 17 December 2026 on native Windows, with the official 0.1.9 and the pre-release
@@ -432,12 +432,20 @@ The harness is Pi, except in 3.Dc, which uses Claude Code.
 | 3.W | A review that is out of date is not applied, five ways | W |
 | 3.G | Local monitor on, window visible or in the tray: a saved `.mp` file updates its plugin within a minute, and no other source is asked | new, not in 0.1.9 |
 | 3.H | Start at sign-in: this copy starts in the tray and syncs at the hour. Turned off, its entry in Windows is gone. The entry of another copy is left alone | new, not in 0.1.9 |
+| 3.I | A plugin operation longer than five minutes (the sync at start, Check now, an apply): the window waits for its end, with no "did not answer plugins within 300 s", and its controls come back | W on `dev-644dd6a`. Failed before `07a5b3d` |
+| 3.J | Quit Mukade during a sync started from the tray: it quits at once, with no "Wait for the current operation to finish", the command line ends the sync, and the activity records it | new |
 | 5.1 | Five syncs at the same instant make each change once | W |
 | 5.2 | Two data folders on one profile install one copy, and one of them says so | W |
 | 5.3 | Two edits of the list at the same instant: one is refused and nothing is lost | W |
 
 They ran with the real interval. On `dev-d3a79bc` the hour was not completed, and the code of the tray changed afterwards:
 all of them are to be repeated on the next build.
+
+3.I ran on 18 December 2026 on native Windows, with `dev-644dd6a` on a real data folder with four harnesses and eleven
+plugins. The sync at start took 782 s and ended with "Every source answered", the window waiting throughout. The other
+operations ended within 300 s: the command line's `check` in 158 s, the sync at start in 130 s, Check now in 101 to 138 s,
+one replacement in 5 s and fifteen changes in 48 s. A sync is longer than five minutes only some of the time, so 3.I passes
+only on a run that crossed 300 s.
 
 ## Cases of one harness
 
@@ -1000,6 +1008,15 @@ The tests of the other cases:
 6. **Antigravity, isolation of profiles (to find out).** Mukade chooses the profile of a plugin with `USERPROFILE` and
    `HOME`. On Windows agy 1.5.19 ignored both for its conversations. AG.7 says whether a plugin of a second profile
    reaches the person's own.
+7. **One replacement, then the same copy again (P2, to find out).** On `dev-644dd6a` one copy was replaced on Antigravity
+   with Review replacement. Its sync ended in 5 s, "1 change applied and checked", and the copy was managed. Yet "Last
+   sync" kept the day before, and the page stayed on "Applying 1 change…" with its controls off for three minutes, until
+   the window was closed. The next check offered the copy again, 0.0.3 → 0.0.3, "The build changed", though its `.mp` had
+   not changed for eleven days. Fifteen changes applied together left a check with no operations. The case is E.9 after a
+   single replacement.
+8. **A sync at start of 782 s (to find out).** On the same data folder, the other checks took 101 to 158 s. In that run
+   `inventory.json` was written after 5 minutes and the check ended 8 minutes later. Eleven minutes in, `mukade.exe` had
+   no child process and no connection, and used little processor. The cause of the wait is not known.
 
 Not run: the vendors' native installers, which change the user's `PATH`; a test folder without spaces; the move between two
 drives (4.14); a second hour in 3.Dc.
