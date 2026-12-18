@@ -1,96 +1,57 @@
-# Architecture: one adapter per harness
+# How Mukade works
 
-Every decision that depends on which harness a session comes from or goes to is made in that
-harness's **adapter**. Nothing else branches on `HarnessId`: `tests/architecture.rs` enforces it.
+[Build the project](development.md) · [Client protocol](usage/automation.md) · [Design decisions](adr/README.md) · [Add a harness](#adding-a-harness)
 
-Outside the adapters, these name one harness without branching on `HarnessId` (public API or
-parse-time checks):
+Mukade exposes one set of session operations through a Rust library, a command line and a desktop host. Chat, model access, plugin projects and installation maintenance have separate state and permissions. Start at the boundary that owns the behavior.
 
-| where | what |
-|---|---|
-| `src/roots.rs` | `StoreRoots::{claude_projects, codex_sessions, codex_archived_sessions, pi_sessions, hermes_state_db, dsh_sessions}`, `claude_project_dir_name` |
-| `src/detect/layout.rs` | `layouts`: one entry per detector, listed by hand |
-| `src/cli.rs` | `writer::opencode::validate_agent` on `--dest-agent`, while the flags are parsed |
+## Programs and data
+
+| Component | Entry point | Responsibility |
+| --- | --- | --- |
+| Desktop | [React](../apps/desktop/src/) and [Tauri](../apps/desktop/src-tauri/src/) | Sigrid views, native dialogs, command routing and recovery after interrupted operations |
+| CLI and library | [CLI](../src/cli.rs), [public types](../src/lib.rs), [serve](../src/serve/mod.rs) | Session transfers, workspace reports, local prompts, plugin actions and JSON Lines requests |
+| Chat | [mukade-chat](../crates/mukade-chat/), [chat](../src/chat/), [bus](../src/bus/) | Room service, member and host credentials, launches, delivery, direct API requests and remote members |
+| Model catalog | [model-registry](../crates/model-registry/) | Validated local snapshots, provider variants and profile hints |
+| Plugin sync | [plugin-registry](../crates/plugin-registry/) | Sources, target profiles, plans, registry revisions, ownership and recovery |
+| Plugin Synthesis | [plugin-factory](../crates/plugin-factory/) and [factory](../factory/) | Project archives, authoring jobs, package checks and harness-specific builds |
+| Harness management | [vago](../crates/vago/) and [vago-core](../crates/vago-core/) | Installation discovery, profile relationships, receipts and reviewed maintenance plans |
+
+The Windows desktop speaks [JSON Lines](usage/automation.md#mukade-serve) to sibling processes. Release `mukade` delegates chat and remote commands to `mukade-chat`. The default development build enables these features in the main binary too. Vago has its own versioned JSON interfaces. [Storage](usage/configuration.md#where-its-files-go) distinguishes native profiles from application data.
+
+## Follow a session transfer
+
+1. **Resolve.** [The catalog](reference/harness-catalog.md), [roots](../src/roots.rs) and [detection](../src/detect/) identify the source store and destination installation. A program's presence and a readable store are independent.
+2. **Read.** A native [reader](../src/reader/) reconstructs ordered entries and metadata. The active branch, recorded forks and separately stored children require different treatment. [Native format notes](harnesses/README.md) document the evidence.
+3. **Select.** [Hop](../src/hop.rs) chooses history according to the request. A stored summary, a source-model run and a destination [native compaction](../src/native_compaction.rs) have different effects. [Transfer options](usage/what-travels.md) describes the user-visible trade-offs.
+4. **Plan.** [Tool conversion](../src/tools.rs), [policy](../src/policy.rs) and the [writer plan](../src/writer/plan.rs) shape the output for the destination. [Strict checks](../src/strict.rs) run before the write.
+5. **Write.** A [writer](../src/writer/) creates a native session or invokes a supported importer. [Children](../src/children.rs) follow the parent. The [registry](../src/registry.rs) records mappings used by later fork transfers and duplicate notices.
+6. **Report.** The [manifest](../src/manifest.rs) accounts for conversion losses. An optional prompt starts the destination. A failed prompt or child write can leave a valid parent. Preserve the receipt and [handle partial outcomes](usage/troubleshooting.md#moving-a-session).
+
+`dump` and `write` split this pipeline at the [interchange document](session-interchange-spec.md). `document opencode` exposes the native import representation. [Work](../src/work.rs) and [handoff](../src/handoff.rs) use a project path and Git state when no readable history exists.
 
 ## The adapter
 
-An adapter is one file, `src/harnesses/<harness>.rs`, that implements the trait `Harness`
-(`src/harnesses/mod.rs`) and, for a harness mukade writes, the trait `Destination`. It answers
-for its harness and refers to the harness's own reader, writer and detector, which stay in their
-folders.
-
-| file | holds |
-|---|---|
-| `src/harnesses/<harness>.rs` | the adapter: `impl Harness`, and `impl Destination` for a destination |
-| `src/reader/<harness>*.rs` | reading the native store (`impl Reader`) |
-| `src/writer/<harness>.rs` | writing the native store (`impl Writer`), image shapes |
-| `src/detect/<harness>.rs` | recognizing the store layout (`impl StoreLayout`) |
-| `catalog/harnesses.json` | data: store and exe variables, CLI exe flag, default locations, layout, lineage, resume command |
+Each [harness adapter](../src/harnesses/) owns decisions about the native agent. Its [catalog entry](../catalog/harnesses.json) supplies platform and launch metadata. The reader, detector and optional writer live in their respective modules. The registry maps an ID to the adapter.
 
 ## The traits
 
-`Harness`, what every harness answers, a source only included:
-
-| group | methods | answers |
-|---|---|---|
-| identity | `id`, `reader`, `destination` | the harness, its reader, itself as a destination (`None`: a source only) |
-| store | `store_root`, `store_root_mut`, `set_store_root`, `resolve_store_path`, `store_is_in_memory`, `store_folder`, `store_holds`, `apply_store_env`, `store_stats` | where the store is in `StoreRoots`, how a path or variable names it, the folder that holds it, whether a listed location belongs to it, how a process is pointed at it, what it holds |
-| reading | `read_file`, `read_bound`, `read_all_branches`, `read_all_branches_by_id` | one session from a file; the session a chat member bound, from the place its listing named (a database holds every session: Hermes, OpenCode); every branch (`None`: one branch kept) |
-| chat | `user_origin`, `chat_hook_output`, `chat_launch`, `chat_mcp_target` | who produced a user entry (`Typed`, `Injected`, `Unknown`); what a chat hook prints in the harness's own hook format (OpenCode and Pi: mukade's plugin format, which their launch plugin hands over); the command that starts the harness as a member of a chat room, after writing its launch kit (`None`: no chat adapter for it); where the harness keeps its user-scope MCP servers (`None`: mukade writes none for it) |
-| resume | `resume_refusal` | why a listed session cannot be opened in the harness's own interface (`None`: it can): a Claude subagent, any DeepSeek Harness session |
-| summary | `summary_command`, `parse_summary_reply`, `after_summary`, `summarizes_from_file` | the command that asks its binary for a summary, the reply, the cleanup. A harness with no run that leaves the session untouched refuses with its reason (Hermes, DeepSeek Harness) |
-| ask | `can_ask`, `ask_command`, `parse_ask_reply`, `after_ask` | whether it has a headless run; the command that sends it one prompt with the options asked for (each one it cannot honour refused with its reason), what the prompt goes in by (stdin, or an argument), the files and variables the run needs; the answer, session, model and usage its output says, or why it failed; what an ephemeral run must remove after (OpenCode's session) |
-| models | `models`, `parse_models` | how its models are listed (`Listing`: its own command, with what `--offline` adds; mukade's catalog; or the reason there is none), and that command's output read |
-
-`Destination`, what only a harness mukade writes answers:
-
-| group | methods | answers |
-|---|---|---|
-| writer | `writer` | the writer of new sessions in its store; its `Writer` methods `new_id`, `child_id`, `child_ids_hold_root` choose ids before the session is written |
-| writing rules | `protocol`, `payload_has_place`, `provider_reads_envelope`, `payload_fits`, `validate_write`, `links_children`, `links_forks`, `claims_id`, `interchange_document` | the wire protocol, which reasoning payloads replay, what a write may ask (each option the harness cannot take is refused, not ignored), whether a child session is linked to its parent natively, whether a fork can name its origin's copy, the id shape, the `document` command's output |
-| destination config | `configured_model`, `project_id`, `default_shell` | the provider and model its own configuration names; the project it files a directory under; the shell it runs |
-| tools | `offered`, `offered_in`, `translate`, `accepted_keys` | its tools, pinned and as its configuration turns them on; one canonical call in its shape; the keys a call may use |
-| plan | `failed_steps_are_replies`, `flattens_result_blocks`, `image_in_result`, `image_in_user_turn` | how the plan lays out failed steps, result blocks and images |
-
-Also in `src/harnesses/mod.rs`:
-
-- `InterchangeDocument`: `source_tool_map`, `document` (OpenCode's import file).
-- `destination(id)`: the harness as a destination, or exit 2 for a source-only harness, before
-  planning. `require_writer(adapter)` is the same refusal, for the writer.
+| Interface | Decisions |
+| --- | --- |
+| `Harness` identity and store | `id`, `reader` and `destination` identify the adapter. Root and store methods locate native files, apply environment variables and detect ownership. |
+| `Harness` history | `read_file`, `read_bound`, `read_all_branches` and `read_all_branches_by_id` route file, room-binding and branch reads. `resume_refusal` explains interactive limits. |
+| `Harness` process integration | `summary_command`, `parse_summary_reply` and `after_summary` implement summarization. `ask_command`, `parse_ask_reply` and `after_ask` own headless turns. `models` and `parse_models` supply model lists. |
+| `Harness` chat | `user_origin` distinguishes typed and injected prompts. `chat_hook_output`, `chat_launch` and `chat_mcp_target` connect native sessions to the service. |
+| `Destination` | `writer`, `validate_write`, `claims_id`, `links_children` and `links_forks` govern the new session. Protocol, model, shell, payload, image and tool methods control replay. |
+| `Writer` | `new_id`, `child_id` and `child_ids_hold_root` choose identities. The implementation commits the native representation and reports its location. |
+| `InterchangeDocument` | `source_tool_map` and `document` prepare a native interchange file for supported destinations. |
 
 ## The registry
 
-| call | returns |
-|---|---|
-| `harnesses::get(id)` | the adapter of `id`: the one `match` on `HarnessId` |
-| `harnesses::all()` | every adapter, in `HarnessId::ALL` order |
-
-The public entry points keep their signatures and call the adapter: `reader::for_harness`,
-`writer::for_harness`, `StoreRoots::{root, set_root, apply_to, from_env}`,
-`tools::{offered, offered_in, translate, translate_with}`, `summary::{summary_command, parse_reply}`,
-`dest::{configured_model_in, shell_in}`, `policy::{destination_protocol, payload_fits,
-chat_destination_fits}`, `hop::export_path`, `writer::media::{user_block, result_block}`.
-
-Asked of a harness that is no destination, the destination ones give the nothing answer: `None`,
-an empty `ToolSet`, the text form with the reason "not a destination", `false`, a `null` image,
-and from `writer::for_harness` a writer that refuses every write (exit 2) without panicking.
+`harnesses::get` selects a single implementation. `harnesses::all` follows `HarnessId::ALL`. A read-only adapter returns `None` from `destination()`. Destination lookup and writer selection refuse unsupported writes before planning. Inspect [the traits and registry](../src/harnesses/mod.rs) for signatures.
 
 ## What stays generic
 
-| file | keeps |
-|---|---|
-| `src/tools.rs` | the canonical dispatch (`translate_with`), the accepted-keys check, the L11 offered-set safety net, the text form, the shared argument readers (`edit_call`, `grep_call`, …) and shared reasons |
-| `src/summary.rs` | running and timing the summary command, trimming and refusing an empty reply |
-| `src/chat/remote/{mcp,vision,provider}.rs` | [Remote ask with MCP images](usage/mcp-vision.md) keeps masked text in tool results and attaches validated images to one outbound request. Only `provider.rs` names the model SDK. Room members have no tools |
-| `src/ask.rs`, `src/models.rs` | `mukade ask` and `mukade models`: checking what the caller asked for (no empty prompt, no value that reads as an option), the run's folder under `mukade-data/tmp`, running the command with its stdin and deadline, the error kinds and exit codes, the shapes `AskReply` and `ModelList`. They name no harness ([design](superpowers/specs/2026-12-08-ask-and-models-design.md)) |
-| `src/hop.rs` | the pipeline: read, compact, plan, write, resume |
-| `src/registry.rs` | the hop registry in `mukade-data/registry`: what each hop and write wrote where, block fingerprints and record ids, read back to link a fork to its origin's copy and to name an earlier copy |
-| `src/children.rs` | a session's subagent sessions: finding and reading them through the reader, `dump --children`, `hop --children`, `write --children` (`Destination::links_children`, `Writer::child_id` say what a destination does with one) |
-| `src/writer/plan.rs` | the rendering plan; it asks the adapter for its flags and image shapes |
-| `src/native_compaction.rs` | native compaction records, harness-neutral |
-| `src/catalog.rs` | reading `catalog/harnesses.json` |
-| `src/work.rs` | the work on disk of a folder, for any session that has one: its git repositories, worktrees and branches, with the commits on no remote and the uncommitted paths, read with the installed `git` and a 10 s deadline per command, for at most the first 20 repositories of a folder (a subfolder of a repository reports that repository). It never fetches, sets `GIT_OPTIONAL_LOCKS=0`, turns `core.fsmonitor` off, drops the inherited `GIT_DIR`-style variables and runs no command that changes a repository ([ADR-0005](adr/ADR-0005-hosted-chats-read-locally.md), INV-003). It names no harness |
-| `src/handoff.rs` | the note that starts another harness on a folder whose session cannot be read: the editable template `handoff-prompts/continue.md` (the default is `assets/handoff-prompts/continue.md`), the note's file under `mukade-data/handoffs/`, the one-line first prompt, and the destinations, which are the harnesses whose catalog entry has `interactive_start`. The CLI (`work`, `handoff`) and `mukade serve` (`src/serve/actions.rs`, the desktop window's requests) call it. It names no harness |
+Shared code handles process deadlines, JSON output, temporary folders, the transfer pipeline, branch and child orchestration, tool dispatch, strict validation, receipts and failure recovery. A new format-specific rule belongs with its adapter. Local model runs use [ask](../src/ask.rs) and [models](../src/models.rs). The remote path uses the [provider integration](../src/chat/remote/provider.rs). An installed harness and a direct API endpoint have different trust boundaries.
 
 ## Reading a session of any size
 
@@ -179,90 +140,22 @@ holds it.
 
 ## Adding a harness
 
-Done for Hermes Agent and DeepSeek Harness on 2026-11-12; the steps that the first version of this
-list missed are marked (added).
-
-1. `src/model/harness.rs`: a `HarnessId` variant, and its place in `ALL`, `as_str` and `FromStr`
-   (the unknown-harness error lists the names).
-2. `src/roots.rs`: a `StoreRoots` field, its place in `from_env`, `root`, `set_root` and `apply_to`,
-   and a helper that names the store's file or folder when there is one (`hermes_state_db`,
-   `dsh_sessions`). The struct is public API, so the list is closed.
-3. The reader, `src/reader/<harness>.rs` (`impl Reader`), and its `mod` line in `src/reader/mod.rs`.
-4. For a destination: the writer, `src/writer/<harness>.rs` (`impl Writer`; Claude Code, Codex, OpenCode and Pi also keep a free `image_block` function that their adapters call for an image), and
-   its `mod` line in `src/writer/mod.rs`. A harness mukade only reads (a source only) has none.
-5. The detector, `src/detect/<harness>.rs` (`impl StoreLayout`), its `mod` line in
-   `src/detect.rs` and its place in `detect::layout::layouts`.
-6. The tool names: `CanonicalTool::from_<harness>` in `src/model/tool.rs`, used by the reader
-   (added).
-7. The adapter, `src/harnesses/<harness>.rs`, and its `mod` line. A source only implements
-   `Harness` and keeps the default `destination()`, `None`: every write toward it is refused with
-   exit 2 before anything is planned. A destination also implements `Destination` and answers
-   `destination()` with `Some(self)`. Answer the questions the defaults get wrong (added):
-   `read_bound` (a database holds every session), `user_origin` (what the chat observer shows),
-   `chat_mcp_target`, `store_folder` / `store_holds`, `resume_refusal`, `links_children`, and the
-   summary methods (refuse with the reason when the harness has no run that leaves the session as it
-   was).
-8. The registry arm in `harnesses::get`; the array length in the signatures of `harnesses::all`
-   and `detect::layout::layouts` (both state `6` now).
-9. The catalog entry in `catalog/harnesses.json`: `binary`, `store` (`default_on` for a platform that
-   differs), `lineage`, `resume`, `interactive_resume` when the harness has a terminal UI, and
-   `interactive_start` when its way of starting with a first prompt has been seen to work (it is then a
-   handoff destination).
-10. The per-harness lines of `USAGE` in `src/cli.rs`: its CLI name in the `harnesses:` line, its
-    `--<harness>-exe` flag in the options, and its `MUKADE_*_EXE` variable in the executable
-    resolution (`the_usage_text_names_what_the_catalog_names` in `tests/harnesses.rs` checks the
-    flag and the variable against the catalog). In `docs/usage/`: its row in "Stores and
-    executables" (`configuration.md`), its own page under `harnesses/` and its rows in the tables of
-    `harnesses/README.md` and `commands.md`.
-11. Tests: fixtures under `fixtures/<harness>/`; reader and writer tests; the shared scaffolding
-    `tests/support/mod.rs` (fixture path, id, `stage_fixture`, `roots`), which every loop over
-    `ALL` uses (added); the adapter's rows in `tests/harnesses.rs`; its reader, writer and detector
-    files in `ADAPTER_FILES` and its `HarnessId::` name in `HARNESS_ARMS` of `tests/architecture.rs`;
-    the origin test in `tests/bus_origin.rs` (added).
-12. The desktop app needs no code: it loops over the registry, so listing and hopping work. Check the
-    resume (`every_harness_has_the_exact_interactive_resume_argv` in `src/catalog.rs`) and say in `resume_refusal` when
-    the harness has no interface to open a session in (added).
-13. Docs (added): the harness page (skeleton: Status in mukade, Quick start, Install and locate,
-    Session store, Features, How mukade reads / writes / summarizes it, Open points, Sources),
-    `docs/reference/harness-catalog.md`, `docs/tool-conversion-tables.md`, the lists in `README.md`
-    and `docs/README.md`, and a verification record under `docs/verification/` for a destination.
+1. Record a sanitized native conversation and identify the upstream version. Describe its files, ID format, role boundaries, tool records, branch behavior and resume command. Keep unsupported capabilities explicit.
+2. Add the ID and parsing rules in `src/model/harness.rs`, roots in `src/roots.rs` and [catalog data](reference/harness-catalog.md). Include the executable overrides in CLI parsing and help. For a managed program, update Vago's catalog and evidence too.
+3. Implement a reader and store detector. Register their modules and layout. Handle ambiguous IDs and partially written records. Add canonical tool parsing in `src/model/tool.rs` where appropriate.
+4. Implement `Harness` and register it in `harnesses::get` and the enumeration. Check bound reads, provenance, executable lookup, launch, summary, cleanup and tool restrictions. Keep a source-only adapter until writes are supported.
+5. For a destination, implement `Writer` and `Destination`. Define ID allocation, supported options, tools, images, branch losses and import verification. Record the verified interactive resume and start forms separately.
+6. Add fixtures and coverage for the reader, writer, detector, shared fixture helpers, bus origin and capability tables. Update the adapter exclusions and ID variants in `tests/architecture.rs`. Exercise a destination with the real harness before claiming support.
+7. Update the [compatibility matrix](usage/harnesses/README.md), harness guide, [tool tables](tool-conversion-tables.md), configuration and verification records. Keep example results tied to an actual build.
 
 ## Changing a harness
 
-Edit its adapter files (`src/harnesses/<harness>.rs` and its reader, writer and detector) and its
-catalog entry. Nothing else branches on it.
+Check the installed program, its native layout and the [catalog](reference/harness-catalog.md) independently. A version can keep its executable path while changing its storage or tool schema. Capture the old and new behavior in fixtures. Use [the regression plan](verification/harness-regression-plan.md) to choose further coverage.
 
 ## The live runner's table
 
-`tests/live/harnesses.json` tells the [live runner](live-tests.md) how to keep each harness in a folder of its
-own: the variables it sets, the store, the package. `tests/live_table.rs` checks it against Mukade's store
-catalog and `vago-core`'s program catalog: `store.env`, `bin`, `exe_flag`, npm package name, and OpenCode's
-`extra_envs` isolation keys must match. A change to either side must be made in both places, or the test fails.
+[The live runner](live-tests.md) isolates installations according to [its own table](../tests/live/harnesses.json). `tests/live_table.rs` compares the executable, npm package, CLI flag, store variable and OpenCode isolation variables with the embedded catalogs. Update affected entries together.
 
 ## The architecture test
 
-`tests/architecture.rs`, `no_harness_branch_outside_its_adapter`:
-
-1. Walks every `.rs` file under `src/` and `apps/desktop/src-tauri/src/`.
-2. Skips the adapter files (`ADAPTER_FILES`, exact files and folders): `src/harnesses/`, the
-   readers, writers and detectors of one harness, `src/model/harness.rs`.
-3. Skips test code: the item after a `#[cfg(test)]` line. One lexer reads each file from its
-   first line, so the attribute counts only on a line that starts in code, never inside a string
-   or a comment. Brackets are counted outside strings (raw, byte and C ones included), character
-   literals and comments. The item ends at its own last line, or before a line indented less than
-   the attribute; where unsure it ends early, so production code is read, never hidden.
-4. Fails on any other line naming `HarnessId::ClaudeCode`, `Codex`, `OpenCode`, `Pi`, `Hermes` or
-   `DeepSeekHarness` (`HARNESS_ARMS` at the top of the test), listing each `file:line`.
-5. Guards against passing on nothing: more than 50 files walked, more than 30 checked, hits found
-   inside the adapters, and every `ADAPTER_FILES` entry still present.
-
-The scanner has its own tests in the same file: test items of every shape (a multi-line `use`, a
-field, a `const`, a match arm, a parameter, a string spanning lines, a module), every literal
-that holds a bracket or a quote (escaped characters, raw byte and C strings, nested comments,
-lifetimes and labels), and the attribute's text inside a raw string and inside a block comment,
-each followed by a production line that must be reported.
-
-`ALLOWED` lists files exempted, each with the number of harness names it holds and its reason. It
-is empty. A file with more or fewer names than its entry declares fails the test, so an allowed
-file cannot gain one unseen; `an_allowlisted_file_holds_the_names_it_declares` checks the rule on
-a synthetic list.
+[The architecture test](../tests/architecture.rs) detects production branches on concrete harness IDs outside adapter code. It scans Rust sources in the core and desktop backend, recognizes test-only items and skips adapter files. Keep the lists of recognized variants and adapter paths current. A new generic caller should ask the adapter for a capability.

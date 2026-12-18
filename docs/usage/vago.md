@@ -1,46 +1,52 @@
-# Copies of the harnesses (`vago`)
+# Find the right installation with Vago
 
-`vago.exe`, beside `mukade.exe` in the release, finds every copy of a harness on this computer: the system ones, by
-how they were installed, and the portable ones, folders with a `vago-portable.json` marker. It was its own program,
-Vago, until 0.1.7; its commands and JSON schemas are the same, and its version is now Mukade's. The desktop app's
-Harnesses page runs it for **Copies on this computer**, a copy's details, **Check for updates** and **Scan folder**
-([desktop guide](../desktop.md)).
+`mukade harnesses` tells you which agent Mukade resolves. `vago list` inventories copies of that agent. Use **Vago** when several versions share a machine or when the wrong profile opens. The [Harnesses view](managing-harnesses.md) uses the same program, shipped as `vago.exe` beside `mukade.exe` on Windows.
 
-```powershell
-vago list                                   # every copy of every harness, one line each
-vago list claude_code --json                # the copies of one harness (schema vago.installations/1)
-vago list --check-updates --json            # also the latest version of each harness with a copy, from its release feed
-vago describe <target> --json               # one copy: its home and what it holds, login, co-tenants, services (vago.description/1)
-vago scan D:\tools E:\portable --json       # register the portable copies under these folders (vago.scan/1)
-vago forget D:\tools\old-codex --json      # stop listing a registered folder, gone or not (vago.forget/1)
-vago versions codex --json                  # the versions a harness's feed offers (vago.versions/1); --offline reads only the catalog
-vago --identity                             # {"name":"vago","version":…,"target":…}
+## Identify a copy
+
+```sh
+vago --identity
+vago list
+vago list codex --json
+vago describe TARGET --json
 ```
 
-- `<harness>` is one of the ids `mukade harnesses` prints (`claude_code`, `codex`, `opencode`, `pi`, `hermes`,
-  `deepseek_harness`, `antigravity`). `<target>` is a copy's `target` as `vago list --json` gives it.
-- Without `--json` the output is for a person and may change; scripts read the JSON.
-- `--check-updates` and `versions` (without `--offline`) reach the network; the other commands do not.
-  `--check-updates` reads only the feeds of the harnesses with a copy here, and of an npm package only its
-  `dist-tags`. `versions` leaves out the builds of one platform an npm package publishes as versions
-  (`0.180.0-alpha.2-win32-x64`).
-- `scan` looks up to six levels under each folder, never inside a copy it found nor in `node_modules`, `.git` or
-  `target`. A marker it cannot use (not JSON, a requirement this `vago` does not know, a harness outside the list
-  above) is a warning, and the folder is not registered. Mukade still reads the marker of a harness only its own
-  catalog has (`antigravity_ide`, `vscode_copilot`).
-- The portable copies `scan` registers are kept in `portables.json`, until `forget` takes them out. It is in Mukade's
-  data folder, the one `mukade` uses: `MUKADE_DATA_DIR` if set (an absolute path), else `mukade-data` beside
-  `vago.exe` ([where mukade's files go](configuration.md#where-its-files-go)). `VAGO_PORTABLES_FILE` names another
-  file. Up to 0.1.7 the list was in the user profile (`%LOCALAPPDATA%\Vago\portables.json` on Windows,
-  `~/Library/Application Support/Vago/portables.json` on macOS, `$XDG_DATA_HOME/vago/portables.json` or
-  `~/.local/share/vago/portables.json` elsewhere): while the data folder holds no `portables.json`, that old list is
-  read and written into it, once; the old file is left where it is, and is not read again. `scan` and `forget` write
-  the list when they change it, one at a time (each holds the lock of the empty file `portables.json.lock` beside
-  it), and so does the first run that carries the old one over; nothing else is written. With no place for the
-  list (a relative `MUKADE_DATA_DIR`), `scan` and `forget` refuse and say so, and `list` warns that it shows no
-  portable copy.
-- Exit code 0 on success, 1 on any error, with the reason on stderr (`installation not found: <target>`, a usage
-  error, a feed that could not be read).
+Copy the exact `target` from the list into the last command. Check the executable, installer method, program version, configuration, home, other programs sharing it, login presence and services. `vago run TARGET` starts that copy. For a missing conversation, compare its home with the [store used by Mukade](configuration.md).
 
-What `vago` knows of each harness, and which of those facts are still unverified, is in the
-[per-harness facts](../vago/superpowers/specs/2026-12-08-vago-harness-facts.md).
+Vago manages `claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness` and `antigravity`. Mukade can also read Antigravity IDE and VS Code Copilot stores.
+
+## Discover portable copies
+
+```powershell
+vago scan 'D:\Tools' 'E:\Portable' --json
+vago list --json
+```
+
+Scan registers recognized `vago-portable.json` markers up to six levels below each folder. It skips nested contents of a recognized installation, `.git`, `node_modules` and `target`. An unreadable, unsupported or invalid marker produces a warning. Use [Mukade scan](finding-sessions.md) for a custom session store without a portable launcher.
+
+`vago forget 'D:\Tools\old-codex'` removes the registration even if the directory still exists. Uninstalling and forgetting have [different effects](managing-harnesses.md#choose-an-operation).
+
+Registrations live in `portables.json` under [Mukade's data folder](configuration.md#where-its-files-go). `VAGO_PORTABLES_FILE` can select a separate file. Writers use `portables.json.lock`. Set an absolute `MUKADE_DATA_DIR`. A relative directory can leave portable copies out of the list and prevent scans and edits.
+
+On first use without a new list, Vago can copy the earlier 0.1.7 list from the user profile. The old file remains under `%LOCALAPPDATA%\Vago`, `~/Library/Application Support/Vago` or the XDG data directory's `vago` folder. Subsequent edits use the new list.
+
+## Choose a version
+
+| Command | What it reads |
+| --- | --- |
+| `vago versions pi --offline --json` | The local catalog |
+| `vago versions pi --json` | The upstream feed, excluding platform-specific npm builds presented as separate versions |
+| `vago list --check-updates --json` | Feeds for installed harnesses, using npm distribution tags for npm packages |
+| `vago history --json` | Recent maintenance events. The full journal is `journal.jsonl` in Vago's data directory. |
+
+## Confirm a maintenance plan
+
+Start with `vago update TARGET --dry-run --json`. Review the paths, services, version and warnings. For supported installs and updates use `--to-version X.Y.Z` to select a release. `install` also accepts `--method npm|native|standalone|script|winget` or `--portable NEW_FOLDER` where available.
+
+When the plan matches the intended change, repeat the same request with `--confirm PLAN_ID` in place of `--dry-run`. A stale ID requires a fresh review. `--yes` cannot approve deletions or downloaded installer scripts. [Maintenance actions and recovery](managing-harnesses.md) covers the effects of each operation.
+
+## Script output
+
+Use `--json`. The contracts for list, describe, scan, forget and versions are `vago.installations/1`, `vago.description/1`, `vago.scan/1`, `vago.forget/1` and `vago.versions/1`. Exit 0 indicates success. Exit 1 indicates an error with a reason on stderr. Inspect warnings even when the command succeeded.
+
+[Harness facts](../vago/superpowers/specs/2026-12-08-vago-harness-facts.md) · [Recorded checks](../vago/verification/)

@@ -1,111 +1,94 @@
-# Create a plugin and keep it current
+# Plugin Synthesis · Make one plugin from several sources
 
-In **Plugin Synthesis** (**Synthesis** in a narrow window), combine skills and plugins into one plugin
-or open an existing Muro project. Each `.mp` file contains the pinned inputs, decisions, owner instructions,
-history, tests and built variants. Back up these files before migrating.
-Removing a project from the list leaves the file in place. **Delete** removes the file.
+[Desktop](../desktop.md#plugin-synthesis) · [Install and sync](plugins.md) · [Factory commands](factory.md) · [Muro migration](#move-a-muro-registry)
+
+Suppose two plugins both review code and a third skill writes regression tests. You want **one plugin** that reviews the change once and suggests tests only when relevant. Add all three inputs to one project. An authoring agent reconciles overlapping instructions. Mukade records the decisions and builds variants for individual harnesses.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/synthesis-dark.png">
+  <img src="../assets/screenshots/synthesis-light.png" alt="New project in Plugin Synthesis, with the plugin ID, author, destination and Inputs field.">
+</picture>
 
 ## From inputs to an installed build
 
-1. Open **Plugin Synthesis → AI settings**. Choose Claude Code, OpenCode or Hermes Agent for authoring. Install
-   and sign into the agent first. Mukade finds the active executable through its harness inventory.
-   Claude Code accepts a spending limit. OpenCode and Hermes have no dollar cap. Agents run with your
-   permissions, including access to the filesystem. Use trusted inputs and review what the agent writes.
-2. Choose **New project** and give the plugin a name, permanent ID, author, destination and sources.
-   Supply skills or plugins from local paths or repositories. Describe the outcome and any constraints.
-   The host AI reads each input, assigns delivery forms and resolves overlaps. The factory checks the
-   resulting package against the pins, licenses, delivery decisions and build contract before saving.
-3. Review the graph, inputs, prompts, records and runs. A binding decision constrains later changes.
-   Add or remove inputs, move a pin or change instructions, then use **Harmonize again** to revise
-   the package. **Rebuild (no AI)** regenerates adapters from existing decisions and advances the
-   plugin version. It is the usual migration path when an old exporter produced different files.
-4. Simulate a request with Claude Code, Codex or a configured OpenAI-compatible API. Only the name of
-   the environment variable holding the API key is saved. An offline replay checks recorded decisions.
-   Live model behavior needs a separate evaluation.
-5. Choose **Install via Plugins** to review the source and select profiles in [Plugins](plugins.md).
-   Use **Export to folder** to copy just one variant. This includes VS Code Copilot when present and
-   the separate Hermes MCP folder when required. An export refuses to replace an existing folder.
-6. A release to a project repository is a separate action. Check the destination branch, tag prefix,
-   version and [store workflow](../../factory/docs/project-store.md) before publishing.
+### 1. Choose the authoring agent
 
-For a listed Git plugin, **Other actions** opens the owner instructions folder and offers budgeted
-adaptation through Claude Code. A change to the source or instructions invalidates the corresponding
-build. A harness profile can register the factory MCP server in Claude Code or Codex on request.
-Update a registration that still starts the old executable before retiring that installation.
+Open **Plugin Synthesis → AI settings**. Choose an installed, signed-in Claude Code, OpenCode or Hermes Agent. [Harnesses](managing-harnesses.md) shows the active executable. Claude Code supports a maximum budget in USD. OpenCode and Hermes have no dollar cap here.
+
+> [!WARNING]
+> The authoring agent can read files, run commands and incur charges. Use trusted sources. Review each license and the rights you need before distributing the result. A missing license recorded as `NOASSERTION` grants no permission by itself.
+
+### 2. Bring the inputs together
+
+Choose **New project**. Enter a name, author and destination folder. Pick a permanent **Plugin id** such as `review-kit`, using lowercase letters and digits joined by dashes. This creates a project named `review-kit.mp`. Leave **Repository** empty for local work.
+
+In **Inputs**, enter **one source per line**. Use full paths or HTTPS repository addresses with an optional `#subdirectory`. Replace these examples with your own plugin and skill folders.
+
+```text
+C:\Sources\review-plugin
+C:\Sources\style-review
+C:\Sources\skills\regression-tests
+```
+
+In **Your request**, describe the intended behavior. For example, “Give one review per change. Merge duplicate style checks. When a bug fix changes behavior, suggest a regression test. Keep test generation available as a separate explicit request.”
+
+Start the run. The agent analyzes each input and proposes how its capabilities should fit together. The factory checks pinned sources, licensing information, delivery choices and the build. Follow the job card for progress. Only one authoring run can work at a time.
+
+### 3. Inspect the result
+
+An `.mp` archive keeps the pinned inputs, package, instructions, records, history, tests and built variants. Back it up before changing it. Open an existing archive with **Open project file…**. Removing a project from the list leaves the file on disk. **Delete** removes the file.
+
+| Panel | What to inspect |
+| --- | --- |
+| **Inputs** | Select each source to highlight the capabilities that came from it. Check its pin and owner instructions. Look for sources whose contribution is missing or unexpectedly broad. |
+| **Examples** | Select a recorded request. Follow the numbered path on the graph. Expand an entry or select a capability to inspect details without losing the path. |
+| **Records** | Review decisions and their rationale. Mark a decision binding only when later revisions must obey it. |
+| **Runs** | Compare prior runs and outcomes. Use the job card and **Activity** for a failure or cancellation. |
+
+Try two prompts, one that should activate both features and one that should only review style. Simulate a new request with Claude Code, Codex or a configured OpenAI-compatible API. API settings store the key's environment variable name. A recorded example can be replayed offline. To assess a live model's routing, run an [evaluation](factory.md#evaluate-routing).
+
+### 4. Revise the plugin
+
+| Goal | Action |
+| --- | --- |
+| Add another plugin or skill | **Add input**, then inspect what changed in the graph |
+| Follow a different upstream revision | Select the input and **Move pin**. Use **Remove** to drop a source. |
+| Change how overlaps are handled | Edit the instructions or records and use **Harmonize again** with the revised requirements |
+| Update metadata or release destination | **Edit details**. The plugin ID remains fixed. |
+| Generate missing variants with the installed exporter | **Rebuild (no AI)** uses existing decisions and advances the version. Compare the output before distributing it. |
+
+### 5. Choose where it goes
+
+- **Install via Plugins** opens the [sync workflow](plugins.md). Check the source, choose profiles and review the plan. Try one profile first and confirm the expected commands in a new agent session.
+- **Export to folder** writes one available harness variant into a new location. VS Code Copilot can appear here even though sync does not manage it. Hermes can also require a separate `hermes-mcp` folder. Existing destinations are protected.
+- **Release** sends the archive to the configured project repository using Git. Verify the branch, version, tag prefix and [store workflow](../../factory/docs/project-store.md) first. Leave this action alone for a local project.
 
 ## Command line
 
-The Windows package includes private Python, Git and curl. A source build uses Python 3.10+ and Git
-on PATH. Keep the executable beside its resources. From a checkout, the commands below use the
-factory's example package. Run the last command on a working copy to write the harmonization brief.
-
-```sh
-mukade factory --help
-mukade factory --manifest factory/tests/fixtures/package/sources.json --validate
-mukade factory --manifest factory/tests/fixtures/package/sources.json --check-sources --offline-pins
-mukade factory --manifest factory/tests/fixtures/package/sources.json --harmonize
-```
-
-Preparation produces evidence and prompts. A host AI must still perform intake and harmonization.
-See the [factory reference](../../factory/docs/cli.md) for evaluations, MCP, builds and project commands.
-Replace the legacy command prefix `muro` with `mukade factory`. The module, archive metadata, MCP tool
-names and `MURO_*` environment variables remain compatible with existing packages.
-
-`mukade plugins --help` lists the desktop actions. Use `--input file.json` or `--input -` with a JSON
-object. For example, `open_project` takes an absolute `path`, and `project` takes the returned `id`.
-The one-shot CLI waits for a job to finish. The desktop uses `mukade serve` to poll `jobs` and request
-`cancel_job` while the worker is active.
+Start with `mukade factory project info review-kit.mp` to inspect an archive. See [Factory](factory.md) for checking a package offline, preparing inputs for an authoring agent and verifying builds. Use [plugin actions](plugins.md#command-line) to register an archive, manage jobs or install a build on selected profiles.
 
 ## Move a Muro registry
 
-1. Stop unattended synchronization in Muro. Keep the original data directory, project files and any
-   external source directories until the migration is verified. For a rehearsal use an empty absolute
-   `MUKADE_DATA_DIR`. The actual registry is in its `plugins` subdirectory.
-2. Run `mukade plugins import_muro --input migration.json` with the following fields. Set `include_ai`
-   only if you want to replace the current AI choices with the validated settings from Muro.
+1. Stop unattended sync in Muro. Keep the original data directory, manual sources and project archives. Rehearse with an empty absolute `MUKADE_DATA_DIR`. The registry lives under `plugins`.
+2. Save this example as `migration.json` using the real Muro data path. Set `include_ai` to true only to replace current AI choices with validated Muro settings.
 
    ```json
-   { "directory": "C:/Muro/data", "include_ai": false }
+   {"directory":"C:/Muro/data","include_ai":false}
    ```
 
-3. Inspect the proposed lists, paths, instruction digests and warnings. Resolve ID conflicts first.
-   To import, add the returned numeric `revision` and a `confirm` field containing the returned
-   `review` string to the same input and repeat the command. A changed review is refused.
-4. The importer copies Markdown instructions. It references projects and manual sources in place.
-   Relocate anything under the directory you plan to remove. Recheck sources and regenerate any
-   AI adaptations flagged in the preview. The importer leaves new profiles disabled and does not
-   transfer executable overrides, ownership receipts, scheduled tasks or permission to remove plugins.
-5. Verify each profile's folder and executable. Review existing installations before enabling sync.
-   Adopt copies you want to manage. Check and apply a reviewed plan, then check again. Keep the old
-   data if an installed copy still loads files from it. Check store callers, MCP registrations,
-   shortcuts and login tasks on each machine before uninstalling Muro.
+3. Run `mukade plugins import_muro --input migration.json`. Inspect paths, lists, instruction digests and warnings. Resolve conflicting IDs. To approve, add the returned numeric `revision` and set `confirm` to the returned `review` string. Repeat the command with that file. A changed review requires a fresh preview.
+4. The importer copies Markdown instructions. Projects and manual sources remain at their original paths. Relocate them before removing any old folder. Regenerate flagged adaptations. New profiles start disabled. Executable overrides, ownership receipts, scheduled tasks and removal permissions do not transfer.
+5. Check every program and configuration folder. Adopt existing copies, run a reviewed sync and check again. Update MCP registrations, shortcuts, sign-in tasks and store callers on each computer. Retain the old data while any installed plugin still loads files from it.
 
 ## Move an existing store
 
-A store release can still call the original Muro repository even after its project opens in
-Mukade. From a checkout of the store, preview a patch for its release workflow. The command
-reads only the workflow. It never writes to the store or contacts GitHub.
+From a store checkout, generate a workflow patch. The preview reads the workflow without contacting GitHub or editing the store.
 
 ```sh
 mukade factory project migrate-store . > ../store.patch
 git apply --check ../store.patch
 ```
 
-Check that the proposed Mukade commit is on GitHub. Use `--commit` with a full commit ID to
-select another verified revision. Review the patch before applying it. A standard caller pins
-both `uses` and `muro_ref` to the same commit and retains `packaged_inputs`. A separate checkout
-under `factory/` imports Python from `factory/factory/`. Review custom builders, tests,
-submodules and pins in the store separately. The preview only updates the workflow.
+Verify that the proposed Mukade commit is available on GitHub. Use `--commit` with a full revision to select another one. Inspect the patch before applying it. Standard callers pin `uses` and `muro_ref` together and keep `packaged_inputs`. A separate checkout in `factory/` imports Python from `factory/factory/`. Review custom builders, tests, submodules and other pins independently.
 
-Work with a copy of the archive and keep the original version available. If a freshly built
-release differs from the one inside the archive, use **Rebuild (no AI)** on the copy, review
-the changed files and run the [store lab](../../factory/docs/project-store.md#store-lab)
-with the new factory and the store's own fixtures. Run the store's tests as well.
-
-Some projects carry their own coordinator in `release/<slug>/muro/`. A rebuild preserves
-that source and its checks. An explicitly supplied `muro/` in a working package replaces it.
-The standard runtime zip is regenerated. To upgrade a custom coordinator, port its changes
-to the new factory and rerun its own tests. A successful routing replay alone cannot prove
-that a custom audit is still enforced.
-
-A new project version needs its own release. Never move an existing tag.
+Work on a copy of the archive. If a rebuilt release differs, review the new version and run the [store lab](../../factory/docs/project-store.md#store-lab) with that store's fixtures and tests. A project may carry its own coordinator under `release/<slug>/muro/`. Rebuild preserves this source unless the working package explicitly supplies `muro/`. The standard runtime ZIP is regenerated. Test custom audit rules separately from routing replay. Publish each new version under a fresh tag.
