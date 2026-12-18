@@ -53,7 +53,7 @@ function ResumeRefused({ c, result }: { c: Controller; result: Resumed }) {
       open
       onOpenChange={(open) => { if (!open) c.close(); }}
       title="Resume"
-      description="this harness has no terminal UI"
+      description="Mukade cannot open this session in a terminal"
       footer={(
         <>
           <Spacer />

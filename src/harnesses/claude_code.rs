@@ -374,6 +374,24 @@ impl Harness for ClaudeCode {
             .map(|_| subagent_not_resumed(&info.id, info.parent.as_deref()))
     }
 
+    /// A subagent is reached through the session that holds it: `<parent-id>.<agentId>` is no id
+    /// `claude --resume` takes.
+    fn refused_resume_command(&self, info: &crate::reader::SessionInfo, exe: &str) -> Vec<String> {
+        use crate::model::ParentKind;
+        match (&info.parent_kind, info.parent.as_deref()) {
+            (Some(ParentKind::Spawn { .. }), Some(parent)) => {
+                crate::catalog::interactive_resume(self.id(), exe, parent, None)
+            }
+            (Some(ParentKind::Spawn { .. }), None) => Vec::new(),
+            _ => crate::catalog::resume(
+                self.id(),
+                exe,
+                &info.id,
+                Some(std::path::Path::new(&info.path)),
+            ),
+        }
+    }
+
     // `--tools` takes several values: before `--resume`, so it cannot swallow the prompt.
     fn summary_command(
         &self,

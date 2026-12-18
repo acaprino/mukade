@@ -632,13 +632,9 @@ pub fn resume_plan(state: &AppState, key: &str, id: &str) -> CmdResult<(Resumed,
             location,
         ));
     }
-    if let Some(refusal) = crate::harnesses::get(location.harness).resume_refusal(&info) {
-        let command = crate::catalog::resume(
-            location.harness,
-            &location.engine(),
-            &info.id,
-            Some(Path::new(&info.path)),
-        );
+    let harness = crate::harnesses::get(location.harness);
+    if let Some(refusal) = harness.resume_refusal(&info) {
+        let command = harness.refused_resume_command(&info, &location.engine());
         return Ok((
             Resumed {
                 launched: false,
@@ -1062,6 +1058,34 @@ mod tests {
             "{:?}",
             plan.command
         );
+    }
+
+    /// `claude --resume` takes no `<parent>.<agentId>`: a subagent's Resume offers its parent's.
+    #[test]
+    fn a_claude_subagent_offers_the_resume_of_its_parent() {
+        let state = AppState::new(StoreRoots::default());
+        state.set_listed(
+            "claude_code",
+            vec![SessionInfo {
+                id: "p1.zq7agent".into(),
+                path: "p1/subagents/agent-zq7agent.jsonl".into(),
+                parent: Some("p1".into()),
+                parent_kind: Some(crate::model::ParentKind::Spawn {
+                    call_id: None,
+                    agent: None,
+                    inherits_context: false,
+                }),
+                ..Default::default()
+            }],
+        );
+        let (plan, _) = resume_plan(&state, "claude_code", "p1.zq7agent").unwrap();
+        assert!(plan.refusal.is_some());
+        assert!(plan.command.iter().any(|part| part == "p1"), "{plan:?}");
+        assert!(
+            !plan.command.iter().any(|part| part.contains("zq7agent")),
+            "{plan:?}"
+        );
+        assert!(!plan.command.iter().any(|part| part == "-p"), "{plan:?}");
     }
 
     #[test]

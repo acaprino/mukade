@@ -632,7 +632,7 @@ export class Controller extends Store {
       if (result.refusal) {
         // The backend sends the command that continues it instead, as data.
         this.open({ kind: 'resume', result });
-        this.report('Resume refused: this harness has no terminal UI');
+        this.report('Resume refused: Mukade cannot open this session in a terminal');
       } else {
         this.report(`Resume → ${result.command.join(' ')}${result.cwd ? `  (in ${result.cwd})` : ''}`);
       }
