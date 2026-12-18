@@ -37,7 +37,7 @@ pub const START_WAIT: Duration = Duration::from_secs(10);
 /// bounds end well within it (the chat's own calls give up after 5 s); this is for one that never
 /// answers, a bug or a file system that does not return. The process is left running, and a late
 /// answer is passed over. A hop or an import waits without a limit: its outcome would be unknown,
-/// and the page keeps it until it is checked. So does a scan ([`WALKS`]).
+/// and the page keeps it until it is checked. So do a scan ([`WALKS`]) and a plugin sync.
 pub const REPLY_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// The operations that walk folders. Their bound is a number of folders, not a time: a large
@@ -514,9 +514,11 @@ impl Cli {
     /// Ask for `op` with `args` and wait for the answer, at most [`REPLY_WAIT`] (a scan, as long
     /// as it takes). It blocks: the commands call it off the window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
-        // Factory runs have their own deadline and cancellation. Losing the reply of a
-        // release or a write leaves the desktop unable to tell whether it completed.
-        let factory_run = op == "plugins"
+        // Factory runs have their own deadline and cancellation, and a sync bounds each harness
+        // command it runs (two minutes). Losing the reply of a release or a write leaves the
+        // desktop unable to tell whether it completed: a sync that replaces eleven Antigravity
+        // copies was cut at five minutes while it went on installing.
+        let unbounded = op == "plugins"
             && matches!(
                 args["action"].as_str(),
                 Some(
@@ -525,9 +527,11 @@ impl Cli {
                         | "edit_project"
                         | "simulate"
                         | "projects"
+                        | "apply"
+                        | "sync_now"
                 )
             );
-        let within = (!factory_run && !WALKS.contains(&op)).then_some(self.reply_wait);
+        let within = (!unbounded && !WALKS.contains(&op)).then_some(self.reply_wait);
         self.send(op, args, within).map_err(CmdError::from)
     }
 
@@ -630,6 +634,10 @@ pub(crate) mod tests {
                 "scan_folder" => {
                     std::thread::sleep(Duration::from_millis(600));
                     json!({"id": id, "ok": true, "result": "scanned"})
+                }
+                "plugins" => {
+                    std::thread::sleep(Duration::from_millis(600));
+                    json!({"id": id, "ok": true, "result": "synced"})
                 }
                 "latin1" => {
                     // A line in another encoding on each pipe, then the answer.
@@ -740,6 +748,23 @@ pub(crate) mod tests {
         assert_eq!(
             cli.request("scan_folder", json!({"dir": "x"})).unwrap(),
             json!("scanned")
+        );
+        // So is a plugin sync: it writes, and the harness commands it runs have their own bound.
+        for action in ["apply", "sync_now"] {
+            assert_eq!(
+                cli.request("plugins", json!({"action": action})).unwrap(),
+                json!("synced"),
+                "{action}"
+            );
+        }
+        // A read of the plugin list is still bounded.
+        let plan = cli
+            .request("plugins", json!({"action": "plan"}))
+            .unwrap_err();
+        assert!(
+            plan.message.contains("did not answer plugins"),
+            "{}",
+            plan.message
         );
     }
 
