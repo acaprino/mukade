@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Button, Card, Column, Grid, Icon, Section, Split, Text } from '@acaprino/sigrid/primitives';
-import type { InstalledPlugin, Target } from './types.ts';
-import { adoptionRow, filesMissing, listing, unlisted } from './model.ts';
+import type { InstalledPlugin, Snapshot, Target } from './types.ts';
+import { adoptionRow, filesMissing, listing, type unlisted } from './model.ts';
 import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from './registry.tsx';
 import { message } from './format.ts';
@@ -43,13 +43,10 @@ export const added = (installed: InstalledPlugin): string => `${installed.name} 
 
 const lineOf = (installed: InstalledPlugin, target: Target): string => `${installed.version} · on ${target.name}${filesMissing(installed)}`;
 
-export function Unlisted() {
-  const { snapshot } = useRegistry();
+export function Unlisted({ snapshot, items }: { snapshot: Snapshot; items: ReturnType<typeof unlisted> }) {
   const { plan } = useSync();
   const { add, adding } = useAddToList();
   const [failure, setFailure] = React.useState<string | null>(null);
-  const items = snapshot ? unlisted(snapshot, plan) : [];
-  if (!snapshot || !items.length) return null;
   async function addToList(installed: InstalledPlugin, target: Target): Promise<void> {
     setFailure(null);
     const result = await add(installed, target);

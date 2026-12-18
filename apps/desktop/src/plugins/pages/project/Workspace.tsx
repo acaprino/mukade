@@ -311,8 +311,8 @@ export function ProjectActions({ onInstall, checkingProject }: { onInstall(): vo
 export function ProjectInspector() {
   const { view, info, select } = useProject();
   const data = React.useMemo(() => (info ? projectData(info) : null), [info]);
-  if (!view || !data) return null;
-  const selected = view.selected, detail = resolve(selected, data);
+  const selected = view?.selected ?? null;
+  const detail = data ? resolve(selected, data) : null;
   return (
     <OverlayInspector
       title={detail ? TITLES[detail.kind] : 'Details'}
@@ -320,7 +320,7 @@ export function ProjectInspector() {
       // It was closed: what it showed is no longer selected. A press outside it that also chose another thing keeps the new choice.
       onOpenChange={open => { if (!open) select(now => sameSelected(now, selected) ? null : now); }}
     >
-      {detail ? <Details shown={detail} data={data} onSelect={select} /> : null}
+      {detail && data ? <Details shown={detail} data={data} onSelect={select} /> : null}
     </OverlayInspector>
   );
 }
