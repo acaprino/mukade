@@ -202,7 +202,15 @@ fn execute(data: &Path, command: Command<'_>, offline: bool) -> Result<Value, As
             let mut value = json!(snapshots);
             value["refresh_hours"] = json!(registry::refresh_hours()?);
             let mut changes = Vec::new();
-            for (name, ep) in Endpoints::load(data).map_err(map_chat_error)?.endpoints {
+            let profiles = Endpoints::load(data).map_err(map_chat_error)?;
+            if profiles.vault == crate::chat::remote::profile::Vault::Sealed {
+                eprintln!(
+                    "mukade: {} is sealed; set {} to compare its profiles too",
+                    crate::chat::remote::vault::FILE,
+                    crate::chat::remote::vault::PASSPHRASE_ENV
+                );
+            }
+            for (name, ep) in profiles.endpoints {
                 let Some(id) = ep.registry else { continue };
                 let variant = match &db {
                     Some(r) => r.variant(&id).map_err(failed)?,

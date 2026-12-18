@@ -67,6 +67,7 @@ dependencies = [
  "blake2",
  "cpufeatures 0.3.1",
  "password-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -462,6 +463,7 @@ dependencies = [
  "cipher",
  "cpufeatures 0.3.1",
  "rand_core",
+ "zeroize",
 ]
 
 [[package]]
@@ -474,6 +476,7 @@ dependencies = [
  "chacha20",
  "cipher",
  "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -2386,9 +2389,11 @@ dependencies = [
  "toml_edit 0.25.19+spec-1.1.0",
  "tower",
  "tracing",
+ "unicode-normalization",
  "uuid",
  "vago-core",
  "windows-sys 0.61.2",
+ "zeroize",
  "zune-jpeg",
 ]
 

@@ -55,7 +55,8 @@ See [transfer rules](what-travels.md) for branches, interrupted work, reasoning 
 | `mukade endpoints list` | Shows stored profiles |
 | `mukade endpoints add local --protocol openai-chat --base-url http://127.0.0.1:11434/v1 --model MODEL --context-window 8192` | Saves a server profile. Supply its actual context size |
 | `mukade endpoints add trial --from google/MODEL --key-env GEMINI_API_KEY --offline` | Creates a profile using the registry and the name of a key variable |
-| `mukade endpoints add sealed --vault --key-stdin --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model MODEL --context-window 262144 < key.txt` | Seals a profile and the key in `key.txt` in the [vault](remote-models.md#keep-profiles-and-keys-in-the-vault). Set `MUKADE_VAULT_PASSPHRASE` first, then delete `key.txt`. PowerShell pipes the file instead, with `Get-Content key.txt` |
+| `mukade endpoints add sealed --vault --key-stdin --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model MODEL --context-window 262144` | Seals a profile and its key in the [vault](remote-models.md#keep-profiles-and-keys-in-the-vault). Set `MUKADE_VAULT_PASSPHRASE` first. Mukade asks for the key and does not show it |
+| `mukade endpoints passphrase` | Seals the vault again under a new passphrase, asked twice. Then set `MUKADE_VAULT_PASSPHRASE` to the new one |
 | `mukade endpoints remove trial` | Removes the profile. Check dependent scripts first |
 | `mukade ask pi --ephemeral --no-tools "Reply OK"` | Starts Pi and queries its provider in a temporary session |
 | `mukade ask pi --session ID --prompt-file prompt.txt` | Continues an existing session with the file contents |

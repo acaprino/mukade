@@ -1636,6 +1636,10 @@ async fn a_vault_profile_sends_its_sealed_key() {
         args
     }
     let add = |extra: &[&'static str]| vault_add(&base, extra);
+    let rekey = ["endpoints", "passphrase"];
+    let nothing = run_cli(&data, &rekey, &pass, Some(b"staple battery horse 9\n")).await;
+    assert_eq!(nothing.status.code(), Some(2), "{nothing:?}");
+    assert!(said(&nothing).contains("no endpoints.vault"), "{nothing:?}");
     let refused = run_cli(&data, &add(&["--key-stdin"]), &[], Some(KEY.as_bytes())).await;
     assert_eq!(
         refused.status.code(),
@@ -1719,6 +1723,26 @@ async fn a_vault_profile_sends_its_sealed_key() {
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].headers["authorization"], format!("Bearer {KEY}"));
     assert_eq!(seen[0].body["max_tokens"], 2048, "the replaced settings");
+
+    // A new passphrase, piped as one line: then only it opens the vault.
+    for (input, why) in [
+        (&b"short\n"[..], "too short"),
+        (b"correct horse battery\n", "the same"),
+        (b"staple battery\nhorse 9\n", "two lines"),
+        (b"", "none"),
+    ] {
+        let refused = run_cli(&data, &rekey, &pass, Some(input)).await;
+        assert_eq!(refused.status.code(), Some(2), "{why}: {refused:?}");
+    }
+    let changed = run_cli(&data, &rekey, &pass, Some(b"staple battery horse 9\r\n")).await;
+    assert_eq!(changed.status.code(), Some(0), "{changed:?}");
+    assert_eq!(json_out(&changed)["profiles"], 1);
+    assert!(said(&changed).contains("set MUKADE_VAULT_PASSPHRASE"));
+    let old = run_cli(&data, &["endpoints"], &pass, None).await;
+    assert_eq!(old.status.code(), Some(2), "{old:?}");
+    let pass = [("MUKADE_VAULT_PASSPHRASE", "staple battery horse 9")];
+    let listed = run_cli(&data, &["endpoints"], &pass, None).await;
+    assert_eq!(json_out(&listed)["key_set"], true, "{listed:?}");
 
     let removed = run_cli(&data, &["endpoints", "remove", "sealed"], &pass, None).await;
     assert_eq!(removed.status.code(), Some(0), "{removed:?}");

@@ -54,8 +54,7 @@ In PowerShell:
 
 ```powershell
 $env:MUKADE_VAULT_PASSPHRASE = [Net.NetworkCredential]::new('', (Read-Host 'Vault passphrase' -AsSecureString)).Password
-Get-Content openrouter.key | mukade endpoints add openrouter-1 --vault --key-stdin --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.5-27b --context-window 262144 --max-output 16384
-Remove-Item openrouter.key
+mukade endpoints add openrouter-1 --vault --key-stdin --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.5-27b --context-window 262144 --max-output 16384
 mukade ask remote --endpoint openrouter-1 "When do CSV fields need quoting?"
 ```
 
@@ -63,18 +62,20 @@ In Bash or zsh:
 
 ```sh
 read -rs MUKADE_VAULT_PASSPHRASE && export MUKADE_VAULT_PASSPHRASE
-mukade endpoints add openrouter-1 --vault --key-stdin --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.5-27b --context-window 262144 --max-output 16384 < openrouter.key
-rm openrouter.key
+mukade endpoints add openrouter-1 --vault --key-stdin --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.5-27b --context-window 262144 --max-output 16384
 mukade ask remote --endpoint openrouter-1 "When do CSV fields need quoting?"
 ```
 
-- **The key.** `--key-stdin` reads it from a pipe or a file and seals it with the profile, so it needs no `--key-env`. Mukade refuses a key typed in the terminal, where it would show on screen. A byte order mark and the line break at the end are ignored. Delete the key file once it is sealed, and never keep it in the portable folder. A vault profile may name `--key-env` instead and keep only its settings sealed.
-- **The passphrase.** A new vault takes at least 12 characters. Set `MUKADE_VAULT_PASSPHRASE` in every terminal that uses a vault profile. `mukade` and `mukade-chat` take it out of their environment when they start, so the harnesses, MCP servers and other programs they run never see it. A lost passphrase cannot be recovered, and no command changes it: to start over, remove every vault profile, and the file goes with the last one.
+`add` asks `API key for openrouter-1 (not shown):`. Paste the key and press Enter.
+
+- **The key.** `--key-stdin` seals the key with the profile, so it needs no `--key-env`. In a terminal, Mukade asks for it and does not show what you type or paste. It also reads the key from a pipe or a file: `< openrouter.key` in Bash, `Get-Content openrouter.key | mukade endpoints add …` in PowerShell. Delete that file once the key is sealed, and never keep it in the portable folder. A byte order mark and the line break at the end are ignored. A vault profile may name `--key-env` instead and keep only its settings sealed.
+- **The passphrase.** A vault takes at least 12 characters. Set `MUKADE_VAULT_PASSPHRASE` in every terminal that uses a vault profile. `mukade` and `mukade-chat` take it out of their environment when they start, and the desktop window takes it out too, so the harnesses, MCP servers and other programs they run never see it. A lost passphrase cannot be recovered: to start over, remove every vault profile, and the file goes with the last one.
+- **Changing the passphrase.** With the current one in `MUKADE_VAULT_PASSPHRASE`, `mukade endpoints passphrase` asks for the new one twice without showing it, seals the vault again and reminds you to set `MUKADE_VAULT_PASSPHRASE` to the new one. From a pipe it takes the new passphrase as one line. A copy of the vault made before, on a stick or on another computer, still opens with the old passphrase: copy the new file over it.
 - **With the passphrase set,** `mukade endpoints list` marks vault profiles with `"vault": true`, and `ask`, `models` and [room members](chat-remote.md) use them as any other profile. A wrong passphrase stops every saved profile, `endpoints.json`'s included, until you correct or unset it.
 - **Without it,** the vault stays sealed and the profiles of `endpoints.json` work as before. `list` says the vault is sealed. Adding a profile to `endpoints.json` needs the passphrase while a vault exists, so that the two files never hold the same name.
 - **Changing a profile.** `--replace` without `--key-stdin` keeps the sealed key, as long as the protocol and the base URL stay the same; to send the key to another address, give it again. `mukade endpoints remove NAME` removes a profile from whichever file holds it.
-- **Where it opens.** Like the rest of the [data folder](chat.md#the-data-folder), the vault opens from a private folder on a local disk with file permissions, owned by the account that runs Mukade. On a USB stick formatted FAT32 or exFAT, copy the folder onto the computer first. The file holds at most 64 KiB, enough for dozens of profiles; Mukade refuses a change that would go past it and keeps the vault as it was.
-- **How it is sealed.** Argon2id (64 MiB, 3 passes) stretches the passphrase into the key of XChaCha20-Poly1305. Every save draws a new salt and nonce, and a file changed by hand does not open. See [ADR-0009](../adr/ADR-0009-portable-profile-vault.md).
+- **Where it opens.** Like the rest of the [data folder](chat.md#the-data-folder), the vault opens from a private folder on a local disk with file permissions, owned by the account that runs Mukade. FAT32 and exFAT, the usual formats of a USB stick, keep no file permissions: copy the folder onto the computer first. On Windows, a stick formatted NTFS works as it is. The file holds at most 64 KiB, enough for dozens of profiles; Mukade refuses a change that would go past it and keeps the vault as it was.
+- **How it is sealed.** Argon2id (64 MiB, 3 passes) stretches the passphrase into the key of XChaCha20-Poly1305. Every save draws a new salt and nonce, and a file changed by hand does not open. The passphrase is read in Unicode composed form (NFC), so the same passphrase typed on macOS, Windows or Linux opens the same vault. Keys, the passphrase and the opened profiles are wiped from Mukade's memory once it is done with them. See [ADR-0009](../adr/ADR-0009-portable-profile-vault.md).
 
 ### Choose the OpenRouter provider
 

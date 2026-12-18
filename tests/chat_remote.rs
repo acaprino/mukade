@@ -1047,6 +1047,10 @@ fn endpoints_take_a_profile_and_never_a_key() {
         panic!("an add");
     };
     assert_eq!(output_field.as_deref(), Some("max_completion_tokens"));
+    assert_eq!(
+        chat::parse(&args("endpoints passphrase")).unwrap(),
+        Command::Endpoints(Endpoints::Passphrase)
+    );
     for bad in [
         "endpoints add gpt --protocol openai-chat --base-url https://x/v1 --model m",
         "endpoints add gpt --protocol openai-chat --base-url https://x/v1 --model m --context-window 8192 --key sk-x",
@@ -1056,6 +1060,9 @@ fn endpoints_take_a_profile_and_never_a_key() {
         "endpoints list gpt",
         "endpoints add gpt --protocol unknown --base-url https://x/v1 --model m --context-window 8192",
         "endpoints add gpt --protocol openai-chat --base-url https://x/v1 --model m --context-window 8192 --output-field max-tokens",
+        "endpoints add gpt --protocol openai-chat --base-url https://x/v1 --model m --context-window 8192 --key-stdin",
+        "endpoints add gpt --vault --key-stdin --key-env GPT_KEY --protocol openai-chat --base-url https://x/v1 --model m --context-window 8192",
+        "endpoints passphrase new-passphrase-here",
     ] {
         let error = chat::parse(&args(bad)).unwrap_err();
         assert_eq!(error.code, "invalid_arguments", "{bad}");

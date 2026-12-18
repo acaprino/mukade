@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
 
 /// The vault's file, beside `endpoints.json`.
 pub const FILE: &str = "endpoints.vault";
@@ -100,7 +101,18 @@ struct Sealed {
 struct Entry {
     profile: Endpoint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    key: Option<String>,
+    key: Option<SealedKey>,
+}
+
+/// A key as the opened vault holds it, wiped when dropped.
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct SealedKey(String);
+
+impl Drop for SealedKey {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -124,14 +136,16 @@ fn derive(passphrase: &Secret, kdf: &Kdf, salt: &[u8]) -> Result<XChaCha20Poly13
     let params = argon2::Params::new(kdf.memory_kib, kdf.iterations, kdf.parallelism, Some(32))
         .map_err(|_| damaged("its key parameters are not Argon2id's"))?;
     let argon = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
-    let mut key = [0u8; 32];
+    // Composed form: a passphrase typed on macOS, Windows or Linux opens the same vault.
+    let composed: Zeroizing<String> = Zeroizing::new(
+        unicode_normalization::UnicodeNormalization::nfc(passphrase.expose()).collect(),
+    );
+    let mut key = Zeroizing::new([0u8; 32]);
     argon
-        .hash_password_into(passphrase.expose().as_bytes(), salt, &mut key)
+        .hash_password_into(composed.as_bytes(), salt, key.as_mut())
         .map_err(|_| damaged("its salt is not usable"))?;
-    let cipher = XChaCha20Poly1305::new_from_slice(&key)
-        .map_err(|_| damaged("the derived key has the wrong length"))?;
-    key.fill(0);
-    Ok(cipher)
+    XChaCha20Poly1305::new_from_slice(key.as_ref())
+        .map_err(|_| damaged("the derived key has the wrong length"))
 }
 
 fn random<const N: usize>() -> Result<[u8; N], ChatError> {
@@ -152,7 +166,10 @@ fn seal(profiles: &Endpoints, passphrase: &Secret) -> Result<Vec<u8>, ChatError>
             .endpoints
             .iter()
             .map(|(name, endpoint)| {
-                let key = endpoint.key.as_ref().map(|k| k.expose().to_string());
+                let key = endpoint
+                    .key
+                    .as_ref()
+                    .map(|k| SealedKey(k.expose().to_string()));
                 let mut profile = endpoint.clone();
                 profile.key = None;
                 (name.clone(), Entry { profile, key })
@@ -168,7 +185,9 @@ fn seal(profiles: &Endpoints, passphrase: &Secret) -> Result<Vec<u8>, ChatError>
         parallelism: 1,
         salt: STANDARD.encode(salt),
     };
-    let mut plain = serde_json::to_vec(&opened)
+    // Sized once, so that no copy of the keys is left behind by a growing buffer.
+    let mut plain = Zeroizing::new(Vec::with_capacity(4096 + 2048 * opened.endpoints.len()));
+    serde_json::to_writer(&mut *plain, &opened)
         .map_err(|error| invalid("storage_failure", error.to_string()))?;
     let cipher = derive(passphrase, &kdf, &salt)?;
     let sealed = cipher.encrypt(
@@ -178,7 +197,7 @@ fn seal(profiles: &Endpoints, passphrase: &Secret) -> Result<Vec<u8>, ChatError>
             aad: &header(&kdf),
         },
     );
-    plain.fill(0);
+    drop(plain);
     let sealed =
         sealed.map_err(|_| invalid("storage_failure", format!("{FILE} cannot be sealed")))?;
     let file = Sealed {
@@ -224,7 +243,7 @@ fn unseal(bytes: &[u8], passphrase: &Secret, strict: bool) -> Result<Endpoints, 
         .map_err(|_| damaged("its nonce is not 24 bytes".into()))?;
     let sealed = decode(&file.sealed, "content")?;
     let cipher = derive(passphrase, &file.kdf, &salt)?;
-    let mut plain = cipher
+    let plain = cipher
         .decrypt(
             &XNonce::from(nonce),
             Payload {
@@ -239,17 +258,19 @@ fn unseal(bytes: &[u8], passphrase: &Secret, strict: bool) -> Result<Endpoints, 
                     "{FILE} does not open: wrong passphrase in {PASSPHRASE_ENV}, or a damaged file"
                 ),
             )
-        })?;
+        })
+        .map(Zeroizing::new)?;
     let opened: Result<Opened, _> = serde_json::from_slice(&plain);
-    plain.fill(0);
+    drop(plain);
     let opened = opened.map_err(|error| damaged(format!("its profiles do not parse ({error})")))?;
     let mut profiles = Endpoints::default();
     for (name, entry) in opened.endpoints {
         let mut endpoint = entry.profile;
         endpoint.key = match entry.key {
-            Some(key) => {
-                Some(Secret::new(key).ok_or_else(|| damaged(format!("{name}: its key is empty")))?)
-            }
+            Some(mut key) => Some(
+                Secret::new(std::mem::take(&mut key.0))
+                    .ok_or_else(|| damaged(format!("{name}: its key is empty")))?,
+            ),
             None => None,
         };
         let endpoint = if strict {
@@ -341,6 +362,34 @@ pub fn save(data_dir: &Path, passphrase: &Secret, profiles: &Endpoints) -> Resul
     }
     security::create_private_directory(data_dir).map_err(failed)?;
     security::atomic_write(&path, &bytes).map_err(failed)
+}
+
+/// Seal the vault again under `next`, which then is the only passphrase that opens this file;
+/// copies of the vault made before keep the old one. Returns how many profiles it holds.
+pub fn rekey(data_dir: &Path, current: &Secret, next: &Secret) -> Result<usize, ChatError> {
+    check_new(next)?;
+    let profiles = open_to_change(data_dir, current)?
+        .ok_or_else(|| invalid("unknown_endpoint", format!("there is no {FILE} to change")))?;
+    let bytes = seal(&profiles, next)?;
+    // The size does not change with the passphrase: the old file was readable, so this one is.
+    security::atomic_write(&path(data_dir), &bytes).map_err(|error| {
+        invalid(
+            "storage_failure",
+            format!("{} could not be written: {error}", path(data_dir).display()),
+        )
+    })?;
+    Ok(profiles.endpoints.len())
+}
+
+/// Whether `passphrase` is long enough for a vault sealed now.
+pub fn check_new(passphrase: &Secret) -> Result<(), ChatError> {
+    if passphrase.expose().chars().count() < MIN_PASSPHRASE {
+        return Err(invalid(
+            "invalid_endpoint",
+            format!("a vault passphrase has at least {MIN_PASSPHRASE} characters"),
+        ));
+    }
+    Ok(())
 }
 
 /// The passphrase, or why the vault cannot be changed without it.
@@ -549,6 +598,37 @@ mod tests {
             KEY
         );
         assert_eq!(open(&two, None).unwrap_err().code, "vault_locked");
+
+        // A new passphrase: this file opens with it alone, the copy made before keeps the old.
+        let (old, new) = (pass("correct horse battery"), pass("Ångström staple 42"));
+        assert_eq!(
+            rekey(&two, &old, &pass("too short")).unwrap_err().code,
+            "invalid_endpoint"
+        );
+        assert_eq!(
+            rekey(&two, &pass("not the passphrase"), &new)
+                .unwrap_err()
+                .code,
+            "vault_locked"
+        );
+        assert_eq!(rekey(&two, &old, &new).unwrap(), 1);
+        assert_eq!(open(&two, Some(&old)).unwrap_err().code, "vault_locked");
+        // The same passphrase typed in decomposed form (as macOS may) opens it.
+        let decomposed = pass("A\u{30A}ngstro\u{308}m staple 42");
+        let reopened = open(&two, Some(&decomposed)).unwrap().unwrap();
+        assert_eq!(
+            reopened.endpoints["openrouter-1"]
+                .key
+                .as_ref()
+                .unwrap()
+                .expose(),
+            KEY
+        );
+        assert!(open(&one, Some(&old)).unwrap().is_some());
+        assert_eq!(
+            rekey(&root.join("three"), &old, &new).unwrap_err().code,
+            "unknown_endpoint"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

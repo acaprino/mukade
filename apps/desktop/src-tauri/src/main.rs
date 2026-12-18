@@ -27,6 +27,12 @@ fn reload_allowed(writes_running: usize, asked_by_the_person: bool) -> bool {
 
 fn main() {
     use tauri_plugin_sigrid::shell::single_instance::{self, Launch};
+    // The window opens no vault (ADR-0009): no harness, terminal or command line it starts gets
+    // the passphrase. A remote member started from a terminal still finds it there.
+    if std::env::var_os("MUKADE_VAULT_PASSPHRASE").is_some() {
+        // SAFETY: the first thing `main` does, before the window or anything else starts a thread.
+        unsafe { std::env::remove_var("MUKADE_VAULT_PASSPHRASE") };
+    }
     let Some(folder) = vago_core::data::data_dir() else {
         tauri_plugin_sigrid::shell::message::tell("Mukade", "Choose an absolute MUKADE_DATA_DIR.");
         return;

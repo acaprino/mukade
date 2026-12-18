@@ -55,23 +55,33 @@ impl OutputField {
     }
 }
 
-/// A key held in memory: never printed, never serialized with a profile.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Secret(String);
+/// A key or a passphrase held in memory: never printed, never serialized with a profile, and
+/// wiped when dropped.
+#[derive(Clone)]
+pub struct Secret(zeroize::Zeroizing<String>);
 
 impl Secret {
     /// The text without a byte order mark and the spaces and line breaks around it; `None` when
-    /// that is empty.
+    /// that is empty. The text given is wiped.
     pub fn new(text: String) -> Option<Self> {
+        let text = zeroize::Zeroizing::new(text);
         // A file a Windows editor saved may start with a byte order mark.
         let trimmed = text.trim_start_matches('\u{FEFF}').trim();
-        (!trimmed.is_empty()).then(|| Secret(trimmed.to_string()))
+        (!trimmed.is_empty()).then(|| Secret(zeroize::Zeroizing::new(trimmed.to_string())))
     }
 
     pub fn expose(&self) -> &str {
         &self.0
     }
 }
+
+impl PartialEq for Secret {
+    fn eq(&self, other: &Self) -> bool {
+        self.expose() == other.expose()
+    }
+}
+
+impl Eq for Secret {}
 
 impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
