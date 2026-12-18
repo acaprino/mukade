@@ -4,7 +4,7 @@ The regression playbook of Mukade: what to test on each harness so that a change
 does not bring back a solved problem, and what to do when a case fails. It covers finding and maintaining the harnesses,
 plugins and the projects they are built from, sessions, `ask` and chat.
 
-It has 266 cases: 128 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 17 on the tray, the
+It has 269 cases: 129 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 19 on the tray, the
 window and concurrency, 64 on what each harness has of its own, and 9 for the upgrade of a harness.
 
 The cases on maintenance and plugins ran on 17 December 2026 on native Windows, with the official 0.1.9 and the pre-release
@@ -128,12 +128,12 @@ What is left of the basic cases, by harness:
 | Harness | Proved with the program | Proved in part | To confirm | Only an automatic test | Never tried | The ones never tried |
 |---|---|---|---|---|---|---|
 | Codex | 48 of 124: 35 on Windows, 11 on Linux, 2 with no system named | 10 | 0 | 32 | 34 | A.7, B.6, B.10 to B.12, C.6, C.14, D.3 to D.6, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, F.12, I.5, I.6, K.1, K.2, L.1, L.3, L.9 |
-| Claude Code | 49 of 127: 37 on Windows, 11 on Linux, 1 with no system named | 11 | 1 | 20 | 46 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, I.6, L.1 to L.5, L.9, L.10 |
+| Claude Code | 49 of 128: 37 on Windows, 11 on Linux, 1 with no system named | 11 | 1 | 21 | 46 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, I.6, L.1 to L.5, L.9, L.10 |
 | Pi | 50 of 117: 37 on Windows, 11 on Linux, 2 with no system named | 8 | 0 | 20 | 39 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.9 to C.15, D.4, D.5, E.12, E.16, E.18, E.20 to E.22, E.28, F.11, G.8, H.10, I.5, I.6, J.1, K.1, L.2, L.3, L.5 |
 | OpenCode | 40 of 121: 27 on Windows, 10 on Linux, 3 with no system named | 12 | 0 | 18 | 51 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.11, C.13 to C.15, D.4 to D.7, E.3, E.5, E.6, E.15, E.16, E.18 to E.25, E.27, E.28, F.4, F.10 to F.12, H.9, H.10, I.5, I.6, J.1, K.1, K.2, L.2, L.4, L.5, L.7 |
 | Hermes | 21 of 111: 13 on Windows, 8 on Linux | 9 | 0 | 17 | 64 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12, C.14, C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
-| DeepSeek | 17 of 111: 10 on Windows, 7 on Linux | 10 | 0 | 14 | 70 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, L.1 to L.5 |
-| Antigravity | 11 of 110: 11 on Windows | 8 | 0 | 24 | 67 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, L.2 |
+| DeepSeek | 17 of 112: 10 on Windows, 7 on Linux | 10 | 0 | 14 | 71 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, K.4, L.1 to L.5 |
+| Antigravity | 11 of 111: 11 on Windows | 8 | 0 | 24 | 68 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, K.4, L.2 |
 
 ## Basic cases
 
@@ -283,6 +283,7 @@ What is left of the basic cases, by harness:
 | H.8 | `mukade models` lists its models | L | L | L | L | n/a | n/a | n/a | [ask] |
 | H.9 | At the deadline the harness and its child processes are stopped | L | new | CI | new | L\* | new | new | [ask] |
 | H.10 | A missing program is reported as such | CI | new | new | new | new | new | new |  |
+| H.11 | With `--system` the text reaches the model as the system's instructions, whole, and not as the user's | L | L | L | L | L | L | n/a | [system prompt] |
 
 ### I. Chat
 
@@ -309,6 +310,7 @@ What is left of the basic cases, by harness:
 | K.1 | Its sessions are in the sidebar, and one opens with its messages | new | CI | new | new | new | new | new |  |
 | K.2 | A session is moved to another harness from the window | new | CI | CI | new | new | new | new |  |
 | K.3 | The written session is opened in a terminal from the window | CI | CI | CI | CI | CI | n/a | CI |  |
+| K.4 | A resume the window refuses (a subagent, a harness with no terminal resume) offers a command the harness accepts, and it continues the session | n/a | CI | n/a | n/a | n/a | new | new |  |
 
 ### L. Projects, builds and cleanup
 
@@ -431,12 +433,20 @@ The harness is Pi, except in 3.Dc, which uses Claude Code.
 | 3.W | A review that is out of date is not applied, five ways | W |
 | 3.G | Local monitor on, window visible or in the tray: a saved `.mp` file updates its plugin within a minute, and no other source is asked | new, not in 0.1.9 |
 | 3.H | Start at sign-in: this copy starts in the tray and syncs at the hour. Turned off, its entry in Windows is gone. The entry of another copy is left alone | new, not in 0.1.9 |
+| 3.I | A plugin operation longer than five minutes (the sync at start, Check now, an apply): the window waits for its end, with no "did not answer plugins within 300 s", and its controls come back | W on `dev-644dd6a`. Failed before `07a5b3d` |
+| 3.J | Quit Mukade during a sync started from the tray: it quits at once, with no "Wait for the current operation to finish", the command line ends the sync, and the activity records it | new |
 | 5.1 | Five syncs at the same instant make each change once | W |
 | 5.2 | Two data folders on one profile install one copy, and one of them says so | W |
 | 5.3 | Two edits of the list at the same instant: one is refused and nothing is lost | W |
 
 They ran with the real interval. On `dev-d3a79bc` the hour was not completed, and the code of the tray changed afterwards:
 all of them are to be repeated on the next build.
+
+3.I ran on 18 December 2026 on native Windows, with `dev-644dd6a` on a real data folder with four harnesses and eleven
+plugins. The sync at start took 782 s and ended with "Every source answered", the window waiting throughout. The other
+operations ended within 300 s: the command line's `check` in 158 s, the sync at start in 130 s, Check now in 101 to 138 s,
+one replacement in 5 s and fifteen changes in 48 s. A sync is longer than five minutes only some of the time, so 3.I passes
+only on a run that crossed 300 s.
 
 ## Cases of one harness
 
@@ -899,6 +909,7 @@ checked against the run on commit `8d41a81`.
 | H.9 | Codex | `preflights_and_the_run_share_one_deadline` | Ends at the 3 s deadline; its processes are not checked |
 | H.10 | Codex | `a_harness_that_is_not_there_is_a_spawn_error` | A program that is not there is a spawn error, exit 4 |
 | H.10 | Codex | `a_listing_command_that_cannot_start_is_a_spawn_error` | The error names the missing program, exit 4 |
+| H.11 | Claude Code, Codex, Pi, OpenCode, Hermes, DeepSeek | `the_system_prompt_takes_the_harness_switch_or_goes_ahead_of_the_prompt` | The harness's own option, file, variable or patch is on the command, and a text it cannot carry is ahead of the prompt; the provider is not checked |
 | I.1 | Claude Code | `a_launch_writes_hooks_that_run_mukade_chat_and_join_the_room` | A stand-in is launched; the start hook it was given, run, joins the room |
 | I.1 | Claude Code | `the_first_hook_joins_once_and_introduces_the_member` | The start hook joins one member and gives the model its name and rules |
 | I.1 | Pi | `the_pi_extension_keeps_a_session_in_the_room` | Its extension, run by Node, joins a real service's room at session start |
@@ -930,6 +941,7 @@ checked against the run on commit `8d41a81`.
 | K.3 | Claude Code | `a_session_can_be_resumed_before_it_is_listed` | The command for a session not yet listed has its id; nothing opened |
 | K.3 | Claude Code | `each_terminal_gets_the_command_its_own_way` | Linux terminals get claude `--resume` with the id; nothing is opened |
 | K.3 | Codex | `a_resume_script_removes_itself_then_runs_the_harness_in_its_folder` | The macOS script runs codex resume in the session's folder; not run |
+| K.4 | Claude Code | `a_claude_subagent_offers_the_resume_of_its_parent` | A subagent's refused resume offers `claude --resume` with its parent's id, never `<parent>.<agentId>`; nothing is run |
 | L.1 | Pi, OpenCode | `install_puts_the_build_in_the_list_and_sets_its_targets_in_one_place` | Only the chosen profiles are targets; stops at the plan |
 | L.1 | Antigravity | `a_project_goes_on_an_antigravity_target` | The build is on the list for the chosen profile; not applied |
 | L.1 | OpenCode | `a_real_project_is_listed_read_installed_made_stale_and_simulated` | With the real factory; stops at the plan |
@@ -998,6 +1010,15 @@ The tests of the other cases:
 6. **Antigravity, isolation of profiles (to find out).** Mukade chooses the profile of a plugin with `USERPROFILE` and
    `HOME`. On Windows agy 1.5.19 ignored both for its conversations. AG.7 says whether a plugin of a second profile
    reaches the person's own.
+7. **One replacement, then the same copy again (P2, to find out).** On `dev-644dd6a` one copy was replaced on Antigravity
+   with Review replacement. Its sync ended in 5 s, "1 change applied and checked", and the copy was managed. Yet "Last
+   sync" kept the day before, and the page stayed on "Applying 1 change…" with its controls off for three minutes, until
+   the window was closed. The next check offered the copy again, 0.0.3 → 0.0.3, "The build changed", though its `.mp` had
+   not changed for eleven days. Fifteen changes applied together left a check with no operations. The case is E.9 after a
+   single replacement.
+8. **A sync at start of 782 s (to find out).** On the same data folder, the other checks took 101 to 158 s. In that run
+   `inventory.json` was written after 5 minutes and the check ended 8 minutes later. Eleven minutes in, `mukade.exe` had
+   no child process and no connection, and used little processor. The cause of the wait is not known.
 
 Not run: the vendors' native installers, which change the user's `PATH`; a test folder without spaces; the move between two
 drives (4.14); a second hour in 3.Dc.
@@ -1067,6 +1088,7 @@ or `opencode`. `PROGRAMMA` is the folder of the build under test. Windows open o
 [live runner]: 2026-11-28-live-runner.md
 [native compaction]: native-compaction-live.md
 [no tools]: no-tools-live.md
+[system prompt]: system-prompt-live.md
 [opencode]: ../harnesses/opencode.md
 [reasoning]: 2026-11-02-opaque-reasoning.md
 [summary]: source-model-summary-live.md

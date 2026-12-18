@@ -269,6 +269,13 @@ impl Harness for Codex {
     // reviewer the user, never the automatic one), so the read-only sandbox has the last word on
     // `apply_patch`. The caller's arguments are those of `NO_TOOLS_ARGS`: a model, a provider, an
     // effort, a feature turned off, an image, an output schema.
+    fn system_prompt(&self) -> super::SystemPrompt {
+        super::SystemPrompt::Native {
+            how: "-c developer_instructions=<text>; ahead of the prompt where a batch launcher \
+                  cannot carry it",
+        }
+    }
+
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Partial {
             how: "-c sandbox_mode=\"read-only\", -c approval_policy=\"never\", -c \
@@ -297,6 +304,17 @@ impl Harness for Codex {
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         ask::no_tools_guard(HarnessId::Codex, opts)?;
+        let program = ask::program(HarnessId::Codex, opts);
+        // Codex has no file for added instructions: they travel as a `-c` value, unless a batch
+        // launcher would mangle them, and then ahead of the prompt.
+        let (developer, stdin) = match &opts.system {
+            Some(system)
+                if crate::exe::is_batch(&program) && !crate::summary::batch_safe(system) =>
+            {
+                (None, ask::prepend_system(system, prompt))
+            }
+            system => (system.as_deref(), prompt.to_string()),
+        };
         let file = scratch.join("last-message.txt");
         let mut args = vec!["exec".to_string()];
         match (&opts.session, opts.ephemeral) {
@@ -323,6 +341,12 @@ impl Harness for Codex {
             args.extend([
                 "-c".into(),
                 format!("model_reasoning_effort={}", toml_text(effort)),
+            ]);
+        }
+        if let Some(developer) = developer {
+            args.extend([
+                "-c".into(),
+                format!("developer_instructions={}", toml_text(developer)),
             ]);
         }
         if opts.ephemeral {
@@ -355,9 +379,9 @@ impl Harness for Codex {
             }
         };
         Ok(AskCommand {
-            program: ask::program(HarnessId::Codex, opts),
+            program,
             args,
-            stdin: Some(prompt.into()),
+            stdin: Some(stdin),
             env: Vec::new(),
             output_file: Some(file),
             files: Vec::new(),

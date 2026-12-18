@@ -37,7 +37,7 @@ pub const START_WAIT: Duration = Duration::from_secs(10);
 /// bounds end well within it (the chat's own calls give up after 5 s); this is for one that never
 /// answers, a bug or a file system that does not return. The process is left running, and a late
 /// answer is passed over. A hop or an import waits without a limit: its outcome would be unknown,
-/// and the page keeps it until it is checked. So does a scan ([`WALKS`]).
+/// and the page keeps it until it is checked. So do a scan ([`WALKS`]) and a plugin check or sync.
 pub const REPLY_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// The operations that walk folders. Their bound is a number of folders, not a time: a large
@@ -75,6 +75,9 @@ pub fn executable_name() -> String {
 /// The variable that names another `mukade-chat` for development, as [`VARIABLE`] names `mukade`.
 pub const CHAT_VARIABLE: &str = "MUKADE_CHAT_CLI";
 
+/// The variable that names another `muro` for development, as [`VARIABLE`] names `mukade`.
+pub const MURO_VARIABLE: &str = "MURO_CLI";
+
 impl Launcher {
     /// `mukade serve`, `mukade` being the one `MUKADE_CLI` names, else the one beside this program.
     pub fn beside_this_program() -> CmdResult<Self> {
@@ -85,6 +88,12 @@ impl Launcher {
     /// requests: the one `MUKADE_CHAT_CLI` names, else the one beside this program.
     pub fn chat_beside_this_program() -> CmdResult<Self> {
         Self::chat(Self::named(CHAT_VARIABLE), &Self::this_program()?)
+    }
+
+    /// `muro --serve`, Muro's command line, which answers the window's `plugins` requests: the
+    /// one `MURO_CLI` names, else the one beside this program.
+    pub fn muro_beside_this_program() -> CmdResult<Self> {
+        Self::muro(Self::named(MURO_VARIABLE), &Self::this_program()?)
     }
 
     fn named(variable: &str) -> Option<PathBuf> {
@@ -106,6 +115,11 @@ impl Launcher {
     /// `mukade-chat --serve` with `named`, else the `mukade-chat` beside `exe`.
     pub fn chat(named: Option<PathBuf>, exe: &Path) -> CmdResult<Self> {
         Self::command_line(named, exe, "mukade-chat", "--serve", CHAT_VARIABLE)
+    }
+
+    /// `muro --serve` with `named`, else the `muro` beside `exe`.
+    pub fn muro(named: Option<PathBuf>, exe: &Path) -> CmdResult<Self> {
+        Self::command_line(named, exe, "muro", "--serve", MURO_VARIABLE)
     }
 
     fn command_line(
@@ -476,6 +490,12 @@ impl Cli {
         Self::new(Launcher::chat_beside_this_program)
     }
 
+    /// The `muro` beside this program (or the one `MURO_CLI` names). It is started by the first
+    /// plugin request.
+    pub fn muro_beside_this_program() -> Self {
+        Self::new(Launcher::muro_beside_this_program)
+    }
+
     pub fn new(launcher: impl Fn() -> CmdResult<Launcher> + Send + Sync + 'static) -> Self {
         Self {
             launcher: Box::new(launcher),
@@ -514,9 +534,12 @@ impl Cli {
     /// Ask for `op` with `args` and wait for the answer, at most [`REPLY_WAIT`] (a scan, as long
     /// as it takes). It blocks: the commands call it off the window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
-        // Factory runs have their own deadline and cancellation. Losing the reply of a
-        // release or a write leaves the desktop unable to tell whether it completed.
-        let factory_run = op == "plugins"
+        // Factory runs have their own deadline and cancellation. A check or a sync bounds each step
+        // it takes (two minutes for a project's build or a harness command), not their sum: with a
+        // dozen projects the sync at start ran past five minutes, and the window said it failed
+        // while it went on holding the registry. Losing the reply of a release or a write leaves
+        // the desktop unable to tell whether it completed.
+        let unbounded = op == "plugins"
             && matches!(
                 args["action"].as_str(),
                 Some(
@@ -525,9 +548,12 @@ impl Cli {
                         | "edit_project"
                         | "simulate"
                         | "projects"
+                        | "check"
+                        | "apply"
+                        | "sync_now"
                 )
             );
-        let within = (!factory_run && !WALKS.contains(&op)).then_some(self.reply_wait);
+        let within = (!unbounded && !WALKS.contains(&op)).then_some(self.reply_wait);
         self.send(op, args, within).map_err(CmdError::from)
     }
 
@@ -630,6 +656,10 @@ pub(crate) mod tests {
                 "scan_folder" => {
                     std::thread::sleep(Duration::from_millis(600));
                     json!({"id": id, "ok": true, "result": "scanned"})
+                }
+                "plugins" => {
+                    std::thread::sleep(Duration::from_millis(600));
+                    json!({"id": id, "ok": true, "result": "synced"})
                 }
                 "latin1" => {
                     // A line in another encoding on each pipe, then the answer.
@@ -740,6 +770,23 @@ pub(crate) mod tests {
         assert_eq!(
             cli.request("scan_folder", json!({"dir": "x"})).unwrap(),
             json!("scanned")
+        );
+        // So are a plugin check and sync: each step they take has its own bound.
+        for action in ["check", "apply", "sync_now"] {
+            assert_eq!(
+                cli.request("plugins", json!({"action": action})).unwrap(),
+                json!("synced"),
+                "{action}"
+            );
+        }
+        // A read of the plugin list is still bounded.
+        let plan = cli
+            .request("plugins", json!({"action": "plan"}))
+            .unwrap_err();
+        assert!(
+            plan.message.contains("did not answer plugins"),
+            "{}",
+            plan.message
         );
     }
 

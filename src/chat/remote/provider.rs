@@ -445,6 +445,8 @@ pub struct Reply {
     pub provider_model: Option<String>,
     /// The model the provider says answered, whenever it reports one.
     pub reported_model: Option<String>,
+    /// The provider a gateway says served the answer, when it names one (OpenRouter).
+    pub reported_provider: Option<String>,
     pub usage: Usage,
 }
 
@@ -477,6 +479,9 @@ pub struct Model {
     /// The output limit's name in an `openai-chat` request, when the profile names one.
     output_field: Option<OutputField>,
     schema_mode: SchemaMode,
+    /// The profile's fields for every request body, already checked.
+    extra_body: Option<profile::ExtraBody>,
+    system_mode: super::plan::SystemMode,
 }
 
 // One table for profile serialization, CLI discovery and explicit SDK dispatch. The first
@@ -621,6 +626,11 @@ impl Model {
             endpoint.output_field,
             timeout,
         )
+        .map(|model| {
+            model
+                .with_extra_body(endpoint.extra_body.clone())
+                .with_system_mode(endpoint.system_mode)
+        })
     }
 
     /// One model reached at a checked `base_url` with `protocol`, `model`, optional `key`,
@@ -661,7 +671,21 @@ impl Model {
             key,
             output_field: output_field.filter(|_| protocol == Protocol::OpenaiChat),
             schema_mode: SchemaMode::Strict,
+            extra_body: None,
+            system_mode: super::plan::SystemMode::Native,
         })
+    }
+
+    /// Where the system prompt travels (`None`: in the system role).
+    pub(crate) fn with_system_mode(mut self, mode: Option<super::plan::SystemMode>) -> Self {
+        self.system_mode = mode.unwrap_or_default();
+        self
+    }
+
+    /// The fields a checked profile adds to every request body.
+    pub(crate) fn with_extra_body(mut self, body: Option<profile::ExtraBody>) -> Self {
+        self.extra_body = body.filter(|body| !body.is_empty());
+        self
     }
 
     pub(crate) fn with_schema_mode(mut self, mode: Option<SchemaMode>) -> Self {
@@ -812,9 +836,7 @@ impl Model {
         // Interactions defaults to server-side storage. Tool rounds replay our in-memory
         // messages, so neither it nor Responses needs a stored conversation.
         let mut request = ChatRequest::new(messages).with_store(false);
-        if !context.system.is_empty() {
-            request = request.with_system(context.system.as_str());
-        }
+        let mut system = context.system.clone();
         if !tools.is_empty() {
             let genai_tools: Vec<GenaiTool> = tools
                 .iter()
@@ -838,16 +860,23 @@ impl Model {
                 format!("ses_{}", uuid::Uuid::new_v4()),
             ));
         }
-        if adapter == AdapterKind::GeminiIx {
+        // Interactions reads its turns from the raw body; an OpenAI-compatible gateway names there
+        // the provider that answered (OpenRouter's `provider`).
+        if matches!(adapter, AdapterKind::GeminiIx | AdapterKind::OpenAI) {
             options = options.with_capture_raw_body(true);
         }
+        // `with_extra_body` replaces: the profile's fields and the output limit go in one object.
+        let mut body = self.extra_body.clone().unwrap_or_default();
         if let Some(limit) = max_tokens {
-            options = match self.output_field {
+            match self.output_field {
                 Some(field) => {
-                    options.with_extra_body(serde_json::json!({ field.as_str(): limit }))
+                    body.insert(field.as_str().into(), limit.into());
                 }
-                None => options.with_max_tokens(limit),
-            };
+                None => options = options.with_max_tokens(limit),
+            }
+        }
+        if !body.is_empty() {
+            options = options.with_extra_body(serde_json::Value::Object(body));
         }
         if let Some(effort) = effort {
             let parsed = ReasoningEffort::from_keyword(effort)
@@ -883,13 +912,19 @@ impl Model {
                     if self.schema_mode == SchemaMode::Json {
                         options = options.with_response_format(ChatResponseFormat::JsonMode);
                     }
-                    request = request.with_system(format!(
+                    system = format!(
                         "{}\nReturn only JSON matching this schema.\n{}",
                         context.system, schema.schema
-                    ));
+                    );
                 }
                 SchemaMode::Auto => return Err(ProviderError::Other("unresolved schema mode")),
             }
+        }
+        if !system.is_empty() {
+            request = match self.system_mode {
+                super::plan::SystemMode::Native => request.with_system(system),
+                super::plan::SystemMode::Prepended => prepended_system(request, &system),
+            };
         }
         let history = match adapter {
             AdapterKind::Ollama | AdapterKind::OllamaCloud => ToolHistory::SeparateResults,
@@ -918,10 +953,9 @@ impl Model {
         let continuation;
         let (request, options) = match &conversation.history {
             ToolHistory::Interactions(history) if history.has_calls() => {
-                continuation = conversation
-                    .options
-                    .clone()
-                    .with_extra_body(history.continuation(conversation.vision.as_mut()));
+                let more = history.continuation(conversation.vision.as_mut());
+                let body = merged_body(conversation.options.extra_body.as_ref(), more);
+                continuation = conversation.options.clone().with_extra_body(body);
                 (conversation.request.clone(), &continuation)
             }
             _ => (
@@ -954,6 +988,7 @@ impl Model {
             })
             .filter(|name| !name.is_empty() && !self.contains_key(name));
         let provider_model = reported_model.clone().filter(|name| *name != self.model);
+        let reported_provider = self.reported_provider(response.captured_raw_body.as_ref());
         let usage = Usage {
             prompt_tokens: count(response.usage.prompt_tokens),
             completion_tokens: count(response.usage.completion_tokens),
@@ -1018,6 +1053,7 @@ impl Model {
                 truncated,
                 provider_model,
                 reported_model,
+                reported_provider,
                 usage,
             }));
         }
@@ -1043,6 +1079,7 @@ impl Model {
                     truncated,
                     provider_model,
                     reported_model,
+                    reported_provider,
                     usage,
                 }));
             }
@@ -1077,8 +1114,54 @@ impl Model {
             truncated,
             provider_model,
             reported_model,
+            reported_provider,
             usage,
         }))
+    }
+
+    /// The provider a gateway says served the answer (OpenRouter's top-level `provider`), as a
+    /// short name; never anything holding the key.
+    fn reported_provider(&self, body: Option<&serde_json::Value>) -> Option<String> {
+        let raw = body?.get("provider")?.as_str()?;
+        let name: String = raw
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || " ._:/@+-".contains(*c))
+            .take(MAX_PROVIDER_MODEL)
+            .collect();
+        let name = name.trim();
+        (!name.is_empty() && !self.contains_key(raw) && !self.contains_key(name))
+            .then(|| name.to_string())
+    }
+}
+
+/// `request` with `system` ahead of the text of its first user turn (a turn of its own when it has
+/// none), for a model that refuses or ignores the system role.
+fn prepended_system(mut request: ChatRequest, system: &str) -> ChatRequest {
+    let first_user = request
+        .messages
+        .iter()
+        .position(|message| message.role == ChatRole::User);
+    match first_user.and_then(|at| {
+        let text = request.messages[at].content.joined_texts()?;
+        Some((at, text))
+    }) {
+        Some((at, text)) => {
+            request.messages[at] = ChatMessage::user(crate::ask::prepend_system(system, &text));
+        }
+        None => request.messages.insert(0, ChatMessage::user(system)),
+    }
+    request
+}
+
+/// `more`'s fields over `base`'s, both request-body objects (`more` whole when either is not one).
+fn merged_body(base: Option<&serde_json::Value>, more: serde_json::Value) -> serde_json::Value {
+    match (base, more) {
+        (Some(serde_json::Value::Object(base)), serde_json::Value::Object(more)) => {
+            let mut body = base.clone();
+            body.extend(more);
+            serde_json::Value::Object(body)
+        }
+        (_, more) => more,
     }
 }
 

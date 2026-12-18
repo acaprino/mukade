@@ -15,3 +15,7 @@ __pycache__/
 *.egg-info/
 
 /apps/desktop/public/search/
+
+# SQLite side files a test leaves beside a fixture it opens in place.
+/fixtures/**/*.db-shm
+/fixtures/**/*.db-wal

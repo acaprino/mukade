@@ -56,9 +56,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
 const LIVE = path.join(REPO, '.live');
 const IS_WIN = process.platform === 'win32';
-const TABLE = JSON.parse(fs.readFileSync(path.join(HERE, 'harnesses.json'), 'utf8'));
+export const TABLE = JSON.parse(fs.readFileSync(path.join(HERE, 'harnesses.json'), 'utf8'));
 const PROBE = path.join(HERE, 'mcp-probe.mjs');
-const PROMPT = 'Reply with the single word OK.';
+export const PROMPT = 'Reply with the single word OK.';
 // The tools a partial harness may still offer under --no-tools, by harness.
 const PARTIAL = {
   codex: /^(apply_patch|functions\.exec(>(apply_patch|list_mcp_resources|list_mcp_resource_templates|read_mcp_resource|clock__curr_time))?|functions\.wait|functions\.send_message_to_user_async|collaboration\.(spawn_agent|send_message|wait_agent|list_agents|followup_task|interrupt_agent))$/,
@@ -84,7 +84,7 @@ const CONTINUED_REFUSAL = {
 };
 // What a run with tools leaves that a run with --no-tools refuses: Hermes's gateway, which keeps
 // the plugins it loaded (a --no-tools run stops the one it started itself).
-const AFTER_TOOLS = {
+export const AFTER_TOOLS = {
   hermes: (bin, env, home) => hermesStop(bin, env, home),
 };
 
@@ -128,11 +128,11 @@ export function offeredTools(body) {
 const seesProbe = (tools) => tools.some((t) => /mcp_probe|mcp__probe|ns:probe/.test(t));
 
 /** The first line of a message that says something, cut short. */
-const firstLine = (text) => (String(text ?? '').split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('session_id')) ?? '').slice(0, 240);
+export const firstLine = (text) => (String(text ?? '').split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('session_id')) ?? '').slice(0, 240);
 
-const isModelCall = (r) => r.method === 'POST' && /\/(messages|responses|chat\/completions)$/.test(r.path);
+export const isModelCall = (r) => r.method === 'POST' && /\/(messages|responses|chat\/completions)$/.test(r.path);
 
-function run(cmd, args, { env, cwd, timeout = 300_000 }) {
+export function run(cmd, args, { env, cwd, timeout = 300_000 }) {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'], shell: IS_WIN && /\.cmd$/i.test(cmd) });
     let stdout = '';
@@ -145,16 +145,16 @@ function run(cmd, args, { env, cwd, timeout = 300_000 }) {
   });
 }
 
-function binPath(h) {
+export function binPath(h) {
   const dir = path.join(LIVE, 'harnesses', h.id, h.install.version);
   if (h.install.kind === 'npm') return path.join(dir, 'node_modules', '.bin', IS_WIN ? `${h.bin}.cmd` : h.bin);
   return path.join(dir, 'venv', IS_WIN ? 'Scripts' : 'bin', IS_WIN ? `${h.bin}.exe` : h.bin);
 }
 
-const mkdir = (dir) => fs.mkdirSync(dir, { recursive: true });
+export const mkdir = (dir) => fs.mkdirSync(dir, { recursive: true });
 
 /** The run's environment: the shell's, with no harness setting or key, HOME inside the run. */
-function baseEnv(home, extra) {
+export function baseEnv(home, extra) {
   const strip = ['CLAUDE_', 'CODEX_', 'OPENCODE', 'PI_', 'HERMES_', 'DSH_', 'MUKADE_', 'XDG_', 'ANTHROPIC_', 'OPENAI_', 'OPENROUTER_', 'GIT_'];
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !strip.some((p) => k.toUpperCase().startsWith(p))));
   return {
@@ -183,7 +183,7 @@ function baseEnv(home, extra) {
  * A home for `h` that talks to the mock and has the probe MCP server configured. The variables of
  * the harness's store, the environment of its runs, and the arguments after `--`.
  */
-async function prepare(h, home, mock, bin) {
+export async function prepare(h, home, mock, bin) {
   mkdir(home);
   const store = path.join(home, h.store.path);
   const vars = { [h.store.env]: store };
@@ -721,11 +721,11 @@ const VARIANTS = {
     extra: () => ['--patch', 'p.yml'] }])],
 };
 
-function readLog(file, from) {
+export function readLog(file, from) {
   if (!fs.existsSync(file)) return [];
   return fs.readFileSync(file, 'utf8').split('\n').slice(from).filter(Boolean).map((l) => JSON.parse(l));
 }
-const lineCount = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0);
+export const lineCount = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0);
 
 async function main() {
   const { values: opts } = parseArgs({ options: { mukade: { type: 'string' }, harness: { type: 'string' }, keep: { type: 'boolean' } } });

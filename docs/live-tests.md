@@ -144,6 +144,14 @@ harness, against the mock model and with an MCP server configured: no request ma
 `mukade harnesses --json` marks unsupported must be refused before it starts. It uses the harnesses the runner
 installed (`--install-only`) ([record](verification/no-tools-live.md)).
 
+### System prompt
+
+`node tests/live/system_prompt.mjs --mukade <path> [--harness <ids>] [--keep]` checks `mukade ask --system` on every
+harness `mukade harnesses --json` says takes it its own way (`system.mode` is `native`), against the mock model: a
+request must carry the text where the API puts the system's instructions, whole, and none as a user's message, with
+and without `--no-tools`. It uses the harnesses the runner installed (`--install-only`)
+([record](verification/system-prompt-live.md)).
+
 ## Isolation, and what it does not cover
 
 - Every store, configuration file and session the harnesses write is under `.live/runs/<time>/`. Every harness
@@ -173,7 +181,7 @@ installed (`--install-only`) ([record](verification/no-tools-live.md)).
 
 ## Cross-application lifecycle
 
-On Linux, with Python 3.11+, Node 24, npm, Git and uv, put the suite repositories next to each other. Build the two CLIs with `cargo build -p mukade -p vago` in Mukade. From Mukade run:
+On Linux, with Python 3.11+, Node 24, npm, Git and uv, put the suite repositories next to each other. Build the CLIs with `cargo build -p mukade -p vago -p muro` in Mukade: `mukade plugins` runs the `muro` beside `mukade`. From Mukade run:
 
 ```sh
 python3 tests/live/lifecycle.py --latest --sigrid ../sigrid \

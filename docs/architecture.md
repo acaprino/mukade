@@ -9,11 +9,11 @@ Mukade exposes one set of session operations through a Rust library, a command l
 | Component | Entry point | Responsibility |
 | --- | --- | --- |
 | Desktop | [React](../apps/desktop/src/) and [Tauri](../apps/desktop/src-tauri/src/) | Sigrid views, native dialogs, command routing and recovery after interrupted operations |
-| CLI and library | [CLI](../src/cli.rs), [public types](../src/lib.rs), [serve](../src/serve/mod.rs) | Session transfers, workspace reports, local prompts, plugin actions and JSON Lines requests |
+| CLI and library | [CLI](../src/cli.rs), [public types](../src/lib.rs), [serve](../src/serve/mod.rs) | Session transfers, workspace reports, local prompts, and JSON Lines requests |
 | Chat | [mukade-chat](../crates/mukade-chat/), [chat](../src/chat/), [bus](../src/bus/) | Room service, member and host credentials, launches, delivery, direct API requests and remote members |
 | Model catalog | [model-registry](../crates/model-registry/) | Validated local snapshots, provider variants and profile hints |
-| Plugin Management | [mukade-plugins](../crates/plugin-management/) and [plugin-registry](../crates/plugin-registry/) | Sources, target profiles, plans, registry revisions, ownership and recovery |
-| Plugin Synthesis | [mukade-synthesis](../crates/plugin-synthesis/), [plugin-factory](../crates/plugin-factory/) and [factory](../factory/) | Project archives, authoring jobs, package checks and harness-specific builds |
+| Plugin Management | [muro](../crates/muro/), [muro-core](../crates/muro-core/src/management.rs) and [plugin-registry](../crates/plugin-registry/) | Sources, target profiles, plans, registry revisions, ownership and recovery |
+| Plugin Synthesis | [muro](../crates/muro/), [muro-core](../crates/muro-core/src/synthesis.rs), [plugin-factory](../crates/plugin-factory/) and [factory](../factory/) | Project archives, authoring jobs, package checks and harness-specific builds |
 | Harness management | [vago](../crates/vago/) and [vago-core](../crates/vago-core/) | Installation discovery, profile relationships, receipts and reviewed maintenance plans |
 
 The Windows desktop speaks [JSON Lines](usage/automation.md#mukade-serve) to sibling processes. Release `mukade` delegates chat and remote commands to `mukade-chat`. The default development build enables these features in the main binary too. Vago has its own versioned JSON interfaces. [Storage](usage/configuration.md#where-its-files-go) distinguishes native profiles from application data.

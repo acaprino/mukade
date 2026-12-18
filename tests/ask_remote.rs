@@ -1119,6 +1119,8 @@ async fn ask_remote_supports_saved_profile_and_model_override() {
             output_field: None,
             registry: None,
             schema_mode: None,
+            extra_body: None,
+            system_mode: None,
         }
         .checked()
         .unwrap(),
@@ -1140,6 +1142,69 @@ async fn ask_remote_supports_saved_profile_and_model_override() {
         seen[0].body["max_tokens"], 512,
         "inherits profile max_output"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A profile's `extra_body` reaches every request beside the output limit, the gateway's
+/// `provider` comes back as `reported_provider`, and `system_mode: prepended` moves the system
+/// prompt ahead of the user's turn.
+#[tokio::test]
+async fn profile_extra_body_reported_provider_and_prepended_system() {
+    let (mock, base) = Mock::start().await;
+    let dir = scratch("lib-extra-body");
+    let data = dir.join("data");
+    let routing = json!({"provider": {"ignore": ["alibaba"], "allow_fallbacks": false}});
+    let profile = |mode| Endpoint {
+        protocol: Protocol::OpenaiChat,
+        base_url: base.clone(),
+        model: "qwen/qwen3.5-27b".into(),
+        key_env: None,
+        context_window: 32_768,
+        max_output: 512,
+        output_field: Some(mukade::chat::remote::OutputField::MaxCompletionTokens),
+        registry: None,
+        schema_mode: None,
+        extra_body: Some(routing.as_object().unwrap().clone()),
+        system_mode: mode,
+    };
+    let mut profiles = Endpoints::default();
+    profiles
+        .endpoints
+        .insert("routed".into(), profile(None).checked().unwrap());
+    profiles.endpoints.insert(
+        "folded".into(),
+        profile(Some(mukade::chat::remote::plan::SystemMode::Prepended))
+            .checked()
+            .unwrap(),
+    );
+    profiles.save(&data).unwrap();
+    let mut answer = chat_answer("ok");
+    answer["provider"] = json!("DeepInfra");
+    mock.script(200, answer);
+    let opts = RemoteAskOpts {
+        endpoint: Some("routed".into()),
+        system: Some("Say the code word.".into()),
+        ..RemoteAskOpts::default()
+    };
+    let reply = ask_remote_async("hi", Some(&data), &opts).await.unwrap();
+    assert_eq!(reply.reported_provider.as_deref(), Some("DeepInfra"));
+    let seen = mock.seen();
+    assert_eq!(seen[0].body["provider"], routing["provider"]);
+    assert_eq!(seen[0].body["max_completion_tokens"], 512);
+    let messages = seen[0].body["messages"].as_array().unwrap();
+    assert_eq!(messages[0]["role"], "system");
+
+    let opts = RemoteAskOpts {
+        endpoint: Some("folded".into()),
+        ..opts
+    };
+    let reply = ask_remote_async("hi", Some(&data), &opts).await.unwrap();
+    assert_eq!(reply.reported_provider, None, "no gateway named one");
+    let seen = mock.seen();
+    let messages = seen[1].body["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 1, "no system turn");
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(messages[0]["content"], "Say the code word.\n\nhi");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

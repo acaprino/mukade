@@ -477,15 +477,20 @@ mod tests {
     /// these tests): in the profile folder above this test, `target/debug/deps/` or, with Cargo's
     /// newer build folder, `target/debug/build/<package>/<hash>/`.
     fn built_cli() -> PathBuf {
+        built("mukade", &executable_name())
+    }
+
+    /// The `name` the workspace built, `file` on this platform, in the profile folder above this test.
+    fn built(name: &str, file: &str) -> PathBuf {
         let exe = std::env::current_exe().unwrap();
         exe.ancestors()
             .skip(1)
             .take(5)
-            .map(|folder| folder.join(executable_name()))
+            .map(|folder| folder.join(file))
             .find(|cli| cli.is_file())
             .unwrap_or_else(|| {
                 panic!(
-                    "no mukade above {}: run `cargo build -p mukade --bin mukade` first",
+                    "no {name} above {}: run `cargo build -p {name} --bin {name}` first",
                     exe.display()
                 )
             })
@@ -517,6 +522,20 @@ mod tests {
     /// The real command line, with every store and its data folder in `scratch`: a Claude Code
     /// store holding the repository's fixture session, the others empty.
     fn real(scratch: &Path) -> Cli {
+        real_program(scratch, built_cli(), Launcher::serve)
+    }
+
+    /// [`real`] with Muro's command line, `muro --serve`, which answers `plugins`.
+    fn real_muro(scratch: &Path) -> Cli {
+        let file = format!("muro{}", std::env::consts::EXE_SUFFIX);
+        real_program(scratch, built("muro", &file), Launcher::muro)
+    }
+
+    fn real_program(
+        scratch: &Path,
+        program: PathBuf,
+        launcher: fn(Option<PathBuf>, &Path) -> CmdResult<Launcher>,
+    ) -> Cli {
         const FIXTURE: &str = "c45db7bc-542c-4201-89de-b590c6fdb797";
         let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../fixtures"));
         let project = scratch.join("claude").join("projects").join("p");
@@ -526,7 +545,6 @@ mod tests {
             project.join(format!("{FIXTURE}.jsonl")),
         )
         .unwrap();
-        let program = built_cli();
         let mut env: Vec<(OsString, OsString)> = [
             ("CLAUDE_CONFIG_DIR", "claude"),
             ("CODEX_HOME", "codex"),
@@ -546,7 +564,7 @@ mod tests {
         Cli::new(move || {
             Ok(Launcher {
                 env: env.clone(),
-                ..Launcher::serve(Some(program.clone()), Path::new("."))?
+                ..launcher(Some(program.clone()), Path::new("."))?
             })
         })
     }
@@ -559,7 +577,10 @@ mod tests {
     fn every_request_is_an_operation_of_the_command_line_with_its_arguments() {
         let scratch = Scratch::new("operations");
         let cli = real(&scratch.0);
+        let muro = real_muro(&scratch.0);
         for (op, names) in REQUESTS {
+            // The plugin requests are Muro's (`AppState::command_line`).
+            let cli = if *op == "plugins" { &muro } else { &cli };
             let args: serde_json::Map<String, Value> = names
                 .iter()
                 .map(|name| (name.to_string(), json!(true)))

@@ -50,6 +50,10 @@ options:
                           `mukade harnesses --json` says which (`no_tools`). Default for remote
                           unless --mcp is given, refused alongside --mcp
   --prompt-file <path>    read the prompt from a file (`-`: stdin)
+  --system <text>         a system prompt: remote sends it in the system role; a local harness
+                          adds it to its own with its switch where it has one, else it goes
+                          ahead of the prompt (`mukade harnesses --json` says which: `system`)
+  --system-file <path>    the system prompt from a file, for one that is long or starts with '-'
   --cwd <dir>             the folder a local harness runs in (default: this one)
   --timeout <seconds>     stop the run after this long (default 600; 0: no deadline)
   --json                  print one JSON object (schema mukade.ask/1): text, session_id, model,
@@ -65,7 +69,6 @@ remote options (`mukade ask remote` only):
                           or http://localhost:11434/v1)
   --protocol <name>       ad-hoc adapter (default openai-chat, see `mukade endpoints protocols`)
   --key-env <VARIABLE>    ad-hoc environment variable holding the API key (omit if keyless)
-  --system <text>         optional system instruction sent ahead of the prompt
   --max-tokens <n>        output token limit for one answer
   --output-field <name>   openai-chat output limit field: max_tokens or max_completion_tokens
   --schema <file|{json}>  request structured output with JSON Schema (inline JSON if starting
@@ -283,8 +286,6 @@ fn first_remote_ask_flag(
         Some("--protocol")
     } else if remote_opts.key_env.is_some() {
         Some("--key-env")
-    } else if remote_opts.system.is_some() {
-        Some("--system")
     } else if remote_opts.max_tokens.is_some() {
         Some("--max-tokens")
     } else if remote_opts.output_field.is_some() {
@@ -337,6 +338,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     let mut prompt_file: Option<String> = None;
     let mut raw_schema: Option<String> = None;
     let mut raw_mcps: Vec<String> = Vec::new();
+    let (mut system, mut system_file): (Option<String>, Option<String>) = (None, None);
     let mut i = 0;
     while i < rest.len() {
         let arg = rest[i].as_str();
@@ -360,7 +362,8 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             "--base-url" => remote_opts.base_url = Some(super::next(rest, &mut i)?),
             "--protocol" => remote_opts.protocol = Some(super::next(rest, &mut i)?),
             "--key-env" => remote_opts.key_env = Some(super::next(rest, &mut i)?),
-            "--system" => remote_opts.system = Some(super::next(rest, &mut i)?),
+            "--system" => system = Some(super::next(rest, &mut i)?),
+            "--system-file" => system_file = Some(super::next(rest, &mut i)?),
             "--output-field" => remote_opts.output_field = Some(super::next(rest, &mut i)?),
             "--max-tokens" => {
                 let raw = super::next(rest, &mut i)?;
@@ -432,8 +435,22 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     if target == "remote" {
         return super::forward_command("mukade-chat", "ask", rest);
     }
+    let system = match (system, system_file) {
+        (Some(_), Some(_)) => anyhow::bail!("give --system or --system-file, not both"),
+        (None, Some(path)) => Some(std::fs::read_to_string(&path).map_err(|error| {
+            anyhow::anyhow!("could not read the system prompt from {path}: {error}")
+        })?),
+        (system, None) => system,
+    };
+    // A file saved by a Windows editor may start with a byte order mark.
+    let system = system.map(|text| {
+        text.strip_prefix('\u{feff}')
+            .map(str::to_owned)
+            .unwrap_or(text)
+    });
     let mut out = crate::output::Stdout;
     if target == "remote" {
+        remote_opts.system = system;
         let prompt = read_prompt(prompt, prompt_file.as_deref())?;
         let unsupported = if opts.session.is_some() {
             Some("remote endpoints are stateless and have no sessions; --session is not supported")
@@ -499,6 +516,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         };
     }
     let harness: HarnessId = target.parse()?;
+    opts.system = system;
     if let Some(timeout) = shared.timeout {
         opts.timeout = timeout;
     }

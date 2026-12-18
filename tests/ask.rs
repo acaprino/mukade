@@ -4859,3 +4859,114 @@ fn hermes_no_tools_refuses_a_prompt_with_a_context_reference() {
         );
     }
 }
+
+/// `--system` reaches the harness's own system prompt where it has a switch, through a file where
+/// it takes one, and goes ahead of the prompt elsewhere.
+#[test]
+fn the_system_prompt_takes_the_harness_switch_or_goes_ahead_of_the_prompt() {
+    let dir = scratch("system-prompt");
+    let with_system = AskOpts {
+        system: Some("--follow these rules".into()),
+        ..opts()
+    };
+    for harness in [HarnessId::ClaudeCode, HarnessId::Pi] {
+        let built = command(harness, &with_system, &dir);
+        let file = dir.join("system-prompt.md");
+        assert!(
+            built
+                .files
+                .iter()
+                .any(|(path, text)| *path == file && text == "--follow these rules"),
+            "{harness}: the system prompt is a file"
+        );
+        let switch = if harness == HarnessId::ClaudeCode {
+            "--append-system-prompt-file"
+        } else {
+            "--append-system-prompt"
+        };
+        let at = built.args.iter().position(|arg| arg == switch).unwrap();
+        assert_eq!(built.args[at + 1], file.display().to_string());
+        assert_eq!(built.stdin.as_deref(), Some("the prompt"), "{harness}");
+    }
+    let codex = command(HarnessId::Codex, &with_system, &dir);
+    assert!(
+        codex
+            .args
+            .windows(2)
+            .any(|pair| pair[0] == "-c" && pair[1].starts_with("developer_instructions=")),
+        "{:?}",
+        codex.args
+    );
+    assert_eq!(codex.stdin.as_deref(), Some("the prompt"));
+    // OpenCode reads it as one more file of instructions, named in its inline configuration.
+    let opencode = command(HarnessId::OpenCode, &with_system, &dir);
+    let file = dir.join("system-prompt.md");
+    assert!(opencode.files.iter().any(|(path, _)| *path == file));
+    let inline = &opencode
+        .env
+        .iter()
+        .find(|(name, _)| name == "OPENCODE_CONFIG_CONTENT")
+        .unwrap()
+        .1;
+    let inline: serde_json::Value = serde_json::from_str(inline).unwrap();
+    assert_eq!(
+        inline["instructions"],
+        serde_json::json!([file.display().to_string()])
+    );
+    assert_eq!(opencode.stdin.as_deref(), Some("the prompt"));
+    // Hermes takes it in a variable, and one too long for a variable ahead of the prompt.
+    let hermes = command(HarnessId::Hermes, &with_system, &dir);
+    assert!(hermes.env.contains(&(
+        "HERMES_EPHEMERAL_SYSTEM_PROMPT".to_string(),
+        "--follow these rules".to_string()
+    )));
+    assert_eq!(hermes.stdin.as_deref(), Some("the prompt"));
+    let long = AskOpts {
+        system: Some("rule ".repeat(8_000)),
+        ..opts()
+    };
+    let hermes = command(HarnessId::Hermes, &long, &dir);
+    assert!(hermes.env.is_empty(), "{:?}", hermes.env);
+    assert!(hermes.stdin.unwrap().ends_with("rule\n\nthe prompt"));
+    // DeepSeek Harness takes it as the persona suffix of a patch, and a text dsh would read
+    // variables in ahead of the prompt.
+    let dsh = command(HarnessId::DeepSeekHarness, &with_system, &dir);
+    let patch = dir.join("system-prompt.patch.yml");
+    assert!(
+        dsh.files.iter().any(|(path, text)| *path == patch
+            && text.contains("personaSuffix: \"--follow these rules\"")),
+        "{:?}",
+        dsh.files
+    );
+    assert!(dsh.args.contains(&patch.display().to_string()));
+    assert_eq!(dsh.stdin.as_deref(), Some("the prompt"));
+    let braces = AskOpts {
+        system: Some("answer as {{name}}".into()),
+        ..opts()
+    };
+    let dsh = command(HarnessId::DeepSeekHarness, &braces, &dir);
+    assert!(dsh.files.iter().all(|(path, _)| *path != patch));
+    assert_eq!(
+        dsh.stdin.as_deref(),
+        Some("answer as {{name}}\n\nthe prompt")
+    );
+    for harness in HarnessId::ALL {
+        let adapter = mukade::harnesses::get(harness);
+        if !adapter.can_ask()
+            || adapter.system_prompt() != mukade::harnesses::SystemPrompt::Prepended
+        {
+            continue;
+        }
+        let Ok(built) =
+            ask::ask_command(harness, "the prompt", &with_system, &no_stores(&dir), &dir)
+        else {
+            continue;
+        };
+        let carried = built.stdin.clone().unwrap_or_else(|| built.args.join(" "));
+        assert!(
+            carried.contains("--follow these rules\n\nthe prompt"),
+            "{harness}: {carried:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

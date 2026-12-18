@@ -12,6 +12,8 @@ pub struct Inner {
     cli: Cli,
     /// `mukade-chat --serve`: the chat's requests (`chat_*`) are its own.
     chat: Cli,
+    /// `muro --serve`: the plugin requests (`plugins`) are Muro's.
+    muro: Cli,
     /// `vago`, the harness finder, run once per request.
     finder: crate::vago::Cli,
     writes: Mutex<Writes>,
@@ -21,10 +23,11 @@ pub struct Inner {
 pub struct AppState(Arc<Inner>);
 
 impl AppState {
-    pub fn new(cli: Cli, chat: Cli) -> Self {
+    pub fn new(cli: Cli, chat: Cli, muro: Cli) -> Self {
         Self(Arc::new(Inner {
             cli,
             chat,
+            muro,
             finder: crate::vago::Cli::beside_this_program(),
             writes: Mutex::new(Writes::default()),
         }))
@@ -45,10 +48,13 @@ impl AppState {
         self.0.finder.clone()
     }
 
-    /// The command line that answers `op`: the chat's for `chat_*`, Mukade's for the rest.
+    /// The command line that answers `op`: the chat's for `chat_*`, Muro's for `plugins`,
+    /// Mukade's for the rest.
     fn command_line(&self, op: &str) -> &Cli {
         if op.starts_with("chat_") {
             &self.0.chat
+        } else if op == "plugins" {
+            &self.0.muro
         } else {
             &self.0.cli
         }
@@ -147,8 +153,12 @@ impl AppState {
         // Reserve maintenance first. Opening a review uses the same mutex,
         // so neither side can slip between the check and the write.
         self.maintain(|| {
-            if Self::locked(&self.0.writes).plugin_review {
-                return Ok(None);
+            {
+                let mut writes = Self::locked(&self.0.writes);
+                if writes.plugin_review {
+                    return Ok(None);
+                }
+                writes.plugin_sync = true;
             }
             work().map(Some)
         })
@@ -167,18 +177,24 @@ impl AppState {
         struct Guard<'a>(&'a Inner);
         impl Drop for Guard<'_> {
             fn drop(&mut self) {
-                AppState::locked(&self.0.writes).maintenance = false;
+                let mut writes = AppState::locked(&self.0.writes);
+                writes.maintenance = false;
+                writes.plugin_sync = false;
             }
         }
         let _guard = Guard(&self.0);
         work()
     }
+    /// Maintenance the window must not quit through. A background plugin sync is not: the command
+    /// line finishes it after the window has gone, as its input ends.
     pub fn maintaining(&self) -> bool {
-        Self::locked(&self.0.writes).maintenance
+        Self::locked(&self.0.writes).holds_quit()
     }
 
+    /// What a quit waits for: that maintenance, or a hop or import that runs.
     pub fn writes_running(&self) -> usize {
-        usize::from(Self::locked(&self.0.writes).running())
+        let writes = Self::locked(&self.0.writes);
+        usize::from(writes.holds_quit() || writes.writing())
     }
 }
 
@@ -187,16 +203,24 @@ struct Writes {
     sequence: u64,
     current: Option<WriteOperation>,
     maintenance: bool,
+    /// The maintenance is a background plugin sync.
+    plugin_sync: bool,
     plugin_review: bool,
 }
 
 impl Writes {
     fn running(&self) -> bool {
-        self.maintenance
-            || self
-                .current
-                .as_ref()
-                .is_some_and(|op| matches!(op.outcome, WriteOutcome::Running))
+        self.maintenance || self.writing()
+    }
+
+    fn writing(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|op| matches!(op.outcome, WriteOutcome::Running))
+    }
+
+    fn holds_quit(&self) -> bool {
+        self.maintenance && !self.plugin_sync
     }
 }
 
@@ -237,19 +261,24 @@ mod tests {
                 Err(CmdError::failed("no command line in these tests"))
             })
         };
-        AppState::new(none(), none())
+        AppState::new(none(), none(), none())
     }
 
     #[test]
-    fn the_chat_requests_go_to_the_chat_command_line_and_the_rest_to_mukade() {
+    fn the_chat_and_plugin_requests_go_to_their_command_lines_and_the_rest_to_mukade() {
         let refusing = |name: &'static str| {
             Cli::new(move || -> CmdResult<Launcher> { Err(CmdError::failed(name)) })
         };
-        let state = AppState::new(refusing("mukade"), refusing("mukade-chat"));
+        let state = AppState::new(
+            refusing("mukade"),
+            refusing("mukade-chat"),
+            refusing("muro"),
+        );
         let asked = |op: &str| state.ask(op, serde_json::json!({})).unwrap_err().message;
         assert_eq!(asked("chat_status"), "mukade-chat");
         assert_eq!(asked("chat_write"), "mukade-chat");
         assert_eq!(asked("sessions"), "mukade");
+        assert_eq!(asked("plugins"), "muro");
         // `harness_inventory` names no chat: it is Mukade's, though both programs could answer it.
         assert_eq!(asked("harness_inventory"), "mukade");
         let Err(RequestError::BeforeSend(error)) =
@@ -279,6 +308,31 @@ mod tests {
             Some(1)
         );
         assert!(state.plugin_review(true).is_ok());
+    }
+
+    #[test]
+    fn a_background_sync_excludes_other_work_but_not_a_quit() {
+        let state = state();
+        state
+            .background_sync(|| {
+                assert!(!state.maintaining(), "the window may quit");
+                assert_eq!(state.writes_running(), 0, "the tray may quit");
+                assert!(state.maintain(|| Ok(())).is_err(), "no harness maintenance");
+                assert!(
+                    state
+                        .start_write(WriteKind::Hop, None, |_| panic!("concurrent hop"))
+                        .is_err()
+                );
+                Ok(())
+            })
+            .unwrap();
+        // Other maintenance still holds the quit.
+        state
+            .maintain(|| {
+                assert!(state.maintaining());
+                Ok(())
+            })
+            .unwrap();
     }
 
     #[test]

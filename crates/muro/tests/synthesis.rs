@@ -47,7 +47,7 @@ fn synthesis_refuses_sync_and_internal_registry_operations() {
         "save_projects",
         "recover_jobs",
     ] {
-        let error = mukade_synthesis::request(action, json!({})).unwrap_err();
+        let error = muro_core::synthesis::request(action, json!({})).unwrap_err();
         assert!(error.to_string().contains("Unsupported plugin action"));
     }
 }

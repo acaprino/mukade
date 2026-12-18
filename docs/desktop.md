@@ -4,7 +4,7 @@ Open **mukade-ui.exe** on Windows. Use the title bar to switch between Sessions,
 
 ## Run and build
 
-Use the [Windows x64 release](https://github.com/acaprino/mukade/releases/latest). Run the installer or extract the entire ZIP to a writable local directory. Keep **mukade.exe**, **mukade-chat.exe**, **vago.exe**, **mukade-plugins.exe**, **mukade-synthesis.exe**, the desktop program and its resources together. The window needs WebView2.
+Use the [Windows x64 release](https://github.com/acaprino/mukade/releases/latest). Run the installer or extract the entire ZIP to a writable local directory. Keep **mukade.exe**, **mukade-chat.exe**, **vago.exe**, **muro.exe**, **mukade-plugins.exe**, **mukade-synthesis.exe**, the desktop program and its resources together. The window needs WebView2.
 
 By default, the programs share a folder called `mukade-data` beside them. To choose another one, set `MUKADE_DATA_DIR` to an absolute path before starting any of the programs. For chat, choose a private folder outside Git repositories and synchronized locations such as OneDrive.
 
@@ -102,7 +102,7 @@ Review the sources, decisions and runs. **Harmonize again** asks the agent to re
 
 Choose **Add harness** to select a profile and **Add plugin** to select a folder, repository or project. **Check source** shows available builds. Select target profiles under **Install on**, choose an update policy and run **Check now**. Review the proposed paths and changes, apply them and inspect **Activity**.
 
-Automatic sync starts off. An open review pauses automatic changes. If you enable **Keep syncing in the system tray**, closing the window can leave sync running. Use **Quit Mukade** to stop it. Removing a row normally leaves installed copies in place. Check the removal policy before enabling cleanup.
+Automatic sync starts off. An open review pauses automatic changes. If you enable **Keep syncing in the system tray**, closing the window can leave sync running. Use **Quit Mukade** to stop it: a sync already under way finishes in the background. Removing a row normally leaves installed copies in place. Check the removal policy before enabling cleanup.
 
 ## Keyboard shortcuts
 
