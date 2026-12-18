@@ -128,12 +128,12 @@ What is left of the basic cases, by harness:
 | Harness | Proved with the program | Proved in part | To confirm | Only an automatic test | Never tried | The ones never tried |
 |---|---|---|---|---|---|---|
 | Codex | 48 of 124: 35 on Windows, 11 on Linux, 2 with no system named | 10 | 0 | 32 | 34 | A.7, B.6, B.10 to B.12, C.6, C.14, D.3 to D.6, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, F.12, I.5, I.6, K.1, K.2, L.1, L.3, L.9 |
-| Claude Code | 49 of 127: 37 on Windows, 11 on Linux, 1 with no system named | 11 | 1 | 20 | 46 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, I.6, L.1 to L.5, L.9, L.10 |
+| Claude Code | 49 of 128: 37 on Windows, 11 on Linux, 1 with no system named | 11 | 1 | 21 | 46 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, I.6, L.1 to L.5, L.9, L.10 |
 | Pi | 50 of 117: 37 on Windows, 11 on Linux, 2 with no system named | 8 | 0 | 20 | 39 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.9 to C.15, D.4, D.5, E.12, E.16, E.18, E.20 to E.22, E.28, F.11, G.8, H.10, I.5, I.6, J.1, K.1, L.2, L.3, L.5 |
 | OpenCode | 40 of 121: 27 on Windows, 10 on Linux, 3 with no system named | 12 | 0 | 18 | 51 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.11, C.13 to C.15, D.4 to D.7, E.3, E.5, E.6, E.15, E.16, E.18 to E.25, E.27, E.28, F.4, F.10 to F.12, H.9, H.10, I.5, I.6, J.1, K.1, K.2, L.2, L.4, L.5, L.7 |
 | Hermes | 21 of 111: 13 on Windows, 8 on Linux | 9 | 0 | 17 | 64 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12, C.14, C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
-| DeepSeek | 17 of 111: 10 on Windows, 7 on Linux | 10 | 0 | 14 | 70 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, L.1 to L.5 |
-| Antigravity | 11 of 110: 11 on Windows | 8 | 0 | 24 | 67 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, L.2 |
+| DeepSeek | 17 of 112: 10 on Windows, 7 on Linux | 10 | 0 | 14 | 71 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, K.4, L.1 to L.5 |
+| Antigravity | 11 of 111: 11 on Windows | 8 | 0 | 24 | 68 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, K.4, L.2 |
 
 ## Basic cases
 
@@ -309,6 +309,7 @@ What is left of the basic cases, by harness:
 | K.1 | Its sessions are in the sidebar, and one opens with its messages | new | CI | new | new | new | new | new |  |
 | K.2 | A session is moved to another harness from the window | new | CI | CI | new | new | new | new |  |
 | K.3 | The written session is opened in a terminal from the window | CI | CI | CI | CI | CI | n/a | CI |  |
+| K.4 | A resume the window refuses (a subagent, a harness with no terminal resume) offers a command the harness accepts, and it continues the session | n/a | CI | n/a | n/a | n/a | new | new |  |
 
 ### L. Projects, builds and cleanup
 
@@ -930,6 +931,7 @@ checked against the run on commit `8d41a81`.
 | K.3 | Claude Code | `a_session_can_be_resumed_before_it_is_listed` | The command for a session not yet listed has its id; nothing opened |
 | K.3 | Claude Code | `each_terminal_gets_the_command_its_own_way` | Linux terminals get claude `--resume` with the id; nothing is opened |
 | K.3 | Codex | `a_resume_script_removes_itself_then_runs_the_harness_in_its_folder` | The macOS script runs codex resume in the session's folder; not run |
+| K.4 | Claude Code | `a_claude_subagent_offers_the_resume_of_its_parent` | A subagent's refused resume offers `claude --resume` with its parent's id, never `<parent>.<agentId>`; nothing is run |
 | L.1 | Pi, OpenCode | `install_puts_the_build_in_the_list_and_sets_its_targets_in_one_place` | Only the chosen profiles are targets; stops at the plan |
 | L.1 | Antigravity | `a_project_goes_on_an_antigravity_target` | The build is on the list for the chosen profile; not applied |
 | L.1 | OpenCode | `a_real_project_is_listed_read_installed_made_stale_and_simulated` | With the real factory; stops at the plan |
