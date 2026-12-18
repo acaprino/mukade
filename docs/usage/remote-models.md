@@ -1,72 +1,81 @@
-# Remote models and providers
+# Query local servers and hosted APIs
 
-Mukade can send a prompt directly to a model with `mukade ask remote` or invite the model into a
-[room](chat-remote.md). Both use the **42 built-in adapters** enabled in Mukade's build of
-`genai 0.7.7`. This page covers text answers, including tool calls and structured output where
-supported. Embeddings, audio generation and image generation are outside these commands.
+[Ask through a harness](ask-and-models.md) · [42 adapters](#adapter-reference) · [Request limits](#output-limits-tools-and-json) · [Provider recipes](chat-remote.md#provider-recipes)
 
-Three choices determine what happens when you ask a question.
-
-| Option | What to choose | Example |
-|---|---|---|
-| `--protocol` | The adapter that builds the request, handles authentication and reads the answer | `gemini` |
-| `--base-url` | The API root supplied by the service, including its version or deployment path | `https://generativelanguage.googleapis.com/v1beta` |
-| `--model` | The exact model ID or deployment name accepted at that root | `gemini-4-hydrogen` |
-
-Choose an adapter explicitly or use [`endpoints add --from`](model-registry.md) to import
-one from the provider's metadata. For example, Claude through Anthropic uses `anthropic` and
-`claude-sonnet-5-5`. Claude through Vertex uses `vertex`, a Google access token and a Vertex ID
-such as `claude-sonnet-5-5@default`. The native OpenRouter adapter uses `openrouter` and OpenRouter's
-own ID. Changing just `--model` keeps the same adapter, address and credentials.
+`mukade ask remote` is an API client. It can reach an OpenAI-compatible server on the same laptop, a private deployment or a hosted provider. You supply an API root and a model ID. The protocol determines how Mukade sends the request and reads the reply. A one-off prompt needs no saved profile.
 
 ## Find a model and try it
 
-In the examples, set the named environment variables in the terminal that will make the call.
-Pass only the **variable name** to `--key-env`. A prompt goes to the selected endpoint verbatim.
-Calls may be billed.
+For a keyless local server with the OpenAI Chat Completions API, use the root including `/v1`. Mukade appends the operation path. Replace `MODEL_ID` with a chat model from the first command.
 
-```powershell
-# Offline, one JSON object with the protocol names in this installation
-mukade endpoints protocols
-
-# Ask Google's catalog which IDs it advertises
-mukade models remote --protocol gemini --base-url https://generativelanguage.googleapis.com/v1beta --key-env GEMINI_API_KEY --json
-
-# Save a profile, then ask Gemini 4 Hydrogen through generateContent
-mukade endpoints add hydrogen --protocol gemini --base-url https://generativelanguage.googleapis.com/v1beta --model gemini-4-hydrogen --key-env GEMINI_API_KEY --context-window 1048576 --max-output 8192
-mukade ask remote --endpoint hydrogen "Give me two ways to test a parser."
-mukade models remote --endpoint hydrogen
-
-# The same model through Interactions, with no saved profile
-mukade ask remote --protocol gemini-ix --base-url https://generativelanguage.googleapis.com/v1beta --model gemini-4-hydrogen --key-env GEMINI_API_KEY --max-tokens 8192 "Suggest a boundary test."
-
-# Claude through Anthropic Messages
-mukade ask remote --protocol anthropic --base-url https://api.anthropic.com/v1 --model claude-sonnet-5-5 --key-env ANTHROPIC_API_KEY --max-tokens 8192 "Review this invariant."
-
-# Local Ollama, using a tag installed on this machine
-mukade models remote --protocol ollama --base-url http://localhost:11434
-mukade ask remote --protocol ollama --base-url http://localhost:11434 --model gpt-oss:20b "Explain a race condition."
+```sh
+mukade models remote --base-url http://127.0.0.1:11434/v1
+mukade ask remote --base-url http://127.0.0.1:11434/v1 --model MODEL_ID "Explain how quoted CSV fields work."
 ```
 
-A saved profile is local to this user. `mukade endpoints list` shows profiles and whether their
-key variables are set. `mukade chat remote hydrogen --room design` uses the saved profile as a
-room member with no tools. [Profile management and room limits](chat-remote.md#endpoint-profiles)
-also cover changing the model, choosing the output field and using local servers.
+Native Ollama uses a different path. Use the root **without** `/v1` and keep the tag on the model name.
+
+```sh
+mukade models remote --protocol ollama --base-url http://127.0.0.1:11434
+mukade ask remote --protocol ollama --base-url http://127.0.0.1:11434 --model MODEL_TAG "Give one example."
+```
+
+For a hosted service, set the appropriate environment variable in the calling terminal. Pass only the variable **name**. For example, with an Anthropic account and a valid Messages model ID, use the following command. The service receives the prompt and can charge for the call.
+
+```sh
+mukade ask remote --protocol anthropic --base-url https://api.anthropic.com/v1 --key-env ANTHROPIC_API_KEY --model MODEL_ID --max-tokens 2048 "Explain the trade-off in two sentences."
+```
+
+## Save an endpoint
+
+A profile lets `ask`, `models` and [room members](chat-remote.md) use the same settings. The example assumes a server configured for an 8,192-token window. Use your actual deployment limit.
+
+```sh
+mukade endpoints add local --protocol openai-chat --base-url http://127.0.0.1:11434/v1 --model MODEL_ID --context-window 8192 --max-output 1024
+mukade endpoints list
+mukade models remote --endpoint local --json
+mukade ask remote --endpoint local --system "Give concise examples." --max-tokens 512 --json "When do CSV fields need quoting?"
+```
+
+Check `key_set` for a keyed profile. The [data folder](configuration.md) holds `endpoints.json`. The same folder restrictions apply as for [chat](chat.md#the-data-folder). `mukade chat endpoints` accesses these same profiles, even while the service is stopped.
+
+- **Name** profiles with up to 32 lowercase letters, digits, hyphens or underscores. Start with a letter or digit. `all` is reserved. Use `--replace` to change an existing profile and `mukade endpoints remove local` to forget it.
+- **Address** the service by its real API root. Keep credentials out of URLs. Use HTTPS for keys outside loopback. Only OpenAI Chat and Responses accept a query string. Redirects are refused.
+- **Model** IDs can include deployment paths up to 256 characters without spaces or `::`. A one-call `--model` override keeps the destination, protocol and credentials. Use [registry import](model-registry.md) if you have a provider/model reference.
+- **Context** is the actual combined window, from 1,024 to 100,000,000 tokens. The saved reply budget may use up to half. Reasoning can consume tokens before any answer appears. Use `--output-field max_completion_tokens` if an OpenAI Chat alias requires that field.
+
+## Structured answers
+
+`--json` formats the CLI report. `--schema` describes the answer inside `text`. To use both, save the following as `answer.json`.
+
+```json
+{
+  "type": "object",
+  "properties": {"example": {"type": "string"}},
+  "required": ["example"],
+  "additionalProperties": false
+}
+```
+
+```sh
+mukade ask remote --endpoint local --schema answer.json --schema-name csv_case --schema-mode auto --json "Give one CSV field containing a comma."
+```
+
+Check `ok`, `truncated`, `warnings` and `structured_via`. Parse `text` as JSON and validate it against your schema before using it. Mukade checks JSON syntax, root type and required keys, with exceptions for complex roots such as `$ref`, `anyOf` and `oneOf`. The endpoint controls schema enforcement.
+
+| Mode | How the request works |
+| --- | --- |
+| `strict` | Uses the adapter's native schema format where supported |
+| `tool` | Forces one function whose arguments form the answer. Requires an object schema, no MCP and OpenAI Chat, Responses or Anthropic without effort. No external action runs. |
+| `json` | Requests an object and supplies the schema as instructions on OpenAI Chat or Responses |
+| `prompt` | Adds instructions and the schema to the system prompt. The model may ignore them. |
+| `auto` | Starts with strict unless the exact registry variant explicitly lacks structured output. Then tries to select tool if advertised and allowed, JSON if available, or prompt. |
+
+A call's setting overrides the profile. Automatic selection happens once before the request. A rejection does not trigger a retry in another format. To let the model choose actual tools, see [MCP and Vision](mcp-vision.md).
 
 ## Which models are available?
 
-**The tables list every adapter and give example model IDs.** Mukade accepts other IDs, including
-new deployments, without a release. Availability varies by service, account, region and date.
-Use the provider's catalog to confirm that an ID supports chat and the features you need. A listing
-may include models for other tasks. An endpoint can also accept chat requests while offering no
-model list.
-
-Use [`mukade models search`](model-registry.md) to compare variants in a local snapshot of
-models.dev. `mukade models remote` reads the selected endpoint on demand. With `--json`, look for
-`source: "endpoint"`, the protocol, the URL, the model IDs and the note about the source or
-truncation. A missing limit means the endpoint supplied no usable value. The command keeps up to
-10,000 models and follows up to 10 pages on paginated routes. One `--timeout` covers the
-entire listing, including all pages and response bodies. Use `--timeout 0` for no deadline.
+Run `mukade endpoints protocols` offline for the installed adapters. The [registry](model-registry.md) describes advertised models. `mukade models remote` reads a live endpoint. A listing may include models for other tasks or omit deployments that still accept prompts. Use `--json` to check `source`, protocol, IDs, windows and any truncation note. Discovery reads up to 10 pages and 10,000 entries under one `--timeout` deadline (default 120 seconds, zero disables it).
 
 | Adapter | Where the list comes from |
 |---|---|
@@ -182,10 +191,8 @@ with one exception below. Keep the provider prefix in an ID such as `openai/gpt-
 
 ## Output limits, tools and JSON
 
-A model's **capacity** and a request's **budget** serve different purposes. For Gemini 4 Hydrogen,
-Google documents 1,048,576 tokens shared by input and output and 65,536 tokens of default synchronous
-output capacity. The example profile requests up to 8,192 per answer. A smaller
-`--max-tokens 2048` on `ask remote` overrides that budget for the call. Reasoning may consume part
+A model's **capacity** and a request's **budget** serve different purposes. For a saved budget of 1,024 tokens,
+`--max-tokens 512` on `ask remote` overrides that budget for the call. Reasoning may consume part
 of it. For each profile, choose `--context-window` for the deployment and `--max-output` between 1
 and half that window. The default is 1,024 when the window permits. An ad-hoc ask without a budget
 leaves the default to the adapter and provider.
@@ -215,10 +222,10 @@ exit code 2 with `kind: "unsupported"`. Mukade never increases the output budget
 
 ```powershell
 # Request a JSON object from the model. The shell quotes preserve the inline schema.
-mukade ask remote --endpoint hydrogen --schema '{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]}' "Give one example of a parser."
+mukade ask remote --endpoint local --schema '{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]}' "Give one example of a parser."
 
 # Allow calls to tools on a trusted MCP server, for this run only
-mukade ask remote --endpoint hydrogen --mcp http://127.0.0.1:8765/mcp --max-tool-rounds 3 "Use the status tool and summarize the result."
+mukade ask remote --endpoint local --mcp http://127.0.0.1:8765/mcp --max-tool-rounds 3 "Use the status tool and summarize the result."
 ```
 
 `--json` wraps Mukade's own output for scripts. `--schema` asks the model for structured text.
@@ -229,7 +236,7 @@ Validate nested fields in your application before acting on them.
 
 `--mcp` offers the server's tools and returns their results until the model answers or hits
 a limit. Verify support for tools, schemas, their combination and [images](mcp-vision.md)
-on your exact route. See [ask options and failure reports](ask-and-models.md#remote-api-endpoints-mukade-ask-remote-and-mukade-models-remote).
+on your exact route. See [ask options and failure reports](ask-and-models.md#use-the-answer).
 
 - After tool discovery, Mukade refuses names that would enable hosted tools. Rename
   `web_search` on your MCP server for OpenAI Responses, Anthropic, Vertex Claude, MiniMax

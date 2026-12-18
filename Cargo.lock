@@ -2233,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "mukade"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "anyhow",
  "axum",
@@ -2270,7 +2270,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-chat"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "embed-resource",
  "mukade",
@@ -2279,7 +2279,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-desktop"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "libc",
  "process-wrap",
@@ -4267,8 +4267,8 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-sigrid"
-version = "0.0.55"
-source = "git+https://github.com/acaprino/sigrid?tag=v0.0.55#2abb597104dd739f386bc0464d7cc3640ccd373b"
+version = "0.0.56"
+source = "git+https://github.com/acaprino/sigrid?tag=v0.0.56#adc216c1b350f387a75895256318a9361c40d151"
 dependencies = [
  "raw-window-handle",
  "serde",
@@ -4897,7 +4897,7 @@ dependencies = [
 
 [[package]]
 name = "vago"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -4915,7 +4915,7 @@ dependencies = [
 
 [[package]]
 name = "vago-core"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "libc",
  "process-wrap",

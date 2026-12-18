@@ -19,7 +19,7 @@ import {
 import { Disclosure, Empty, Note } from '@acaprino/sigrid/components';
 import { invoke, inTauri } from '../api.ts';
 import type { Snapshot } from './types.ts';
-import { filterPlugins, stamp, harnessWarnings, syncHeadline } from './model.ts';
+import { filterPlugins, stamp, harnessWarnings, syncHeadline, unlisted } from './model.ts';
 import { message, plural } from './format.ts';
 import { useRegistry } from './registry.tsx';
 import { useSync } from './useSync.tsx';
@@ -114,6 +114,7 @@ export function PluginsScreen({ field, entry, onEntered }: { entry?: SyncEntry; 
     );
   const { plugins, targets, settings, revision } = snapshot.registry;
   const rows = filterPlugins(plugins, query, 'all', snapshot, plan);
+  const outsideList = unlisted(snapshot, plan);
   async function setAutomatic(checked: boolean, background = !!settings.background_sync, switches: Record<string, boolean> = {}) {
     setSaving(true);
     try {
@@ -225,7 +226,7 @@ export function PluginsScreen({ field, entry, onEntered }: { entry?: SyncEntry; 
           {plugins.length && !targets.length ? <Text variant="note">Add a harness to install the plugins in your list.</Text> : null}
         </Section>
       </Card>
-      <Unlisted />
+      {outsideList.length ? <Unlisted snapshot={snapshot} items={outsideList} /> : null}
       <Disclosure label="Activity">
         <Activity />
       </Disclosure>

@@ -1,257 +1,98 @@
-# mukade desktop
+# Mukade desktop guide
 
-The Tauri 2 window that browses every installation's sessions, reads them, hops them to another
-harness, exports and imports interchange documents, resumes them in a terminal, and runs the chat
-rooms. Specification: [`superpowers/specs/2026-11-12-desktop-design.md`](superpowers/specs/2026-11-12-desktop-design.md).
+Open **mukade-ui.exe** on Windows. The five views in the title bar cover sessions, chat, harness installations, plugin authoring and plugin installation. Press **Ctrl+K** to find an action by name. On a narrow window, look under **Actions** for commands that no longer fit in the toolbar.
 
 ## Run and build
 
-**Download (Windows x64):** `Mukade-<version>-windows-x64.zip` from the
-[releases](https://github.com/acaprino/mukade/releases) holds `mukade-ui.exe` and the command lines (`mukade.exe`, `mukade-chat.exe`, `vago.exe`). Extract it
-to a plain local folder outside any git checkout and OneDrive, then run `mukade-ui.exe`; its data,
-the portable copies Scan folder registers included (`portables.json`), goes to `mukade-data` beside it. The programs are not signed: SmartScreen may ask once.
+Use the [Windows x64 release](https://github.com/acaprino/mukade/releases/latest). Run the installer or extract the entire ZIP to a writable local directory. Keep **mukade.exe**, **mukade-chat.exe**, **vago.exe**, the desktop program and its resources together. The window needs WebView2.
 
-**From source:**
+By default, the programs share a folder called `mukade-data` beside them. To choose another one, set `MUKADE_DATA_DIR` to an absolute path before starting any of the programs. For chat, choose a private folder outside Git repositories and synchronized locations such as OneDrive.
 
-```bash
-npm ci
-```
-
-```bash
-npm run desktop
-```
-
-`npm run desktop` opens the window with live reload. `npm run desktop:build` builds a debug binary
-(`target/debug/mukade-ui`, no installer). `npm run dev` serves the same page in a browser with
-made-up sessions (`apps/desktop/src/mock.ts`): every view can be seen without stores.
-
-The portable package: `build-release.bat` (Windows) runs `.github\scripts\build.mjs` with
-`.github\release.json`. It installs the locked frontend dependencies with `npm ci` and assembles
-the four programs (`mukade-ui.exe`, `mukade.exe`, `mukade-chat.exe`, `vago.exe`) in a staging folder. It puts the finished package in `release\` and the installer in
-`release\installer\` when Inno Setup 6 is installed. A failed build leaves the previous package in
-place. Local builds preserve `mukade-data` in `release\`. Cargo keeps its cache in `target\`.
-
-The batch file also installs the four programs into `D:\Software\Mukade` by default. It waits for programs
-running from that folder to exit and preserves the installation's `mukade-data`. Use `--no-install`
-to stop at the portable package, `--target <folder>` to install elsewhere, or `--jobs N` to set the
-number of parallel Rust jobs.
-
-`build-release.sh` builds `release/` only. Chat refuses a data folder inside the clone: use the
-installed copy, or set `MUKADE_DATA_DIR` for every new process
-([how](usage/chat.md)). The app needs the WebView2 runtime (part of
-Windows 11).
-
-**The window and the command lines.** `mukade-ui` links nothing of Mukade. It starts the `mukade` beside it
-once, as [`mukade serve`](usage/automation.md#mukade-serve), and every command of the page that reads a store, writes a
-session, asks a harness or opens a terminal is a request to that process, its answer JSON. What talks to the chat
-service (the requests named `chat_…`) goes the same way to the `mukade-chat` beside it, started as
-`mukade-chat --serve` by the first of them; `MUKADE_CHAT_CLI` names another one, as `MUKADE_CLI` names another
-`mukade`. The copies of the harnesses on the Harnesses page come from `vago`, run once per question
-(`vago list`, `describe`, `scan`, `forget`, with `--json`; `apps/desktop/src-tauri/src/vago.rs`); `VAGO_CLI` names another one. The window keeps only its own: the command line it was
-started with, the native dialogs, the hop or import it waits for, and quitting. One process for the
-window's life: it keeps the installations it listed and the session the reader has open, and answers
-several requests at once, so the chat is polled while a hop writes. It starts with the window, which
-waits for its first line before the page reads anything. When it ends, the requests that wait
-are answered with why, and the next request starts it again. A hop or an import is the command line's
-write: the window waits for it before it closes, and if the window is gone the command line finishes it
-before it exits. When `mukade` is missing, is of another release or ends at once, the view gives its place
-to one note that says why, with «Retry», and nothing is read (the Harnesses page says it above the copies `vago`
-still lists, since that is a program of its own); each command still answers with the same
-reason. Put the four programs of the release in one folder again. In development `MUKADE_CLI` names another `mukade` (one built from the
-same sources); `npm run desktop` builds `target/debug/mukade` first, beside `target/debug/mukade-ui`.
-
-Command line: `--turns N` (the turns a transcript opens with; `0` all; default 50) and
-`--scan <dir>` (any number of times: folders scanned for installations at start).
-
-On Linux the build needs WebKitGTK 4.1 and GTK 3 development packages (`libwebkit2gtk-4.1-dev`,
-`libgtk-3-dev`).
-
-## Tests
-
-| what | command |
-|---|---|
-| Rust, the window: the client of `mukade serve` (a request, an error answer, several at once, a process that ends and starts again, another protocol, a missing `mukade`), every command held to an operation of the real command line with its arguments, a session listed and read through it, the hop or import it waits for; the real `vago`'s `list`, `describe` and `scan` answer with the keys of the fixtures the page's tests read (`apps/desktop/tests/fixtures`) | `cargo build -p mukade --bin mukade -p vago --bin vago`, then `cargo test -p mukade-desktop` |
-| Rust, the command line's side: listing, transcript and raw pages on fixture stores, export, a real hop into every writable harness and an import, the receipt, chat replies, terminal commands, the protocol (`tests/serve.rs` runs the binary) | `cargo test -p mukade serve` and `cargo test -p mukade --test serve` |
-| No harness branch outside its adapter (the desktop crate included) | `cargo test --test architecture` |
-| The released `mukade`, built without the chat: `chat`, `endpoints`, `ask remote` and `models remote` handed whole to the program beside it (arguments, input, exit code), and the refusal when it is missing (Linux and macOS only); `mukade serve` as the window talks to it, the same protocol suite on the program that is released | `cargo test -p mukade --no-default-features --test forward --test serve` (in Verify, before the build of the whole `mukade`, so that the artifact is the whole one) |
-| `mukade-chat` as a program: an operation alone is `chat <operation>`, what `mukade` hands over is taken whole, `--serve` answers the chat and leaves no defunct service after a stop, `--identity` and `--version` name it, and the hooks a launch writes run `mukade-chat` and join the room | `cargo test -p mukade-chat` |
-| The harness finder: `vago-core`'s catalog, discovery and portable markers, and `vago` as a program (`list`, `describe`, `scan`, `forget`, `versions`, `--identity`) on fixtures, without network | `cargo test -p vago-core -p vago` (in Verify) |
-| TypeScript: tree and collapse, search, folders, marks, keys, transcript rows into entries, chat ledger, receipt commands, the lines of Work on disk, the finder's versions, feed errors, words, filter and groups, the real `vago`'s answers read as the page reads them, and the finder's state (a late answer dropped, a copy gone unselected, a scan's skipped markers, a check's words), the times in the app's locale | `npm test` |
-| Sigrid's design rules on the screens, with `own-class`: no class, style or stylesheet of the app's own, no literal colour, size or space | `npx --no sigrid-check apps/desktop/src` (in Verify) |
+This guide also ships as `README-desktop.md`. The [online manual](https://github.com/acaprino/mukade/tree/main/docs/usage) covers the command line. Contributors can follow the [build instructions](https://github.com/acaprino/mukade/blob/develop/docs/development.md).
 
 ## The window
 
-| view | what it shows |
-|---|---|
-| Sidebar (Sessions) | the installations (the seven standard stores, then the ones a scan found, `Found by scan`; `error` when a store cannot be read, the reason is its hint) and the folders of the one chosen (All, every folder with its count, Unknown). Chat has the rooms in the same place, with a filter; Harnesses has none |
-| Sessions | the tree (Sigrid's `Tree`, only the rows in sight are drawn): subagents (`agent Explore`) and forks under their parent, newest first; `live`, `archived`, `unreadable`, and `hosted` for a chat ChatGPT hosts (below); Space or Left and Right fold a parent, Enter opens its transcript, `j` and `k` move; the filter above it keeps a matching parent's children |
-| Details (inspector) | harness, id, kind, parent (`not listed`), children `3 (2 subagents, 1 fork)`, folder, updated, archived, live, path, store and engine for a scanned installation; the lineage (a small tree); Open transcript, Hop, Export, Save as…, Resume. A session with a folder also has [Work on disk](#work-on-disk-and-start-in), and Start in… when it cannot be read. Docked from 1000 px, a drawer under it; `d` shows or hides it |
-| Reader | beside the sessions list in a split the person resizes (arrows, drag, a double press puts it back; kept under `mukade.split.sessions`), the conversation in native order, opening at its end: user, assistant, reasoning, tool calls and results (behind a row each), compactions; the last N turns or all; the Raw tab shows one entry's native records. Only the entries in sight are drawn. A live session is read again when its file changes (looked at every 3 s); the reader keeps its place unless it was at the end |
-| Hop | destination, compaction (none, portable, summary with its intent, model and turns kept whole, native with the destination model's context window), subagents carry or leave, all branches (where the source keeps them), reasoning, destination shell (default: the destination's own), prompt, and under More options the folder the session is filed under (a full path), the destination's model, provider and version (each field names the command line's option a refusal asks for: `--cwd`, `--model`, `--model-provider`, `--dest-version`), unfinished turns keep or drop, and without tools; the plan before anything is written |
-| Receipt | new id, location, manifest path (saved under `mukade-data/manifests/`), interactive and headless resume with Copy, subagents written and whether each is linked, losses, the destination's reply; a warning when the hop registry knows the same unchanged session was already written there (a second copy), or could not record the write; Show in sessions, Resume in terminal. The stores are read again as the receipt appears, so the counts include the new session whichever button closes it. A failed hop or import has Try again, back to its form with its choices |
-| Import | a document (typed or chosen), the installation, an optional prompt, and under More options the folder, the destination's model, provider and version, as in Hop; ends in the receipt |
-| Chat | through the running chat service, polled every 3 s ([design](superpowers/specs/2026-11-16-desktop-chat-redesign-design.md), layer A). Rooms with a filter, New room, Close (at once, with Undo in the notice), Reopen, Delete (asks first, with the service's summary), Stop the service (asks first). The room in two views of the same events, a `ToggleGroup`: Feed (a conversation: a message with its recipients and the state of each instruction, any other event as a line) and Graph (the members present then, around everyone, a line per pair and kind with its count, the selected event's lines in the accent and a key under the canvas; a slider with play, previous and next to step and play the room back). The Lanes view of the first design was tried on Sigrid's `GraphCanvas` with places given by the app and dropped: at the size that fits a room its names are too small to read. One filter for both: text, kinds, members. Members with role and state (`left`, or the last command: nothing is invented), their details, Mention, Show session; the instructions leads gave workers, waiting, blocked or done. To write, the window joins as a member of its own, peer or lead, marked as the host's: what it sends reaches the agents as the user's; Enter sends, Shift+Enter is a new line, and the recipients are the composer's To menu (from the message's @names, or the members checked). Its handle is kept per room across restarts, recovered with Rejoin when the service calls it stale; the draft is kept per room. Start and Stop the service (a service started before an update says it is another version, with Stop beside it; a start that finds the service's port taken by another program offers Start on a new port); Launch agent runs `mukade-chat chat launch` (what `mukade chat launch` hands over) in a new terminal, in the folder chosen (a folder is required; one that is not a folder is refused), the equivalent command shown first |
-| Search | `ctrl+shift+F` or Search everything: rooms and members by name, messages by text (the 20 most recent open rooms first), sessions of every installation by title, id or folder; a result opens its room, member, event or session |
-| Plugin Synthesis | [Create and harmonize plugins](usage/projects.md), inspect inputs and decisions, rebuild or export a project. |
-| Plugins | [Manage the plugin list](usage/plugins.md), check sources, choose profiles and review or schedule updates. |
-| Harnesses | the third tab (`m`): each harness with the binary the window runs and where it was found (a variable, `PATH`, the catalog's location), its version, its standard store and session count, and its other installations (including Vago portable folders recognized via `vago-portable.json`). Scan this computer reads your home, then every top-level folder of every drive (the system's own left out), one at a time through `mukade::detect` (8 levels, 100,000 folders each at most), with progress and Stop; what it finds outside the standard stores is kept. Scan folder is kept too; Forget folder drops a folder at once, and the notice's Undo keeps it again. A binary a variable names that is not there is `no such file`, not `configured`; a harness with no binary Mukade can run but with copies the finder knows says `not on PATH`, not `not found`, and that Mukade runs none of them. Under a harness's facts, **Copies on this computer** lists what `vago list` finds of its program: system copies by install method and portable copies, each with its version, the size of its home and its state (active, shadowed, broken, missing), the one Mukade runs marked **Mukade runs this** (a binary on `PATH` that is a link is matched by the file it leads to, as the finder names it); a home a program left behind is listed as **Home only**. A card whose copy needs attention (broken, missing, moved, left locked, an unreadable marker, homes that disagree) says **Attention**. The copies of a harness without a card (a marker that names none, or a folder gone before its harness was known) are in a card of their own, **Other portable copies**; when `mukade` cannot be used, or its list of binaries fails, the page says so above cards built from the finder's copies alone. The filter of the page (`ctrl+f`) keeps the harnesses and copies whose harness, name, method, state, version or paths hold its words. A copy opens its details in the inspector (`vago describe`: the summary, the home and its entries with their sizes, the login, co-tenants and services, what stays outside the home, and the warnings of a moved folder or an unreadable marker). Check for updates (`u`) reads each harness's release feed (`vago list --check-updates`), names the job in the status row while it runs, and marks the cards whose binary (the one Mukade runs) is behind; a feed that could not be read is said on its card with the time of the check, what it answered behind a disclosure. Scan folder and Scan this computer also register with `vago scan` the portable copies they found (Scan folder its whole folder too), into `mukade-data/portables.json`, or `MUKADE_DATA_DIR`'s (the list an earlier release kept in `%LOCALAPPDATA%\Vago` is carried over once), and a damaged or newer marker the scan skipped is said; a portable copy whose folder is gone offers **Forget copy** in its details (`vago forget`). Settings › About names the `vago` that answers, its version and its path. Any legacy sandboxes recorded in `mukade-data/sandboxes.json` are migrated once into the window's kept scan folders so they stay listed and remain hop destinations; a file the window cannot read is said once, not at every start. The page is a grid of cards, one for each harness, with the more installations in a list under it |
-| In rooms | under a session's details, the rooms where a member is bound to it; each opens the room at that member |
+Use **Ctrl+K** to find commands available in the current view and **Shift+?** for shortcuts. **F6** moves through regions. Arrow keys, Home, End and Page Up or Page Down navigate the focused list or reader. **Esc** leaves a field, closes the reader or backs out one level. Choose light, dark or system appearance from the command palette. Open **Settings** with **Ctrl+,** to inspect this installation.
 
-Resume opens a new terminal window in the session's folder with the store's variables: Windows
-Terminal when installed and no variable is needed, else a new console window; Terminal.app on
-macOS; `$TERMINAL` or `x-terminal-emulator` on Linux. A harness with no terminal UI (DeepSeek
-Harness) shows its headless command with a copy button instead.
+## Find a conversation
 
-The window refuses to close while a hop or import runs, and asks first. Settings are not a view: the palette's command opens a dialog with Appearance (the theme is the palette's; Glass is a switch, only in a window of its own) and About.
+1. Open **Sessions**. Choose an installation in the sidebar, then a project folder. **All** includes every listed project. Check **Unknown** if the agent saved no folder.
+2. Filter the list by title, folder or ID. Expand a parent to see forks and subagents. For a profile kept elsewhere, choose **Scan folder** and select its containing directory.
+3. Select a row and open **Details** with **D**. Check the store path, date and parent. Press **Enter** to read the conversation. Expand individual tool calls or switch to **Raw** to inspect saved records.
+4. Press **T** to switch between recent turns and all turns. The reader opens at the end and refreshes a live session when its file changes. Wait for the current turn to finish before making a copy.
+
+**Search everything** searches session titles, IDs and folders across installations, plus room names, members and messages. For a phrase inside a long transcript, use the CLI's `dump --stream` and search its output locally.
+
+## Copy a session to a different harness
+
+Select a readable session and choose **Hop**. A hop creates a separate native session. Worktree changes, dependencies and logins stay on the original machine.
+
+1. Choose the destination installation. Use **More options → Folder** when the checkout has a different full path. The destination model, provider and version can be supplied here if detection failed.
+2. Start with **none** for compaction. **Portable** reuses a saved summary and the following turns. **Summary** asks the source model for a new summary and can cost money. **Native** adds a destination compaction record where supported.
+3. Check the plan. Include subagents if you need their individual transcripts. Select all branches for supported histories. A fork listed as a separate session needs its own hop.
+4. Leave the prompt blank to stop after the write. A prompt starts the destination agent after the transfer. Review the project and permissions before asking the agent to act.
+5. Confirm the hop once. Wait for the receipt before closing the window.
+
+The receipt gives the **new ID**, location, resume command and any losses. Inspect converted tools, omitted entries and standalone subagents. **A second copy** means this unchanged source was already written to that destination. **Show in sessions** opens the new row. **Resume in terminal** starts an interactive agent where available. DeepSeek Harness provides a headless command you can copy and complete with a task.
+
+If the app reports an uncertain outcome, reload the destination and check the new ID or path first. A failed prompt or child write can leave a valid parent session behind.
+
+## Move to another computer
+
+Use **Export** or **Export session as…** to save a Mukade JSON document. Treat it as sensitive. Transfer the document and the project files separately. On the other machine choose **Import**, select the document and installation, and set **Folder** to the local checkout. Check the receipt just as you would after a hop.
 
 ## Work on disk and Start in…
 
-A session can have a folder and no readable conversation: a thread Codex still has a row for whose rollout
-is gone, or a chat the Codex desktop app hosts on ChatGPT whose project has a local folder. The window
-shows the work such a session left and starts another harness on it.
-Decision: [ADR-0005](adr/ADR-0005-hosted-chats-read-locally.md) (Proposed). Codex side:
-[Chats hosted by ChatGPT](harnesses/codex.md#chats-hosted-by-chatgpt).
+A **hosted** row can represent a Codex conversation stored on ChatGPT. An **unreadable** row may be an index entry whose file is gone. In either case Mukade cannot copy the conversation.
 
-**The chip `hosted`.** A session whose reason starts with `hosted by ChatGPT` shows a neutral `hosted`
-chip in the list, with the reason as its tooltip, in place of the red `unreadable`. The detail panel shows a
-neutral note, `Hosted by ChatGPT: the conversation is not on this machine; the work it left is in its
-folder`, where another unreadable session shows the red `Cannot be read: …`. Open transcript, Hop, Export, Save as… and Resume stay disabled, as for any
-session that cannot be read. Its conversation is not read, and the text is not in this version at all.
+When a local folder exists, open **Work on disk**. Look for uncommitted changes and commits absent from known remote branches. The check uses local Git information, so its remote view is only as recent as the last fetch.
 
-**Work on disk.** Any session with a folder has a "Work on disk" section in its detail panel: the folder's
-path and one row for each repository in it (the folder itself, the repository that holds it when it is a
-subfolder, or else each direct child that is a git repository, the first 20 with a note when there are
-more). It is the same read as [`mukade work`](usage/work-and-handoff.md#mukade-work) and runs the same git commands,
-none of which changes a repository or fetches. A row is `<branch> · <upstream> · <state>`, with `no
-upstream` when there is none and a state of `clean`, `N commits on no remote`, `N ahead` or
-`N uncommitted`. A repository is marked `at risk` when it has uncommitted paths or commits on no remote:
-that is the work that exists only in this folder. Other worktrees and branches that hold such work are
-listed under it, a repository git refuses shows what git said, and a worktree git cannot read shows what
-git said as a note row. What it says about a remote is as of
-the last fetch.
+Choose **Start in…** to review an editable handoff note. Add the task goal, decisions and outstanding checks yourself. **Start** saves the note under `handoffs` in the data folder and opens the selected harness in the project directory with a prompt to read it. This starts a new conversation and may contact a provider.
 
-- The read starts 200 ms after a row is selected and is dropped when the selection has moved on, so
-  moving down the list does not run git on every row.
-- The result is kept for 60 seconds for each folder, for at most 20 folders (the oldest goes first).
-  Sessions that share a folder read it once, and a folder kept is drawn at once with no `Reading…` and no
-  call. A commit made meanwhile shows after 60 seconds, when you select another row and come back.
+## Chat
 
-**Start in….** For a session that cannot be read and has a folder, `Start in…` (key `s`) is the primary
-button. It opens a dialog with the destination (every installation of Claude Code and Codex CLI the
-window knows, the session's own included) and the note, composed from the same template as
-[`mukade handoff`](usage/work-and-handoff.md#mukade-handoff) (`handoff-prompts/continue.md` beside the executable) and
-editable before anything happens. A session with no folder is not offered `Start in…` at all.
+1. Choose **Chat**, start the service and create a room. In another terminal, `mukade chat status` should report the same data directory.
+2. Choose **Launch agent**, the harness and a working folder. Read the proposed command. Codex and Hermes may require a separate trust step. Launch each participant in its own terminal.
+3. Join from the window as a peer or lead to write as the user. Check **To** before sending. Press **Enter** to send or **Shift+Enter** for a new line. A lead can address instructions to workers.
+4. Follow **Feed** and **Graph** together when space permits. Use **1** or **2** to focus either view, then **J** and **K** to step through events. Play or pause the replay from the room actions. Select a member to see its role and linked session. A stale membership can be recovered with **Rejoin**.
 
-`Start` (ctrl+⏎) saves the note you edited as `mukade-data/handoffs/<harness>-<id>-<time>-<tag>.md`, a
-file of its own for each handoff and never in the project folder, and opens the destination's command in
-a new terminal in the session's folder, with the store variables of the chosen installation, the same way
-Resume opens one. The command carries one first prompt, `Read <path> and continue from it.`, that points
-at the note. The status line then reads `Started <label> in <folder>; note saved to <path>`. A refusal
-or a failure (the folder is gone, no data folder, the terminal did not start) stays in the dialog and
-Start can be tried again.
+Closing a room preserves its history and allows reopening. Deleting a room removes its history after confirmation. Stopping the service leaves rooms and messages on disk. A remote member can send room content to its API provider.
 
-Not verified: nothing of this was run on a Windows build, and that the one-line prompt reaches the harness
-whole through Windows Terminal is not seen yet. The owner's live check settles both.
+## Harnesses
 
-## Look and desktop behaviour
+Open a card to compare the program Mukade runs with **Copies on this computer**. Select a copy to see its version, location, profile, login information and other programs sharing that profile. **Check for updates** reads upstream feeds. A failed feed leaves the latest version unknown.
 
-Mukade has the one look of the suite: Sigrid's desktop shell (`AppWindow` of `@acaprino/sigrid/shell`, in `src/screens/mukade.tsx`) on Sigrid's parts, in the accent of its
-hue. There is no look of its own to choose and no stylesheet, class or style of the app's: the light, dark and the system's look are the
-palette's (`ctrl+k`), the title bar has the switch for them, and Glass is a command of the palette too (and a switch in Settings), where
-the window is its own. The title bar contains the views (Sessions, Chat, Harnesses), the command palette and window controls. Sessions
-has a collapsible sidebar (installations and folders) and an inspector (the session's details); Chat has the rooms and the members; Harnesses
-has neither. Below 1000 px the inspector opens over the list, below 850 px the sidebar becomes a rail, and below 620 px the title bar opens
-the sidebar. The window is `tauri-plugin-sigrid::shell`'s (`main.rs`: `plugin`, `open_main`, `on_run_event`): it uses the saved theme and glass for
-the first frame, restores the last window position, supports Snap Layouts on the maximize button and recovers from a lost WebView2. The
-browser preview uses opaque surfaces.
+- **Scan folder** finds custom stores and registers portable copies. **Scan this computer** covers a wider area and can be stopped. **Forget copy** removes a registration for a missing folder.
+- **Install**, **Update** and **Repair** show a plan. Close affected sessions and read the paths before confirming. **History** lists recent maintenance events.
+- **Clean** removes the listed disposable data. **Reset** permanently erases a profile, including sessions and local logins. Uninstalling a portable copy deletes its entire folder. Back up the profile and pause plugin sync before destructive changes.
 
-| surface | state | how |
-|---|---|---|
-| Open, save, folder | OS dialogs | `tauri-plugin-dialog`, from the backend |
-| Hop, import, receipt, export, keys, settings, search, confirmations | Sigrid's `Dialog` and `ConfirmDialog` inside the main window | they open under the title bar; long content scrolls and the actions stay in reach at the minimum window size |
-| Window close | refused while a hop or import runs, with a confirmation | `CloseRequested` in `main.rs`; covers the title bar's close button and Alt+F4; a window that cannot be built again ends the program at once, and `mukade serve` finishes the write when its input ends |
-| F5, ctrl+R | do nothing (the guard refuses the browser's reload) | a page reload would drop the window's state mid-hop; `r` reads the stores again |
-| ctrl+P, ctrl+S, ctrl+O, ctrl+U, ctrl+J, and devtools in a release build | do nothing | page commands a desktop window does not have; zoom (ctrl +/−) stays |
-| Context menu | the WebView's only where text is edited or selected | the page menu (Back, Reload, Print) has no meaning here |
-| Overscroll | no rubber-band on the window; each pane keeps its own scroll | `overscroll-behavior` |
-| Selection | the chrome is not selectable; the reader, the details, code and fields are | `user-select` |
-| A `.json` dropped on the window | opens Import with it | the WebView's drop event |
-| Startup | no white flash | the window is hidden until the page has drawn, with the ground of the theme it had (`tauri-plugin-sigrid`) |
-| Reload interface (Alt+Space) | refused while a hop or import writes | `before_reload` in `main.rs`; a reload after the page was lost does not wait |
+## Plugin Synthesis
 
-Still to try on Windows and macOS: the drop, the close confirmation and the terminal opened by
-Resume.
+Choose **Plugin Synthesis** (**Synthesis** in a narrow window) to open an existing `.mp` archive or make a plugin from skills and repositories. Set the authoring agent in **AI settings**, then use **New project** to define the inputs. The agent can read files, run commands and incur charges.
 
-Verify on `develop` runs no browser and starts no window: one Linux job runs the checks of the table above
-(and keeps the `mukade` it built as the artifact `mukade-Linux`), and one Windows job runs `cargo clippy` on the
-code only Windows compiles, the small `mukade` of the release (`--no-default-features`) included.
+Review the sources, decisions and runs. **Harmonize again** asks the agent to reconcile changed inputs. **Rebuild (no AI)** uses existing decisions and advances the plugin version. Test a representative request, then **Export to folder** for one variant or **Install via Plugins** to choose profiles.
 
-Hop and Import retain the active operation and its receipt in the native process until the result is
-dismissed. A write whose outcome is unknown is dismissed only once the person says they checked its destination; until then, Hop and
-Import open that write again instead of a new form (the native process would answer a new write with it). If the WebView reloads, the replacement page reconnects to that operation. Closing the
-whole application ends the lifetime of this in-memory record.
+## Plugins
 
-## Keys
+Choose **Add harness** to select a profile and **Add plugin** to select a folder, repository or project. **Check source** shows available builds. Select target profiles under **Install on**, choose an update policy and run **Check now**. Review the proposed paths and changes, apply them and inspect **Activity**.
 
-Every key of the window is a command of Sigrid's registry (`src/keys.ts` is the table, `src/screens/commands.tsx` declares it with
-`useCommand`). The palette, the foot's key list and the Keys dialog (`?`) come from it; the shell adds `ctrl+k`, `ctrl+f` and `F6`.
+Automatic sync starts off. An open review pauses automatic changes. If you enable **Keep syncing in the system tray**, closing the window can leave sync running. Use **Quit Mukade** to stop it. Removing a row normally leaves installed copies in place. Check the removal policy before enabling cleanup.
 
-| key | command |
-|---|---|
-| `ctrl+k` | the palette (every command by name; light, dark, the system's look and Glass; Go to the views; Settings) |
-| `ctrl+f` | the search of the view: the sessions filter; in the chat the messages filter; on Harnesses the filter of the cards and copies |
-| `ctrl+shift+f` | search rooms, members, messages and sessions |
-| `c` · `m` · `ctrl+,` | chat ↔ sessions · harnesses ↔ sessions · settings |
-| `o` · `i` · `r` | scan a folder · import · reload the stores (on Harnesses, the binaries and the copies too) |
-| `u` · `d` | on Harnesses: check for updates · show or hide the details of the copy |
-| `h` · `e` · `shift+R` · `s` · `d` | with a session selected: hop · export · resume · start another harness in its folder (Start in…) · show or hide the details |
-| `t` · `g` · `shift+G` · `j` `k` | with the reader open: last N turns ↔ all · top · bottom · scroll |
-| `1` `2` · `j` `k` · `n` · `l` | in the chat: feed, graph · the event before and after · new room · launch an agent (in an open room) |
-| `esc` | the top layer; else leave a field, then close an inspector that covers the page, then close the reader (Raw, then Conversation, then the list, which takes the focus) |
-| `F6` / `shift+F6` | next / previous region (sidebar, content, inspector) |
-| `?` | the keys |
+## Keyboard shortcuts
 
-Commands with no key, in the palette and on their buttons: Open transcript, Export as…, Play the room back, Show or hide the members, Start
-the chat service, Stop the chat service.
+| Where | Keys |
+| --- | --- |
+| Window | **Ctrl+K** commands · **Ctrl+,** settings · **Ctrl+Shift+F** search everything · **Esc** back |
+| Views | **C** chat · **M** harnesses · **Ctrl+F** filter where available |
+| Sessions | **O** scan folder · **R** reload · **D** details · **H** hop · **E** export · **I** import · **Shift+R** resume · **S** start in |
+| Transcript | **J** / **K** scroll · **G** top · **Shift+G** bottom · **T** turn range |
+| Chat | **N** new room · **L** launch agent · **1** feed · **2** graph · **J** / **K** next or previous event |
+| Harnesses | **U** check for updates · **D** copy details |
 
-The focused list, the reader or a control owns these, not the registry:
+Launch options include `--scan <directory>` (repeatable), `--turns N` (default 50, zero opens all turns) and `--background` for background startup.
 
-| key | does |
-|---|---|
-| `↑` `↓`, `j` `k` | move in the sessions tree (the details follow) |
-| `Home` `End`, `PgUp` `PgDn` | first, last, a page, in the tree and the reader |
-| `⏎` | open the transcript of the selected session |
-| `space` | fold the selected parent |
-| `⏎` in the composer | send (`shift+⏎` is a new line) |
+## If the window cannot reach a program
 
-Single letters do nothing while a text field has the focus, and no command runs while a dialog or the palette is open.
+Open **Settings → About** and compare the installed paths and versions. Restore the complete release folder, then choose **Retry**. Harnesses may still show Vago's inventory when the main CLI is unavailable. Before upgrading, quit the window and launched agents and stop the chat service. Afterward restart the service and review any trust requests.
 
-Dropped with this move, and what replaces them: `/` (use `ctrl+f`); `F5` and `ctrl+R` (the browser's reload, which the desktop
-guard refuses: `r` reads the stores again); `←` `→` between columns (`F6`, `shift+F6` and `Tab`); the chat's Lanes view and its key `2`
-(the feed is `1` and the graph `2`); the Look and the Settings view (the look is the suite's one, and Settings are a dialog).
-
-## Where it differs from the specification
-
-- The window is `@acaprino/sigrid/shell`'s one frame (`AppWindow`): title bar with the mark and the view tabs, status row (last result, the job, the counts at
-  its end), sidebar, content, inspector, action bar, footer with the keys that work now. The Sessions view holds the list and, beside it,
-  the reader in a `SplitPane`; the inspector docked from 1000 up holds the selected session's details. Under 1000 the inspector is a drawer (its
-  header has a close button, and Escape closes it); where the list and the reader do not fit, one is shown at a time and the reader has a
-  way back. The split's width is kept per machine (`mukade.split.sessions`); the sidebar's collapse is the shell's (`mukade.sidebar`).
-- The chat takes the regions: the rooms in the sidebar, the room in the content (its header, filters, replay, feed or graph, composer), the
-  members and the instructions in the inspector. Under 1000 the members are a drawer opened from the room's Members button or from a member
-  of the graph. While the service is not running the chat has no sidebar and no inspector and offers to start it.
-- Results and state: the result of something the person did (exported, scan done, closed a room, launched) is a notice at
-  the bottom (an error says "Error" and stays until dismissed) and also the status row's text until the next one; a result the page already
-  shows in place (a hop or an import in its receipt or failure, the composer after joining, the form after leaving) and a state (ready,
-  turns shown, a live session read again) are the status row's text only, so that no notice covers the dialog or the composer; a running
-  job is the status row's «Working». Dates and times are in the locale of the app's language, on a 24-hour clock.
-- The action bar (Scan folder, Import, Reload, Search everything) is the same in every view; where the sidebar is a drawer it folds into
-  one Actions menu, and the chat's filters into a Filter row, so that the room's events keep the height. What can be taken back is
-  done at once and its notice has Undo (Close room, Forget folder); what cannot is asked first (Delete room, Stop the
-  service, a hop, closing the window while one runs).
-- `tab` keeps moving the focus between controls, as every window does; `F6` and `shift+F6` move between the regions.
-- The plan in the hop dialog is drawn from the chosen options; the library has no dry run that
-  states what a write would lose, so the losses are the receipt's.
-- `folders` is computed in the window from the listing rather than by a command of its own.
-- Installations are keyed `<harness>` (standard) or `<harness>@<store>` (scanned). The window keeps
-  the folders scanned so far and passes them on every reload; each listing runs one at a time.
+[More troubleshooting](https://github.com/acaprino/mukade/blob/main/docs/usage/troubleshooting.md) · [Report a problem](https://github.com/acaprino/mukade/issues/new)

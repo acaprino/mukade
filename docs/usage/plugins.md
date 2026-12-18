@@ -1,114 +1,84 @@
-# Keep a list of plugins in sync
+# Sync plugins across harnesses
 
-Open **Plugins** in Mukade. Each row is a plugin you chose. Each column is a harness profile you manage.
-Open a local `.mp` file or use a repository with a project at its root. Choose `#name.mp` when several files are present. See [Plugin Synthesis](projects.md) for authoring and migration.
-A repository can provide several variants of one plugin. A store can offer many different plugins.
-Selecting one row never subscribes you to the rest of the store.
+[Make one plugin from several sources](projects.md) · [Manage installations](managing-harnesses.md) · [Command line](#command-line)
 
-1. Choose **Add harness**, select a detected installation or enter its configuration folder and executable.
-   Mukade supports Claude Code, Codex, OpenCode, Pi, Hermes, Antigravity CLI and DeepSeek.
-2. Choose **Add plugin**. Enter a local folder, an HTTPS Git URL or a GitHub shorthand such as
-   `owner/repository`. Append `#path/to/plugin` to a repository address to use a subdirectory.
-   Mukade saves GitHub shorthand as an HTTPS URL. Use an absolute path or start with
-   `./` for a local folder. Source builds need Git and curl on PATH. The Windows package includes both tools.
-3. **Check source** lists the available variants. For a store, select the plugin by name.
-   Mukade reads local entries in Claude Code and Codex catalogs, including their shared plugin folders
-   when a single plugin has a variant for each harness. It can also follow a store entry pointing to
-   a GitHub repository. For other external entries, use the plugin's Git URL or its own folder directly.
-   A direct plugin stays direct if a catalog appears later. If several plugin folders could
-   supply a build, choose the specific folder to follow.
-4. Choose **Install on** for the profiles you want. You can also save a row and choose profiles later.
-   **Updates and builds** lets you choose the latest stable release, the latest commit, or a specific
-   Git reference. For a local folder, a pin must match the plugin's version. If a repository has tags
-   but no stable GitHub release, choose a tag or the latest commit explicitly. A Git pin
-   keeps the resolved commit of the repository and each external plugin it uses until
-   you change the pin or update policy.
-5. Choose **Check now** to check the sources and compare the list with the installed copies.
-   Review the changes, apply them together or install one variant from its cell. Check **Activity**
-   for the results. An unavailable source keeps its last installation and shows the reason.
+The **Plugins** grid answers two questions. Each row says **which plugin** to follow. Each column says **which profile** should receive it. A selected cell connects the two. For example, one plugin can follow a pinned version on both a Codex work profile and a portable Pi profile while leaving a personal profile alone.
 
-Automatic sync is off initially. Enable it to check the list immediately, on startup and every hour
-while Mukade is open. Enable **Keep syncing in the system tray** to continue hourly checks after closing
-the window. **Open Mukade** brings the window back. **Quit Mukade** stops the background checks
-until you launch Mukade again. On Windows, the separate **Start this copy** switch registers this
-executable with `--background` at sign-in. Turn it off before moving or uninstalling this copy.
-Another copy's registration is left alone. Review your Windows startup entries if you used Muro.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/plugins-dark.png">
+  <img src="../assets/screenshots/plugins-light.png" alt="Add plugin in the desktop app. The source can be a repository, folder or project file.">
+</picture>
 
-Enable **Also sync when local .mp files or harness settings change** to check local metadata
-every 15 seconds. This refreshes changed project archives and restores managed installations
-from known builds. Remote updates and removal of unlisted plugins wait for a full check.
-**Activity** combines sync events and project runs, including their logs and any problems.
-On Windows, starting Mukade again opens the existing window for the same data folder.
-A different data folder has its own window. If you turn off automatic sync from the command
-line while the window is hidden, the paused icon stays available until you reopen the window.
+## Install an existing plugin
 
-An open review pauses automatic changes, including while the window is hidden in the tray.
-Finish or dismiss the review to allow the next automatic check.
+1. **Add harness.** Pick a detected installation or enter its configuration folder and executable. Supported targets are Claude Code, Codex, OpenCode, Pi, Hermes Agent, Antigravity CLI and DeepSeek Harness. Check which copies [share the profile](vago.md).
+2. **Add plugin.** Enter one source from the table below. If you made a project in [Plugin Synthesis](projects.md), **Install via Plugins** brings you here with that source.
+3. **Check source.** Verify the plugin identity and available builds. For a store, select one plugin by name. Other store entries stay unselected. If multiple folders supply builds, select the exact folder to follow.
+4. **Install on.** Select the intended profiles. To keep the plugin on file without installing it, leave the profile list empty.
+5. **Updates and builds.** Choose the latest stable release, latest commit or a specific Git reference. A local pin must match the plugin version. Tags alone do not guarantee a stable GitHub release. Select the tag or latest commit explicitly if needed.
+6. **Check now.** Review the version, source, paths, warnings and affected profiles. Apply the plan together or install one variant from its cell. Open **Activity**, then check again to see what remains pending.
 
-Automatic sync can install and update selected plugins and restore managed copies. Each category has its own switch. By default it leaves removals,
-replacements of unowned copies and plans with warnings for review. Only add sources you trust.
-Plugins can run code in the harnesses where you install them.
+| Source | Example or rule |
+| --- | --- |
+| Local plugin or archive | Full path, `./my-plugin` or `C:\Plugins\review-kit.mp` |
+| GitHub | `owner/repository` expands to HTTPS. Add `#path/to/plugin` to select a folder. |
+| HTTPS Git | `https://example.org/team/plugins.git#review`. Source builds require Git and curl. |
+| Repository with projects | Use a project at the root or select `#review-kit.mp` when several exist. |
+| Store | Local Claude Code and Codex catalog entries, shared variant folders and GitHub repository entries are supported. For other external entries, use the direct source. |
 
-With the default policy, removing a row stops tracking its copies and leaves them installed. The section **Installed, not in
-your list** lets you adopt a local copy. To follow upstream updates for an adopted plugin, edit
-its source and check again. When a copy on another profile matches a row, **Adopt as**
-names the existing row. Adoption keeps that row's other profiles, source and update policy.
-A deselected copy that is still present is marked **Still installed**.
+A pin fixes the resolved commit of the repository and any external plugins it uses until the pin or policy changes. A direct source stays direct if a catalog appears later. If a source fails, the last installation remains. Check the source error before changing the row.
 
-If you add a removed plugin again, Mukade finds the copy it left behind and waits for you to choose
-**Adopt as** before updating it. It does not add a second one. When a copy with the same plugin name
-comes from somewhere else, the review names both copies and automatic sync leaves them for you to
-decide. An adopted copy that you turn off in Codex or Claude Code stays at its version until you turn
-it on again.
+## Adopt a copy or change profiles
 
-On Windows, you can choose a recognized npm launcher for Codex or Claude Code. Mukade
-checks the package and runs its entry point directly. If several copies share the same
-profile, choose the executable you want Mukade to run. A portable launcher always uses
-its own profile. After moving a managed copy, launch it, scan its new folder and refresh
-the plugin inventory. A saved installation identifier lets Mukade follow that copy even
-when another installation takes its old place. For a profile saved in 0.1.8, Mukade
-uses the local Vago receipt to recognize the original launcher and profile together.
-Keep the existing profile row. If Vago recommends **Repair**, complete that step before
-refreshing the inventory. The next update can then replace the installed version in place.
-Keep a backup before upgrading. Use separate data folders when comparing releases. An older
-Mukade opening a moved profile after the upgrade can propose a second installation.
+- **Installed, not in your list** shows existing local installations. Use **Adopt as** to associate a copy with a row. Its other profiles, source and update policy stay in place. Edit the source to follow upstream updates.
+- **Still installed** means the selection is off but the copy remains. Removing a row normally leaves files installed. Adding it again requires adoption before updates. Two sources with the same name require a decision. A disabled Claude Code or Codex copy stays on its current version until enabled.
+- Changing the harness type or configuration directory starts a new inventory. Selections remain. Review the new paths and adopt the copies there. On Windows, a recognized npm launcher for Claude Code or Codex runs the checked package entry point. A portable launcher always uses its own profile.
+- After [moving a portable installation](managing-harnesses.md#move-a-portable-copy), launch it, scan the new folder, follow any **Repair** advice and refresh the plugin inventory. Keep the existing profile row. Vago's receipt helps identify older 0.1.8 installations. Back up before upgrading and keep data folders separate when comparing releases.
 
-Changing the harness type or configuration folder starts a new installation inventory.
-The row selections stay in place. Copies in the new profile require their own adoption
-or review if they conflict with a selection. The review shows the destination folder.
-The same applies after you move or copy a profile folder by hand: save the new folder, then adopt
-the copies found there. Claude Code records full paths, so after a move its plugins have no files at
-the recorded place and the next sync installs them again.
+Pi and OpenCode keep a copy per profile. A modified installation can be restored from a verified build. If the repair copy is damaged, the source must still supply identical files. Claude Code loads a per-profile folder in Mukade's data directory by full path. Missing paths after a move can require reinstallation.
 
-Pi and OpenCode run separate copies for each profile. Mukade keeps a verified build for
-repair. If the installed files change, the next check proposes a fresh copy. A damaged
-repair copy can be rebuilt from the source when it still provides the same files.
+## Choose when to sync
 
-Claude Code reads a plugin from a folder in Mukade's own data each time it starts. Every profile has
-its own folder there, so an update of one profile leaves the others on the version they had.
+Automatic sync starts **off**. A plugin can run code with the harness's permissions. Review sources and scope first. An open review pauses automatic changes, even with the window hidden.
+
+| Setting | Effect |
+| --- | --- |
+| Automatic sync | Checks immediately, at startup and hourly while running. Separate switches control installation and updates, and restoration of managed copies. Warnings and unowned replacements normally require review. |
+| **Keep syncing in the system tray** | Closing the window keeps checks running. Use **Open Mukade** to return or **Quit Mukade** to stop. |
+| **Also sync when local .mp files or harness settings change** | Checks local metadata every 15 seconds. Refreshes changed projects and restores known builds. Remote updates and removal of unlisted plugins wait for a full check. |
+| **Start this copy** on Windows | Registers this executable with `--background` at sign-in. Turn it off before moving the executable. Check older Muro startup entries separately. |
+
+Opening the same data folder again on Windows brings back the existing window. A separate data folder has its own window. Pausing sync through the CLI can leave the tray icon visible.
+
+## Explicit cleanup policy
+
+**Keep unlisted plugins** is the default. The `set_removal_policy` action takes the current `revision` and a `mode`. Use `keep` to preserve unlisted copies, `remove` for reviewed removal or `immediate` for automatic cleanup on a successful full sync.
+
+> [!WARNING]
+> Cleanup can remove plugins installed outside Mukade. It covers profiles enabled when you opt in. New profiles need separate consent. Review a full plan and back up manually installed plugins first.
+
+If factory builds expose more than 15 discoverable skills on a shared profile, check `fleet_folding`. Mukade groups entries by package in derived cache copies while retaining explicit commands. For Codex this can update a delimited section of the profile's `AGENTS.md`. Personal text outside the block stays intact. A file change invalidates the plan.
+
+## Factory MCP server
+
+In a saved Claude Code or Codex profile, **Mukade MCP server** lets new sessions use factory operations such as intake, validation and builds. Save changes to the folder and executable first. Install, update a registration pointing to **Another Mukade**, or remove it. [Chat tools](chat.md#connect-the-chat-tools-in-every-session) use a separate registration.
+
+For a listed Git plugin, **Other actions** opens the owner instructions directory and offers a budgeted Claude Code adaptation. A source change or an instruction change invalidates the corresponding build.
 
 ## Command line
 
-The desktop and CLI share `mukade-data/plugins` beside the executable, or `plugins` under the absolute
-folder set in `MUKADE_DATA_DIR`. The plugin registry has its own files and writer lock.
+The CLI and window use the same `plugins` directory under [Mukade data](configuration.md). Start with a review.
 
 ```sh
-mukade plugins
+mukade plugins list
 mukade plugins discover
+mukade plugins scan
 mukade plugins check
-mukade plugins sync_now
 ```
 
-The first command returns a JSON snapshot. `discover` only suggests profiles. `check` returns the
-snapshot, plan and any source errors. `sync_now` runs one sync, including when the desktop switch is off.
-To apply a plan you reviewed, pass its ID to `mukade plugins apply --input plan.json` in an object
-such as `{"plan_id":"the-id-from-check"}`. A changed list, installed copy or artifact can invalidate
-a plan. Check again before applying.
+Read `errors`, `plan.blockers`, `plan.warnings` and `plan.operations`. To apply only that review, save `{"plan_id":"ID_FROM_PLAN"}` in `approval.json` with the exact returned `plan.id`. Run `mukade plugins apply --input approval.json`. A changed artifact, inventory or list requires a new plan. **`sync_now` performs a full sync**, even with the desktop switch off.
 
-Use `--input -` for JSON on stdin. The same operations are available through `mukade serve` as
-`{"id":1,"op":"plugins","args":{"action":"snapshot","payload":{}}}`.
-Use the current `registry.revision` for each edit. For example, after saving a profile with ID
-`pi-work`, the payload for `save_plugin` can look like this.
+Actions accept a JSON object via `--input FILE` or `--input -`. For a registry edit, supply the current `registry.revision` returned by the snapshot. For example, this `save_plugin` payload assumes revision 1 and an existing target `pi-work`. Replace the source and IDs. Omit `store_plugin` for a direct source.
 
 ```json
 {
@@ -126,18 +96,18 @@ Use the current `registry.revision` for each edit. For example, after saving a p
 }
 ```
 
-Omit `store_plugin` for a direct plugin source. Run `mukade plugins --help` for the action list.
+### Action reference
 
+| Task | Actions |
+| --- | --- |
+| Read state | `registry` reads saved settings, `snapshot` includes observed installations, `status` returns sync state and `watch_status` reports monitored changes when active. |
+| Choose destinations | `discover` suggests folders. `scan` refreshes installed copies. `save_target` and `remove_target` change profiles. |
+| Track plugins | `inspect_plugin_source` identifies builds. `save_plugin` and `remove_plugin` edit the list. `select_plugin_target` changes a cell. `settings` and `set_removal_policy` control automation. |
+| Resolve and install | `resolve` refreshes source information. `plan` uses the current inventory and builds. `check` refreshes and plans. `apply` accepts a reviewed plan. `recover_sync` handles interrupted work. `sync_now` checks and applies eligible changes. |
+| Adapt | `custom_instructions` and `open_custom_instructions` locate owner instructions. `adapt` starts adaptation. `import_muro` previews or imports [a registry](projects.md#move-a-muro-registry). |
+| Manage archives | `projects` lists them. `open_project` takes an absolute `path`. `project` reads the returned `id`. `open_folder` reveals the location. `remove_project` unlists. `delete_project` deletes the file. |
+| Author | `create_project`, `project_job`, `edit_project` and `rebuild_project` create or change a project. `project_updates` checks inputs. `jobs` and `cancel_job` track or stop work. |
+| Test and distribute | `simulate` and `cancel_simulation` manage a prompt test. `models` and `env_present` help configure it. `install_project` adds a build to Plugins. `extract_project` and `extract_plugin` export builds. `release_project` targets the project repository. |
+| Register tools | `mcp_status`, `install_mcp` and `remove_mcp` use a saved `target_id`. |
 
-## Explicit cleanup policy
-
-By default, unlisted plugins stay installed. The CLI action `set_removal_policy` takes the current
-`revision` and a `mode`. The choices are `keep`, `remove` for reviewed removals and `immediate` for
-automatic cleanup on a successful full sync. Cleanup can remove plugins installed outside Mukade.
-It applies to the enabled profiles at the time of the request. New profiles need a new opt-in.
-To revert, select **Keep unlisted plugins** or set `mode` to `keep`. Always check the plan first.
-
-For factory builds sharing a profile, the plan reports `fleet_folding`. When the total exceeds
-15 discoverable skills, Mukade groups entries under their package while preserving explicit commands.
-It derives copies in its cache. On Codex it maintains the delimited system block in the profile's
-`AGENTS.md`. A changed file invalidates the plan. Personal text outside the block is preserved.
+One-shot jobs wait until completion. A [persistent host](automation.md#operations) can poll jobs and request cancellation while the worker runs. See the [registry code](../../crates/plugin-registry/src/service.rs) and [factory](factory.md) for implementation details.

@@ -1,139 +1,94 @@
-# Getting started
+# Make your first session copy
 
-Get the `mukade` command line, then move a first session: a Claude Code session continued in Pi.
-Read this page once, before the others.
-
-## Examples
-
-The whole quick start below, in one block:
-
-```powershell
-D:\tools\mukade.exe --help                                  # the executable runs: it prints its usage text
-mukade harnesses                                            # what is installed, and where the stores are
-$env:CLAUDE_CONFIG_DIR   = Join-Path $HOME '.claude'        # point both harnesses at their stores
-$env:PI_CODING_AGENT_DIR = Join-Path $HOME '.pi\agent'
-mukade list claude_code                                     # find the session ID
-mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'   # continue it in Pi: prints the receipt
-```
-
-On macOS or Linux, steps 3 and 6 of the [Quick start](#quick-start) show the lines that differ.
+Start with a short, finished Claude Code session. You will copy it into a fresh Pi folder and read it back without asking a model to do any work. You can also [use the desktop app](../desktop.md) for the entire transfer.
 
 ## Get it
 
-The command line is `mukade` (`mukade.exe` on Windows): no configuration file. The release keeps
-the chat in a second program beside it.
+On Windows x64, download the installer or portable ZIP from [GitHub Releases](https://github.com/acaprino/mukade/releases/latest). Extract the whole ZIP to a writable local folder. The desktop app uses WebView2. Keep the four programs and the supplied resources together.
 
-**Windows x64: download.** Take `Mukade-<version>-windows-x64.zip` from
-[Releases](https://github.com/acaprino/mukade/releases) and extract it to a plain local folder, for
-example `C:\tools\mukade`. It holds four programs: `mukade.exe` (sessions, hops, asking a harness),
-`mukade-chat.exe` (the chat rooms and the remote endpoints), `vago.exe` (the
-[harness finder](vago.md)) and `mukade-ui.exe`, the [desktop app](../desktop.md).
-`Mukade-<version>-setup.exe`, on the same page, installs them instead. Keep the four in one folder:
-`mukade.exe` hands `chat`, `endpoints`, `ask remote` and `models remote` to the `mukade-chat.exe`
-beside it, and says so when it is missing. The programs are not signed: Windows SmartScreen may
-ask before the first run (**More info**, then **Run anyway**). More in the
-[README](../../README.md#quickstart).
+| Program | Use it for |
+| --- | --- |
+| `mukade-ui.exe` | Desktop app |
+| `mukade.exe` | Sessions, local prompts, plugins and the factory |
+| `mukade-chat.exe` | Chat service, endpoint profiles, registry and direct API requests delegated by the release CLI |
+| `vago.exe` | Installation inventory and maintenance |
 
-**Any platform: build it** with Rust, then copy it anywhere (a folder, a USB stick). Built this
-way, `mukade` has the chat inside: it is one file, with nothing to keep beside it.
+On Linux or macOS see [Build from source](../development.md). To follow the PowerShell examples below, open a shell in the release directory. These first commands identify your copy and show the detected programs and stores.
 
 ```powershell
-cargo build --release --locked                   # target\release\mukade.exe (target/release/mukade on macOS/Linux)
-Copy-Item target\release\mukade.exe D:\tools\
-D:\tools\mukade.exe --help
+.\mukade.exe --version
+.\mukade.exe harnesses
 ```
 
-Then:
-
-1. Run it from a shell, by its path or from a folder on `PATH`. In the examples `mukade` stands for
-   whichever you use.
-2. Install and configure the harnesses separately: mukade moves sessions; it installs no harness
-   and transfers no credentials.
-
-Good to know:
-
-- The Windows executable has the C runtime built in: no Visual C++ redistributable.
-- Its own files (editable intent prompts, a cache) go beside it:
-  [Where its files go](configuration.md#where-its-files-go).
-- For chat, keep it out of a git checkout and of a synchronized folder such as OneDrive (on
-  Windows 11 often the Desktop and Documents): its data folder is beside it, and chat refuses one
-  there. `target\release\` is inside the clone: copy the executable out, as above, or set
-  `MUKADE_DATA_DIR` ([The data folder](chat.md#the-data-folder)).
-- `mukade help`, `-h` or `--help` prints the usage text; `mukade models --help`, `mukade ask --help`
-  and `mukade chat --help` print their own options.
-- `mukade --identity` prints `{"name","version","commit","target"}` as JSON (`commit` is set in a
-  build made on GitHub Actions, `null` in one made elsewhere), and `mukade --version` prints
-  `mukade <version>`. `mukade-chat` answers both with its own name.
-
-**A machine you do not own:** run `mukade.exe` from the stick; deleting its folder leaves nothing on
-the machine ([Where its files go](configuration.md#where-its-files-go)).
+Use [Harnesses](managing-harnesses.md) if you need to install an agent. Sign in through the agent before asking it to continue a conversation. A local transcript is enough to try the file conversion below.
 
 ## Quick start
 
-Continue a Claude Code session in Pi.
+### 1. Pick a source
 
-1. See what is installed and where the stores are: `mukade harnesses`.
-2. Know the **existing project directory** the session belongs to: `--cwd` names the destination's;
-   without it mukade uses the source's recorded one, when present.
-3. Point both harnesses at their stores:
+This example assumes the usual Claude Code folder. Change it if the inventory shows a different one. The list prints one JSON object per line. Pick a row with a project you recognize and an empty `unreadable` field.
 
-   ```powershell
-   $env:CLAUDE_CONFIG_DIR   = Join-Path $HOME '.claude'
-   $env:PI_CODING_AGENT_DIR = Join-Path $HOME '.pi\agent'
-   ```
+```powershell
+$source = Join-Path $HOME '.claude'
+.\mukade.exe list claude_code --root $source
+$session = Read-Host 'Paste the full id from one row'
+.\mukade.exe overview claude_code $session --root $source
+```
 
-   ```sh
-   export CLAUDE_CONFIG_DIR="$HOME/.claude"
-   export PI_CODING_AGENT_DIR="$HOME/.pi/agent"
-   ```
+Check the title and `cwd`. Stop if the project does not match. If the source is hosted or missing, see [Continue from the project folder](work-and-handoff.md).
 
-   Set them even for a standard installation: mukade does not look for these stores in their
-   standard locations (only `mukade harnesses` does). Without the variable, `mukade list claude_code` answers
-   `not found: CLAUDE_CONFIG_DIR is not set: no Claude Code store to list` (exit 2). Every harness has its variable,
-   and its standard location: [Stores and executables](configuration.md#stores-and-executables).
-4. Find the session ID, then hop:
+### 2. Write to a new folder
 
-   ```powershell
-   mukade list claude_code
-   mukade hop claude_code YOUR_CLAUDE_SESSION_ID pi --cwd 'C:\work\my-project'
-   ```
+Enter the full path of your existing checkout. The next commands create a separate Pi store under your user folder. The `--cwd` argument tells Pi which project this history belongs to. No project files are copied.
 
-5. Read the one JSON receipt it prints: `id` (the new session), `resume` (how to open it),
-   `manifest.losses` (what did not travel). See
-   [Reading the receipt and the manifest](moving-sessions.md#reading-the-receipt-and-the-manifest).
-6. Open the new session with the receipt's `resume` command, from the project folder. `resume` is
-   the command as a JSON array; for Pi it ends with the session file, and your first prompt goes
-   after it:
+```powershell
+$project = (Resolve-Path -LiteralPath (Read-Host 'Project folder') -ErrorAction Stop).Path
+$trial = Join-Path $HOME ("mukade-trial-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $trial | Out-Null
+$result = .\mukade.exe hop claude_code $session pi --root $source --dest-root $trial --cwd $project
+$exitCode = $LASTEXITCODE
+$result
+```
 
-   ```powershell
-   Set-Location 'C:\work\my-project'
-   pi -p --session 'C:\Users\you\.pi\agent\sessions\--C--work-my-project--\2026-10-28T16-00-00-000Z_a7b29d83-….jsonl' 'where were we?'
-   ```
+A successful run prints a receipt and returns zero. If `$exitCode` is nonzero, save the output and [check the destination before retrying](troubleshooting.md#exit-codes). A write may already have succeeded.
 
-   ```sh
-   cd ~/work/my-project
-   pi -p --session "$HOME/.pi/agent/sessions/--home-you-work-my-project--/2026-10-28T16-00-00-000Z_a7b29d83-….jsonl" 'where were we?'
-   ```
+### 3. Read the copy back
 
-To try a hop first without touching the real Pi store, [hop into a scratch
-store](moving-sessions.md#rehearse-first).
+```powershell
+$receipt = $result | ConvertFrom-Json
+$receipt.manifest.losses
+.\mukade.exe overview pi $receipt.id --root $trial
+.\mukade.exe dump pi $receipt.id --root $trial --clip 4096
+```
 
-### Always true
+The title should be recognizable, the project should match your selection, and the new session should be under `$trial`. Check the final user request and response. A tool call may appear as readable text. [Interpret the receipt](moving-sessions.md#reading-the-receipt-and-the-manifest) before relying on the copy.
 
-- The destination session is **new**; the source is never touched (one exception: a
-  `--compaction summary` of an OpenCode source can leave a fork in its store when mukade cannot
-  delete it, and the receipt names the command that removes it:
-  [A leftover fork](what-travels.md#summary-the-sources-own-model-writes-one)).
-- The order is the harness's **native order**, never timestamps.
-- **No loss is silent**: whatever was left behind or changed is a line in the receipt's manifest.
-- Without `--resume-prompt` mukade only writes the session and gives you the command; with it, mukade
-  *runs* the destination harness, which may make a model/API call.
+### 4. Continue in your usual Pi profile
 
-## See also
+When you are satisfied, make a **new copy** in your normal store. Confirm the profile path first. Keep the original Claude Code session until you have checked the result.
 
-- [Using mukade](README.md): pick your task.
-- [Commands and options](commands.md): every command and option.
-- [Moving a session](moving-sessions.md): `hop`, `write`, the receipt.
-- [Choose what travels](what-travels.md): long, interrupted or branched sessions.
-- [Stores, executables and files](configuration.md): stores and executables kept elsewhere.
-- [Harnesses](harnesses/README.md): one page per harness.
+```powershell
+$env:PI_CODING_AGENT_DIR = Join-Path $HOME '.pi\agent'
+.\mukade.exe hop claude_code $session pi --root $source --dest-root $env:PI_CODING_AGENT_DIR --cwd $project
+```
+
+Change to the project folder. Use the new receipt's `resume` arguments and append a prompt. For Pi, the form is `pi -p --session 'FULL_PATH_FROM_RECEIPT' 'What remains to do?'`. This step runs the agent and can incur charges. The trial folder is independent of this profile.
+
+## Try the same conversion from a checkout
+
+This shell example uses the repository's [small Claude Code fixture](../../fixtures/claude_code/subagents/). Run it from the repository root with `mukade` on PATH. It needs no personal session or API key.
+
+```sh
+trial=$(mktemp -d) || exit 1
+export MUKADE_DATA_DIR="$trial/data"
+mkdir "$trial/pi" "$trial/project"
+source_id=5ab1c0de-0000-4000-8000-000000000001
+mukade hop claude_code "$source_id" pi \
+  --root fixtures/claude_code/subagents --dest-root "$trial/pi" \
+  --cwd "$trial/project" --manifest "$trial/manifest.json"
+mukade list pi --root "$trial/pi"
+```
+
+Look for **What do modules A and B export?** and compare the ID with the receipt. The manifest reports two `Agent` calls converted to text. The subagent sessions stay in the source unless you request [children](what-travels.md#carry-the-subagent-sessions). Use a new shell afterward or restore your previous `MUKADE_DATA_DIR`.
+
+[User manual](README.md) · [Other harnesses](harnesses/README.md) · [Data and privacy](configuration.md)

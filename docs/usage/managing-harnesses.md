@@ -1,110 +1,76 @@
-# Manage harness installations
+# Install and maintain a harness
 
-Open **Harnesses** in Mukade. Choose **Install** on a missing harness or select an existing copy
-under **Copies on this computer**. Check the program, profile, login and other apps that use it.
-**Open terminal** launches that copy. **History** shows the last 100 maintenance events.
+[Harness inventory](vago.md) · [Supported capabilities](harnesses/README.md) · [Plugin sync](plugins.md)
 
-## Choose an operation
+On **Harnesses**, a card shows which executable Mukade would use. Open **Copies on this computer** to manage a specific installation. A newer copy may use the same profile as an older one. Compare the program path, version, profile, login status and other users of that profile before making changes.
 
-| Action | What changes |
-|---|---|
-| Install | Runs the chosen installer. Review its source and any changes it can make to your shell. |
-| Update | Uses the detected method. Where supported, you can choose an exact release. |
-| Repair | Reinstalls the selected release where available or runs the vendor's repair command. |
-| Clean | Removes the listed disposable files. Sessions, logins, settings and Claude plans stay in place by default. |
-| Reset | Permanently erases the selected profile, including sessions, settings, plugins and local logins. Keeps the program. |
-| Uninstall a system copy | Removes the selected program. The profile stays on disk. |
-| Uninstall a portable copy | Deletes the whole portable folder, including its profile. |
-| Roll back | Switches a portable launcher to its previous program version. Profile data stays at its current revision. |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/harnesses-dark.png">
+  <img src="../assets/screenshots/harnesses-light.png" alt="Example Harnesses inventory showing the active program, installed versions and missing programs.">
+</picture>
 
-For Claude Code, you can explicitly include plans, todos, backups and downloads in **Clean**
-with the extra checkbox or `vago clean claude_code --deep`. Review the paths before confirming.
+## Install or update
 
-Close any sessions using that profile. For a copy installed with npm, close the sessions that use
-other profiles too before **Update**, **Repair** or **Uninstall**: they run from the same files.
-On Windows, Vago checks the running program's
-profile settings. A process with its working directory inside the profile can also block Clean or Reset.
-If Vago cannot identify the profile safely, close the process named in the message.
-A service that the plan lists for shutdown stays stopped. If shutting it down changes the files
-selected for removal, preview the operation again.
-Review the paths and warnings before approving changes. A shared profile affects every program
-that uses it. Reset of a default Claude Code profile also removes its adjacent `.claude.json`.
-OpenCode uses its own subfolders for data, configuration, state and cache. Check all the paths.
-Credentials in an operating system keychain can survive a reset. Back up anything you want to keep.
-
-Mukade checks the plan again before applying it. If files changed or the profile is busy,
-close the other program and preview again. If a reset was interrupted, choose **Recover reset**
-and review whether it will return the original profile or finish erasing the old data.
-Recovery cannot undo a completed reset.
+1. Choose **Install** on a missing harness, or select an existing copy for **Update**. **Check for updates** reads upstream feeds. If a feed fails, the latest version remains unknown.
+2. Select a supported method and version. For a portable copy choose a new absolute folder under an existing directory. Read all planned downloads, commands, affected paths and shell changes.
+3. Close the processes listed in the plan. For npm updates, repairs and removals, close sessions from other profiles using the same installed files too. A service stopped by the operation stays stopped.
+4. Confirm the current plan. If files changed or the program is busy, inspect the new preview. On Windows, even a process with its working directory inside the profile can block maintenance.
+5. Check **History** for the last 100 events. Launch the selected copy with **Open terminal** and sign in to that profile. If setup failed, inspect the destination for files already created before retrying.
 
 ## Available installers
 
 | Harness | System installation | Portable copy |
-|---|---|---|
+| --- | --- | --- |
 | Codex | Standalone or npm | Yes |
 | Claude Code | Native or npm | Yes |
-| OpenCode | npm or vendor script on macOS and Linux | Yes |
+| OpenCode | npm or vendor script on Linux and macOS | Yes |
 | Pi | npm | Yes |
 | DeepSeek Harness | npm | Yes |
-| Hermes | Vendor script | No |
-| Antigravity CLI | Vendor script or WinGet on Windows | No |
+| Hermes Agent | Vendor script | — |
+| Antigravity CLI | Vendor script or Windows WinGet | — |
 
-Use the original installer for bundled programs and unknown installation methods. A global npm
-installation requires npm on PATH and a writable global prefix. Reset is unavailable for Hermes,
-DeepSeek Harness and unverified managed Pi installations on Windows.
+Use the original installation method for a bundled or unknown copy. Global npm installs need npm on PATH and a writable global prefix. On Windows, macOS and Linux x64 or ARM64, portable setup uses curl and tar to obtain a pinned Node.js build, checks its published SHA-256 digest and caches the archive. Set `VAGO_USE_SYSTEM_NODE=1` to use your installed Node.js and npm.
 
-For a **portable copy**, choose a new absolute folder under an existing directory. On x64 and
-ARM64 Windows, macOS and Linux, Vago uses curl and tar to download and unpack a pinned Node.js
-release. It verifies the archive against the published SHA-256 digest and keeps a local copy
-for future installs. Set `VAGO_USE_SYSTEM_NODE=1` to use your own Node.js and npm instead.
+## Choose an operation
 
-Launch the program from the portable folder and sign in there. Keep this folder private.
-Before moving an older copy, use **Repair** to refresh its launcher. Close the program,
-move the entire folder, then launch it from its new location and use **Scan folder**.
-The launcher updates internal paths in supported configuration files and in the Codex and
-OpenCode session databases. External projects and transcripts stay unchanged. Check custom
-scripts and settings that may still refer to the old location. If migration fails, close
-the harness and try opening it again. The launcher records the new location after migration.
-If you start the program several times right after a move, the first launch updates the paths and
-the others wait for it.
+| Goal | Action | What changes |
+| --- | --- | --- |
+| Fix a broken program or launcher | **Repair** | Reinstalls the selected release where possible or runs the vendor repair command |
+| Return to an earlier portable release | **Roll back** | Switches the program version. Profile data stays at its current revision. |
+| Free space | **Clean** | Removes listed disposable files. Sessions, settings, logins and Claude plans normally stay. Deep clean can include Claude plans, todos, backups and downloads. |
+| Start with a blank profile | **Reset** | Permanently erases the selected profile, including sessions, settings, local logins and plugins. The executable remains. |
+| Remove a system installation | **Uninstall** | Removes the program and leaves the profile |
+| Remove a portable copy | **Uninstall** | Deletes the whole portable directory, including its profile |
+| Stop tracking a path | **Forget copy** | Removes the portable registration. Files stay where they are. |
 
-If you already moved a copy with the 0.1.8 launcher, scan its new folder. When the copy
-shows **Moved folder**, open its details and use **Repair** on the computer that created
-it. This also covers a launcher that recorded the new location without migrating paths.
-Then refresh the plugin inventory. A scan retires the missing location of a recognized
-managed copy and keeps any other installation that now occupies the old folder.
+> [!WARNING]
+> Back up the entire profile before reset or removal. Pause [automatic sync](plugins.md#choose-when-to-sync) to prevent selected plugins returning after reset. Every installation sharing that profile can be affected.
 
-OpenCode updates internal project and session directories, including the 2.6 session
-format. Pi stores the working directory in the transcript. A Pi session for a project
-inside the moved folder cannot reopen while the original directory is missing. To resume
-it, restore the original location. Sessions for external projects keep their paths.
+A default Claude Code reset also removes the adjacent `.claude.json`. OpenCode can use separate configuration, data, state and cache directories. Check all of them. Credentials in the OS keychain may survive. Reset is unavailable for Hermes, DeepSeek Harness and unverified managed Pi installations on Windows.
 
-Management requires the receipt on the computer that created the copy. If an installation
-fails, inspect the destination before retrying. It can contain files added during setup.
+After an interrupted reset, choose **Recover reset**. Check whether the preview would restore the original profile or finish erasing old data. Recovery cannot undo a completed reset.
+
+## Move a portable copy
+
+1. Keep the installation receipt on the original computer. For an older launcher, run **Repair** before the move. Close the program, back up and move the entire private folder.
+2. Launch from the new location. The first launch updates supported configuration paths and Codex and OpenCode session database paths. Concurrent launches wait. If migration fails, close the program and retry.
+3. Use **Scan folder** in the new location. A missing former path is retired for a recognized managed copy. Another installation occupying the old path stays registered.
+4. A copy already moved with the 0.1.8 launcher can show **Moved folder**. Open its details and **Repair** on the original computer. Refresh the plugin inventory.
+5. Inspect custom scripts and the last session's project directory. External project paths and transcript contents stay unchanged. Pi records paths in the transcript. A session referring to a project inside the moved folder may require restoring the original path.
 
 ## From the command line
 
-Use the `vago` executable beside Mukade. The examples below only preview changes.
+Use [Vago](vago.md) with the exact target from `vago list --json`. These examples only request plans. Availability depends on the selected installation.
 
 ```powershell
-vago install codex --dry-run
-vago install codex --method npm --dry-run
 vago install codex --portable 'D:\Tools\My Codex' --dry-run
 vago update codex --dry-run
 vago repair codex --dry-run
-vago clean codex --dry-run
-vago reset codex --dry-run
 vago rollback 'D:\Tools\My Codex' --dry-run
-vago uninstall codex --dry-run
+vago clean claude_code --deep --dry-run
+vago reset codex --dry-run
 vago recover codex --dry-run
+vago uninstall codex --dry-run
 ```
 
-Use `vago list --json` to find the exact target if several copies are installed. For a specific
-release, add `--to-version X.Y.Z` to install or update. Omit `--dry-run` for interactive confirmation.
-For scripts, preview with `--dry-run --json`, review the returned plan and repeat the same request
-with `--confirm <id>` in place of `--dry-run`. A changed plan requires another review. The shortcut
-`--yes` cannot approve deletion or downloaded installer scripts.
-
-Use `vago history` for recent events. The full journal lives in `journal.jsonl` in Vago's data folder.
-To keep selected plugins up to date, [configure plugin sync](plugins.md). Automatic sync can
-reinstall selected plugins after a reset. Disable it first if you want to keep the profile empty.
+Omit `--dry-run` for interactive confirmation. For scripts, [review and confirm the exact plan](vago.md#confirm-a-maintenance-plan).

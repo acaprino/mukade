@@ -1,208 +1,196 @@
 <h1 align="center">
-  <img src="docs/assets/branding/mukade-logo-oni.png" alt="Mukade" width="640">
+  <img src="docs/assets/branding/mukade-logo-oni.png" alt="Mukade" width="460">
 </h1>
 
-<p align="center"><strong>Continue a coding-agent session in a different harness.</strong></p>
+<p align="center"><strong>Mukade is a desktop app and CLI for managing AI coding agents across harnesses.</strong></p>
+<p align="center">Start in Claude Code. Continue in Codex. Ask a local model. Run an agent swarm.<br>Combine plugins and skills into one plugin. Sync it across harnesses.</p>
 
 <p align="center">
   <a href="https://github.com/acaprino/mukade/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/acaprino/mukade?sort=date&amp;style=flat-square"></a>
-  <a href="https://github.com/acaprino/mukade/actions/workflows/verify.yml"><img alt="Verify" src="https://img.shields.io/github/actions/workflow/status/acaprino/mukade/verify.yml?branch=develop&amp;style=flat-square&amp;label=verify"></a>
-  <a href="https://github.com/acaprino/mukade/actions/workflows/release.yml"><img alt="Release build" src="https://img.shields.io/github/actions/workflow/status/acaprino/mukade/release.yml?branch=main&amp;style=flat-square&amp;label=release%20build"></a>
+  <a href="https://github.com/acaprino/mukade/actions/workflows/verify.yml"><img alt="Verify on develop" src="https://img.shields.io/github/actions/workflow/status/acaprino/mukade/verify.yml?branch=develop&amp;label=verify&amp;style=flat-square"></a>
+  <a href="https://github.com/acaprino/mukade/actions/workflows/release.yml"><img alt="Release on main" src="https://img.shields.io/github/actions/workflow/status/acaprino/mukade/release.yml?branch=main&amp;label=release%20build&amp;style=flat-square"></a>
   <a href="LICENSE"><img alt="Apache-2.0 license" src="https://img.shields.io/github/license/acaprino/mukade?style=flat-square"></a>
 </p>
 
 <p align="center">
+  <a href="https://github.com/acaprino/mukade/releases/latest"><strong>Download for Windows x64</strong></a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#supported-harnesses">Harnesses</a> ·
-  <a href="#desktop-app">Desktop</a> ·
   <a href="docs/README.md">Docs</a> ·
+  <a href="docs/usage/commands.md">CLI reference</a> ·
+  <a href="docs/manuale-utente.md">Manuale italiano</a> ·
   <a href="https://github.com/acaprino/mukade/issues/new">Report a bug</a>
 </p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong><a href="docs/usage/moving-sessions.md">Cross-harness sessions</a></strong><br>
+      Find a Claude Code conversation, inspect its tool calls and continue in Codex or Pi. Export it for another machine and review conversion losses.
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="docs/usage/ask-and-models.md">Local models &amp; APIs</a></strong><br>
+      Use one CLI to query a model through a harness or a local OpenAI-compatible API. Get plain text or JSON back.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <strong><a href="docs/usage/chat.md">Agent swarm chat</a></strong><br>
+      Bring agents from different harnesses into one chat room. Assign work, follow replies, replay the conversation and invite a model over an API.
+    </td>
+    <td valign="top">
+      <strong><a href="docs/usage/managing-harnesses.md">Harness management</a></strong><br>
+      Find system and portable installations. See which profiles they share, compare versions and preview installs, updates or repairs.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <strong><a href="docs/usage/projects.md">Plugin Synthesis</a></strong><br>
+      Combine multiple plugins and skills in one project. Have an AI agent resolve overlaps, review its decisions and build one plugin for several harnesses.
+    </td>
+    <td valign="top">
+      <strong><a href="docs/usage/plugins.md">Plugin sync</a></strong><br>
+      Sync plugins across harnesses and profiles. Pin a version, review changes or keep selected installations up to date automatically.
+    </td>
+  </tr>
+</table>
+
+## Inside Mukade
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/session-handoff-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/session-handoff-light.png">
-  <img src="docs/assets/screenshots/session-handoff-light.png" alt="Mukade showing the Aurora Atlas release handoff transcript, its subagent sessions, and the Hop action.">
+  <img src="docs/assets/screenshots/session-handoff-light.png" alt="Mukade showing a Claude Code conversation, the input to an Agent call, its result and the Hop action.">
 </picture>
 
-<sub>Mukade's browser preview with a fictional release handoff to Codex.</sub>
+<sub>Sessions · Desktop preview using the repository’s <a href="fixtures/claude_code/subagents/">sample Claude Code conversation</a>.</sub>
 
-Start a task in Claude Code and pick it up in Pi, Codex CLI, or another supported destination. Mukade reads the saved conversation and creates a native session in the destination harness. The original stays intact. A receipt shows the new session ID and how to resume, and a manifest records what was converted or omitted.
+<details>
+<summary><strong>Chat</strong> · Follow a lead, a worker, a peer and an observer across four harnesses</summary>
 
-- **Find and inspect history.** Browse standard and portable stores, including supported session branches and subagents.
-- **Carry sessions between machines.** Export a session as JSON, then import it into a writable harness.
-- **Find every installation.** `vago.exe`, beside `mukade.exe`, inventories system installations and portable copies (`vago list`), inspects one (`describe`), finds portable copies in a folder (`scan`) and reads the upstream version feeds (`versions`).
-- **Ask a harness from a script.** Find installed harnesses and available models, send a prompt, and capture the answer as text or JSON.
-- **Compare remote models.** Search the [local models.dev registry](docs/usage/model-registry.md), inspect each provider's limits and save a profile for direct API calls.
-- **Connect running agents.** Use a local MCP room when agents need to exchange messages or follow work across harnesses.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/chat-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/chat-light.png">
+  <img src="docs/assets/screenshots/chat-light.png" alt="Sample room showing messages, a graph of agent interactions and two assignments.">
+</picture>
+
+[Start a room](docs/usage/chat.md) · [Invite a model](docs/usage/chat-remote.md)
+
+</details>
+
+<details>
+<summary><strong>Plugins</strong> · Turn several inputs into one plugin and distribute it across profiles</summary>
+
+| [Plugin Synthesis](docs/usage/projects.md) | [Plugin sync](docs/usage/plugins.md) |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/synthesis-dark.png"><img src="docs/assets/screenshots/synthesis-light.png" alt="New project form with one source per line."></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/plugins-dark.png"><img src="docs/assets/screenshots/plugins-light.png" alt="Add a plugin from a repository, directory or project file."></picture> |
+
+</details>
+
+<details>
+<summary><strong>Harnesses</strong> · Compare system and portable copies</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/harnesses-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/harnesses-light.png">
+  <img src="docs/assets/screenshots/harnesses-light.png" alt="Example inventory with active programs, missing copies and profile locations.">
+</picture>
+
+The preview uses sample paths and versions. [Inspect your installations](docs/usage/vago.md).
+
+</details>
 
 ## Quickstart
 
-**Windows x64.** Download `Mukade-<version>-setup.exe` or extract `Mukade-<version>-windows-x64.zip` to a local folder. The release includes the desktop app, `mukade-ui.exe`, and three command lines: `mukade.exe` (sessions, hops, asking a harness), `mukade-chat.exe` (the chat rooms and the remote endpoints; larger than `mukade.exe`, as it holds Mukade's session library as well as the chat service) and `vago.exe` (find the harnesses). Keep the four in one folder: `mukade chat …` and `mukade ask remote …` still work because `mukade.exe` hands them to `mukade-chat.exe` beside it. The desktop app uses WebView2 and needs the command lines beside it. [Latest release](https://github.com/acaprino/mukade/releases/latest)
+Install [Mukade for Windows x64](https://github.com/acaprino/mukade/releases/latest) or extract the entire portable ZIP. Keep the four programs and `resources` together. The desktop app uses WebView2. In PowerShell, run the examples from the release folder.
 
-In PowerShell, from the folder containing `mukade.exe`, point Mukade at your Claude Code and Pi stores. The example uses their standard paths. Substitute an ID from the session list.
+### Continue a session in another harness
+
+Open **mukade-ui.exe → Sessions**, pick a conversation and choose **Hop**. Review the destination, project folder and plan. Leave the prompt blank to inspect the copy before asking the new agent to act.
 
 ```powershell
-$env:CLAUDE_CONFIG_DIR = Join-Path $HOME '.claude'
-$env:PI_CODING_AGENT_DIR = Join-Path $HOME '.pi\agent'
-.\mukade.exe list claude_code
-.\mukade.exe hop claude_code YOUR_SESSION_ID pi
+.\mukade.exe list claude_code --root "$HOME\.claude"
+$session = Read-Host 'Session ID'
+.\mukade.exe hop claude_code $session pi --root "$HOME\.claude" --dest-root "$HOME\.pi\agent"
 ```
 
-Run the receipt's resume command from the project folder. Keep the destination store variable set when you resume. You can also pass `--root` and `--dest-root` to select stores explicitly, and `--cwd` if the destination uses a different checkout. [First handoff](docs/usage/getting-started.md) · [Reading the receipt](docs/usage/moving-sessions.md#reading-the-receipt-and-the-manifest)
+A hop creates a new native session and preserves the original. The receipt gives its `id`, `resume` command and `manifest.losses`. In the [sample hop](docs/usage/getting-started.md#try-the-same-conversion-from-a-checkout), all eight messages reach Pi and the two `Agent` calls become text.
+
+> [!NOTE]
+> A hop copies conversation history. Keep project files and credentials available separately. If only the project remains, [continue from its Git state](docs/usage/work-and-handoff.md).
+
+### Ask a model from the terminal
+
+Use a configured harness, or point Mukade at an OpenAI-compatible server. The second example assumes a server on port 11434 that lists its models. Choose an installed chat model from the response.
+
+```powershell
+.\mukade.exe ask pi "Suggest two edge cases for a CSV parser."
+```
+
+```powershell
+$api = 'http://127.0.0.1:11434/v1'
+.\mukade.exe models remote --base-url $api
+$model = Read-Host 'Model ID'
+.\mukade.exe ask remote --base-url $api --model $model --json "Suggest two edge cases for a CSV parser."
+```
+
+`remote` selects the API client, even on localhost. A harness runs on your machine but may use a cloud provider. [Local inference](docs/usage/ask-and-models.md) · [API profiles](docs/usage/remote-models.md) · [MCP tools and images](docs/usage/mcp-vision.md)
+
+### Start a swarm
+
+With Claude Code and Pi configured, run the two commands in **separate terminals** from the project directory with Mukade on PATH. The first launch opens the room. Open **Chat → review** to see participants and assignments.
+
+```sh
+mukade chat launch claude_code --room review --role lead --listen 300
+```
+
+```sh
+mukade chat launch pi --room review --role worker --listen 300
+```
+
+Ask the lead to address a specific task to the worker by name. A worker signals `done` or `blocked`. Choose `--role peer` for free-form replies. [Chat guide](docs/usage/chat.md)
+
+### Build once and sync across harnesses
+
+In **Plugin Synthesis → New project**, enter one plugin or skill source per line. Review the generated project, simulate a request and choose **Install via Plugins**. Select the destination profiles, then **Check now** and review the plan. For an existing plugin, start at **Plugins → Add plugin**.
 
 <details>
-<summary><strong>Build the CLI from source</strong></summary>
+<summary><strong>Build the CLI from source on Linux, macOS or Windows</strong></summary>
 
-Use Git and a Rust toolchain that supports the 2024 edition. The default features also require the OpenSSL headers and `pkg-config` on Linux.
+Use Git and a current Rust toolchain supporting edition 2024. On Linux, install OpenSSL development headers and `pkg-config`.
 
-```bash
+```sh
 git clone https://github.com/acaprino/mukade.git
 cd mukade
 cargo build --release --locked -p mukade --bin mukade
 ```
 
-The executable is in `target/release/`. See the [desktop build instructions](docs/desktop.md#run-and-build) for `mukade-ui`.
+Run `target/release/mukade --version` (on Windows, `target\release\mukade.exe --version`). See [desktop builds](docs/desktop.md#run-and-build) for the full app.
 
 </details>
 
 ## Supported harnesses
 
-<table>
-  <tr>
-    <td align="center" valign="top" width="212">
-      <br>
-      <img src="docs/assets/branding/harnesses/claude-code.svg" height="52" alt=""><br>
-      <strong>Claude Code</strong><br>
-      <code>claude_code</code><br>
-      <sub>Read and write</sub>
-      <br><br>
-    </td>
-    <td align="center" valign="top" width="212">
-      <br>
-      <img src="docs/assets/branding/harnesses/codex.svg" height="52" alt=""><br>
-      <strong>Codex CLI</strong><br>
-      <code>codex</code><br>
-      <sub>Read and write</sub>
-      <br><br>
-    </td>
-    <td align="center" valign="top" width="212">
-      <br>
-      <img src="docs/assets/branding/harnesses/opencode.svg" height="52" alt=""><br>
-      <strong>OpenCode</strong><br>
-      <code>opencode</code><br>
-      <sub>Read and write</sub>
-      <br><br>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" valign="top" width="212">
-      <br>
-      <img src="docs/assets/branding/harnesses/pi.svg" height="52" alt=""><br>
-      <strong>Pi</strong><br>
-      <code>pi</code><br>
-      <sub>Read and write</sub>
-      <br><br>
-    </td>
-    <td align="center" valign="top" width="212">
-      <br>
-      <img src="docs/assets/branding/harnesses/hermes.png" height="52" alt=""><br>
-      <strong>Hermes Agent</strong><br>
-      <code>hermes</code><br>
-      <sub>Read and write</sub>
-      <br><br>
-    </td>
-    <td align="center" valign="top" width="212">
-      <br>
-      <img src="docs/assets/branding/harnesses/deepseek.svg" height="52" alt=""><br>
-      <strong>DeepSeek Harness</strong><br>
-      <code>deepseek_harness</code><br>
-      <sub>Read and write</sub>
-      <br><br>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" valign="top" width="212">
-      <br>
-      <img src="docs/assets/branding/harnesses/antigravity.svg" height="52" alt=""><br>
-      <strong>Antigravity CLI</strong><br>
-      <code>antigravity</code><br>
-      <sub>Read and write</sub>
-      <br><br>
-    </td>
-    <td align="center" valign="top" width="212">
-      <br>
-      <img src="docs/assets/branding/harnesses/antigravity.svg" height="52" alt=""><br>
-      <strong>Antigravity IDE</strong><br>
-      <code>antigravity_ide</code><br>
-      <sub>Read only</sub>
-      <br><br>
-    </td>
-    <td align="center" valign="top" width="212">
-      <br>
-      <img src="docs/assets/branding/harnesses/vscode-copilot.png" height="52" alt=""><br>
-      <strong>VS Code Copilot</strong><br>
-      <code>vscode_copilot</code><br>
-      <sub>Read only</sub>
-      <br><br>
-    </td>
-  </tr>
-</table>
+A harness is the program that runs an agent and stores its history. Mukade can read local sessions from nine harnesses and write to seven.
 
-Tool history, reasoning, branching, and compaction capabilities depend on the source and destination. [Support matrix and CLI IDs](docs/usage/harnesses/README.md) · [What travels](docs/usage/what-travels.md) · [Live verification](docs/live-tests.md)
+| Harness | CLI name | Session access |
+| --- | --- | --- |
+| <img src="docs/assets/branding/harnesses/claude-code.svg" alt="" width="18"> &nbsp; [Claude Code](docs/usage/harnesses/claude-code.md) | `claude_code` | Read and write |
+| <img src="docs/assets/branding/harnesses/codex.svg" alt="" width="18"> &nbsp; [Codex CLI](docs/usage/harnesses/codex.md) | `codex` | Read and write |
+| <img src="docs/assets/branding/harnesses/opencode.svg" alt="" width="18"> &nbsp; [OpenCode](docs/usage/harnesses/opencode.md) | `opencode` | Read and import |
+| <img src="docs/assets/branding/harnesses/pi.svg" alt="" width="18"> &nbsp; [Pi](docs/usage/harnesses/pi.md) | `pi` | Read and write |
+| <img src="docs/assets/branding/harnesses/hermes.png" alt="" width="18"> &nbsp; [Hermes Agent](docs/usage/harnesses/hermes-agent.md) | `hermes` | Read and import, tools as text |
+| <img src="docs/assets/branding/harnesses/deepseek.svg" alt="" width="18"> &nbsp; [DeepSeek Harness](docs/usage/harnesses/deepseek-harness.md) | `deepseek_harness` | Read and write |
+| <img src="docs/assets/branding/harnesses/antigravity.svg" alt="" width="18"> &nbsp; [Antigravity CLI](docs/usage/harnesses/antigravity.md) | `antigravity` | Read and write, tools as text |
+| <img src="docs/assets/branding/harnesses/antigravity.svg" alt="" width="18"> &nbsp; [Antigravity IDE](docs/usage/harnesses/antigravity-ide.md) | `antigravity_ide` | Read only |
+| <img src="docs/assets/branding/harnesses/vscode-copilot.png" alt="" width="18"> &nbsp; [VS Code Copilot](docs/usage/harnesses/vscode-copilot.md) | `vscode_copilot` | Read only |
 
-## Desktop app
+[Compare capabilities](docs/usage/harnesses/README.md) · [What travels](docs/usage/what-travels.md) · [Verified versions](docs/verification/harness-support.md)
 
-Open `mukade-ui.exe` to browse and search sessions, inspect transcripts, and preview a hop before writing. The app can export, import, and resume sessions from the receipt, and it can manage MCP rooms. [Desktop guide](docs/desktop.md)
+## Documentation and contributing
 
-Open **Plugin Synthesis** to [create and harmonize plugins](docs/usage/projects.md), open existing Muro `.mp` files, review decisions, simulate requests and export builds. The factory is available through `mukade factory`.
+[User manual](docs/usage/README.md) · [Desktop guide](docs/desktop.md) · [CLI reference](docs/usage/commands.md) · [Rust and JSON integration](docs/usage/automation.md) · [Troubleshooting](docs/usage/troubleshooting.md)
 
-Open **Plugins** to [manage your plugin list](docs/usage/plugins.md), choose the harnesses for each plugin and review or schedule updates. The CLI uses the same list through `mukade plugins`.
+Target `develop`. For session bugs, include the app and harness versions, the command or screen, and a small sanitized example. Transcripts and exported JSON can contain private code and credentials.
 
-## Automation
-
-### Asking a harness
-
-Run `mukade harnesses --json` to discover available executables. Use `mukade models codex` to look up model choices or `mukade ask codex --json "Summarize this repository"` to get an answer through Codex's own configuration and credentials. [Ask and models](docs/usage/ask-and-models.md)
-
-### Calling a model directly
-
-Run `mukade endpoints protocols` to see the 42 remote adapters available offline, including
-Gemini, Claude, OpenAI, Vertex, Bedrock and Ollama. With a saved profile, use
-`mukade models remote --endpoint <name>` to query its catalog where supported and
-`mukade ask remote --endpoint <name> "Hello"` to send a prompt.
-The [remote model guide](docs/usage/remote-models.md) covers model families, example IDs,
-authentication, tool calls, JSON output, limits and sources.
-
-### Working with a project
-
-For a Codex desktop chat with a local project, `mukade work` inspects the Git state and `mukade handoff` prepares a handoff note. Use `mukade chat` to manage the local MCP room service from the CLI. [Hosted chats](docs/usage/work-and-handoff.md) · [MCP chat](docs/usage/chat.md)
-
-### Rust library
-
-Embed Mukade through the Rust crate. Add it with `cargo add mukade --git https://github.com/acaprino/mukade.git`, then use `hop` with a source session ID and the configured store roots.
-
-```rust
-use mukade::{HarnessId, HopRequest, hop};
-use mukade::{hop::SessionRef, roots::StoreRoots};
-
-fn main() -> Result<(), mukade::HopError> {
-    let source = SessionRef::id(HarnessId::ClaudeCode, "YOUR_SESSION_ID");
-    let request = HopRequest::new(source, HarnessId::Pi, StoreRoots::from_env());
-    let receipt = hop(&request)?;
-    println!("{}", receipt.dest_id);
-    Ok(())
-}
-```
-
-The crate also exposes `export` and `import` for callers that manage session documents. [Rust and host integration](docs/usage/automation.md)
-
-## Contributing
-
-Include the harness, version, command, and a sanitized transcript fixture when reporting a session bug. Open pull requests against `develop`. [Contributor instructions](AGENTS.md) · [Adapter architecture](docs/architecture.md#adding-a-harness) · [Changelog](CHANGELOG.md)
-
-## License
-
-[Apache-2.0](LICENSE). The [harness marks](docs/assets/branding/harnesses/README.md) belong to their respective owners.
-
-The [cross-application harness tests](docs/verification/harness-support.md) record the most recent verified version of each CLI, including plugin installation, removal and process shutdown.
+[Project rules](AGENTS.md) · [Architecture](docs/architecture.md) · [Changelog](CHANGELOG.md) · [Apache-2.0](LICENSE) · [Artwork credits](docs/assets/branding/harnesses/README.md)

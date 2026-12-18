@@ -75,8 +75,8 @@ export function PromptSimulatorBar({ data }: { data: ProjectData }) {
   const known = React.useMemo(() => new Set(data.caps.map(c => c.id)), [data]);
   const focusBox = React.useCallback(() => document.getElementById(boxId)?.focus(), [boxId]);
   const focusGo = React.useCallback(() => document.getElementById(goId)?.focus(), [goId]);
-  const { project, view, sim, engine, running, simulate, cancel, clear } = usePromptSimulation(focusBox, focusGo);
-  if (!view || !sim || !data.caps.length) return null;
+  const { project, sim, engine, running, simulate, cancel, clear } = usePromptSimulation(focusBox, focusGo);
+  if (!sim) return null;
 
   const outcome = sim.example === null ? sim.result : null;
   const hasLit = sim.example !== null || (outcome?.kind === 'decision' && outcome.steps.length > 0);
