@@ -88,7 +88,7 @@ export function SessionInspector() {
   const installation = currentInstallation(s);
   const row = selectedRow(s);
   const docked = layout.inspector === 'docked';
-  const open = s.detailOpen ?? docked;
+  const open = s.detailOpen ?? (docked && s.reader?.tab !== 'ask');
   useDocked(c, docked);
   const folder = row?.cwd;
   useEffect(() => {

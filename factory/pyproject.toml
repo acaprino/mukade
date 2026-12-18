@@ -22,4 +22,4 @@ packages = ["muro"]
 version = { attr = "muro.__version__" }
 
 [tool.setuptools.package-data]
-muro = ["guide.html", "vendor/**/*"]
+muro = ["guide.html", "guide.it.json", "vendor/**/*"]

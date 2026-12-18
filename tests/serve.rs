@@ -235,6 +235,57 @@ fn the_window_lists_reads_and_exports_through_serve() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn the_reader_asks_once_without_tools_or_session_persistence() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-ask-reviewed");
+    let fake = support::launcher(
+        &scratch.join("bin"),
+        "claude",
+        "",
+        r#"
+if [ "$1" = "--version" ]; then echo 2.1.0; exit 0; fi
+printf '%s\n' "$@" > "$CLAUDE_CONFIG_DIR/argv"
+cat > "$CLAUDE_CONFIG_DIR/reviewed"
+echo '{"type":"result","subtype":"success","result":"reviewed answer"}'
+"#,
+    );
+    let (mut serve, _) =
+        Serve::start_with(&scratch, &[("MUKADE_CLAUDE_EXE", fake.to_str().unwrap())]);
+    let prompt = "visible text\nQuestion: what changed?";
+    let answer = serve.ask(
+        "ask_session",
+        json!({"harness":"claude_code","prompt":prompt}),
+    );
+    assert_eq!(answer["text"], "reviewed answer");
+    let config = scratch.join("claude");
+    assert_eq!(
+        std::fs::read_to_string(config.join("reviewed")).unwrap(),
+        prompt
+    );
+    let args = std::fs::read_to_string(config.join("argv")).unwrap();
+    assert!(args.contains("--tools\n\n") && args.contains("--strict-mcp-config"));
+    assert!(args.contains("--no-session-persistence") && !args.contains("--resume"));
+}
+
+#[test]
+fn the_reader_cannot_enable_tools_change_the_executable_or_resume_a_session() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "serve-ask");
+    let (mut serve, _) = Serve::start(&scratch);
+    for args in [
+        json!({"harness":"pi","prompt":"hello","no_tools":false}),
+        json!({"harness":"pi","prompt":"hello","exe":"anything"}),
+        json!({"harness":"pi","prompt":"hello","session":"original"}),
+        json!({"harness":"codex","prompt":"partial tool exclusion"}),
+        json!({"harness":"hermes","prompt":"retains sessions"}),
+        json!({"harness":"deepseek_harness","prompt":"retains sessions"}),
+        json!({"harness":"pi","prompt":"   "}),
+        json!({"harness":"pi","prompt":"a".repeat(96*1024+1)}),
+    ] {
+        assert_eq!(serve.refusal("ask_session", args)["kind"], "refused");
+    }
+}
+
 /// The window reads the stores `mukade harnesses` reads: a relative `OPENCODE_DB` is OpenCode's
 /// own, under its data folder, not one beside the window's working folder.
 #[test]

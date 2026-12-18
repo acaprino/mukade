@@ -12,6 +12,8 @@ import { FinderController } from './findercontroller.ts';
 import { HarnessController } from './harnesscontroller.ts';
 import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, portableFolders, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
+import { Questions } from './questions.ts';
+import { home } from './help.ts';
 import { toTranscript } from './transcript.ts';
 import { clockTime } from './time.ts';
 import { ancestors, plural } from './tree.ts';
@@ -61,6 +63,7 @@ export class Controller extends Store {
   onView: (view: ViewId) => void = () => {};
   /** The transcript is drawn and may take the focus (the reader sets it). */
   focusReader: () => void = () => {};
+  focusReaderSearch: () => void = () => {};
   /** The inspector is docked beside the content (the width says so): the details open by themselves. Set by the inspectors once drawn (`useDocked`). */
   docked = true;
   /** The list of sessions takes the focus on its selected row (the list sets it). */
@@ -69,6 +72,11 @@ export class Controller extends Store {
   focusChatFilter: () => void = () => {};
   /** Ctrl+F on the Harnesses page: its filter takes the focus (screens/harnesses.tsx sets it while drawn). */
   focusHarnessFilter: () => void = () => {};
+  focusHelp: () => void = () => {};
+  helpPage = home;
+  helpCommand?: string;
+  openTopic?: (location: string, command?: string) => void;
+  private beforeHelp: ViewId = 'sessions';
   /** What the keys do to the conversation drawn (the reader sets it while it is on the page). */
   readerKeys: { top(): void; end(): void; by(pixels: number): void } | null = null;
   private startupScan: string[] = [];
@@ -269,9 +277,14 @@ export class Controller extends Store {
 
   switchView(view: ViewId): void {
     if (this.state.view === view) return;
+    if (view === 'help') this.beforeHelp = this.state.view;
     this.state.view = view;
     this.onView(view);
     this.changed();
+  }
+
+  toggleHelp(): void {
+    this.chooseView(this.state.view === 'help' ? this.beforeHelp : 'help');
   }
 
   /** The window's own choice of a view, from its title bar or its palette. */
@@ -347,6 +360,7 @@ export class Controller extends Store {
       const rows = await api.sessions(key);
       if (ticket !== this.sessionListing) return false;
       state.rows = rows;
+      state.searchHits = undefined;
       state.sessionsRead = { kind: 'ready' };
       if (state.statusError && state.status === previousError) this.summary('Ready');
       if (!rows.some((row) => row.id === state.selected)) state.selected = visiblePlaces(state)[0]?.row.id ?? null;
@@ -377,8 +391,19 @@ export class Controller extends Store {
   setQuery(query: string): void {
     const state = this.state;
     state.query = query;
+    state.searchHits = undefined;
     const places = visiblePlaces(state);
     if (!places.some((place) => place.row.id === state.selected)) state.selected = places[0]?.row.id ?? null;
+    this.changed();
+  }
+
+  showSessionHits(rows: SessionRow[], query: string, indices: number[]): void {
+    const state = this.state;
+    if (rows !== state.rows || query !== state.query) return;
+    const ids = indices.map(i => rows[i].id);
+    state.searchHits = new Set(ids);
+    const visible = new Set(visiblePlaces(state).map(place => place.row.id));
+    if (!state.selected || !visible.has(state.selected)) state.selected = ids.find(id => visible.has(id)) ?? null;
     this.changed();
   }
 
@@ -412,6 +437,7 @@ export class Controller extends Store {
     if (!state.rows.some((row) => row.id === id)) { this.report(`${id} is not listed in ${currentInstallation(state)?.label}`, true); return false; }
     state.folder = null;
     state.query = '';
+    state.searchHits = undefined;
     for (const parent of ancestors(state.rows, id)) state.collapsed.delete(parent);
     state.selected = id;
     this.changed();
@@ -458,7 +484,7 @@ export class Controller extends Store {
     const key = state.installation;
     if (!row || key === null) return;
     if (row.unreadable) { this.report(`${row.id} cannot be read: ${row.unreadable}`, true); return; }
-    const mine: ReaderState = { key, id: row.id, transcript: null, turns, tab: 'conversation', rawEntry: null, raw: null, error: null };
+    const mine: ReaderState = { key, id: row.id, transcript: null, turns, tab: 'conversation', questions: new Questions(), rawEntry: null, raw: null, error: null };
     state.reader = mine;
     this.changed();
     this.setJob(`Reading ${row.title ?? row.id}…`);
@@ -606,7 +632,7 @@ export class Controller extends Store {
       if (result.refusal) {
         // The backend sends the command that continues it instead, as data.
         this.open({ kind: 'resume', result });
-        this.report('Resume refused: this harness has no terminal UI');
+        this.report('Resume refused: Mukade cannot open this session in a terminal');
       } else {
         this.report(`Resume → ${result.command.join(' ')}${result.cwd ? `  (in ${result.cwd})` : ''}`);
       }

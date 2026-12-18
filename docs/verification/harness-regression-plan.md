@@ -1070,4 +1070,4 @@ or `opencode`. `PROGRAMMA` is the folder of the build under test. Windows open o
 [opencode]: ../harnesses/opencode.md
 [reasoning]: 2026-11-02-opaque-reasoning.md
 [summary]: source-model-summary-live.md
-[windows checklist]: windows-checklist.md
+[windows checklist]: https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/verification/windows-checklist.md

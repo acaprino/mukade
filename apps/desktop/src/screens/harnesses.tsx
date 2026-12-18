@@ -1,14 +1,17 @@
 import { OperationHistory } from './maintenance.tsx';
-// The harnesses page: a card for every harness with its binary, version and standard store; under it every copy of the program the
+// All copies uses a sortable table or a narrow list. Overview keeps the standard store and every copy of the program the
 // finder (`vago`) knows on this computer, system and portable, each opening its details in the inspector, the one Mukade runs marked;
 // then the other installations found for it (custom stores); a card for the copies of a harness with no card of its own; a filter
 // over them all; a scan of the whole computer, one folder at a time. It has no sidebar: the page is the cards. The copies are drawn
 // even when Mukade's own command line cannot say which binaries it runs: the finder is a program of its own.
-import { useEffect, useRef } from 'react';
+import { DataTable, type DataColumn } from '@acaprino/sigrid/table';
+import { VirtualList } from '@acaprino/sigrid/virtual';
+import { useMedia } from '@acaprino/sigrid';
+import { useEffect, useRef, useState } from 'react';
 import { Disclosure, Empty, DescriptionList, ItemList, ItemRow, Note, SearchField, type ItemFact } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
 import {
-  Badge, Button, Card, Cluster, Column, Grid, Heading, Icon, Progress, Section, Split, Text, type BadgeTone,
+  Badge, Button, Card, Cluster, Column, Grid, Heading, Icon, Progress, Section, Split, Text, ToggleGroup, ToggleGroupItem, type BadgeTone,
 } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
 import {
@@ -190,6 +193,50 @@ function namesHarness(harness: HarnessView, query: string): boolean {
   return !words || [harness.display, harness.id, harness.binary, harness.store].some((field) => field?.toLowerCase().includes(words));
 }
 
+/** The same target opens the same inspector from an inventory row or from its overview card. */
+function InstallationTable({ records, finder, inventory }: {
+  records: InstallationRecord[]; finder: FinderController; inventory: HarnessView[] | null;
+}) {
+  const narrow = useMedia('(width < 800px)');
+  const used = (record: InstallationRecord) => {
+    const harness = inventory?.find(item => item.id === record.harness);
+    return harness && isRunBy(record, harness);
+  };
+  const badge = (record: InstallationRecord) => {
+    const status = copyBadge(record);
+    return <Badge tone={status.tone}>{status.label}</Badge>;
+  };
+  const columns: DataColumn<InstallationRecord>[] = [
+    { id: 'harness', header: 'Harness', sortValue: r => r.display, cell: r => (
+      <Cluster gap="sm" wrap={false}><HarnessMark harness={r.harness} /><Text variant="strong">{r.display}</Text></Cluster>
+    ) },
+    { id: 'copy', header: 'Copy', sortValue: copyTitle, cell: copyTitle },
+    { id: 'version', header: 'Version', sortValue: r => r.version, cell: r => (
+      <Cluster gap="xs"><Text mono>{r.version ?? '—'}</Text>
+        {hasUpdateAvailable(r) ? <Badge tone="info">Update {r.latest_version}</Badge> : null}
+      </Cluster>
+    ) },
+    { id: 'status', header: 'Status', sortValue: r => r.status, cell: badge },
+    { id: 'used', header: 'Used by Mukade', sortValue: r => used(r) ? 1 : 0, cell: r => used(r) ?
+      <Cluster gap="xs"><Icon name="check" /><Text>Yes</Text></Cluster> : '—' },
+    { id: 'size', header: 'Home size', align: 'end', sortValue: r => r.home.size_bytes,
+      cell: r => r.home.exists ? formatSize(r.home.size_bytes, r.home.size_approximate) : '—' },
+  ];
+  if (!records.length) return <Empty fill title={finder.status === 'loading' ? 'Looking for copies…' : 'No copies match'}
+    description="Check the filters or open Overview to see every harness." />;
+  if (narrow) return (
+    <VirtualList fill variable aria-label="Installed copies" count={records.length} rowKey={i => records[i].target} pad="md">
+      {i => {
+        const r = records[i];
+        return <ItemRow title={r.display} wrapDescription description={[copyTitle(r), r.version, used(r) ? 'Used by Mukade' : '', hasUpdateAvailable(r) ? 'Update available' : ''].filter(Boolean).join(' · ')}
+          leading={<HarnessMark harness={r.harness} />} end={badge(r)} current={finder.selected === r.target} onClick={() => finder.select(r.target)} />;
+      }}
+    </VirtualList>
+  );
+  return <DataTable columns={columns} rows={records} aria-label="Installed copies" rowId={r => r.target}
+    current={finder.selected ?? undefined} onRowPress={r => finder.select(r.target)} fill />;
+}
+
 export function HarnessesScreen() {
   const c = useController();
   const h = c.harnesses;
@@ -197,6 +244,9 @@ export function HarnessesScreen() {
   useStore(h);
   useStore(finder);
   const filter = useRef<HTMLInputElement>(null);
+  const [layout, setLayout] = useState('copies');
+  const [only, setOnly] = useState('all');
+  const table = layout === 'copies';
   // Ctrl+F on this page comes here: the shell's search of the view.
   useEffect(() => {
     c.focusHarnessFilter = () => filter.current?.focus();
@@ -231,6 +281,8 @@ export function HarnessesScreen() {
   const groups = finder.groupsOutside(new Set(inventory?.map((harness) => harness.id) ?? []))
     .map((group) => ({ ...group, records: keep(group.records) }))
     .filter((group) => group.records.length > 0);
+  const filtered = finder.records.filter(record => matchesFilter(record, query) &&
+    (only === 'all' || (only === 'attention' ? needsAttention(record) : record.kind === 'portable')));
   const nothing = cards.length === 0 && groups.length === 0;
   let body;
   if (!problem && !inventory) {
@@ -281,11 +333,19 @@ export function HarnessesScreen() {
   return (
     <Panel
       title="Harnesses"
-      subtitle={inventory ? `${present} of ${inventory.length} found · ${found} more installation${found === 1 ? '' : 's'}${finder.status === 'loading' && finder.records.length === 0 ? ' · reading the copies…' : ''}` : h.reading ? 'looking…' : undefined}
+      actions={<ToggleGroup aria-label="Harness view" value={layout} onValueChange={setLayout}>
+        <ToggleGroupItem value="copies">All copies</ToggleGroupItem><ToggleGroupItem value="overview">Overview</ToggleGroupItem>
+      </ToggleGroup>}
+      subtitle={table ? plural(filtered.length, 'copy', 'copies') : inventory ? `${present} of ${inventory.length} found · ${found} more installation${found === 1 ? '' : 's'}${finder.status === 'loading' && finder.records.length === 0 ? ' · reading the copies…' : ''}` : h.reading ? 'looking…' : undefined}
       tools={(
         <Column gap="sm">
         <Cluster gap="sm">
           <OperationHistory />
+          {table ? <ToggleGroup aria-label="Copies" value={only} onValueChange={setOnly}>
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+            <ToggleGroupItem value="attention">Needs attention</ToggleGroupItem>
+            <ToggleGroupItem value="portable">Portable</ToggleGroupItem>
+          </ToggleGroup> : null}
           <SearchField
             ref={filter}
             aria-label="Filter the harnesses and their copies"
@@ -310,6 +370,11 @@ export function HarnessesScreen() {
             <Icon name="download" />Check for updates
           </Button>
         </Cluster>
+        {table ? problem : null}
+        {table && finder.status === 'error' ? (
+          <Note tone="error" title="Could not list installed copies" actions={<Button variant="outline" onAction={() => finder.refresh()}>Retry</Button>}>{finder.error}</Note>
+        ) : null}
+        {table && finder.warnings.length ? <Note tone="warning" title="The finder left something out" items={[...finder.warnings]} /> : null}
         {scan ? (
           <Cluster gap="sm">
             <Text truncate>Scanning {scan.root} · {scan.done} of {scan.total} folders · {scan.found} found</Text>
@@ -319,7 +384,7 @@ export function HarnessesScreen() {
         </Column>
       )}
     >
-      {body}
+      {table ? <InstallationTable records={filtered} finder={finder} inventory={inventory} /> : body}
     </Panel>
   );
 }

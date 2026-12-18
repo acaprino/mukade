@@ -1,5 +1,5 @@
 //! The subagent sessions of a session, found and read through the source's reader
-//! (docs/superpowers/specs/2026-11-12-subagents-design.md, phase 2, task 1).
+//! (see `docs/usage/what-travels.md`).
 
 mod support;
 

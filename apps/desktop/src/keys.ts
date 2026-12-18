@@ -15,6 +15,7 @@ export type Place = 'always' | 'session' | 'reader' | 'chat' | 'room' | 'harness
 export interface CommandSpec { id: string; title: string; keys?: string; view: Place }
 
 export const COMMANDS: CommandSpec[] = [
+  { id: 'help-center', title: 'Help and CLI examples, or return to work', keys: 'F1', view: 'always' },
   { id: 'search-everything', title: 'Search rooms, members, messages and sessions', keys: 'Ctrl+Shift+F', view: 'always' },
   { id: 'chat', title: 'Chat, or back to the sessions', keys: 'C', view: 'always' },
   { id: 'harnesses', title: 'Harnesses, or back to the sessions', keys: 'M', view: 'always' },
@@ -34,8 +35,9 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'reader-up', title: 'Reader: scroll up', keys: 'K', view: 'reader' },
   { id: 'reader-top', title: 'Reader: top', keys: 'G', view: 'reader' },
   { id: 'reader-bottom', title: 'Reader: bottom', keys: 'Shift+G', view: 'reader' },
-  { id: 'chat-feed', title: 'Chat: feed', keys: '1', view: 'chat' },
-  { id: 'chat-graph', title: 'Chat: graph', keys: '2', view: 'chat' },
+  { id: 'chat-feed', title: 'Chat: conversation', keys: '1', view: 'chat' },
+  { id: 'chat-graph', title: 'Chat: replay', keys: '2', view: 'chat' },
+  { id: 'chat-swarm', title: 'Chat: swarm', keys: '3', view: 'chat' },
   { id: 'chat-next', title: 'Chat: next event', keys: 'J', view: 'chat' },
   { id: 'chat-prev', title: 'Chat: previous event', keys: 'K', view: 'chat' },
   { id: 'new-room', title: 'Create chat room', keys: 'N', view: 'chat' },
@@ -50,14 +52,15 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'keys', title: 'Keyboard shortcuts', keys: 'Shift+?', view: 'always' },
 ];
 
-export type FooterPlace = 'sessions' | 'reader' | 'chat' | 'harnesses' | 'plugins' | 'projects';
+export type FooterPlace = 'sessions' | 'reader' | 'chat' | 'harnesses' | 'plugins' | 'projects' | 'help';
 
 /** The commands the foot lists, per place, before the shell's own keys (Ctrl+F, Ctrl+K, F6): ids of the registry. */
 export const FOOTER: Record<FooterPlace, string[]> = {
   sessions: ['hop', 'export', 'resume', 'search-everything'],
   reader: ['turns', 'reader-top', 'reader-bottom', 'hop'],
-  chat: ['chat-feed', 'chat-graph', 'new-room', 'launch'],
+  chat: ['chat-feed', 'chat-graph', 'chat-swarm', 'new-room', 'launch'],
   plugins: [],
   projects: [],
+  help: ['help-center'],
   harnesses: ['scan', 'reload', 'check-updates', 'copy-details'],
 };

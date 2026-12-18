@@ -1,5 +1,5 @@
 //! Ask a harness: one prompt sent to a harness's own binary, headless, and its answer read back
-//! (design `docs/superpowers/specs/2026-12-08-ask-and-models-design.md`).
+//! (see `docs/usage/ask-and-models.md`).
 //!
 //! mukade holds no API key and calls no provider: the harness answers with its own credentials,
 //! configuration and tools, as its print mode would. The prompt goes in on stdin wherever the

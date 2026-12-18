@@ -466,7 +466,7 @@ pub(crate) fn import_inner(
     }
 
     // What the registry knows: the copy of this fork's origin here, and an earlier copy of this
-    // very session (docs/superpowers/specs/2026-11-12-hop-registry-design.md).
+    // very session (docs/usage/moving-sessions.md).
     let registry = Registered::look_up(dest, session, opts, subagents, &plan);
     write_opts.fork_of = registry.fork_of.clone();
 

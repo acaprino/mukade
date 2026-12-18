@@ -481,14 +481,14 @@ claude -p --tools "" --resume <id> --no-session-persistence --output-format json
 
 ## Open points
 
-1. **Subagents, not read**: a fork child's context (its `fork-context-ref` into the parent); a child whose chain continues in a sibling agent's transcript (refused); `forked-skill` files and `workflows/` (not listed). Code settles these, not a run ([next.md](../../next.md), "Subagents, left open").
+1. **Subagents, not read**: a fork child's context (its `fork-context-ref` into the parent); a child whose chain continues in a sibling agent's transcript (refused); `forked-skill` files and `workflows/` (not listed). Code settles these, not a run.
 2. **Signed thinking really validated** **[U]**: needs a source whose last assistant turn is a tool call with thinking; then the tampered copy must be refused [43].
 3. **macOS `live`** **[U]**: `procStart` is not compared there. Needs a macOS machine.
 4. **Listing on a cold disk with an empty cache** **[U]**: the 11 s cold figure was not reproduced.
 
-Settled on Windows on 2026-11-12 with Claude Code 2.1.322 ([Windows record](../verification/windows-2026-11-12.md); [next.md](../../next.md) items 10 to 12): real-life shapes (an auto-compacted session, one compacted twice, one with an image, a rewound one), each hopped into Claude Code and opened (step 14); written subagents, shown by their parent and not listed by `/resume` (step 15); a tree written by `--all-branches`, opened at the source's last turn (step 18). A `/branch` fork hopped after its origin opens too ([fork check](../verification/2026-11-12-fork-link-live.md)).
+Settled on Windows on 2026-11-12 with Claude Code 2.1.322 ([Windows record](../verification/windows-2026-11-12.md)): real-life shapes (an auto-compacted session, one compacted twice, one with an image, a rewound one), each hopped into Claude Code and opened (step 14); written subagents, shown by their parent and not listed by `/resume` (step 15); a tree written by `--all-branches`, opened at the source's last turn (step 18). A `/branch` fork hopped after its origin opens too ([fork check](../verification/2026-11-12-fork-link-live.md)).
 
-The rest, with the Windows checklist steps: [../../next.md](../../next.md). Every other **[U]** above names the run that would settle it.
+Every other **[U]** above names the run that would settle it.
 
 ## Sources
 
@@ -497,7 +497,7 @@ All accessed 2026-10-28 unless a source says otherwise.
 Local (this repository and this machine):
 
 1. `docs/session-interchange-spec.md` §0, §2.1, §3, §4, §5, §6, §7, §8, §10 (Claude Code 2.1.311 verified records and commands).
-2. `docs/reference/harness-session-persistence-reference.md` (Claude Code dossier, secondary research report).
+2. [original persistence survey](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/reference/harness-session-persistence-reference.md) (Claude Code dossier, secondary research report).
 3. `docs/tool-conversion-tables.md` §2 to §4 (tools offered and used, name and argument tables).
 4. `src/reader/claude_code.rs`, `src/reader/claude_code/order.rs`, `src/reader/claude_history.rs`, `src/reader/claude_live.rs`, `src/process.rs`.
 5. `src/writer/claude_code.rs`, `src/writer/plan.rs`.
@@ -542,7 +542,7 @@ Web:
 41. `docs/verification/linux-2026-11-11.md`: `live` on Linux, Claude Code 2.1.322.
 42. `docs/verification/native-compaction-live.md`: native compaction records resumed live, Claude Code 2.1.318 (2026-11-04).
 43. `docs/verification/live-hops-and-provider-reasoning.md`: live hops into Claude Code 2.1.312 with signed and redacted thinking, and the tampered-signature control (2026-10-28).
-44. Claude Code 2.1.322 code and docs, read only, 2026-11-12: the `Bash` and `PowerShell` tools, `CLAUDE_CODE_USE_POWERSHELL_TOOL`, the transcript's environment snapshot (`{"type":"attachment","attachment":{"type":"environment","snapshot":{"shell":…}}}`, values `PowerShell`, `PowerShell (primary); Bash tool also available …`, `bash`, `zsh (login shell: bash)`); 3086 snapshots on the test machine, all `PowerShell (primary)…`. Decisions: [`docs/superpowers/specs/2026-11-12-destination-shell-design.md`](../superpowers/specs/2026-11-12-destination-shell-design.md).
-45. The author's `projects/` folder, read only for shape (no content copied), 2026-11-12, Claude Code up to 2.1.318: 288 sessions, 152 with `subagents/`, 825 `agent-*.jsonl`, 1300 meta.json; every transcript read through `dump --from-file`. Decisions: [`docs/superpowers/specs/2026-11-12-subagents-design.md`](../superpowers/specs/2026-11-12-subagents-design.md).
+44. Claude Code 2.1.322 code and docs, read only, 2026-11-12: the `Bash` and `PowerShell` tools, `CLAUDE_CODE_USE_POWERSHELL_TOOL`, the transcript's environment snapshot (`{"type":"attachment","attachment":{"type":"environment","snapshot":{"shell":…}}}`, values `PowerShell`, `PowerShell (primary); Bash tool also available …`, `bash`, `zsh (login shell: bash)`); 3086 snapshots on the test machine, all `PowerShell (primary)…`. Decisions: [`docs/superpowers/specs/2026-11-12-destination-shell-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-destination-shell-design.md).
+45. The author's `projects/` folder, read only for shape (no content copied), 2026-11-12, Claude Code up to 2.1.318: 288 sessions, 152 with `subagents/`, 825 `agent-*.jsonl`, 1300 meta.json; every transcript read through `dump --from-file`. Decisions: [`docs/superpowers/specs/2026-11-12-subagents-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-subagents-design.md).
 46. `docs/verification/harness-regression-plan.md`, case 4.Q: the folder each session of Claude Code 2.1.351 gave its model for a skill (2026-12-17).
 47. Create a marketplace, https://code.claude.com/docs/en/plugin-marketplaces ("Test an edit to a plugin"), accessed 2026-12-17.

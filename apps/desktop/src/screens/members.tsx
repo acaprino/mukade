@@ -28,7 +28,7 @@ function MemberDetails({ c, chat, member, mine }: { c: Controller; chat: ChatCon
         ]}
       />
       <Cluster gap="sm">
-        {!mine && !member.left_at ? <Button variant="outline" size="sm" title="Address it in the message" onClick={() => chat.mention(member)}>Mention</Button> : null}
+        {!mine && !member.left_at ? <Button variant="outline" size="sm" title="Address it in the message" onClick={() => { chat.setView('feed'); chat.mention(member); if (!c.docked) chat.setMembersOpen(false); }}>Mention</Button> : null}
         {session ? (
           <Button
             variant="outline"
@@ -52,7 +52,7 @@ export function MembersInspector() {
   const layout = useAppShell();
   const room = chat.current();
   const docked = layout.inspector === 'docked';
-  const open = chat.membersOpen ?? docked;
+  const open = chat.membersOpen ?? false;
   useDocked(c, docked);
   const mine = room ? chat.mine[room.room_id] : undefined;
   const opened = chat.members.find((member) => member.member_id === chat.openMember);
@@ -90,11 +90,11 @@ export function MembersInspector() {
             <ItemList aria-label="Instructions">
               {owed.map((one) => (
                 <ItemRow
-                  key={one.event.event_id}
+                  key={one.event.event_id + '/' + one.worker.member_id}
                   title={<><Text variant="strong">{one.worker.name}</Text> {String(one.event.payload.text ?? '')}</>}
                   meta={`#${one.event.event_id}`}
                   end={<Badge tone={one.state === 'done' ? 'success' : one.state === 'blocked' ? 'danger' : 'info'}>{one.state}</Badge>}
-                  onClick={() => chat.choose(one.event.event_id)}
+                  onClick={() => { chat.replay(one.event.event_id); if (!docked) chat.setMembersOpen(false); }}
                 />
               ))}
             </ItemList>

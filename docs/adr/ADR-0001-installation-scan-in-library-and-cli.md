@@ -52,8 +52,7 @@ record answers is where that capability lives.
 
 ## Decision Drivers
 
-- The user stated it: "prima di tutto è una capability da aggiungere alla cli, solo dopo di
-  riflesso alla tui".
+- The user requested CLI support first, followed by support in the terminal interface.
 - The TUI reads and writes only through the library and never parses a harness store itself
   (`mukade-tui/README.md:7-8`); scanning must not become the first exception.
 - One recognition rule set, so the CLI and the TUI cannot disagree on what a directory holds.

@@ -1,4 +1,4 @@
-//! The hop registry end to end (docs/superpowers/specs/2026-11-12-hop-registry-design.md): a fork
+//! The hop registry end to end (docs/usage/moving-sessions.md): a fork
 //! hopped after its origin is linked to the origin's copy, a repeated hop says it was written
 //! before, and `MUKADE_REGISTRY=off` turns it all off. Each test has its own data folder.
 

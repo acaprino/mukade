@@ -396,6 +396,10 @@ fn output_schema(op: &Operation) -> Value {
     export_member["additionalProperties"] = json!(false);
     let mut member = export_member.clone();
     member["properties"]["read_cursor"] = event_id.clone();
+    member["properties"]["last_observation"] = object(
+        json!({"target_member_id":id,"at":text}),
+        &["target_member_id", "at"],
+    );
     member["properties"]["last_signal"] = nullable(object(
         json!({"instruction_event_id":event_id,"event_id":event_id,"state":Choice(&["done","blocked"]).schema(),
             "reason":nullable(text.clone())}),

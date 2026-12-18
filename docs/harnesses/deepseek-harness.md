@@ -63,7 +63,7 @@ Inspect by hand: `Get-ChildItem "$env:USERPROFILE\.dsh\sessions" -Recurse -Filte
 | any, Node.js `^22.19.0 \|\| >=24` [24] | `npm install -g @deepseek-ai/dsh` | Package `@deepseek-ai/dsh`, binary `dsh` (`bin.dsh` = `lib/bin.js`) [31]. Here: Node 24.14.1, `%APPDATA%\npm\dsh.cmd` [V] |
 
 - **Platforms.** Windows code paths exist (a PowerShell sandbox, Windows locking). The SDK lists Linux x64 and arm64, macOS 14+ arm64 and Windows x64 [24].
-- **Sign-in.** No login and no status command. A DeepSeek key comes from `DEEPSEEK_API_KEY` or the web UI's Models page [24]. Other providers go through pi-ai: [dsh-openrouter.patch.yml](../superpowers/specs/2026-11-12-dsh-openrouter.patch.yml) routes a profile to OpenRouter's free models, which is how the live checks ran [36].
+- **Sign-in.** No login and no status command. A DeepSeek key comes from `DEEPSEEK_API_KEY` or the web UI's Models page [24]. Other providers go through pi-ai: [dsh-openrouter.patch.yml](../verification/dsh-openrouter.patch.yml) routes a profile to OpenRouter's free models, which is how the live checks ran [36].
 - **Updates.** Not checked **[U]**.
 
 **Run modes** (profiles shipped at 0.2.2-rc.1: `headless`, `web`, `acp`, `sdk` [V]; `dsh --profile tui` fails: the profile does not exist)
@@ -384,7 +384,7 @@ Code: `src/writer/deepseek_harness.rs`; live record [36]. The Claude fixture hop
 
 **What dsh did with it.** It found the log by id and folder, read it without a format or checksum error, rebuilt five turns and two tool calls with results, appended `session/end-seed`, its settings and a new turn, and answered [36].
 
-**Resume.** `dsh --profile headless --session-id <id> "<task>"`, run from the session's own cwd; with the free route `--patch docs/superpowers/specs/2026-11-12-dsh-openrouter.patch.yml`.
+**Resume.** `dsh --profile headless --session-id <id> "<task>"`, run from the session's own cwd; with the free route `--patch docs/verification/dsh-openrouter.patch.yml`.
 
 ## How mukade summarizes it
 
@@ -396,7 +396,7 @@ Code: `src/writer/deepseek_harness.rs`; live record [36]. The Claude fixture hop
 
 ## Open points
 
-Ranked by what they cost a user. The rest: [`../../next.md`](../../next.md).
+Ranked by what they cost a user.
 
 1. **A resume that makes a tool call [U].** The live resume answered a plain prompt; a resume where the model calls a tool on the converted history was not run.
 2. **A root without compression [U].** The plain `.jsonl` writer is covered by tests, not live.
@@ -453,7 +453,7 @@ Sources 1 to 32 are as on 2026-11-01 unless they say otherwise; 24 to 27 are Shi
 **mukade**
 
 28. mukade, `docs/adr/ADR-0002-hermes-and-deepseek-harness-read-first.md` (amended 2026-11-12: Accepted with changes).
-29. mukade, `docs/superpowers/specs/2026-10-31-hermes-deepseek-harness-support-design.md` §4.2, §5, §7, §8
+29. mukade, [original support proposal](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-10-31-hermes-deepseek-harness-support-design.md) §4.2, §5, §7, §8
     (the first design draft, superseded by source 34).
 30. mukade repository inspection of 2026-11-01: `src/model/harness.rs` (`HarnessId`, `HarnessId::ALL`),
     `catalog/harnesses.json`, the listings of `src/reader/`, `src/writer/`, `tests/` and `fixtures/`, a search of
@@ -474,7 +474,7 @@ Sources 1 to 32 are as on 2026-11-01 unless they say otherwise; 24 to 27 are Shi
 
 **This repository and this machine, 2026-11-12**
 
-34. mukade, [`superpowers/specs/2026-11-12-hermes-deepseek-design.md`](../superpowers/specs/2026-11-12-hermes-deepseek-design.md): the decisions for the reader, the writer and the harness id; it supersedes ADR-0002's read-first plan for dsh.
+34. mukade, [`superpowers/specs/2026-11-12-hermes-deepseek-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-hermes-deepseek-design.md): the decisions for the reader, the writer and the harness id; it supersedes ADR-0002's read-first plan for dsh.
 35. Research of 2026-11-12 on dsh `dsh-v0.2.2-rc.2` (source, file:line) checked against the installed 0.2.2-rc.1 package: format version, framing, header, event types, `surfaceOp`, `projectKey`, `encodeSegment`, `--dump-config` of the four profiles, `dsh --version`. The report is kept in the run's scratchpad, not in the repository. [V]
 36. mukade, [`verification/2026-11-12-dsh-writer-live.md`](../verification/2026-11-12-dsh-writer-live.md): a Claude fixture hopped into a real `~/.dsh` and resumed by `dsh` 0.2.2-rc.1. [V]
 37. This machine, 2026-11-12: `dsh --help`, `dsh --profile headless --help`, `dsh --profile web --help`, `dsh --profile tui --help` (no such profile), `dsh --profile headless --session-id nope` (`a task is required`). [V]

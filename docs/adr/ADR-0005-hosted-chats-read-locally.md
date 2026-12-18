@@ -50,7 +50,7 @@ changes:
 Version 1 · Proposed 2026-11-21 by Alfio Caprino · not yet Accepted
 <!-- adr-header:end -->
 
-Phase 1 of the design [2026-11-21-chatgpt-hosted-chats-design.md](../superpowers/specs/2026-11-21-chatgpt-hosted-chats-design.md)
+Phase 1 of the design [2026-11-21-chatgpt-hosted-chats-design.md](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-21-chatgpt-hosted-chats-design.md)
 is built on the branch `feat/hosted-chats`. This record is its decision and its invariants. It stays
 Proposed until the owner has run the live check on a released build: `accepted_on` is then set and
 the run is recorded under `docs/verification/`. Phase 2, reading ChatGPT's own export, is not built

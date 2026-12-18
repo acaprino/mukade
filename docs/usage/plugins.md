@@ -1,6 +1,6 @@
 # Sync plugins across harnesses
 
-[Make one plugin from several sources](projects.md) · [Manage installations](managing-harnesses.md) · [Command line](#command-line)
+[Make one plugin from several sources](projects.md) · [Manage installations](managing-harnesses.md) · [Command line](#command-line) · [Standalone CLI and payloads](plugin-cli.md#plugin-management)
 
 The **Plugins** grid answers two questions. Each row says **which plugin** to follow. Each column says **which profile** should receive it. A selected cell connects the two. For example, one plugin can follow a pinned version on both a Codex work profile and a portable Pi profile while leaving a personal profile alone.
 

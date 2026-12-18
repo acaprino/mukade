@@ -1,6 +1,6 @@
 # Plugin Synthesis · Make one plugin from several sources
 
-[Desktop](../desktop.md#plugin-synthesis) · [Install and sync](plugins.md) · [Factory commands](factory.md) · [Muro migration](#move-a-muro-registry)
+[Desktop](../desktop.md#plugin-synthesis) · [Install and sync](plugins.md) · [Synthesis CLI](plugin-cli.md#plugin-synthesis) · [Factory commands](factory.md) · [Muro migration](#move-a-muro-registry)
 
 Suppose two plugins both review code and a third skill writes regression tests. You want **one plugin** that reviews the change once and suggests tests only when relevant. Add all three inputs to one project. An authoring agent reconciles overlapping instructions. Mukade records the decisions and builds variants for individual harnesses.
 

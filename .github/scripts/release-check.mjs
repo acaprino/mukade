@@ -1,4 +1,4 @@
-// Checks the staged release in RELEASE_DIR (release.json "checks", run by build.mjs --ci): the three command lines
+// Checks the staged release in RELEASE_DIR (release.json "checks", run by build.mjs --ci): the command lines
 // say their name and the version the files hold, built for the release's target (and the commit, on GitHub Actions), and the small mukade hands `chat` and `endpoints`
 // to the mukade-chat beside it. Every run has its own empty home and data, so no store of the machine is read or written.
 // Usage: node .github/scripts/release-check.mjs (RELEASE_DIR set)
@@ -51,6 +51,8 @@ function checkInstaller() {
   try {
     const identity = JSON.parse(execFileSync(cli, ['--identity'], options));
     expect(identity.version === version && identity.commit === process.env.GITHUB_SHA, 'Installed Mukade identity', identity);
+    execFileSync(join(installed, 'mukade-plugins.exe'), ['list'], options);
+    execFileSync(join(installed, 'mukade-synthesis.exe'), ['factory', 'validate', '--manifest', join(project, 'sources.json')], options);
     for (const command of ['validate', 'harmonize']) {
       execFileSync(cli, ['factory', command, '--manifest', join(project, 'sources.json')], options);
     }
@@ -64,15 +66,20 @@ function checkInstaller() {
 }
 
 try {
-  for (const name of ['mukade', 'mukade-chat', 'vago', 'mukade-ui']) expect(existsSync(exe(name)), `${name} is in the release`, exe(name));
-  for (const [program, name] of [['mukade', 'mukade'], ['mukade-chat', 'mukade-chat'], ['vago', 'vago']]) {
-    const identity = JSON.parse(run(program, ['--identity']));
+  const commands = ['mukade', 'mukade-chat', 'vago', 'mukade-plugins', 'mukade-synthesis'];
+  for (const name of [...commands, 'mukade-ui']) expect(existsSync(exe(name)), `${name} is in the release`, exe(name));
+  for (const name of commands) {
+    const identity = JSON.parse(run(name, ['--identity']));
     expect(identity.name === name && identity.version === version && identity.target === target,
-      `${program} --identity is ${name} ${version} for ${target}`, identity);
-    // Mukade's two name the commit a build on GitHub Actions was made from (build.rs).
+      `${name} --identity is ${name} ${version} for ${target}`, identity);
+    // Mukade commands include the source commit when built on GitHub Actions.
     const commit = process.env.GITHUB_SHA;
-    if (commit && name !== 'vago') expect(identity.commit === commit, `${program} --identity names commit ${commit}`, identity);
+    if (commit && name !== 'vago') expect(identity.commit === commit, `${name} --identity names commit ${commit}`, identity);
   }
+  const profiles = JSON.parse(run('mukade-plugins', ['registry']));
+  expect(profiles.revision === JSON.parse(run('mukade', ['plugins', 'registry'])).revision, 'Both CLIs read the same registry', profiles.revision);
+  expect(Array.isArray(JSON.parse(run('mukade-synthesis', ['projects']))), 'Standalone synthesis reads projects');
+  expect(run('mukade-synthesis', ['factory', '--help']).includes('mukade-synthesis factory'), 'Standalone synthesis reaches the bundled factory');
   const factoryHelp = run('mukade', ['factory', '--help']);
   expect(factoryHelp.includes('project') && factoryHelp.includes('harmonize'), 'Bundled factory and private Python', factoryHelp);
   // The small mukade has no chat of its own: an answer means it found mukade-chat beside it.

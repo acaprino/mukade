@@ -1,11 +1,11 @@
 // The window's state: one object, changed by the controller (controller.ts), read by the screens when they draw. Plain data and
 // the functions that read it, so node tests them without a window.
 
+import type { Questions } from './questions.ts';
 import type { Found, Installation, SessionRow, Transcript } from './types.ts';
 import { visible, type Place } from './tree.ts';
 
-/** The three views of the window. */
-export type ViewId = 'sessions' | 'chat' | 'harnesses' | 'plugins' | 'projects';
+export type ViewId = 'sessions' | 'chat' | 'harnesses' | 'plugins' | 'projects' | 'help';
 
 export interface ReaderState {
   key: string;
@@ -13,7 +13,9 @@ export interface ReaderState {
   transcript: Transcript | null;
   /** 0: every turn. */
   turns: number;
-  tab: 'conversation' | 'raw';
+  tab: 'conversation' | 'raw' | 'ask';
+  jumpTo?: string;
+  questions: Questions;
   /** The entry the Raw tab shows. */
   rawEntry: string | null;
   /** The native records of that entry, once read. */
@@ -35,6 +37,7 @@ export interface State {
   /** The folder filter: null All, '' Unknown, else the cwd. */
   folder: string | null;
   query: string;
+  searchHits?: ReadonlySet<string>;
   /** The parents folded away (a parent is open unless it is here). */
   collapsed: Set<string>;
   selected: string | null;
@@ -86,7 +89,7 @@ export function selectedRow(state: State): SessionRow | undefined {
 
 /** What the session list shows: the folder's rows as a tree, filtered by the search, less the folded parents' children. */
 export function visiblePlaces(state: State): Place[] {
-  return visible(state.rows, state.folder, state.query, state.collapsed);
+  return visible(state.rows, state.folder, state.query, state.collapsed, state.searchHits);
 }
 
 /** Normalized comparison key for a filesystem path (case- and slash-insensitive on Windows). */

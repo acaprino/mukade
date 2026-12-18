@@ -51,10 +51,11 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 pub const SCHEMA: &str = "mukade.serve/1";
 
 /// Every operation `serve` answers, in the order `docs/usage/automation.md` describes them.
-pub const OPERATIONS: [&str; 24] = [
+pub const OPERATIONS: [&str; 25] = [
     "installations",
     "sessions",
     "transcript",
+    "ask_session",
     "session_stamp",
     "raw",
     "hop_options",
@@ -410,6 +411,41 @@ pub fn handle(state: &AppState, op: &str, args: Value) -> CmdResult<Value> {
                 args.turns,
                 args.fresh.unwrap_or(false),
             )?)
+        }
+        "ask_session" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Args {
+                harness: crate::model::HarnessId,
+                prompt: String,
+            }
+            let Args { harness, prompt } = parse(op, args)?;
+            if !inventory::can_ask_session(harness) {
+                return Err(CmdError::refused(
+                    "Ask needs a harness with ephemeral runs and full tool exclusion",
+                ));
+            }
+            if prompt.trim().is_empty() || prompt.len() > 96 * 1024 {
+                return Err(CmdError::refused(
+                    "Ask needs a nonempty prompt of at most 96 KiB",
+                ));
+            }
+            // Only the reviewed text goes to the installed harness. No continuation, arbitrary
+            // executable, folder, extra arguments, or access to the reader's other entries.
+            let options = crate::ask::AskOpts {
+                no_tools: true,
+                ephemeral: true,
+                timeout: std::time::Duration::from_secs(180),
+                ..Default::default()
+            };
+            let answer = crate::ask::ask(harness, &prompt, state.standard(), &options)
+                .map_err(|error| CmdError::failed(error.to_string()))?;
+            Ok(json!({
+                "text": answer.text,
+                "model": answer.reported_model,
+                "duration_ms": answer.duration_ms,
+                "leftover": answer.leftover,
+            }))
         }
         "session_stamp" => {
             let args: One = parse(op, args)?;

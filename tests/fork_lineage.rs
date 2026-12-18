@@ -1,5 +1,5 @@
 //! How a fork names its origin: the model's `ParentKind::Fork { at }`, and each reader's lineage
-//! (design `docs/superpowers/specs/2026-11-12-forks-branches-design.md`, part A).
+//! (see `docs/usage/what-travels.md`).
 
 use mukade::model::ParentKind;
 

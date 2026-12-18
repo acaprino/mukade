@@ -36,6 +36,19 @@ pub struct HarnessView {
     pub store_env: String,
     /// Whether mukade writes it: a hop or an import can land there.
     pub destination: bool,
+    /// Can answer a reviewed excerpt without tools or continuing the original session.
+    pub ask_session: bool,
+}
+
+/// Only adapters with ephemeral runs and complete tool exclusion qualify for the reader.
+pub fn can_ask_session(harness: HarnessId) -> bool {
+    let adapter = crate::harnesses::get(harness);
+    adapter.can_ask()
+        && adapter.can_ask_ephemeral()
+        && matches!(
+            adapter.no_tools(),
+            crate::harnesses::NoTools::Supported { .. }
+        )
 }
 
 /// Every harness, in the catalog's order. A version costs a `--version` the first time a binary
@@ -74,6 +87,7 @@ pub fn inventory(standard: &StoreRoots) -> Vec<HarnessView> {
                 binary_env: entry.binary.env.clone(),
                 store_env: catalog::store_env(harness).to_string(),
                 destination: adapter.destination().is_some(),
+                ask_session: found && can_ask_session(harness),
             }
         })
         .collect()

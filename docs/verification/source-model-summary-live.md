@@ -5,7 +5,7 @@
 | **Date** | 2026-10-28 |
 | **Harnesses** | Claude Code 2.1.312, Codex CLI 0.164.0, OpenCode 2.1.4, Pi 1.4.0 (the installed ones) |
 | **mukade** | `master` at `5ea3cce` (plan of the source-model summary) |
-| **Design** | [`docs/archive/design/source-model-summary.md`](../archive/design/source-model-summary.md) |
+| **Design** | [`docs/archive/design/source-model-summary.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/archive/design/source-model-summary.md) |
 | **Result** | one command per harness that summarizes a session and leaves the session as it was; Codex's real model not reached (usage limit), its commands checked against a local mock |
 
 ## Why

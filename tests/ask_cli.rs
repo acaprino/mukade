@@ -1,6 +1,6 @@
 //! `mukade ask` and `mukade models` on the command line: the options, where the prompt comes
 //! from, what is printed, the JSON contracts `mukade.ask/1` and `mukade.models/1`, and the exit
-//! codes (design `docs/superpowers/specs/2026-12-08-ask-and-models-design.md`).
+//! codes (see `docs/usage/ask-and-models.md`).
 //!
 //! The binary runs isolated (`support::cli_in`): no real harness is found. The runs go to fake
 //! launchers that record what they were given.

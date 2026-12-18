@@ -1,21 +1,22 @@
 // The chat rooms (spec 2026-11-16, layer A): the state of the room the window shows, read through the running service only, polled
 // every 3 s while the chat is shown, and the writes the window makes as the room's host. Rooms on the left (the sidebar), the room in
-// three views of the same events (feed, graph) with one selected event and one filter, members and the instructions leads gave
+// three views of the same events (conversation, swarm, replay) with one selected event and one filter, members and the instructions leads gave
 // on the right (the inspector), and under the room a composer. The window starts and stops the service and launches agents; it joins a
 // room only when asked to, and never as worker or observer. Plain TypeScript with no screen in it: screens/chat*.tsx draw it.
 
 import { api, errorKind, errorText } from './api.ts';
 import {
-  GROUPS, commandLine, memberNameRefusal, mergeEvents, passes, requestId, roomNameRefusal, roomNamed, sendRefusal, serviceError,
+  GROUPS, ROOM_ROLES, canManage, commandLine, memberNameRefusal, mergeEvents, passes, requestId, roomNameRefusal, roomNamed, sendRefusal, serviceError,
   type Filter, type Group,
 } from './chatmodel.ts';
 import type { Controller } from './controller.ts';
+import { SearchScope, eventDocument } from './search/client.ts';
 import { Store } from './store.ts';
 import type { ChatEvent, ChatStatus, Joined, Member, Room } from './types.ts';
 
 export const POLL_MS = 3000;
 const MAX_PAGES = 20;
-export const CHAT_VIEWS = ['feed', 'graph'] as const;
+export const CHAT_VIEWS = ['feed', 'swarm', 'graph'] as const;
 export type ChatViewId = (typeof CHAT_VIEWS)[number];
 /** What the replay steps through: one event a second. */
 const PLAY_MS = 1000;
@@ -25,7 +26,7 @@ export const HARNESSES = [
   ['claude_code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['deepseek_harness', 'DeepSeek Harness'],
   ['hermes', 'Hermes'], ['antigravity', 'Antigravity'],
 ] as const;
-export const ROLES = [['peer', 'peer'], ['lead', 'lead'], ['worker', 'worker'], ['observer', 'observer']] as const;
+export const ROLES = ROOM_ROLES.map(([id, label]) => [id, label] as const);
 
 /** The window's member in a room: the handle it writes with, kept across restarts. */
 export interface Mine { member_id: string; handle: string; name: string; role: string; /** When it joined (ms). */ at?: number }
@@ -53,9 +54,11 @@ export class ChatController extends Store {
   room: string | null = null;
   members: Member[] = [];
   events: ChatEvent[] = [];
-  /** The text filter as it is typed; `text` is the part of it the service was asked for. */
+  private search = new SearchScope();
+  private documents?: ReturnType<typeof eventDocument>[];
+  private hits?: Set<string>;
   textInput = '';
-  text = '';
+  searching = false;
   kinds: Group[] = [...GROUPS];
   /** The members the filter keeps; none: all of them. */
   only: string[] = [];
@@ -78,6 +81,8 @@ export class ChatController extends Store {
   playing = false;
   /** The event to scroll the feed to, once (a search result). */
   scrollTo: string | null = null;
+  // Feedback stays in this window. It is never a message or a signal to an agent.
+  readonly votes = new Map<string, 'up' | 'down'>();
   private membersAsked = 0;
   /** A send whose answer was lost keeps its request id, so sending the same again writes once. */
   private pending = new Map<string, { id: string; key: string }>();
@@ -157,7 +162,7 @@ export class ChatController extends Store {
     let cursor: string | undefined;
     const fresh: ChatEvent[] = [];
     for (let page = 0; page < MAX_PAGES; page += 1) {
-      const reply = await api.chatLedger(roomId, { cursor, since, text: this.text || undefined });
+      const reply = await api.chatLedger(roomId, { cursor, since });
       fresh.push(...reply.items);
       if (!reply.next_cursor) break;
       cursor = reply.next_cursor;
@@ -166,7 +171,13 @@ export class ChatController extends Store {
     if (roomId !== this.room) return;
     this.members = members;
     this.membersAsked = asked;
-    this.events = mergeEvents(this.events, fresh);
+    const merged = mergeEvents(this.events, fresh);
+    // Polling can repeat the last timestamp. Ledger events are immutable.
+    if (merged.length !== this.events.length) {
+      this.events = merged;
+      this.documents = undefined;
+      if (this.textInput.trim()) this.searchEvents();
+    }
   }
 
   /** The window's member of the shown room, forgotten once it has left (or was retired). */
@@ -201,6 +212,7 @@ export class ChatController extends Store {
   private enter(id: string | null): void {
     if (id === this.room) return;
     this.room = id;
+    this.resetText();
     this.events = [];
     this.members = [];
     this.openMember = null;
@@ -218,11 +230,10 @@ export class ChatController extends Store {
   /** Show a room, with a member's details open or an event selected (search, a session's rooms). */
   openRoom(roomId: string, at: { member?: string; event?: string } = {}): void {
     this.enter(roomId);
-    if (at.member) { this.openMember = at.member; if (!this.app.docked) this.membersOpen = true; }
+    if (at.member) { this.view = 'feed'; this.openMember = at.member; this.membersOpen = true; }
     if (at.event) {
       this.picked.set(roomId, at.event);
-      this.textInput = '';
-      this.text = '';
+      this.resetText();
       this.kinds = [...GROUPS];
       this.only = [];
       this.view = 'feed';
@@ -236,7 +247,7 @@ export class ChatController extends Store {
   // --- the selection and the filter ---------------------------------------------------------------
 
   filter(): Filter {
-    return { kinds: this.kinds, members: this.only };
+    return { kinds: this.kinds, members: this.only, events: this.hits };
   }
 
   shown(): ChatEvent[] {
@@ -246,7 +257,13 @@ export class ChatController extends Store {
 
   selected(): ChatEvent | undefined {
     const id = this.room ? this.picked.get(this.room) : undefined;
-    return (id === undefined ? undefined : this.events.find((event) => event.event_id === id)) ?? this.events.at(-1);
+    const filter = this.filter();
+    const picked = id === undefined ? undefined : this.events.find(event => event.event_id === id);
+    if (picked && passes(picked, filter, this.members)) return picked;
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      if (passes(this.events[i], filter, this.members)) return this.events[i];
+    }
+    return undefined;
   }
 
   select(id: string): void {
@@ -254,7 +271,7 @@ export class ChatController extends Store {
     if (!this.room || !event) return;
     if (event === this.events.at(-1)) this.picked.delete(this.room); else this.picked.set(this.room, id);
     // An event the filter hides clears the filter, so the selection is always in sight.
-    if (!passes(event, this.filter(), this.members)) { this.kinds = [...GROUPS]; this.only = []; }
+    if (!passes(event, this.filter(), this.members)) this.clearFilter();
     this.changed();
   }
 
@@ -287,43 +304,88 @@ export class ChatController extends Store {
     this.changed();
   }
 
-  /** The text filter: the service is asked for it once the person pauses. */
-  setText(value: string): void {
-    this.textInput = value;
-    this.changed();
+  private resetText(): void {
     window.clearTimeout(this.debounce);
-    this.debounce = window.setTimeout(() => {
-      const next = value.trim();
-      if (next === this.text) return;
-      this.text = next;
-      this.events = [];
-      void this.poll(true);
-    }, 300);
+    this.textInput = '';
+    this.searching = false;
+    this.documents = undefined;
+    this.hits = undefined;
+    this.search.clear();
+  }
+
+  private searchEvents(): void {
+    const query = this.textInput.trim();
+    const events = this.events;
+    this.documents ??= events.map(eventDocument);
+    this.search.search(this.documents, query, ({ hits, mode }) => {
+      if (query !== this.textInput.trim() || events !== this.events) return;
+      this.searching = mode === 'loading';
+      this.hits = new Set(hits.map(i => events[i].event_id));
+      this.changed();
+    });
+  }
+
+  setText(value: string): void {
+    window.clearTimeout(this.debounce);
+    this.textInput = value;
+    if (!value.trim()) this.resetText();
+    else {
+      this.searching = true;
+      this.debounce = window.setTimeout(() => this.searchEvents(), 100);
+    }
+    this.changed();
   }
 
   clearFilter(): void {
     this.kinds = [...GROUPS];
     this.only = [];
-    window.clearTimeout(this.debounce);
-    this.textInput = '';
-    if (this.text) { this.text = ''; this.events = []; void this.poll(true); }
+    this.resetText();
     this.changed();
   }
 
-  get filtered(): boolean { return this.text !== '' || this.textInput.trim() !== '' || this.kinds.length < GROUPS.length || this.only.length > 0; }
+  get filtered(): boolean { return this.textInput.trim() !== '' || this.kinds.length < GROUPS.length || this.only.length > 0; }
 
   setView(view: ChatViewId): void {
     if (this.view === view) return;
     this.view = view;
     save('mukade.chat.view', view);
-    if (view === 'feed') this.stopPlay();
+    if (view !== 'graph') this.stopPlay();
+    if (view === 'swarm') {
+      this.membersOpen = false;
+      if (this.filtered) this.clearFilter();
+    }
+    this.changed();
+  }
+
+  replay(id: string): void {
+    this.choose(id);
+    this.setView('graph');
+  }
+
+  stepReplay(by: number): void {
+    this.stopPlay();
+    this.setView('graph');
+    if (!this.step(by)) this.changed();
+  }
+
+  showMessage(id: string): void {
+    this.choose(id);
+    this.scrollTo = id;
+    this.setView('feed');
+    this.changed();
+  }
+
+  rate(event: ChatEvent, vote: 'up' | 'down' | null): void {
+    const key = event.room_id + '/' + event.event_id;
+    if (vote) this.votes.set(key, vote); else this.votes.delete(key);
+    this.app.report(vote ? 'Feedback kept in this window only' : 'Feedback removed');
     this.changed();
   }
 
   /** Play the room back from the selection, one event a second; from the start at the newest. */
   togglePlay(): void {
     if (this.playing) { this.stopPlay(); this.changed(); return; }
-    if (this.view === 'feed') this.setView('graph');
+    this.setView('graph');
     const shown = this.shown();
     if (!shown.length) return;
     if (this.selected() === shown.at(-1)) this.select(shown[0].event_id);
@@ -349,7 +411,7 @@ export class ChatController extends Store {
   toggleMember(id: string): void {
     this.openMember = this.openMember === id ? null : id;
     // Docked, the members are open already; as a drawer a member asks for them.
-    if (this.openMember !== null && !this.app.docked) this.membersOpen = true;
+    if (this.openMember !== null) this.membersOpen = true;
     this.changed();
   }
 
@@ -419,6 +481,26 @@ export class ChatController extends Store {
     else this.app.report(`${operation === 'close' ? 'Closed' : operation === 'reopen' ? 'Reopened' : 'Deleted'} ${room.name}`, false, undo);
     await this.poll(true);
     return done !== null;
+  }
+
+  /** Only the member created by this window can request a role change. The service rechecks it. */
+  async setRole(target: Member, role: string): Promise<void> {
+    const room = this.current();
+    const mine = room && this.mine[room.room_id];
+    const current = this.members.find(m => m.member_id === target.member_id);
+    if (this.busy || !room || !mine || !current || current.role !== target.role || current.role === role ||
+        !ROLES.some(([allowed]) => allowed === role) || !canManage(room, this.members, mine.member_id, current)) {
+      this.app.report('The room or member changed. Review permissions again.', true);
+      return;
+    }
+    const result = await this.write('changing role', 'set_role', {
+      room_id: room.room_id, member_handle: mine.handle, member_id: current.member_id, role,
+    });
+    if (result === null) {
+      this.app.report('Role change failed: ' + this.writeText, true);
+      this.writeError = null;
+    } else this.app.report(current.name + ' is now ' + role);
+    await this.poll(true);
   }
 
   async join(room: Room): Promise<boolean> {

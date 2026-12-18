@@ -11,7 +11,7 @@ against its requirement id; cite sections as `spec §N`.
 | Status | 2026-11-11: draft; L1–L14 built and tested (§8), open items in §10; every behaviour below was run on this machine unless marked |
 | Origin | mukade began as Shinatama's session-interchange library (`src/lib.rs`); this spec companions Shinatama's technical design (5.3, 5.4, 5.4.1, 5.5, 6.4), kept with that product's documentation |
 | Evidence | the [verification records](README.md#verification-records); `[V: <path>]` names a file of Shinatama's bench (fixtures under `fixtures/`) |
-| Background | [`reference/harness-session-persistence-reference.md`](reference/harness-session-persistence-reference.md): secondary sources, superseded here for the six harnesses |
+| Background | [`reference/harness-session-persistence-reference.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/reference/harness-session-persistence-reference.md): secondary sources, superseded here for the six harnesses |
 
 **Evidence labels** (scope and limits of the tests: the verification records).
 
@@ -977,7 +977,7 @@ verification records.
 
 ## 10. Open
 
-Each item is **[U]** unless stated otherwise; step-by-step checks: `next.md`.
+Each item is **[U]** unless stated otherwise; see the [regression plan](verification/harness-regression-plan.md).
 
 **Compaction and summaries**
 
@@ -992,9 +992,9 @@ Each item is **[U]** unless stated otherwise; step-by-step checks: `next.md`.
 | item | state |
 |---|---|
 | Codex reasoning without `encrypted_content` against the real Responses API (R3) | [U] |
-| Claude Code signed thinking validated by the real API (a tampered copy refused) | [U] (`next.md`) |
-| OpenCode's own `anthropic` provider receiving `native.signature` / `native.encrypted` | [U]: only `openrouter` is verified live (`next.md`) |
-| OpenAI encrypted reasoning through OpenRouter, written as `reasoning.encrypted` | [U]: never exercised (`next.md`) |
+| Claude Code signed thinking validated by the real API (a tampered copy refused) | [U] |
+| OpenCode's own `anthropic` provider receiving `native.signature` / `native.encrypted` | [U]: only `openrouter` is verified live |
+| OpenAI encrypted reasoning through OpenRouter, written as `reasoning.encrypted` | [U]: never exercised |
 
 **Codex**
 
@@ -1003,13 +1003,13 @@ Each item is **[U]** unless stated otherwise; step-by-step checks: `next.md`.
 | Codex 0.165: a chain of pages (a page whose base is itself a page) | [U]: read by following each `history_base` back to the first file, latest version winning; tested on hand-made files only (one page in 982 rollouts, its base a plain file) |
 | L10 limits, by design | Code mode is read without evaluating it: a script with variables, `Promise.allSettled`, `ALL_TOOLS`, `image(...)`, or an output not matching its statements stays one opaque text-form call |
 | L10 shell dialect | A split `exec_command` keeps the source's dialect and translates only toward a destination that runs it (tables §4.1). A call's own shell is read by name or path; `<shell>cmd</shell>` (or another shell of no translated dialect) leaves the call as `exec_command`, text form |
-| L10 on a real Desktop thread | The read-only census passed; a live hop is not done yet (`next.md`) |
+| L10 on a real Desktop thread | The read-only census passed; a live hop is not done yet |
 
 **Process control (§5)**
 
 | item | state |
 |---|---|
-| Windows: the timeout still stops the whole tree | unchanged code, no automated test (`next.md`) |
+| Windows: the timeout still stops the whole tree | unchanged code, no automated test |
 | macOS: the tree kill through `ps -A` | [U] (Linux uses `/proc`; same logic) |
 
 **Open verification of real-life shapes**

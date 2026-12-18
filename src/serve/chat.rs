@@ -83,10 +83,9 @@ pub async fn call(operation: &str, args: Value) -> CmdResult<Value> {
     request(&config, operation, args).await
 }
 
-/// What the window writes: a room's administration, and its own member's. Never another
-/// member's role, handle or binding.
-pub const WRITES: [&str; 8] = [
-    "open", "close", "reopen", "delete", "join", "rejoin", "leave", "send",
+/// The service checks the host handle, room and non-host target again for every role change.
+pub const WRITES: [&str; 9] = [
+    "open", "close", "reopen", "delete", "join", "rejoin", "leave", "send", "set_role",
 ];
 
 /// One write on a fresh connection, with the host's credential: the member the window joins

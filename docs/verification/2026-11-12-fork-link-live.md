@@ -60,4 +60,4 @@ origin is not in the store; restoring file history copies the backups from the o
 
 Seven sessions in `~\.claude\projects\`: `D--mukade-test-scratch-fork-live` (3),
 `D--mukade-test-scratch-fork-live-copy` (2), `D--mukade-test-scratch-fork-native` (2). Remove them
-with the old test sessions ([checklist](windows-checklist.md) step 9).
+with the old test sessions ([checklist](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/verification/windows-checklist.md) step 9).

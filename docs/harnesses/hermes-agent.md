@@ -465,7 +465,7 @@ Code: `src/writer/hermes.rs`; live record [35]. Hermes has no way to add a sessi
 
 ## Open points
 
-Ranked by what they cost a user. The rest: [`../../next.md`](../../next.md).
+Ranked by what they cost a user.
 
 1. **Reasoning payloads [U].** `reasoning_details` and `codex_reasoning_items` are read as opaque payloads; whether a destination accepts them is untested (the Hermes writer drops reasoning).
 2. **Resuming a written session with a model [U].** The import and the read-back are verified; `hermes --resume <id>` with a provider has not been run on a mukade-written session. A free OpenRouter model settles it.
@@ -505,12 +505,12 @@ All web pages and raw files accessed 2026-11-01 unless a source says otherwise. 
 25. Shinatama mukade handover §9, "Hermes Agent and DeepSeek Harness (requested 2026-10-31)": `D:\Projects\shinatama\docs\mukade-handover.md` lines 272-294.
 26. Shinatama verification register, rows HM1 to HM14: `D:\Projects\shinatama\docs\verification-register.md` lines 218-231. They are checks still to be run, not results.
 27. mukade, [`adr/ADR-0002-hermes-and-deepseek-harness-read-first.md`](../adr/ADR-0002-hermes-and-deepseek-harness-read-first.md): amended 2026-11-12: Accepted with changes (Hermes is a destination through its import; schemas 32 and 33).
-28. mukade, [`reference/harness-session-persistence-reference.md`](../reference/harness-session-persistence-reference.md), entry "Hermes Agent — `v0.22.5`". A secondary research report pasted by the user on 2026-10-27; its own header says its claims were not re-run here.
+28. mukade, [`reference/harness-session-persistence-reference.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/reference/harness-session-persistence-reference.md), entry "Hermes Agent — `v0.22.5`". A secondary research report pasted by the user on 2026-10-27; its own header says its claims were not re-run here.
 29. Shinatama research report "Hermes Agent" of the web-tools run, 2026-11-01: `D:\Projects\shinatama\.daodan\runs\init-467ba8d96c1b4104b3ac1edb707caffa\web-tools\hermes-agent.md` (the 86-row tool list, web search and page reading, headless and ACP events, toolset switches, verdict). Its `[S]` and `[D]` references are sources 11 to 22 and 3 to 10 above.
 30. Search of the mukade tree, 2026-11-01 (no Hermes code then): superseded by the implementation, source 37.
 31. `Get-Command hermes -All`, 2026-11-01: not installed then; installed 2026-11-12, source 36.
-32. mukade, [`superpowers/specs/2026-10-31-hermes-deepseek-harness-support-design.md`](../superpowers/specs/2026-10-31-hermes-deepseek-harness-support-design.md) §4.1, §5.2, §5.3, §5.4, §5.5, §5.6, §6, §7, §8: the first design draft (superseded by source 33), which reads Hermes's session-storage and sessions documentation; what it marks **[U]** was not exercised against a live install.
-33. mukade, [`superpowers/specs/2026-11-12-hermes-deepseek-design.md`](../superpowers/specs/2026-11-12-hermes-deepseek-design.md): the decisions for the reader, the writer and the harness id; it supersedes ADR-0002's source-only, schema-31 plan.
+32. mukade, [`superpowers/specs/2026-10-31-hermes-deepseek-harness-support-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-10-31-hermes-deepseek-harness-support-design.md) §4.1, §5.2, §5.3, §5.4, §5.5, §5.6, §6, §7, §8: the first design draft (superseded by source 33), which reads Hermes's session-storage and sessions documentation; what it marks **[U]** was not exercised against a live install.
+33. mukade, [`superpowers/specs/2026-11-12-hermes-deepseek-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-hermes-deepseek-design.md): the decisions for the reader, the writer and the harness id; it supersedes ADR-0002's source-only, schema-31 plan.
 34. Research of 2026-11-12 on Hermes v0.23.1 (installed copy, byte-identical to the tag for the state modules) and v0.22.5: `hermes_state_common.py`, `hermes_state_schema.py`, `hermes_state_messages.py`, `hermes_state_ids.py`, `context_compressor.py`, `sessions_cmd.py` at file:line, `hermes --version`, `hermes sessions export --help`. The report is kept in the run's scratchpad, not in the repository. [V]
 35. mukade, [`verification/2026-11-12-hermes-writer-live.md`](../verification/2026-11-12-hermes-writer-live.md): a Claude Code fixture hopped into the real store and read back. [V]
 36. This machine, 2026-11-12: Hermes v0.23.1 under `%LOCALAPPDATA%\hermes`; `hermes chat --help`, `hermes sessions list`, runs with the free OpenRouter model `cohere/north-mini-code:free`, and the store read read-only. [V]

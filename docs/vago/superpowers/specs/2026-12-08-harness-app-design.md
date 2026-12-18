@@ -1,21 +1,18 @@
 # Vago: find, install and keep the coding-agent harnesses
 
-Status: phases 1 to 3 built (the finder), and part of phase 6 (the window). On 2026-12-15 the owner merged Vago into
-Mukade ("voglio unificare vago e mukade in un solo applicativo", then "una sola gui mukade che usa diversi piccoli
-cli"): one repository, one release and one window (Mukade's), over small command lines. `vago-core` lives in Mukade's
-`crates/vago-core` and the `vago` command line in `crates/vago`, shipped as `vago.exe` beside `mukade.exe`. Where this
-document names `acaprino/vago`, its release or its window, read Mukade's; the phases still to come are done here.
+Vago is part of Mukade. The [current CLI guide](../../../usage/vago.md) and
+[maintenance guide](../../../usage/managing-harnesses.md) describe the supported operations.
+The design below records the original requirements and safety decisions. Its phase numbers
+describe the original delivery plan. For current verification, see the
+[Windows record](../../../verification/2026-12-17-vago-plugins-windows.md).
 
-- 2026-12-08, the owner decided on a separate app ("Io farei proprio un altro applicativo invece") and named it
-  **Vago**, after Vago Biotech in Oni, the lab where the simulated-life dolls are built, repaired and recycled.
-- 2026-12-08, the owner narrowed the first version: no security sandbox for now; "un semplice installer e finder di
-  sistema delle harness, a riga di comando ma anche interfaccia grafica, che permette di installare, ripristinare,
-  pulire, resettare o installare in un formato portable con un launcher suo, un ambiente autonomo, isolato, dove per
-  isolato intendo non a livello di sistema ma in una cartella portable". This document is that version.
-- 2026-12-08, the owner settled three of its open decisions ("Sì alle prime 3") and then changed the first ("il reset
-  cancella tutto subito, no backup"): reset deletes the whole home at once, login included, with no copy and no undo,
-  keeping only the program parts that live inside it; portable copies of Pi and DeepSeek Harness carry their own Node;
-  a portable Codex is offered only if phase 5's gate passes. They are recorded under "Decided" at the end.
+- On 2026-12-15 the owner combined Vago and Mukade into one repository, one distribution and one desktop app.
+  The finder library lives in `crates/vago-core`. The command in `crates/vago` ships as `vago.exe` beside `mukade.exe`.
+- On 2026-12-08 the owner chose a CLI and a desktop interface for discovery, installation, repair, cleaning, reset
+  and portable installations. Each portable copy has a separate folder and launcher. The folder provides profile
+  separation. The operating system controls access to the rest of the machine.
+- Reset deletes the whole home, including login data, with no backup or undo. It keeps only the program components
+  stored inside it. Portable Pi and DeepSeek Harness carry their own Node. The Codex gate is described in phase 5.
 - The facts per harness (install methods, how to tell them apart on disk, uninstall, repair, updates and their
   switches, what a home holds and what of it is disposable, portable recipes, open questions) are in
   [2026-12-08-vago-harness-facts.md](2026-12-08-vago-harness-facts.md), collected on 2026-12-08 from the vendors' pages
@@ -34,14 +31,14 @@ document names `acaprino/vago`, its release or its window, read Mukade's; the ph
   automatically relocates the harness's internal absolute paths inside the folder on first start at a new path, and
   Vago can still rediscover it through `vago scan`. No open decisions remain.
 
-## Problem Statement
+## Background before integration
 
 Four places in the suite each hold a part of what a computer's coding-agent programs are, and none of them owns it.
 
 - Mukade finds harness programs and their stores (`catalog/harnesses.json`, `src/exe.rs`, `src/detect/`) because it
   must find the stores to move sessions. Its desktop app also installs them (`src/serve/sandbox.rs`: the vendor's
   installer in a terminal, or an unpinned npm "sandbox" with a home of its own), although its guide says it installs
-  none (`docs/usage.md:72-73`) and the installs were never run for real (`next.md:64`). Nothing pins a version, turns a
+  none (`docs/usage.md:72-73`) and those installs had no live verification. Nothing pins a version, turns a
   self-updater off, repairs, cleans, resets or uninstalls.
 - Mukade's live runner (`tests/live/run.mjs`) is the only tested install engine of the suite: exact versions, side by
   side, on Linux. It is test tooling and ships to nobody.
@@ -100,7 +97,7 @@ Out, each a later decision:
   "Finding the harnesses" says. Other programs can use the same home, its **co-tenants**: the Codex and DeepSeek
   Harness desktop apps, Claude Code's IDE extensions and desktop app, the Antigravity IDE and app, and Hermes's named
   profiles, each a home of its own inside the root home, with its own gateway.
-- **Repair** is what the owner called "ripristinare": the program is reinstalled at the same version by the same
+- **Repair** reinstalls the program at the same version by the same
   method, and the user's data in the home (login, configuration, sessions, plugins) is not touched. The only parts
   of a home a repair rewrites are the program's own (Codex's standalone releases, Pi's managed install) and what the
   vendor's installer records about itself there (Claude Code's install method in `.claude.json`), which the plan

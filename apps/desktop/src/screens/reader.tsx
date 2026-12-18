@@ -2,13 +2,16 @@
 // hold 10,000 of them), one `Message` per native entry with its reasoning, tool calls and results behind rows of their own. Tabs:
 // Conversation, and Raw (the native records of one entry, pretty JSON). A transcript opens at its end, where the conversation is now;
 // a live session read again keeps the place.
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { VirtualConversation, type VirtualConversationHandle } from '@acaprino/sigrid/virtual';
-import { Empty, MarkdownBlocks, Message, Note, Reasoning, ToolCall } from '@acaprino/sigrid/components';
+import { Empty, MarkdownBlocks, Message, Note, Reasoning, SearchField, ToolCall } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
-import { Button, Cluster, Column, Icon, Progress, ScrollArea, Select, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
+import { Badge, Button, Cluster, Column, Icon, Progress, ScrollArea, Select, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
+import { entryDocument } from '../search/client.ts';
+import { useRanked } from '../search/useRanked.ts';
 import { clockTime } from '../time.ts';
 import type { Block, EntryView } from '../types.ts';
+import { Ask } from './ask.tsx';
 import { useAfter, useController } from './hooks.ts';
 
 /** The entry's first role, for its label. */
@@ -63,7 +66,7 @@ function BlockView({ block }: { block: Block }) {
   }
 }
 
-function Entry({ entry, onRaw }: { entry: EntryView; onRaw: () => void }) {
+function Entry({ entry, match, onRaw }: { entry: EntryView; match: boolean; onRaw: () => void }) {
   const role = leadRole(entry);
   const text = entry.blocks.filter((b) => b.role === 'user' || b.role === 'assistant').map((b) => b.text).join('\n\n');
   return (
@@ -72,7 +75,7 @@ function Entry({ entry, onRaw }: { entry: EntryView; onRaw: () => void }) {
       name={ROLE_NAME[role]}
       time={timeOf(entry)}
       copyText={text || undefined}
-      actions={<Button variant="ghost" size="icon-sm" aria-label="Show the native records of this entry" title="Show the native records of this entry" onClick={onRaw}><Icon name="code" /></Button>}
+      actions={<>{match ? <Badge tone="info">Match</Badge> : null}<Button variant="ghost" size="icon-sm" aria-label="Show the native records of this entry" title="Show the native records of this entry" onClick={onRaw}><Icon name="code" /></Button></>}
     >
       <Column gap="sm">{entry.blocks.map((block, at) => <BlockView key={at} block={block} />)}</Column>
     </Message>
@@ -109,11 +112,36 @@ export function Reader({ single }: { single: boolean }) {
   const entries = useMemo(() => transcript?.entries ?? [], [transcript]);
   const tab = reader?.tab ?? 'conversation';
 
+  const field = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [position, setPosition] = useState(0);
+  const searching = tab === 'conversation' && !!query.trim();
+  const documents = useMemo(() => searching ? entries.map(entryDocument) : [], [entries, searching]);
+  const ranked = useRanked(documents, query);
+  const count = ranked?.hits.length ?? 0;
+  useEffect(() => { setQuery(''); }, [reader?.id, reader?.key]);
+  useEffect(() => { setPosition(0); }, [ranked]);
+  useEffect(() => {
+    const index = ranked?.hits[position];
+    if (index !== undefined) handle.current?.scrollToIndex(index, 'center');
+  }, [ranked, position]);
+  useEffect(() => {
+    if (!reader?.jumpTo || tab !== 'conversation') return;
+    const index = entries.findIndex(entry => entry.id === reader.jumpTo);
+    reader.jumpTo = undefined;
+    setQuery('');
+    if (index >= 0) handle.current?.scrollToIndex(index, 'center');
+  }, [reader, reader?.jumpTo, entries, tab]);
+  const move = (step: number) => {
+    if (count) setPosition(i => (i + step + count) % count);
+  };
+
   // What the keys do to the conversation, and where the focus goes when it is read.
   useEffect(() => {
     c.readerKeys = { top: () => handle.current?.scrollToStart(), end: () => handle.current?.scrollToEnd(), by: (pixels) => box.current?.scrollBy({ top: pixels }) };
+    c.focusReaderSearch = () => field.current?.focus();
     c.focusReader = () => box.current?.focus({ preventScroll: true });
-    return () => { c.readerKeys = null; c.focusReader = () => {}; };
+    return () => { c.readerKeys = null; c.focusReaderSearch = () => {}; c.focusReader = () => {}; };
   }, [c, tab, reader === null]);
 
   if (reader === null) {
@@ -129,11 +157,26 @@ export function Reader({ single }: { single: boolean }) {
     body = <Empty fill title="The transcript could not be read" description={<Note tone="error" title={reader.error} actions={<Button variant="outline" onClick={() => void c.openReader(reader.turns)}>Read transcript again</Button>} />} />;
   } else if (transcript === null) {
     body = waiting ? <Empty fill title="Reading the transcript" action={<Progress inline aria-label="Reading the transcript" value={null} />} /> : null;
+  } else if (tab === 'ask') {
+    body = <Ask thread={reader.questions} transcript={transcript} />;
   } else if (tab === 'raw') {
     body = <Raw />;
   } else {
     body = (
       <Column fill>
+        <Cluster gap="sm" pad="sm" wrap={false}>
+          <SearchField ref={field} aria-label="Search loaded turns" placeholder="Search loaded turns"
+            title="Search by meaning or keywords. Use double quotes for a phrase. Select All to include older turns."
+            value={query} onValueChange={setQuery} onKeyDown={event => {
+              if (event.key === 'Enter') { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
+              if (event.key === 'Escape' && query) { event.stopPropagation(); setQuery(''); }
+            }} />
+          {searching ? <>
+            <Badge variant="secondary" role="status">{count ? (position + 1) + '/' + count : !ranked || ranked.mode === 'loading' ? 'Searching…' : 'No matches'}</Badge>
+            <Button variant="ghost" size="icon-sm" aria-label="Previous match" disabled={!count} onClick={() => move(-1)}><Icon name="chevronUp" /></Button>
+            <Button variant="ghost" size="icon-sm" aria-label="Next match" disabled={!count} onClick={() => move(1)}><Icon name="chevronDown" /></Button>
+          </> : null}
+        </Cluster>
         <VirtualConversation
           label="Transcript"
           ref={handle}
@@ -142,7 +185,7 @@ export function Reader({ single }: { single: boolean }) {
           rowKey={(index) => entries[index]!.id}
           empty={<Empty title="This session has no conversation entries" />}
         >
-          {(index) => <Entry entry={entries[index]!} onRaw={() => void c.showRaw(entries[index]!.id)} />}
+          {(index) => <Entry entry={entries[index]!} match={index === ranked?.hits[position]} onRaw={() => void c.showRaw(entries[index]!.id)} />}
         </VirtualConversation>
       </Column>
     );
@@ -157,14 +200,15 @@ export function Reader({ single }: { single: boolean }) {
       tools={(
         <Cluster gap="sm">
           {single ? <Button variant="outline" size="sm" onClick={() => c.closeReader(true)}><Icon name="back" />Sessions</Button> : null}
-          <ToggleGroup aria-label="Reader tab" value={tab} onValueChange={(value) => c.setTab(value as 'conversation' | 'raw')}>
+          <ToggleGroup aria-label="Reader tab" value={tab} onValueChange={(value) => c.setTab(value as typeof tab)}>
             <ToggleGroupItem value="conversation">Conversation</ToggleGroupItem>
             <ToggleGroupItem value="raw">Raw</ToggleGroupItem>
+            <ToggleGroupItem value="ask">Ask</ToggleGroupItem>
           </ToggleGroup>
-          <ToggleGroup aria-label="How much to show" value={reader.turns === 0 ? 'all' : 'last'} onValueChange={(value) => { if ((value === 'all') !== (reader.turns === 0)) void c.toggleTurns(); }}>
+          {tab !== 'ask' ? <ToggleGroup aria-label="How much to show" value={reader.turns === 0 ? 'all' : 'last'} onValueChange={(value) => { if ((value === 'all') !== (reader.turns === 0)) void c.toggleTurns(); }}>
             <ToggleGroupItem value="last">{turns}</ToggleGroupItem>
             <ToggleGroupItem value="all">All</ToggleGroupItem>
-          </ToggleGroup>
+          </ToggleGroup> : null}
           {hidden > 0 && tab === 'conversation' ? <Text variant="muted">{hidden} earlier turn{hidden === 1 ? '' : 's'} not shown</Text> : null}
         </Cluster>
       )}

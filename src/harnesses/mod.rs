@@ -209,6 +209,12 @@ pub trait Harness: Send + Sync {
         None
     }
 
+    /// The command offered beside `resume_refusal`: what continues `info` instead, run by `exe`.
+    /// Empty when no command does.
+    fn refused_resume_command(&self, info: &crate::reader::SessionInfo, exe: &str) -> Vec<String> {
+        crate::catalog::resume(self.id(), exe, &info.id, Some(Path::new(&info.path)))
+    }
+
     /// Why this harness's own program cannot be pointed at the store `roots` names, or `None` when
     /// it can (its store variable moves it, or `roots` names its own store, or none). A resume of a
     /// session written there would look for it in another store.
@@ -259,6 +265,11 @@ pub trait Harness: Send + Sync {
 
     /// Whether this harness can be asked a prompt headless ([`crate::ask`]).
     fn can_ask(&self) -> bool {
+        false
+    }
+
+    /// Whether a fresh headless run supports [`AskOpts::ephemeral`]. Tool access is independent.
+    fn can_ask_ephemeral(&self) -> bool {
         false
     }
 

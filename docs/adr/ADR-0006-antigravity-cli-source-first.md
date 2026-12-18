@@ -61,7 +61,7 @@ the condition to register it stands: a database **mukade** wrote must be listed 
 
 The owner uses Google's Antigravity CLI (`agy`, 1.5.19, installed with winget) beside the six
 harnesses mukade supports, and asked for its support, writer included
-(design: [2026-11-28-antigravity-cli-design.md](../superpowers/specs/2026-11-28-antigravity-cli-design.md)).
+(design: [2026-11-28-antigravity-cli-design.md](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-28-antigravity-cli-design.md)).
 
 What was found on 2026-11-28:
 

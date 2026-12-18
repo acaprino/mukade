@@ -12,11 +12,13 @@ Mukade exposes one set of session operations through a Rust library, a command l
 | CLI and library | [CLI](../src/cli.rs), [public types](../src/lib.rs), [serve](../src/serve/mod.rs) | Session transfers, workspace reports, local prompts, plugin actions and JSON Lines requests |
 | Chat | [mukade-chat](../crates/mukade-chat/), [chat](../src/chat/), [bus](../src/bus/) | Room service, member and host credentials, launches, delivery, direct API requests and remote members |
 | Model catalog | [model-registry](../crates/model-registry/) | Validated local snapshots, provider variants and profile hints |
-| Plugin sync | [plugin-registry](../crates/plugin-registry/) | Sources, target profiles, plans, registry revisions, ownership and recovery |
-| Plugin Synthesis | [plugin-factory](../crates/plugin-factory/) and [factory](../factory/) | Project archives, authoring jobs, package checks and harness-specific builds |
+| Plugin Management | [mukade-plugins](../crates/plugin-management/) and [plugin-registry](../crates/plugin-registry/) | Sources, target profiles, plans, registry revisions, ownership and recovery |
+| Plugin Synthesis | [mukade-synthesis](../crates/plugin-synthesis/), [plugin-factory](../crates/plugin-factory/) and [factory](../factory/) | Project archives, authoring jobs, package checks and harness-specific builds |
 | Harness management | [vago](../crates/vago/) and [vago-core](../crates/vago-core/) | Installation discovery, profile relationships, receipts and reviewed maintenance plans |
 
 The Windows desktop speaks [JSON Lines](usage/automation.md#mukade-serve) to sibling processes. Release `mukade` delegates chat and remote commands to `mukade-chat`. The default development build enables these features in the main binary too. Vago has its own versioned JSON interfaces. [Storage](usage/configuration.md#where-its-files-go) distinguishes native profiles from application data.
+
+The standalone commands and [compatibility dispatcher](../src/plugins.rs) use the same Rust entry points as the desktop JSON host. Plugin Management owns discovery, settings validation, maintenance locks and sync. Plugin Synthesis owns project actions and the factory CLI. The two commands share job status, cancellation, project verification and the registry under `MUKADE_DATA_DIR/plugins`. A project-backed installation still needs a verified build. [CLI examples](usage/plugin-cli.md).
 
 ## Follow a session transfer
 

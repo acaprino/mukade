@@ -361,6 +361,10 @@ impl Harness for OpenCode {
         true
     }
 
+    fn can_ask_ephemeral(&self) -> bool {
+        true
+    }
+
     // An agent of mukade's whose permission denies every tool, and the same denial for every
     // other agent, in the configuration of the run (`OPENCODE_CONFIG_CONTENT`). The caller's
     // `--agent` would run another agent, `--server` another server, which reads its own

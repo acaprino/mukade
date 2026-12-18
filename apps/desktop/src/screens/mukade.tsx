@@ -1,4 +1,4 @@
-// The window of Mukade: Imago's `AppWindow` with Mukade's views, and in its regions what each view says. The controllers
+// The window of Mukade: Sigrid's `AppWindow` with Mukade's views, and in its regions what each view says. The controllers
 // (src/controller.ts, chatcontroller.ts, harnesscontroller.ts) hold what the page remembers and ask Rust; this file puts them in the
 // shell's regions and tells the window what the shell cannot know: the view in its title. Sessions has the installations and the
 // folders in its sidebar and the details of the session in its inspector; Chat the rooms and the members, and only while the service
@@ -13,10 +13,12 @@ import { Controller } from '../controller.ts';
 import { FOOTER } from '../keys.ts';
 import type { ViewId } from '../state.ts';
 import { useMukadeCommands } from './commands.tsx';
+import { RoomStatus } from './chatviews.tsx';
 import { ChatScreen } from './chat.tsx';
 import { Dialogs } from './dialogs.tsx';
 import { SessionInspector } from './detail.tsx';
 import { HarnessesScreen } from './harnesses.tsx';
+import Help from './help.tsx';
 import { InstallationInspector } from './installation.tsx';
 import { ControllerContext, useController, useStore } from './hooks.ts';
 import { MembersInspector } from './members.tsx';
@@ -42,8 +44,9 @@ const VIEWS: AppView<ViewId>[] = [
   { id: 'harnesses', label: 'Harnesses', icon: 'package', command: 'Go to Harnesses' },
   { id: 'projects', label: 'Plugin Synthesis', icon: 'structure', command: 'Go to Plugin Synthesis' },
   { id: 'plugins', label: 'Plugins', icon: 'refresh', command: 'Go to Plugins' },
+  { id: 'help', label: 'Help', icon: 'help', command: 'Open documentation and CLI reference' },
 ];
-// In Imago's stacked tabs, “Plugin…” would be hard to distinguish from the adjacent “Plugins”.
+// In Sigrid's stacked tabs, “Plugin…” would be hard to distinguish from the adjacent “Plugins”.
 const STACKED_VIEWS = VIEWS.map(view => view.id === 'projects' ? { ...view, label: 'Synthesis' } : view);
 
 /** The four actions of every view. On a narrow frame they fold into one menu, so that the view keeps its height. */
@@ -52,7 +55,7 @@ function Actions({ c }: { c: Controller }) {
     { icon: 'folder', label: 'Scan folder', title: 'Look for portable or custom installations in a folder', run: () => void c.scanFolder() },
     { icon: 'upload', label: 'Import', title: 'Write a dump document into an installation', run: () => c.importDocument() },
     { icon: 'refresh', label: 'Reload', title: 'Read every store again', run: () => void c.reload() },
-    { icon: 'search', label: 'Search everything', title: 'Search rooms, members, messages and sessions', run: () => c.open({ kind: 'search' }) },
+    { icon: 'search', label: 'Search everything', title: 'Search guides, rooms, members, messages and sessions', run: () => c.open({ kind: 'search' }) },
   ] as const;
   if (useAppShell().sidebar === 'drawer') {
     return (
@@ -115,8 +118,13 @@ function Window() {
   useEffect(() => { window_.setTitle(`${viewLabel} - Mukade`); }, [window_, viewLabel]);
 
   const chatOn = view === 'chat' && chat.running;
+  const help = view === 'help';
+  const asking = view === 'sessions' && s.reader?.tab === 'ask';
+  const showRoom = chatOn && !!chat.current();
+  const swarm = showRoom && chat.view === 'swarm';
   let screen;
   if (view === 'sessions') screen = <SessionsScreen field={field} />;
+  else if (help) screen = <Help />;
   else if (view === 'chat') screen = <ChatScreen />;
   else if (view === 'projects') screen = error
     ? <Note tone="error" title="Could not read plugin projects" actions={<Button onAction={reload}>Retry</Button>}>{error}</Note>
@@ -126,7 +134,7 @@ function Window() {
   const place = view === 'sessions' && s.reader ? 'reader' : view;
   // Without the command line nothing can be read or written: the view gives its place to why, said once, with Retry. The Harnesses
   // page says it itself, above the copies the finder (a program of its own) still lists.
-  const blocked = s.commandLine !== null && view !== 'harnesses';
+  const blocked = s.commandLine !== null && view !== 'harnesses' && !help;
   if (blocked) {
     screen = (
       <Column gap="lg" pad="lg">
@@ -147,19 +155,21 @@ function Window() {
       view={view}
       contentLabel={viewLabel}
       onView={(next) => c.chooseView(next)}
-      search={view === 'sessions' || view === 'plugins'
+      search={view === 'sessions' && s.reader?.tab === 'conversation' && s.reader.transcript
+        ? () => c.focusReaderSearch()
+        : view === 'sessions' || view === 'plugins'
         ? () => field.current?.focus()
         : view === 'chat'
           ? () => c.focusChatFilter()
-          : view === 'harnesses' ? () => c.focusHarnessFilter() : undefined}
-      status={view === 'projects' ? active[0]?.phase ?? 'Plugin projects' : view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
-      sidebar={blocked ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
+          : view === 'harnesses' ? () => c.focusHarnessFilter() : help ? () => c.focusHelp() : undefined}
+      status={help || ((asking || view === 'harnesses') && !s.job && !s.statusError) ? undefined : showRoom && !blocked && !s.job ? <RoomStatus chat={chat} compact={stacked} /> : view === 'projects' ? active[0]?.phase ?? 'Plugin projects' : view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
+      sidebar={blocked ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn && !swarm ? (state) => <RoomsSidebar state={state} /> : undefined}
       inspector={blocked ? undefined : view === 'sessions'
         ? <ScreenBoundary of={s.selected}><SessionInspector /></ScreenBoundary>
-        : chatOn ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary>
+        : chatOn && !swarm ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary>
           : view === 'projects' ? <ScreenBoundary><ProjectInspector /></ScreenBoundary>
           : view === 'harnesses' ? <ScreenBoundary of={c.finder.selected}><InstallationInspector /></ScreenBoundary> : undefined}
-      actions={view === 'projects' ? (project.view && project.info
+      actions={view === 'chat' || view === 'harnesses' || asking || help ? undefined : view === 'projects' ? (project.view && project.info
         ? <ProjectActions onInstall={installProject} checkingProject={!snapshot} />
         : <Button variant="outline" onClick={() => c.open({ kind: 'settings' })}>AI settings</Button>) : view === 'plugins' ? <SyncActions /> : <Actions c={c} />}
       hints={FOOTER[place]}

@@ -1,5 +1,4 @@
-//! Every branch through dump and hop (design `docs/superpowers/specs/2026-11-12-forks-branches-design.md`,
-//! part B): the model, the dump document, the readers' `--all-branches`, the writers and the CLI.
+//! Every branch through dump and hop (see `docs/usage/what-travels.md`): the model, the dump document, the readers' `--all-branches`, the writers and the CLI.
 
 use mukade::model::{Branch, Entry, HarnessId, Kind, Meta, Session, StepEnd};
 use serde_json::{Value, json};

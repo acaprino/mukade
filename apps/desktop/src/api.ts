@@ -41,6 +41,8 @@ export const api = {
   sessions: (installation: string) => invoke<SessionRow[]>('sessions', { installation }),
   /** `fresh` reads the session again instead of drawing the copy the window holds (a live session). */
   transcript: (installation: string, id: string, turns: number, fresh = false) => invoke<TranscriptView>('transcript', { installation, id, turns, fresh }),
+  askSession: (harness: string, prompt: string) =>
+    invoke<{ text: string; model: string | null; duration_ms: number; leftover: string | null }>('ask_session', { harness, prompt }),
   /** The session's file as it is now (size and modified time); null when it cannot be looked at. */
   sessionStamp: (installation: string, id: string) => invoke<string | null>('session_stamp', { installation, id }),
   /** Native records of the session's entries `offset` to `offset + limit` (at most 200). */
@@ -65,7 +67,7 @@ export const api = {
   chatMembers: (roomId: string) => invoke<Page<Member>>('chat_members', { roomId }),
   chatLedger: (roomId: string, opts: { cursor?: string; since?: string; text?: string } = {}) =>
     invoke<Page<ChatEvent>>('chat_ledger', { roomId, ...opts }),
-  /** One write as the room's host: open, close, reopen, delete, join, rejoin, leave, send. `args`
+  /** One write as the room's host: open, close, reopen, delete, join, rejoin, leave, send, set_role. `args`
    *  are the service's own, `request_id` included. */
   chatWrite: <T = Record<string, unknown>>(operation: string, args: Record<string, unknown>) => invoke<T>('chat_write', { operation, args }),
   /** Start the chat service; `port` 0: on a free port, for a service whose port another program took. */

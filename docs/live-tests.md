@@ -5,7 +5,7 @@ The six-host session migration runner excludes Antigravity because agy has no de
 One command installs pinned copies of the six harnesses, each with its own store, and checks that every
 harness opens what mukade writes into it. It prints a matrix of pass, fail and not checked per pair of
 harnesses. Nothing touches your real stores, sessions, configuration or credentials, and no model is
-called unless you ask for it ([design](superpowers/specs/2026-11-28-live-tests-and-harness-parity-design.md)).
+called unless you ask for it.
 
 ```bash
 node tests/live/run.mjs

@@ -1,5 +1,5 @@
-//! A summary of a session written by the source harness's own model (design
-//! `docs/archive/design/source-model-summary.md`).
+//! A summary of a session written by the source harness's own model (see
+//! `docs/usage/what-travels.md`).
 //!
 //! mukade holds no API key and calls no provider: the summary is asked of the source harness's own
 //! binary, with its own credentials and configuration, in a run that saves nothing in its store.

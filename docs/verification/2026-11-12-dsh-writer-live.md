@@ -2,7 +2,7 @@
 
 A Claude Code fixture hopped into a real `dsh` store, then resumed by `dsh` itself. Machine: Windows 11,
 `dsh` 0.2.2-rc.1 (npm global), model `cohere/north-mini-code:free` through OpenRouter's free route
-(`docs/superpowers/specs/2026-11-12-dsh-openrouter.patch.yml`). One session was written to the real
+(`docs/verification/dsh-openrouter.patch.yml`). One session was written to the real
 `~/.dsh`, under a scratch project folder.
 
 ## What was run
@@ -12,7 +12,7 @@ DSH_HOME=~/.dsh mukade hop claude_code c45db7bc-542c-4201-89de-b590c6fdb797 deep
   --from-file fixtures/claude_code/source/c45db7bc-542c-4201-89de-b590c6fdb797.jsonl --cwd <scratch>/live-cwd
 
 cd <scratch>/live-cwd
-dsh --profile headless --patch docs/superpowers/specs/2026-11-12-dsh-openrouter.patch.yml \
+dsh --profile headless --patch docs/verification/dsh-openrouter.patch.yml \
   --session-id session-b77ac875-d62d-454f-a556-1890e6ed1654 "Reply with OK"
 ```
 

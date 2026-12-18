@@ -162,7 +162,7 @@ const chatMembers: Member[] = [
   member('r-hop', 'm1', 'claude-a', 'claude_code', 'lead', 40, { harness: 'claude_code', id: main, cwd: project }),
   member('r-hop', 'm2', 'codex-b', 'codex', 'worker', 38, { harness: 'codex', id: '0199a7c2-4e1b-7d30-b6f4-2c8e5a90d113', cwd: project }),
   member('r-hop', 'm3', 'opencode-c', 'opencode', 'peer', 30),
-  member('r-hop', 'm4', 'pi-d', 'pi', 'observer', 20),
+  { ...member('r-hop', 'm4', 'pi-d', 'pi', 'observer', 20), last_observation: { target_member_id: 'm2', at: ago(10) } },
   member('r-spec', 'm5', 'claude-a', 'claude_code', 'peer', 300, { harness: 'claude_code', id: main, cwd: project }),
   member('r-spec', 'm6', 'codex-b', 'codex', 'peer', 290),
   member('r-codex', 'm7', 'codex-b', 'codex', 'peer', 3000),
@@ -180,7 +180,7 @@ const chatEvents: ChatEvent[] = [
   event('r-hop', 'm3', 30, 'join', { harness: 'opencode', role: 'peer' }),
   say('r-hop', 'm1', 14, 'The hop wrote three Codex threads. @codex-b open 0199a7c2 and check that both subagent threads name it as their parent.', ['codex-b']),
   event('r-hop', 'm4', 12, 'join', { harness: 'pi', role: 'observer' }),
-  event('r-hop', 'm4', 11, 'observe', {}, ['m2']),
+  event('r-hop', 'm2', 11, 'bind', { session: byId('m2').session }),
   event('r-hop', 'm2', 9, 'signal', { instruction_event_id: '4', signal: 'done', reason: null }, ['m1']),
   say('r-hop', 'm3', 8, 'Both name it. The Explore thread keeps its agent type; the Plan thread lost its title and shows the first user line instead.'),
   say('r-hop', 'm1', 6, 'That is a loss the receipt should list. @opencode-c does the same happen on your side?', ['opencode-c']),
@@ -257,6 +257,17 @@ function chatWrite(operation: string, a: Record<string, unknown>): unknown {
       handles.set(handle, joined.member_id);
       push(target.room_id, joined, 'join', { harness: joined.harness, role: joined.role });
       reply = { status: 'ok', room_id: target.room_id, member_id: joined.member_id, member_handle: handle, name, harness: joined.harness, role: joined.role, host: joined.host };
+      break;
+    }
+    case 'set_role': {
+      const current = needRoom();
+      const host = writer();
+      if (!host.host || host.room_id !== current.room_id || current.closed_at) fail('not_host', 'Join the open room as host');
+      const target = chatMembers.find(m => m.room_id === current.room_id && m.member_id === a.member_id && !m.left_at);
+      if (!target || target.host || !['peer', 'lead', 'worker', 'observer'].includes(String(a.role))) return fail('refused', 'Cannot change this role');
+      target.role = String(a.role);
+      push(current.room_id, host, 'role', { member_id: target.member_id, role: target.role });
+      reply = { status: 'ok', room_id: current.room_id, member_id: target.member_id, role: target.role };
       break;
     }
     case 'rejoin': {
@@ -390,6 +401,10 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       return delay({ installations: list, scans: scan.map((dir) => ({ dir, added: 1, stopped_early: false })) }, 300);
     }
     case 'sessions': return delay(sessions[key] ?? []);
+    case 'ask_session': return delay({
+      text: 'Browser preview only. Open the desktop app to ask the selected harness about your session.',
+      model: 'Preview', duration_ms: 350, leftover: null,
+    }, 350);
     case 'transcript': return delay({ ...transcript, hidden_turns: Number(args.turns) === 0 ? 0 : transcript.hidden_turns }, 200);
     // A live session changes every ten seconds.
     case 'session_stamp': return delay(String(Math.floor(Date.now() / 10_000)), 20);
@@ -467,6 +482,7 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       return delay(['mukade.exe', 'chat', 'launch', String(args.harness), '--room', String(args.room), '--role', String(args.role), '--listen', String(args.listen)]);
     }
     case 'harness_inventory': return delay(installations.filter((item) => !item.scanned).map((item, i) => ({
+      ask_session: i !== 4 && ['claude_code', 'pi', 'opencode'].includes(item.harness),
       id: item.harness, display: item.label, status: i === 4 ? 'missing' : 'installed', source: i === 1 ? 'the catalog\'s location' : 'PATH',
       binary: i === 4 ? undefined : `C:\\Users\\me\\AppData\\Roaming\\npm\\${item.harness}.cmd`, version: i === 4 ? undefined : `1.${i}.0`,
       store: `C:\\Users\\me\\.${item.harness}`, store_exists: i !== 4, binary_env: `MUKADE_${item.harness.toUpperCase()}_EXE`, store_env: `${item.harness.toUpperCase()}_HOME`,

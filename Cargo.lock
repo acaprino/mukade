@@ -2233,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "mukade"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "axum",
@@ -2246,7 +2246,8 @@ dependencies = [
  "libc",
  "mukade-model-registry",
  "mukade-plugin-factory",
- "mukade-plugin-registry",
+ "mukade-plugins",
+ "mukade-synthesis",
  "png",
  "process-wrap",
  "reqwest",
@@ -2270,7 +2271,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-chat"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "embed-resource",
  "mukade",
@@ -2279,7 +2280,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-desktop"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "libc",
  "process-wrap",
@@ -2335,6 +2336,30 @@ dependencies = [
  "url",
  "uuid",
  "vago-core",
+]
+
+[[package]]
+name = "mukade-plugins"
+version = "0.1.13"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "mukade-plugin-factory",
+ "mukade-plugin-registry",
+ "serde_json",
+ "tempfile",
+ "vago-core",
+]
+
+[[package]]
+name = "mukade-synthesis"
+version = "0.1.13"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "mukade-plugin-factory",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -4897,7 +4922,7 @@ dependencies = [
 
 [[package]]
 name = "vago"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -4915,7 +4940,7 @@ dependencies = [
 
 [[package]]
 name = "vago-core"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "libc",
  "process-wrap",

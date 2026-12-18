@@ -1,7 +1,7 @@
 [package]
 name = "mukade"
 description = "Harness sessions manager for coding agents: move a session between Claude Code, Codex CLI, OpenCode and Pi, as one of the destination's own."
-version = "0.1.12"
+version = "0.1.13"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/acaprino/mukade"
@@ -45,14 +45,15 @@ ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 vago-core = { path = "crates/vago-core" }
 
 mukade-model-registry = { path = "crates/model-registry", optional = true }
-mukade-plugin-registry = { path = "crates/plugin-registry", optional = true }
+mukade-plugins = { path = "crates/plugin-management", optional = true }
+mukade-synthesis = { path = "crates/plugin-synthesis", optional = true }
 mukade-plugin-factory = { path = "crates/plugin-factory", optional = true }
 
 [features]
 # The local chat service (MCP server and client, HTTP, async runtime). The session readers and
 # writers need none of it: `default-features = false` keeps their small dependency set.
 default = ["chat", "remote", "plugins"]
-plugins = ["dep:mukade-plugin-registry", "dep:mukade-plugin-factory"]
+plugins = ["dep:mukade-plugins", "dep:mukade-synthesis", "dep:mukade-plugin-factory"]
 chat = ["dep:rmcp", "dep:tokio", "dep:tokio-util", "dep:axum", "dep:reqwest", "dep:subtle", "dep:futures-util"]
 # A room member that is a remote model (`mukade chat remote`). It needs the chat service.
 remote = ["chat", "dep:mukade-model-registry", "dep:genai", "dep:tracing", "dep:base64", "dep:png", "dep:zune-jpeg", "reqwest/native-tls"]
@@ -77,7 +78,7 @@ name = "mukade"
 path = "src/bin/mukade.rs"
 
 [workspace]
-members = ["crates/model-registry", "crates/plugin-factory", "crates/plugin-registry", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
+members = ["crates/model-registry", "crates/plugin-factory", "crates/plugin-registry", "crates/plugin-management", "crates/plugin-synthesis", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
 default-members = [".", "crates/vago-core", "crates/vago"]
 resolver = "3"
 

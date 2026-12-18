@@ -53,7 +53,7 @@ export function matches(row: SessionRow, query: string): boolean {
 
 /** F12: the places that match `query`, each with its ancestors (so it keeps its place in the tree)
  *  and, under a matching parent, every descendant. */
-export function search(places: Place[], query: string): Place[] {
+export function search(places: Place[], query: string, hits?: ReadonlySet<string>): Place[] {
   if (!query.trim()) return places;
   const keep = new Array<boolean>(places.length).fill(false);
   const stack: number[] = [];
@@ -61,7 +61,7 @@ export function search(places: Place[], query: string): Place[] {
   places.forEach((place, index) => {
     while (stack.length && places[stack[stack.length - 1]].depth >= place.depth) stack.pop();
     if (underMatch >= 0 && place.depth <= places[underMatch].depth) underMatch = -1;
-    const hit = matches(place.row, query);
+    const hit = hits?.has(place.row.id) ?? matches(place.row, query);
     if (hit || underMatch >= 0) {
       keep[index] = true;
       for (const ancestor of stack) keep[ancestor] = true;
@@ -181,15 +181,15 @@ export function byUpdated(rows: SessionRow[]): SessionRow[] {
 /** What the session column lists: the folder's rows, newest first, as a tree, filtered by the
  *  search (which opens every collapsed parent: a match is never hidden), less collapsed parents'
  *  children. */
-export function visible(rows: SessionRow[], folder: string | null, query: string, collapsed: ReadonlySet<string>): Place[] {
+export function visible(rows: SessionRow[], folder: string | null, query: string, collapsed: ReadonlySet<string>, hits?: ReadonlySet<string>): Place[] {
   const placed = arrange(byUpdated(inFolder(rows, folder)));
-  return query.trim() ? search(placed, query) : flatten(placed, collapsed);
+  return query.trim() ? search(placed, query, hits) : flatten(placed, collapsed);
 }
 
 /** What the session list holds: the folder's rows, newest first, as a tree, filtered by the search; nothing folded (the tree folds). */
-export function placed(rows: SessionRow[], folder: string | null, query: string): Place[] {
+export function placed(rows: SessionRow[], folder: string | null, query: string, hits?: ReadonlySet<string>): Place[] {
   const all = arrange(byUpdated(inFolder(rows, folder)));
-  return query.trim() ? search(all, query) : all;
+  return query.trim() ? search(all, query, hits) : all;
 }
 
 /** A place with the places under it: the shape of the tree the list draws. A row with nothing under it is a leaf. */

@@ -1,6 +1,6 @@
 //! `mukade ask` and `mukade models`: a harness asked a prompt headless, and the models it can
-//! answer with, for a person or another program (design
-//! `docs/superpowers/specs/2026-12-08-ask-and-models-design.md`).
+//! answer with, for a person or another program (see
+//! `docs/usage/ask-and-models.md`).
 //!
 //! Both print plain text by default, the answer or one model per line, and one JSON object with
 //! `--json`: `mukade.ask/1` and `mukade.models/1`. A failure with `--json` is a JSON object too,

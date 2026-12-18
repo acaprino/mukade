@@ -1,4 +1,5 @@
 pub mod cli;
+pub mod command;
 pub mod exec;
 pub mod factory;
 pub mod jobs;

@@ -1,5 +1,5 @@
 //! `mukade models` as a library: how each harness's model listing is read, and which harnesses
-//! have one (design `docs/superpowers/specs/2026-12-08-ask-and-models-design.md`).
+//! have one (see `docs/usage/ask-and-models.md`).
 //!
 //! The listings under `fixtures/<harness>/ask/` are what the pinned harnesses printed in the live
 //! lab: `codex debug models --bundled` (three of its models), `opencode models` and

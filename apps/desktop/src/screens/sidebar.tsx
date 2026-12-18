@@ -1,9 +1,13 @@
 // The sidebar of each view, in Sigrid's `Sidebar` that the shell gives its state. Sessions: the installations (the standard stores,
 // then the scanned ones) and the folders of the one chosen. Chat: the rooms, with a filter. Harnesses has none (the view is a page
 // of cards), and a chat whose service does not run has none either.
+import { useMemo, useState } from 'react';
+import { SearchField } from '@acaprino/sigrid/components';
 import type { SidebarState } from '@acaprino/sigrid/shell';
-import { Badge, Button, Count, Icon } from '@acaprino/sigrid/primitives';
-import { NavItem, Sidebar, SidebarGroup, SidebarRow } from '@acaprino/sigrid/layout';
+import { Badge, Button, Count, Icon, Text } from '@acaprino/sigrid/primitives';
+import { NavItem, Sidebar, SidebarGroup, SidebarRow, useAppShell } from '@acaprino/sigrid/layout';
+import { roomDocument } from '../search/client.ts';
+import { useRanked } from '../search/useRanked.ts';
 import { currentInstallation } from '../state.ts';
 import { folders, plural } from '../tree.ts';
 import { shortTime } from '../time.ts';
@@ -70,10 +74,17 @@ export function RoomsSidebar({ state }: { state: SidebarState }) {
   const c = useController();
   const chat = c.chat;
   useStore(chat);
+  const layout = useAppShell();
+  const rail = layout.sidebar === 'rail' || (layout.sidebar !== 'drawer' && state.collapsed);
+  const [query, setQuery] = useState('');
+  const text = rail ? '' : query.trim();
+  const documents = useMemo(() => chat.rooms.map(roomDocument), [chat.rooms]);
+  const ranked = useRanked(documents, text);
+  const rooms = !text ? chat.rooms : ranked ? ranked.hits.map(i => chat.rooms[i])
+    : chat.rooms.filter(room => room.name.toLowerCase().includes(text.toLowerCase()));
   return (
     <Sidebar
       aria-label="Rooms"
-      search
       header={(
         <SidebarRow
           end={<Button variant="ghost" size="icon-sm" aria-label="New room" title="New room" onClick={() => c.open({ kind: 'new-room' })}><Icon name="plus" /></Button>}
@@ -81,8 +92,13 @@ export function RoomsSidebar({ state }: { state: SidebarState }) {
       )}
       {...state}
     >
+      {rail ? null : <SearchField variant="inset" value={query} onValueChange={setQuery}
+        aria-label="Filter the rooms" placeholder="Search rooms" title="Search by topic, name or ID" />}
+      {text && !rooms.length ? <Text variant="muted" role="status">
+        {documents.length && (!ranked || ranked.mode === 'loading') ? 'Searching rooms…' : 'No rooms found'}
+      </Text> : null}
       <SidebarGroup>
-        {chat.rooms.map((room) => (
+        {rooms.map((room) => (
           <NavItem
             key={room.room_id}
             icon={<Icon name="threads" />}

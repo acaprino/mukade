@@ -1,5 +1,5 @@
-//! The models a harness can answer with (design
-//! `docs/superpowers/specs/2026-12-08-ask-and-models-design.md`).
+//! The models a harness can answer with (see
+//! `docs/usage/ask-and-models.md`).
 //!
 //! Asked of the harness's own binary wherever it has a command that prints them: Codex's
 //! `debug models`, OpenCode's `models`, Pi's `--list-models`. Those list what the harness's own
