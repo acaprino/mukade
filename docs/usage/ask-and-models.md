@@ -60,6 +60,24 @@ mukade ask remote --endpoint local --prompt-file review.txt --timeout 90 --json
 
 A harness normally receives the prompt on stdin. Antigravity CLI uses an argument, which must not begin with a dash. Avoid passing secrets in command arguments. The default generation deadline is 600 seconds. `--timeout 0` removes it.
 
+### Which options work where
+
+One option has the same name for a harness and for an API call wherever both can honour it. An option used on the wrong side is refused with exit 2, never ignored.
+
+| Option | Local harness | `remote` |
+| --- | --- | --- |
+| `--model` | Yes | Yes |
+| `--system`, `--system-file` | Yes, [each harness its own way](#system-prompt) | Yes, in the system role |
+| `--no-tools` | Yes, where the harness can [enforce it](#no-tools) | Yes. It is the default without `--mcp`. |
+| `--effort` | Yes, in the harness's own words | Yes, in fixed words: `zero`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
+| `--prompt-file`, `--timeout`, `--json` | Yes | Yes |
+| `--ephemeral` | Claude Code, Codex, OpenCode and Pi | Accepted. An API call keeps nothing. |
+| `--provider`, `--session`, `--cwd`, `--root`, `--HARNESS-exe`, arguments after `--` | Yes | No. They name a local program, its store or its session. |
+| `--endpoint`, `--base-url`, `--protocol`, `--key-env` | No. They name where an API call goes. | Yes |
+| `--schema`, `--schema-mode`, `--schema-name` | No. Pass the harness's own option after `--` where it has one. | Yes |
+| `--max-tokens`, `--output-field` | No | Yes |
+| `--mcp`, `--max-tool-rounds`, `--vision`, `--max-vision-bytes` | No. A harness uses the MCP servers of its own configuration. | Yes |
+
 ### Continue a session
 
 Take the native ID from [list](finding-sessions.md) or a previous `session_id`. Select the same [store and executable](configuration.md) when multiple profiles exist.
@@ -101,10 +119,17 @@ Check `no_tools.supported`, `partial` and `remaining` in `mukade harnesses --jso
 
 `--system TEXT` or `--system-file FILE` gives the model instructions beside the harness's own. Check `system.mode` in `mukade harnesses --json`.
 
-- **Claude Code** appends it with `--append-system-prompt-file`, so the harness keeps its own rules for the tools.
-- **Pi** appends it with `--append-system-prompt`, given the file.
-- **Codex** adds it as `developer_instructions`. A `.cmd` launcher cannot carry a multi-line value: then it goes ahead of the prompt.
-- **OpenCode, Hermes, DeepSeek Harness and Antigravity CLI** have no such switch Mukade uses: the system prompt goes ahead of the prompt (`prepended`).
+| Harness | How the system prompt reaches the model | `system.mode` |
+| --- | --- | --- |
+| Claude Code | `--append-system-prompt-file`, a file of the run. The harness keeps its own rules for the tools. | `native` |
+| Codex | `-c developer_instructions=TEXT`, sent as a developer message. A `.cmd` launcher cannot carry every text: then it goes ahead of the prompt. | `native` |
+| OpenCode | A file of the run added to `instructions` in `OPENCODE_CONFIG_CONTENT`. An inline configuration you set is kept. | `native` |
+| Pi | `--append-system-prompt`, given a file of the run | `native` |
+| Hermes Agent | The variable `HERMES_EPHEMERAL_SYSTEM_PROMPT`. For that run it takes the place of `agent.system_prompt` and of a personality. A text over 30,000 bytes goes ahead of the prompt. | `native` |
+| DeepSeek Harness | A patch of the run that sets `personaSuffix` of the `system-prompt` plugin, in place of one your profile sets. A text that holds `{{` goes ahead of the prompt. | `native` |
+| Antigravity CLI | No switch: the text goes ahead of the prompt, as the user's words | `prepended` |
+
+With `native` the text is added to the harness's own system prompt and never replaces it. See the [recorded system prompt tests](../verification/system-prompt-live.md) for where each harness's request carries it.
 
 ## Use the answer
 

@@ -2838,7 +2838,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "system": {"mode": "prepended"},
+                "system": {"mode": "native", "how": "OPENCODE_CONFIG_CONTENT, with a file of the run added to its instructions"},
                 "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)", "args": opencode_args}
             },
             {
@@ -2868,7 +2868,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": null,
-                "system": {"mode": "prepended"},
+                "system": {"mode": "native", "how": "HERMES_EPHEMERAL_SYSTEM_PROMPT=<text>; ahead of the prompt where it is too long for a variable"},
                 "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)", "args": hermes_args}
             },
             {
@@ -2879,7 +2879,7 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "config": {"path":text(home.join(".dsh")),"source":"default","default":text(home.join(".dsh"))},
                 "ask": true,
                 "models": null,
-                "system": {"mode": "prepended"},
+                "system": {"mode": "native", "how": "a patch that sets the personaSuffix of the system-prompt plugin; ahead of the prompt where the text holds {{"},
                 "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every plugin of the headless profile (the caller's patches included) but those known to offer the model no tool", "args": [{"names": ["--patch"], "value": "any", "equals": true}]}
             },
             {

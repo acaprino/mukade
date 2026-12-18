@@ -4898,6 +4898,58 @@ fn the_system_prompt_takes_the_harness_switch_or_goes_ahead_of_the_prompt() {
         codex.args
     );
     assert_eq!(codex.stdin.as_deref(), Some("the prompt"));
+    // OpenCode reads it as one more file of instructions, named in its inline configuration.
+    let opencode = command(HarnessId::OpenCode, &with_system, &dir);
+    let file = dir.join("system-prompt.md");
+    assert!(opencode.files.iter().any(|(path, _)| *path == file));
+    let inline = &opencode
+        .env
+        .iter()
+        .find(|(name, _)| name == "OPENCODE_CONFIG_CONTENT")
+        .unwrap()
+        .1;
+    let inline: serde_json::Value = serde_json::from_str(inline).unwrap();
+    assert_eq!(
+        inline["instructions"],
+        serde_json::json!([file.display().to_string()])
+    );
+    assert_eq!(opencode.stdin.as_deref(), Some("the prompt"));
+    // Hermes takes it in a variable, and one too long for a variable ahead of the prompt.
+    let hermes = command(HarnessId::Hermes, &with_system, &dir);
+    assert!(hermes.env.contains(&(
+        "HERMES_EPHEMERAL_SYSTEM_PROMPT".to_string(),
+        "--follow these rules".to_string()
+    )));
+    assert_eq!(hermes.stdin.as_deref(), Some("the prompt"));
+    let long = AskOpts {
+        system: Some("rule ".repeat(8_000)),
+        ..opts()
+    };
+    let hermes = command(HarnessId::Hermes, &long, &dir);
+    assert!(hermes.env.is_empty(), "{:?}", hermes.env);
+    assert!(hermes.stdin.unwrap().ends_with("rule\n\nthe prompt"));
+    // DeepSeek Harness takes it as the persona suffix of a patch, and a text dsh would read
+    // variables in ahead of the prompt.
+    let dsh = command(HarnessId::DeepSeekHarness, &with_system, &dir);
+    let patch = dir.join("system-prompt.patch.yml");
+    assert!(
+        dsh.files.iter().any(|(path, text)| *path == patch
+            && text.contains("personaSuffix: \"--follow these rules\"")),
+        "{:?}",
+        dsh.files
+    );
+    assert!(dsh.args.contains(&patch.display().to_string()));
+    assert_eq!(dsh.stdin.as_deref(), Some("the prompt"));
+    let braces = AskOpts {
+        system: Some("answer as {{name}}".into()),
+        ..opts()
+    };
+    let dsh = command(HarnessId::DeepSeekHarness, &braces, &dir);
+    assert!(dsh.files.iter().all(|(path, _)| *path != patch));
+    assert_eq!(
+        dsh.stdin.as_deref(),
+        Some("answer as {{name}}\n\nthe prompt")
+    );
     for harness in HarnessId::ALL {
         let adapter = mukade::harnesses::get(harness);
         if !adapter.can_ask()

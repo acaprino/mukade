@@ -144,6 +144,14 @@ harness, against the mock model and with an MCP server configured: no request ma
 `mukade harnesses --json` marks unsupported must be refused before it starts. It uses the harnesses the runner
 installed (`--install-only`) ([record](verification/no-tools-live.md)).
 
+### System prompt
+
+`node tests/live/system_prompt.mjs --mukade <path> [--harness <ids>] [--keep]` checks `mukade ask --system` on every
+harness `mukade harnesses --json` says takes it its own way (`system.mode` is `native`), against the mock model: a
+request must carry the text where the API puts the system's instructions, whole, and none as a user's message, with
+and without `--no-tools`. It uses the harnesses the runner installed (`--install-only`)
+([record](verification/system-prompt-live.md)).
+
 ## Isolation, and what it does not cover
 
 - Every store, configuration file and session the harnesses write is under `.live/runs/<time>/`. Every harness
