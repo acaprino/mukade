@@ -156,3 +156,12 @@ def test_review_cli_runs_on_a_package_copy(tmp_path, capsys):
     assert main(["review", "--manifest", str(root / "sources.json")]) == 0
     printed = capsys.readouterr().out.strip()
     assert Path(printed, "PROMPT.md").is_file()
+
+
+def test_suggested_commands_name_the_command_line_that_ran_the_factory(monkeypatch):
+    from muro import invocation
+    monkeypatch.delenv("MUKADE_FACTORY_CLI", raising=False)
+    assert invocation.command() == "muro"
+    for value, name in [("1", "mukade factory"), ("muro", "muro factory"), ("synthesis", "mukade-synthesis factory")]:
+        monkeypatch.setenv("MUKADE_FACTORY_CLI", value)
+        assert invocation.command() == name

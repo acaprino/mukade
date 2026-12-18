@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import json
 import sys
 from pathlib import Path
@@ -13,6 +12,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
+from . import invocation
 from .core import (
     catalog_source_ids,
     read_json_object,
@@ -645,7 +645,7 @@ def _modern_main(argv: list[str]) -> int:
                         help="Package manifest (default: sources.json)")
 
     parser = argparse.ArgumentParser(
-        prog={"1": "mukade factory", "synthesis": "mukade-synthesis factory", "muro": "muro factory"}.get(os.environ.get("MUKADE_FACTORY_CLI"), "muro"),
+        prog=invocation.command(),
         description="Mukade plugin factory CLI. Preparation commands bundle evidence and prompts for "
                     "the host AI and never call an LLM themselves; `mcp` serves them to an MCP "
                     "host (Claude Code, Codex), and `agent`/`absorb` run the same AI-owned steps "
