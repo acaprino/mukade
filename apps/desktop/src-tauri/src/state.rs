@@ -12,6 +12,8 @@ pub struct Inner {
     cli: Cli,
     /// `mukade-chat --serve`: the chat's requests (`chat_*`) are its own.
     chat: Cli,
+    /// `muro --serve`: the plugin requests (`plugins`) are Muro's.
+    muro: Cli,
     /// `vago`, the harness finder, run once per request.
     finder: crate::vago::Cli,
     writes: Mutex<Writes>,
@@ -21,10 +23,11 @@ pub struct Inner {
 pub struct AppState(Arc<Inner>);
 
 impl AppState {
-    pub fn new(cli: Cli, chat: Cli) -> Self {
+    pub fn new(cli: Cli, chat: Cli, muro: Cli) -> Self {
         Self(Arc::new(Inner {
             cli,
             chat,
+            muro,
             finder: crate::vago::Cli::beside_this_program(),
             writes: Mutex::new(Writes::default()),
         }))
@@ -45,10 +48,13 @@ impl AppState {
         self.0.finder.clone()
     }
 
-    /// The command line that answers `op`: the chat's for `chat_*`, Mukade's for the rest.
+    /// The command line that answers `op`: the chat's for `chat_*`, Muro's for `plugins`,
+    /// Mukade's for the rest.
     fn command_line(&self, op: &str) -> &Cli {
         if op.starts_with("chat_") {
             &self.0.chat
+        } else if op == "plugins" {
+            &self.0.muro
         } else {
             &self.0.cli
         }
@@ -255,19 +261,24 @@ mod tests {
                 Err(CmdError::failed("no command line in these tests"))
             })
         };
-        AppState::new(none(), none())
+        AppState::new(none(), none(), none())
     }
 
     #[test]
-    fn the_chat_requests_go_to_the_chat_command_line_and_the_rest_to_mukade() {
+    fn the_chat_and_plugin_requests_go_to_their_command_lines_and_the_rest_to_mukade() {
         let refusing = |name: &'static str| {
             Cli::new(move || -> CmdResult<Launcher> { Err(CmdError::failed(name)) })
         };
-        let state = AppState::new(refusing("mukade"), refusing("mukade-chat"));
+        let state = AppState::new(
+            refusing("mukade"),
+            refusing("mukade-chat"),
+            refusing("muro"),
+        );
         let asked = |op: &str| state.ask(op, serde_json::json!({})).unwrap_err().message;
         assert_eq!(asked("chat_status"), "mukade-chat");
         assert_eq!(asked("chat_write"), "mukade-chat");
         assert_eq!(asked("sessions"), "mukade");
+        assert_eq!(asked("plugins"), "muro");
         // `harness_inventory` names no chat: it is Mukade's, though both programs could answer it.
         assert_eq!(asked("harness_inventory"), "mukade");
         let Err(RequestError::BeforeSend(error)) =

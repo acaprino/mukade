@@ -40,6 +40,18 @@ Its rules came with it.
 - `vago`'s JSON schemas (`vago.installations/1` and the others) and its marker `vago-portable.json` are read by other
   programs: a change to them is a new schema version, never an edit of the old one.
 
+## Muro, now in Mukade (the owner, 2026-12-18)
+
+Muro (plugins, their sync and plugin projects with the package factory) has a command line and a library of its own,
+as Vago has: `crates/muro-core` (the library: Plugin Management, Plugin Synthesis and `muro --serve`, over
+`crates/plugin-registry` and `crates/plugin-factory`) and `crates/muro` (the `muro` command line, released as
+`muro.exe` beside `mukade.exe`).
+
+- `mukade` links none of it. `mukade plugins …` and `mukade factory …` run the `muro` beside it, and the window sends
+  its `plugins` requests to `muro --serve` (the protocol of `mukade serve`), not to `mukade serve`.
+- `mukade-plugins` and `mukade-synthesis`, the commands of 0.1.13, are binaries of `crates/muro`, each limited to its
+  half of the actions. They stay for the scripts that use them.
+
 ## Verify on develop is minimal (the owner's rule, 2026-12-04)
 
 "In develop i test devono essere minimi, sia in termini di tempo che di risorse che di soldi, di costo." Verify

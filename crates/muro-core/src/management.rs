@@ -1,4 +1,5 @@
-//! Public Plugin Management operations. Only reviewed settings may cross this boundary.
+//! Plugin Management: sources, target profiles and sync. Only reviewed settings may cross this
+//! boundary. `mukade-plugins` is limited to these actions.
 use anyhow::{Result, ensure};
 use mukade_plugin_factory::{command::data_dir, factory::Factory, jobs, projects};
 use mukade_plugin_registry::service;
@@ -42,7 +43,7 @@ pub const ACTIONS: &[&str] = &[
 pub const HELP: &str = "mukade-plugins [list | ACTION] [--input FILE]
 List plugins and profiles, check a sync plan or apply a reviewed plan.
 Use --input - for JSON on stdin. The default is list.
-Use mukade-synthesis for project and package operations.";
+muro runs these actions and the project ones; mukade-synthesis runs the project ones.";
 
 pub fn request(action: &str, payload: Value) -> Result<Value> {
     ensure!(payload.is_object(), "Expected a plugin request object");

@@ -170,12 +170,12 @@ Ask the lead to address a specific task to the worker by name. A worker signals 
 
 In **Plugin Synthesis → New project**, enter one plugin or skill source per line. Review the generated project, simulate a request and choose **Install via Plugins**. Select the destination profiles, then **Check now** and review the plan. For an existing plugin, start at **Plugins → Add plugin**.
 
-The [standalone plugin commands](docs/usage/plugin-cli.md) share the same data with the desktop and the existing `mukade plugins` and `mukade factory` commands.
+Plugins and projects are Muro's: the [`muro` command line](docs/usage/plugin-cli.md) shares the same data with the desktop, and `mukade plugins` and `mukade factory` hand their commands to the `muro` beside `mukade`.
 
 ```powershell
-.\mukade-plugins.exe list
-.\mukade-synthesis.exe projects
-.\mukade-synthesis.exe factory --help
+.\muro.exe list
+.\muro.exe projects
+.\muro.exe factory --help
 ```
 
 <details>
@@ -187,7 +187,7 @@ Use Git and a current Rust toolchain supporting edition 2024. On Linux, install 
 git clone https://github.com/acaprino/mukade.git
 cd mukade
 cargo build --release --locked -p mukade --bin mukade
-cargo build --release --locked -p mukade-plugins -p mukade-synthesis
+cargo build --release --locked -p muro
 ```
 
 Run `target/release/mukade --version` (on Windows, `target\release\mukade.exe --version`). See [desktop builds](docs/desktop.md#run-and-build) for the full app.

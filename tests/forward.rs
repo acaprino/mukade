@@ -1,6 +1,7 @@
 //! The released `mukade` is built without the chat and the remote endpoints, and hands their
 //! commands to `mukade-chat` beside it. This drives that build (`--no-default-features`) with a
 //! stand-in for its neighbour: the arguments, the input and the exit code must pass through whole.
+//! `mukade plugins …` and `mukade factory …` go to `muro` the same way, in every build.
 #![cfg(all(unix, not(feature = "chat")))]
 
 use std::io::Write;
@@ -111,6 +112,33 @@ fn the_chat_and_the_remote_commands_are_run_by_the_program_beside_mukade() {
             Some(7),
             "{args:?}: its exit code is ours"
         );
+    }
+
+    // Plugins and the package factory are Muro's, in every build: alone, mukade names `muro`.
+    let alone = mukade(&folder, &["plugins", "list"], "");
+    let said = String::from_utf8_lossy(&alone.stderr);
+    assert_eq!(alone.status.code(), Some(1), "{said}");
+    assert!(said.contains("`mukade plugins`"), "{said}");
+    assert!(
+        said.contains(&folder.join("muro").display().to_string()),
+        "{said}"
+    );
+    let muro = folder.join("muro");
+    std::fs::copy(&stand_in, &muro).unwrap();
+    for (args, handed) in [
+        (&["plugins", "sync_now"][..], "[plugins][sync_now]"),
+        (
+            &["plugins", "apply", "--input", "-"][..],
+            "[plugins][apply][--input][-]",
+        ),
+        (&["factory", "--help"][..], "[factory][--help]"),
+    ] {
+        let out = mukade(&folder, args, "plan");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            format!("{handed}|plan")
+        );
+        assert_eq!(out.status.code(), Some(7), "{args:?}");
     }
 
     // What `mukade` runs itself stays its own: the stand-in is not asked.

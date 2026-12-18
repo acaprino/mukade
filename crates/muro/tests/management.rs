@@ -32,7 +32,7 @@ fn management_uses_the_portable_registry_and_enforces_public_settings() {
     assert_eq!(list["registry"]["settings"]["watch_local"], true);
     assert_eq!(
         list["registry"],
-        mukade_plugin_registry::service::read_registry(&data.join("plugins")).unwrap()
+        muro_core::registry::service::read_registry(&data.join("plugins")).unwrap()
     );
     assert_eq!(list["jobs"], json!([]));
     std::fs::write(
@@ -57,7 +57,7 @@ fn management_refuses_project_writes_and_private_actions() {
         "save_projects",
         "relocate_project",
     ] {
-        let error = mukade_plugins::request(action, json!({})).unwrap_err();
+        let error = muro_core::management::request(action, json!({})).unwrap_err();
         assert!(error.to_string().contains("Unsupported plugin action"));
     }
 }

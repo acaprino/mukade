@@ -148,7 +148,7 @@ Close a room before deleting it. Deletion is permanent. Launch roles are `lead`,
 
 ## Plugins and factory
 
-- `mukade-plugins [list|ACTION] [--input FILE|-]` manages plugins and profiles. `mukade-synthesis [projects|ACTION] [--input FILE|-]` manages projects. `mukade-synthesis factory COMMAND [OPTIONS]` runs the package CLI. Both tools support `--identity`, `--version` and `--help`. See [examples for every action](plugin-cli.md).
+- `muro [list|ACTION] [--input FILE|-]` manages plugins, profiles and projects. `muro factory COMMAND [OPTIONS]` runs the package CLI. `muro --serve` answers the desktop's plugin requests. It supports `--identity`, `--version` and `--help`. `mukade-plugins` and `mukade-synthesis`, the commands of 0.1.13, still run their half of the actions. See [examples for every action](plugin-cli.md).
 - `mukade plugins [list|ACTION] [--input FILE|-]` reads a JSON payload. See [all actions](plugins.md#action-reference) and [a review before apply](plugins.md#command-line).
 - `mukade factory COMMAND [OPTIONS]` operates on packages. See [all factory, evaluation and project commands](factory.md) and the [complete syntax](factory.md#command-syntax). `mukade factory project COMMAND --help` also lists each archive operation's options.
 

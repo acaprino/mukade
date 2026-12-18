@@ -1,12 +1,11 @@
 [package]
-name = "mukade-plugins"
-description = "Manage plugin sources, target profiles and synchronization."
+name = "muro-core"
+description = "Muro's library: plugin sources, target profiles and sync, and plugin projects with their package factory."
 version = "0.1.13"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/acaprino/mukade"
 publish = false
-build = "../plugin-icon.rs"
 
 [dependencies]
 anyhow = "1"
@@ -14,9 +13,3 @@ serde_json = "1"
 mukade-plugin-factory = { path = "../plugin-factory" }
 mukade-plugin-registry = { path = "../plugin-registry" }
 vago-core = { path = "../vago-core" }
-
-[build-dependencies]
-embed-resource = "3"
-
-[dev-dependencies]
-tempfile = "3"

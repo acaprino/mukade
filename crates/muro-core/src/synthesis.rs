@@ -1,4 +1,5 @@
-//! Project authoring and the bundled package factory. Registry edits belong to Plugin Management.
+//! Plugin Synthesis: project authoring and the bundled package factory. Registry edits belong to
+//! Plugin Management. `mukade-synthesis` is limited to these actions.
 use anyhow::{Context, Result, ensure};
 use mukade_plugin_factory::{command::data_dir, jobs, projects};
 use serde_json::Value;
@@ -30,7 +31,7 @@ pub const HELP: &str = "mukade-synthesis [projects | ACTION] [--input FILE]
 mukade-synthesis factory COMMAND [OPTIONS]
 Use --input - for JSON on stdin. The default is projects.
 Run mukade-synthesis factory --help for the package commands.
-Use mukade-plugins for profile management and sync.";
+muro runs these actions and the profile and sync ones.";
 
 pub fn request(action: &str, payload: Value) -> Result<Value> {
     ensure!(payload.is_object(), "Expected a plugin request object");
@@ -49,16 +50,14 @@ pub fn request(action: &str, payload: Value) -> Result<Value> {
     mukade_plugin_factory::request(&data, action, payload)
 }
 
-/// Run the package CLI in the caller's directory and preserve its exit status and stdio.
-pub fn factory(standalone: bool, rest: &[String]) -> Result<i32> {
+/// Run the package CLI in the caller's directory and preserve its exit status and stdio. `program`
+/// names the command line the factory's help shows: `muro`, `mukade` or `synthesis`.
+pub fn factory(program: &str, rest: &[String]) -> Result<i32> {
     let factory = mukade_plugin_factory::factory::Factory::from_settings(&serde_json::Value::Null)?;
     let (python, args) = factory.invocation(rest);
     // Keep the caller's working directory, stdio (including MCP) and exit status.
     let status = std::process::Command::new(python)
-        .env(
-            "MUKADE_FACTORY_CLI",
-            if standalone { "synthesis" } else { "1" },
-        )
+        .env("MUKADE_FACTORY_CLI", program)
         .args(args)
         .status()
         .context("Starting the plugin factory")?;

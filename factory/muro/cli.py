@@ -645,7 +645,7 @@ def _modern_main(argv: list[str]) -> int:
                         help="Package manifest (default: sources.json)")
 
     parser = argparse.ArgumentParser(
-        prog={"1": "mukade factory", "synthesis": "mukade-synthesis factory"}.get(os.environ.get("MUKADE_FACTORY_CLI"), "muro"),
+        prog={"1": "mukade factory", "synthesis": "mukade-synthesis factory", "muro": "muro factory"}.get(os.environ.get("MUKADE_FACTORY_CLI"), "muro"),
         description="Mukade plugin factory CLI. Preparation commands bundle evidence and prompts for "
                     "the host AI and never call an LLM themselves; `mcp` serves them to an MCP "
                     "host (Claude Code, Codex), and `agent`/`absorb` run the same AI-owned steps "

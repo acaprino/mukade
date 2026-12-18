@@ -15,7 +15,7 @@ cargo build --locked -p mukade --bin mukade
 target/debug/mukade --identity
 ```
 
-On Windows run `.\target\debug\mukade.exe`. To build the other command lines use `cargo build --locked -p mukade-chat -p vago -p mukade-plugins -p mukade-synthesis`. Set [`MUKADE_DATA_DIR`](usage/configuration.md#where-its-files-go) to an absolute private folder outside the checkout before starting chat or using endpoint profiles.
+On Windows run `.\target\debug\mukade.exe`. To build the other command lines use `cargo build --locked -p mukade-chat -p vago -p muro`. Set [`MUKADE_DATA_DIR`](usage/configuration.md#where-its-files-go) to an absolute private folder outside the checkout before starting chat or using endpoint profiles.
 
 The [fixture walkthrough](usage/getting-started.md#try-the-same-conversion-from-a-checkout) converts a Claude Code conversation into a fresh Pi store without signing in to an agent. Add the build directory to PATH or use the full executable path.
 
@@ -25,13 +25,11 @@ The [fixture walkthrough](usage/getting-started.md#try-the-same-conversion-from-
 | --- | --- |
 | `chat` | Shared local room service, MCP clients and launch adapters |
 | `remote` | Direct API calls, model registry and remote room members. Enables chat and native TLS. |
-| `plugins` | Plugin registry and factory integration. A checkout uses Python 3.10+, Git and curl. |
+Both are on by default. Rust clients can disable default features for the session readers and writers. The release builds the main CLI with `--no-default-features` and delegates chat and remote commands to the sibling `mukade-chat`.
 
-All three are on by default. Rust clients can disable default features for the session readers and writers. The release builds the main CLI with `--no-default-features --features plugins` and delegates chat and remote commands to the sibling `mukade-chat`.
+### Muro: plugins and projects
 
-### Standalone plugin commands
-
-Build either program independently with `cargo build --locked -p mukade-plugins` or `cargo build --locked -p mukade-synthesis`. The two packages share the registry and factory libraries and can run without the desktop or the main CLI. For a checkout, run package commands from the workspace build directory with Python available. The Windows package includes its own tools in `resources`. See [commands and payloads](usage/plugin-cli.md).
+Plugins, their sync and plugin projects are Muro's, as harness maintenance is Vago's. `crates/muro-core` is the library (Plugin Management, Plugin Synthesis and `muro --serve`, over the registry and factory crates) and `crates/muro` is the `muro` command line. `mukade` links none of it: `mukade plugins …` and `mukade factory …` run the `muro` beside it, and the desktop sends its plugin requests to `muro --serve`. Build it with `cargo build --locked -p muro`, which also builds `mukade-plugins` and `mukade-synthesis`, the commands of 0.1.13, each limited to its half of the actions. A checkout uses Python 3.10+, Git and curl for the package factory. For a checkout, run package commands from the workspace build directory with Python available. The Windows package includes its own tools in `resources`. See [commands and payloads](usage/plugin-cli.md).
 
 ## Run the desktop app
 

@@ -53,7 +53,7 @@ Older [factory examples](../../factory/docs/cli.md) use the command prefix `muro
 
 ## Command syntax
 
-Prefix each form with `mukade-synthesis factory` or `mukade factory`. Brackets mark optional arguments. Braces show choices. The factory uses its own adapter spellings such as `claude-code` and `deepseek`. Use `--help` on any command for parameter descriptions.
+Prefix each form with `muro factory` or `mukade factory`. Brackets mark optional arguments. Braces show choices. The factory uses its own adapter spellings such as `claude-code` and `deepseek`. Use `--help` on any command for parameter descriptions.
 
 ```text
 validate [--manifest MANIFEST]

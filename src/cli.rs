@@ -280,9 +280,11 @@ pub fn program(name: &str, args: &[String]) {
 /// The command line that runs `command` when this build leaves it out: the chat and the remote
 /// endpoints are `mukade-chat`'s (the release builds `mukade` without them, so it stays small).
 /// `ask remote` and `models remote` go there too, from where they are recognised (`cli::ask`).
+/// Plugins and the package factory are always Muro's, the `muro` command line.
 fn elsewhere(command: &str) -> Option<&'static str> {
     match command {
         "chat" | "endpoints" if cfg!(not(feature = "chat")) => Some("mukade-chat"),
+        "plugins" | "factory" => Some("muro"),
         _ => None,
     }
 }
@@ -373,14 +375,6 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
             "this mukade was built without remote endpoints (the cargo feature remote)",
         )
         .into());
-    }
-    #[cfg(feature = "plugins")]
-    if command == "factory" {
-        std::process::exit(mukade_synthesis::factory(false, rest)?);
-    }
-    #[cfg(feature = "plugins")]
-    if command == "plugins" {
-        return crate::plugins::run(rest);
     }
     if command == "--identity" {
         anyhow::ensure!(rest.is_empty(), "--identity takes no arguments");
