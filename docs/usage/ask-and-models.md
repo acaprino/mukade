@@ -97,9 +97,18 @@ Check `no_tools.supported`, `partial` and `remaining` in `mukade harnesses --jso
 - **DeepSeek Harness** checks the effective headless profile and applies a final patch to disable tool plugins.
 - **Antigravity CLI** refuses the option. A direct API call already has no tools by default. Combining `--no-tools` and `--mcp` is invalid.
 
+### System prompt
+
+`--system TEXT` or `--system-file FILE` gives the model instructions beside the harness's own. Check `system.mode` in `mukade harnesses --json`.
+
+- **Claude Code** appends it with `--append-system-prompt-file`, so the harness keeps its own rules for the tools.
+- **Pi** appends it with `--append-system-prompt`, given the file.
+- **Codex** adds it as `developer_instructions`. A `.cmd` launcher cannot carry a multi-line value: then it goes ahead of the prompt.
+- **OpenCode, Hermes, DeepSeek Harness and Antigravity CLI** have no such switch Mukade uses: the system prompt goes ahead of the prompt (`prepended`).
+
 ## Use the answer
 
-Plain output contains the reply. `--json` returns one `mukade.ask/1` object. Check the process exit code and `ok` before reading `text`. Compare requested `model` and `provider` with `reported_model` and `reported_provider` when present. Record `duration_ms` and available `usage` counts. A missing count does not mean zero.
+Plain output contains the reply. `--json` returns one `mukade.ask/1` object. Check the process exit code and `ok` before reading `text`. Compare requested `model` and `provider` with `reported_model` and `reported_provider` when present. For an API call through a gateway such as OpenRouter, `reported_provider` names the provider that served it. Record `duration_ms` and available `usage` counts. A missing count does not mean zero.
 
 Use `session_id` for a later local turn when present. For API calls check `truncated` and, for structured answers, [validate the returned JSON](remote-models.md#structured-answers). On exit 5, inspect `leftover` and the recovery instructions before repeating a call.
 

@@ -4859,3 +4859,62 @@ fn hermes_no_tools_refuses_a_prompt_with_a_context_reference() {
         );
     }
 }
+
+/// `--system` reaches the harness's own system prompt where it has a switch, through a file where
+/// it takes one, and goes ahead of the prompt elsewhere.
+#[test]
+fn the_system_prompt_takes_the_harness_switch_or_goes_ahead_of_the_prompt() {
+    let dir = scratch("system-prompt");
+    let with_system = AskOpts {
+        system: Some("--follow these rules".into()),
+        ..opts()
+    };
+    for harness in [HarnessId::ClaudeCode, HarnessId::Pi] {
+        let built = command(harness, &with_system, &dir);
+        let file = dir.join("system-prompt.md");
+        assert!(
+            built
+                .files
+                .iter()
+                .any(|(path, text)| *path == file && text == "--follow these rules"),
+            "{harness}: the system prompt is a file"
+        );
+        let switch = if harness == HarnessId::ClaudeCode {
+            "--append-system-prompt-file"
+        } else {
+            "--append-system-prompt"
+        };
+        let at = built.args.iter().position(|arg| arg == switch).unwrap();
+        assert_eq!(built.args[at + 1], file.display().to_string());
+        assert_eq!(built.stdin.as_deref(), Some("the prompt"), "{harness}");
+    }
+    let codex = command(HarnessId::Codex, &with_system, &dir);
+    assert!(
+        codex
+            .args
+            .windows(2)
+            .any(|pair| pair[0] == "-c" && pair[1].starts_with("developer_instructions=")),
+        "{:?}",
+        codex.args
+    );
+    assert_eq!(codex.stdin.as_deref(), Some("the prompt"));
+    for harness in HarnessId::ALL {
+        let adapter = mukade::harnesses::get(harness);
+        if !adapter.can_ask()
+            || adapter.system_prompt() != mukade::harnesses::SystemPrompt::Prepended
+        {
+            continue;
+        }
+        let Ok(built) =
+            ask::ask_command(harness, "the prompt", &with_system, &no_stores(&dir), &dir)
+        else {
+            continue;
+        };
+        let carried = built.stdin.clone().unwrap_or_else(|| built.args.join(" "));
+        assert!(
+            carried.contains("--follow these rules\n\nthe prompt"),
+            "{harness}: {carried:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -77,6 +77,73 @@ pub struct Endpoint {
     pub registry: Option<super::registry::Reference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_mode: Option<super::plan::SchemaMode>,
+    /// Where the system prompt travels; `None`: in the system role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_mode: Option<super::plan::SystemMode>,
+    /// Fields merged into the top level of every request body, for what a provider takes beyond
+    /// the protocol (e.g. OpenRouter's `provider` routing). Never a field mukade sets itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_body: Option<ExtraBody>,
+}
+
+/// The fields a profile adds to each request body.
+pub type ExtraBody = serde_json::Map<String, serde_json::Value>;
+
+/// The longest `extra_body` a profile may hold, as JSON.
+const MAX_EXTRA_BODY: usize = 16 * 1024;
+
+/// Request fields mukade sets from the conversation and the profile, under every protocol's name
+/// for them: an `extra_body` that held one would silently replace it.
+pub const RESERVED_BODY_FIELDS: [&str; 17] = [
+    "model",
+    "messages",
+    "input",
+    "system",
+    "contents",
+    "system_instruction",
+    "tools",
+    "tool_choice",
+    "response_format",
+    "text",
+    "max_tokens",
+    "max_completion_tokens",
+    "max_output_tokens",
+    "generation_config",
+    "reasoning_effort",
+    "stream",
+    "store",
+];
+
+/// Check the fields a profile adds to each request: no reserved field, no credential, bounded.
+pub fn check_extra_body(body: &ExtraBody) -> Result<(), ChatError> {
+    if let Some(field) = body
+        .keys()
+        .find(|key| RESERVED_BODY_FIELDS.contains(&key.as_str()))
+    {
+        return Err(invalid(format!(
+            "extra_body may not set {field}: mukade sets it from the conversation and the profile"
+        )));
+    }
+    let text = serde_json::to_string(body).unwrap_or_default();
+    if text.len() > MAX_EXTRA_BODY {
+        return Err(invalid(format!(
+            "extra_body is at most {MAX_EXTRA_BODY} bytes of JSON"
+        )));
+    }
+    if shaped_credential(&text) || !secrets::find(&text).is_empty() {
+        return Err(invalid(
+            "extra_body holds what looks like a credential; put credentials in environment variables",
+        ));
+    }
+    Ok(())
+}
+
+/// Parse `--extra-body`: one JSON object, checked.
+pub fn parse_extra_body(text: &str) -> Result<ExtraBody, ChatError> {
+    let body: ExtraBody = serde_json::from_str(text)
+        .map_err(|_| invalid("--extra-body takes one JSON object, such as '{\"provider\": {}}'"))?;
+    check_extra_body(&body)?;
+    Ok(body)
 }
 
 fn invalid(message: impl Into<String>) -> ChatError {
@@ -409,6 +476,9 @@ impl Endpoint {
             ));
         }
         check_output_field(self.protocol, self.output_field)?;
+        if let Some(body) = &self.extra_body {
+            check_extra_body(body)?;
+        }
         Ok(self)
     }
 
@@ -544,6 +614,8 @@ mod tests {
             output_field: None,
             registry: None,
             schema_mode: None,
+            extra_body: None,
+            system_mode: None,
         }
     }
 
@@ -880,5 +952,34 @@ mod tests {
             Endpoints::load(&data).unwrap_err().code,
             "endpoints_unreadable"
         );
+    }
+    #[test]
+    fn extra_body_takes_no_field_mukade_sets_and_no_credential() {
+        let body = |value: serde_json::Value| value.as_object().unwrap().clone();
+        let mut endpoint = endpoint("https://openrouter.ai/api/v1", Some("OPENROUTER_API_KEY"));
+        endpoint.extra_body = Some(body(serde_json::json!({
+            "provider": {"only": ["deepinfra/fp8"], "allow_fallbacks": false}
+        })));
+        assert!(endpoint.clone().checked().is_ok());
+        for reserved in [
+            "model",
+            "messages",
+            "tools",
+            "response_format",
+            "max_tokens",
+        ] {
+            endpoint.extra_body = Some(body(serde_json::json!({ reserved: 1 })));
+            let error = endpoint.clone().checked().unwrap_err();
+            assert!(error.to_string().contains(reserved), "{error}");
+        }
+        endpoint.extra_body = Some(body(serde_json::json!({
+            "headers": {"authorization": "Bearer sk-or-v1-0123456789abcdef0123456789abcdef"}
+        })));
+        assert!(
+            endpoint.checked().is_err(),
+            "a key goes in an environment variable"
+        );
+        assert!(parse_extra_body("[1]").is_err(), "an object only");
+        assert!(parse_extra_body(r#"{"provider": {"ignore": ["alibaba"]}}"#).is_ok());
     }
 }

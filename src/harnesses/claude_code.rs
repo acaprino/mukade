@@ -502,6 +502,12 @@ impl Harness for ClaudeCode {
         }
     }
 
+    fn system_prompt(&self) -> super::SystemPrompt {
+        super::SystemPrompt::Native {
+            how: "--append-system-prompt-file",
+        }
+    }
+
     // Print mode reads the prompt on stdin. `--tools` takes several values: it goes first, so it
     // cannot swallow an option that follows.
     fn ask_command(
@@ -560,6 +566,16 @@ impl Harness for ClaudeCode {
             ]);
         }
         args.extend(["--output-format".into(), "json".into()]);
+        // Appended to Claude Code's own system prompt, which keeps its rules for the tools; a file,
+        // so that no length or leading '-' meets the command line.
+        if let Some(system) = &opts.system {
+            let file = scratch.join("system-prompt.md");
+            files.push((file.clone(), system.clone()));
+            args.extend([
+                "--append-system-prompt-file".into(),
+                file.display().to_string(),
+            ]);
+        }
         if let Some(model) = &opts.model {
             args.extend(["--model".into(), model.clone()]);
         }

@@ -3,6 +3,14 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.14
+
+- Give `mukade ask` a system prompt with `--system` or `--system-file`, for remote endpoints and for [local harnesses](https://github.com/acaprino/mukade/blob/v0.1.14/docs/usage/ask-and-models.md#system-prompt). Claude Code, Pi and Codex add it to their own system prompt; the other harnesses get it ahead of the prompt. `system.mode` in `mukade harnesses --json` says which.
+- Route an endpoint profile with `--extra-body`, such as OpenRouter's `{"provider": {"ignore": ["alibaba"]}}`, to [choose the provider](https://github.com/acaprino/mukade/blob/v0.1.14/docs/usage/remote-models.md#choose-the-openrouter-provider) that serves a model. `reported_provider` in the `--json` answer names the provider that answered.
+- Save a profile with `--system-mode prepended` for a model that refuses or ignores the system role: the system prompt goes ahead of the first user message.
+- Plugins and plugin projects have their own `muro` command, installed beside `mukade`. `mukade plugins` and `mukade factory` keep working, and so do `mukade-plugins` and `mukade-synthesis`.
+- A plugin sync or Check now runs to its end instead of stopping after five minutes, and you can quit Mukade while a sync runs in the background.
+
 ## 0.1.13
 
 - Press **Ctrl+Shift+F** to [search across languages](https://github.com/acaprino/mukade/blob/v0.1.13/docs/desktop.md#multilingual-search) in Help, chat, session listings and the open conversation. Search runs locally with BM25 and a bundled 138 MB multilingual model. Put a phrase in double quotes for a literal match.
