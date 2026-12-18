@@ -37,7 +37,7 @@ pub const START_WAIT: Duration = Duration::from_secs(10);
 /// bounds end well within it (the chat's own calls give up after 5 s); this is for one that never
 /// answers, a bug or a file system that does not return. The process is left running, and a late
 /// answer is passed over. A hop or an import waits without a limit: its outcome would be unknown,
-/// and the page keeps it until it is checked. So do a scan ([`WALKS`]) and a plugin sync.
+/// and the page keeps it until it is checked. So do a scan ([`WALKS`]) and a plugin check or sync.
 pub const REPLY_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// The operations that walk folders. Their bound is a number of folders, not a time: a large
@@ -514,10 +514,11 @@ impl Cli {
     /// Ask for `op` with `args` and wait for the answer, at most [`REPLY_WAIT`] (a scan, as long
     /// as it takes). It blocks: the commands call it off the window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
-        // Factory runs have their own deadline and cancellation, and a sync bounds each harness
-        // command it runs (two minutes). Losing the reply of a release or a write leaves the
-        // desktop unable to tell whether it completed: a sync that replaces eleven Antigravity
-        // copies was cut at five minutes while it went on installing.
+        // Factory runs have their own deadline and cancellation. A check or a sync bounds each step
+        // it takes (two minutes for a project's build or a harness command), not their sum: with a
+        // dozen projects the sync at start ran past five minutes, and the window said it failed
+        // while it went on holding the registry. Losing the reply of a release or a write leaves
+        // the desktop unable to tell whether it completed.
         let unbounded = op == "plugins"
             && matches!(
                 args["action"].as_str(),
@@ -527,6 +528,7 @@ impl Cli {
                         | "edit_project"
                         | "simulate"
                         | "projects"
+                        | "check"
                         | "apply"
                         | "sync_now"
                 )
@@ -749,8 +751,8 @@ pub(crate) mod tests {
             cli.request("scan_folder", json!({"dir": "x"})).unwrap(),
             json!("scanned")
         );
-        // So is a plugin sync: it writes, and the harness commands it runs have their own bound.
-        for action in ["apply", "sync_now"] {
+        // So are a plugin check and sync: each step they take has its own bound.
+        for action in ["check", "apply", "sync_now"] {
             assert_eq!(
                 cli.request("plugins", json!({"action": action})).unwrap(),
                 json!("synced"),

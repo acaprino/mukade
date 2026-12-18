@@ -147,8 +147,12 @@ impl AppState {
         // Reserve maintenance first. Opening a review uses the same mutex,
         // so neither side can slip between the check and the write.
         self.maintain(|| {
-            if Self::locked(&self.0.writes).plugin_review {
-                return Ok(None);
+            {
+                let mut writes = Self::locked(&self.0.writes);
+                if writes.plugin_review {
+                    return Ok(None);
+                }
+                writes.plugin_sync = true;
             }
             work().map(Some)
         })
@@ -167,18 +171,24 @@ impl AppState {
         struct Guard<'a>(&'a Inner);
         impl Drop for Guard<'_> {
             fn drop(&mut self) {
-                AppState::locked(&self.0.writes).maintenance = false;
+                let mut writes = AppState::locked(&self.0.writes);
+                writes.maintenance = false;
+                writes.plugin_sync = false;
             }
         }
         let _guard = Guard(&self.0);
         work()
     }
+    /// Maintenance the window must not quit through. A background plugin sync is not: the command
+    /// line finishes it after the window has gone, as its input ends.
     pub fn maintaining(&self) -> bool {
-        Self::locked(&self.0.writes).maintenance
+        Self::locked(&self.0.writes).holds_quit()
     }
 
+    /// What a quit waits for: that maintenance, or a hop or import that runs.
     pub fn writes_running(&self) -> usize {
-        usize::from(Self::locked(&self.0.writes).running())
+        let writes = Self::locked(&self.0.writes);
+        usize::from(writes.holds_quit() || writes.writing())
     }
 }
 
@@ -187,16 +197,24 @@ struct Writes {
     sequence: u64,
     current: Option<WriteOperation>,
     maintenance: bool,
+    /// The maintenance is a background plugin sync.
+    plugin_sync: bool,
     plugin_review: bool,
 }
 
 impl Writes {
     fn running(&self) -> bool {
-        self.maintenance
-            || self
-                .current
-                .as_ref()
-                .is_some_and(|op| matches!(op.outcome, WriteOutcome::Running))
+        self.maintenance || self.writing()
+    }
+
+    fn writing(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|op| matches!(op.outcome, WriteOutcome::Running))
+    }
+
+    fn holds_quit(&self) -> bool {
+        self.maintenance && !self.plugin_sync
     }
 }
 
@@ -279,6 +297,31 @@ mod tests {
             Some(1)
         );
         assert!(state.plugin_review(true).is_ok());
+    }
+
+    #[test]
+    fn a_background_sync_excludes_other_work_but_not_a_quit() {
+        let state = state();
+        state
+            .background_sync(|| {
+                assert!(!state.maintaining(), "the window may quit");
+                assert_eq!(state.writes_running(), 0, "the tray may quit");
+                assert!(state.maintain(|| Ok(())).is_err(), "no harness maintenance");
+                assert!(
+                    state
+                        .start_write(WriteKind::Hop, None, |_| panic!("concurrent hop"))
+                        .is_err()
+                );
+                Ok(())
+            })
+            .unwrap();
+        // Other maintenance still holds the quit.
+        state
+            .maintain(|| {
+                assert!(state.maintaining());
+                Ok(())
+            })
+            .unwrap();
     }
 
     #[test]
