@@ -1,5 +1,7 @@
 # Mukade CLI reference
 
+[Examples by command](examples.md) · [PowerShell and Bash recipes](recipes.md) · [Swarm](swarm.md) · [Plugin and factory examples](plugin-cli.md)
+
 [Install](getting-started.md) · [Manual](README.md) · [Store variables](configuration.md) · [Exit codes](troubleshooting.md#exit-codes)
 
 Use `mukade` and `vago` on PATH, or `.\mukade.exe` and `.\vago.exe` in the Windows release folder. Replace uppercase placeholders with actual values. Brackets indicate optional arguments. Use `mukade --version` or `-V` for the version and `mukade --identity` for build details. `mukade --help`, `-h` and `help` show the main syntax.
@@ -130,11 +132,13 @@ read MEMBER [--budget-chars N] [--ack-batch-id ID] [--through-event-id ID]
 wait MEMBER [--budget-chars N] [--ack-batch-id ID] [--addressed-only] [--timeout-seconds N]
 ack MEMBER --batch-id ID
 observe MEMBER --target-member-id ID [--budget-chars N] [--ack-batch-id ID] [--latest] [--last-turns N]
-ledger ROOM [--member-handle HANDLE] [--actor NAME] [--kind KIND] [--since ID] [--until ID] [--mention NAME] [--text TEXT] [--cursor C] [--limit N]
+ledger ROOM [--member-handle HANDLE] [--actor NAME] [--kind KIND] [--since TIMESTAMP] [--until TIMESTAMP] [--mention NAME] [--text TEXT] [--cursor C] [--limit N]
 export ROOM [--member-handle HANDLE] [--cursor C] [--limit N] [--output NEW_FILE]
 set-role MEMBER --member-id ID --role ROLE
 retire MEMBER --member-id ID
 ```
+
+Use RFC 3339 timestamps for both inclusive ledger bounds, for example `mukade chat ledger --room-id ID --since 2026-01-01T00:00:00Z --until 2026-01-31T23:59:59.999Z`. The start must be at or before the end.
 
 Close a room before deleting it. Deletion is permanent. Launch roles are `lead`, `peer`, `worker` and `observer`. [Remote reply limits](chat-remote.md) · [Trust and connect](chat.md).
 
@@ -144,6 +148,7 @@ Close a room before deleting it. Deletion is permanent. Launch roles are `lead`,
 
 ## Plugins and factory
 
+- `mukade-plugins [list|ACTION] [--input FILE|-]` manages plugins and profiles. `mukade-synthesis [projects|ACTION] [--input FILE|-]` manages projects. `mukade-synthesis factory COMMAND [OPTIONS]` runs the package CLI. Both tools support `--identity`, `--version` and `--help`. See [examples for every action](plugin-cli.md).
 - `mukade plugins [list|ACTION] [--input FILE|-]` reads a JSON payload. See [all actions](plugins.md#action-reference) and [a review before apply](plugins.md#command-line).
 - `mukade factory COMMAND [OPTIONS]` operates on packages. See [all factory, evaluation and project commands](factory.md) and the [complete syntax](factory.md#command-syntax). `mukade factory project COMMAND --help` also lists each archive operation's options.
 

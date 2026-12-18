@@ -15,6 +15,7 @@ export type Place = 'always' | 'session' | 'reader' | 'chat' | 'room' | 'harness
 export interface CommandSpec { id: string; title: string; keys?: string; view: Place }
 
 export const COMMANDS: CommandSpec[] = [
+  { id: 'help-center', title: 'Help and CLI examples, or return to work', keys: 'F1', view: 'always' },
   { id: 'search-everything', title: 'Search rooms, members, messages and sessions', keys: 'Ctrl+Shift+F', view: 'always' },
   { id: 'chat', title: 'Chat, or back to the sessions', keys: 'C', view: 'always' },
   { id: 'harnesses', title: 'Harnesses, or back to the sessions', keys: 'M', view: 'always' },
@@ -51,7 +52,7 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'keys', title: 'Keyboard shortcuts', keys: 'Shift+?', view: 'always' },
 ];
 
-export type FooterPlace = 'sessions' | 'reader' | 'chat' | 'harnesses' | 'plugins' | 'projects';
+export type FooterPlace = 'sessions' | 'reader' | 'chat' | 'harnesses' | 'plugins' | 'projects' | 'help';
 
 /** The commands the foot lists, per place, before the shell's own keys (Ctrl+F, Ctrl+K, F6): ids of the registry. */
 export const FOOTER: Record<FooterPlace, string[]> = {
@@ -60,5 +61,6 @@ export const FOOTER: Record<FooterPlace, string[]> = {
   chat: ['chat-feed', 'chat-graph', 'chat-swarm', 'new-room', 'launch'],
   plugins: [],
   projects: [],
+  help: ['help-center'],
   harnesses: ['scan', 'reload', 'check-updates', 'copy-details'],
 };

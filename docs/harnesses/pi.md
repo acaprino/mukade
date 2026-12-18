@@ -348,9 +348,9 @@ Source: [34] ([usage §5](../usage/what-travels.md)).
 
 ## Open points
 
-Ranked by what they cost a user. The rest: [`../../next.md`](../../next.md).
+Ranked by what they cost a user.
 
-1. **A `defaultTools` that leaves out `bash`.** mukade reads `defaultTools` only for `powershell` and always offers `bash`: with `{"defaultTools": ["read", "powershell", "edit", "write"]}` Pi drops `bash`, and a call written to it names a tool Pi does not offer (next.md, "Shell dialects, left open"). Reading the whole list settles it in code. (Pi's `powershell` tool itself is written since 2026-11-12, How mukade writes it.)
+1. **A `defaultTools` that leaves out `bash`.** mukade reads `defaultTools` only for `powershell` and always offers `bash`: with `{"defaultTools": ["read", "powershell", "edit", "write"]}` Pi drops `bash`, and a call written to it names a tool Pi does not offer. Reading the whole list settles it in code. (Pi's `powershell` tool itself is written since 2026-11-12, How mukade writes it.)
 2. **1.4.0 tool schemas [U].** Only `read`'s parameters were re-checked at 1.4.0; reading `<pkg>\dist\core\tools\*.js` of 1.4.0 settles the others.
 3. **Shell-command hooks [U].** No such setting appears in the 1.2.0 docs; reading the 1.4.0 docs (`docs/extensions.md`, `docs/configuration.md`) settles it.
 4. **Web extension events [U].** The field names `pi-web-access` and `pi-web-search` use; settled by the one JSON run under Tools, "Not established".
@@ -390,7 +390,7 @@ In sources 36 to 52, read on 2026-11-01, `<pkg>` is the same folder holding Pi 1
 24. Pi website, <https://pi.dev>, accessed 2026-10-28.
 25. can1357/oh-my-pi, <https://github.com/can1357/oh-my-pi>, accessed 2026-10-28.
 26. `docs/session-interchange-spec.md` §2.4, §4, §5.
-27. `docs/reference/harness-session-persistence-reference.md`, entries "pi" and "Oh My Pi".
+27. [original persistence survey](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/reference/harness-session-persistence-reference.md), entries "pi" and "Oh My Pi".
 28. `docs/tool-conversion-tables.md`; `src/harnesses/pi.rs` (`offered`, `translate`, `multi_edit`); `src/tools.rs`.
 29. `src/reader/pi.rs`; `src/reader/json.rs` (`peek_ends`, `PEEK_HEAD_BYTES`, `PEEK_TAIL_BYTES`, `title_line`); `src/hop.rs` (`export_all_branches`). Checked 2026-11-11.
 30. `src/writer/pi.rs`; `src/writer/plan.rs` (`provider_id`, `model_id`, `protocol_name`); `src/policy.rs` (`payload_fits`, `destination_protocol`); `src/hop.rs` (`Compaction::DestinationNative`, `select`). Checked 2026-11-11.
@@ -417,4 +417,4 @@ In sources 36 to 52, read on 2026-11-01, `<pkg>` is the same folder holding Pi 1
 51. "Codemode", `<pkg>\docs\codemode.md` lines 3-7, 24-44, accessed 2026-11-01.
 52. `<pkg>\CHANGELOG.md:441` (nested tool calls emit events with `parentToolCallId`), accessed 2026-11-01.
 53. `docs/verification/native-compaction-live.md`: the live native-compaction check of 2026-11-04 (Pi 1.4.0, scratch home, 4,001 rows, `compaction` with `firstKeptEntryId`).
-54. Pi 1.4.0 package, read only, 2026-11-12: `dist/utils/shell.js` (the shell the `bash` tool runs, `shellPath`), the `powershell` tool and `defaultTools`, the settings files and their merge. Decisions: [`docs/superpowers/specs/2026-11-12-destination-shell-design.md`](../superpowers/specs/2026-11-12-destination-shell-design.md).
+54. Pi 1.4.0 package, read only, 2026-11-12: `dist/utils/shell.js` (the shell the `bash` tool runs, `shellPath`), the `powershell` tool and `defaultTools`, the settings files and their merge. Decisions: [`docs/superpowers/specs/2026-11-12-destination-shell-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-destination-shell-design.md).

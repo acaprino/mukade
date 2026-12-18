@@ -192,7 +192,7 @@ work they left in it, and prepares a handoff note and, from the desktop or with 
 harness on that work. It does **not** read their
 conversation: the text is not on this machine, and reading ChatGPT's export (phase 2) is not built.
 Decision and invariants: [ADR-0005](../adr/ADR-0005-hosted-chats-read-locally.md) (Proposed). Design and
-the facts it rests on: [2026-11-21-chatgpt-hosted-chats-design.md](../superpowers/specs/2026-11-21-chatgpt-hosted-chats-design.md).
+the facts it rests on: [2026-11-21-chatgpt-hosted-chats-design.md](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-21-chatgpt-hosted-chats-design.md).
 
 **Where the catalogue is** [54]
 
@@ -549,8 +549,7 @@ Code: `src/reader/codex.rs` [22], `src/reader/codex/exec.rs`, `src/reader/codex_
    725 of 981 split [50]). A split `exec_command` keeps the rollout's declared shell; every Desktop
    rollout seen declares PowerShell, so its shell calls translate only toward a destination that runs
    PowerShell (Codex on Windows does). Hopped live on 2026-11-12, a real Desktop thread with 24 `exec`
-   calls ([Windows record](../verification/windows-2026-11-12.md), step 3; [next.md](../../next.md)
-   item 4): into Pi (`shellPath: pwsh`) as 16 `bash` calls, 3 `write` and 1 `edit`, each with its
+   calls ([Windows record](../verification/windows-2026-11-12.md), step 3): into Pi (`shellPath: pwsh`) as 16 `bash` calls, 3 `write` and 1 `edit`, each with its
    result, and Pi loaded it; into Codex, after the two writer fixes of the same day (findings 1 and 2),
    it resumes with no flag and draws its prompts and answers.
 2. **Encrypted compaction summaries (0.165)** ([Compaction](#compaction)). An empty `message` is
@@ -576,7 +575,7 @@ Code: `src/reader/codex.rs` [22], `src/reader/codex/exec.rs`, `src/reader/codex_
   (decided with the user on 2026-10-28: the latest version wins). Tested on hand-made files only:
   of 982 rollouts scanned, one was a page, its base a plain file [26] **[U]**.
 - **A Codex that renames the `threads` columns** lists its rollouts as before, without the database
-  rows, and nothing warns ([`next.md`](../../next.md)).
+  rows, and nothing warns.
 
 **Finding a thread**
 
@@ -753,7 +752,7 @@ codex exec fork <id> --ephemeral --skip-git-repo-check -c sandbox_mode="read-onl
 Settled: a live hop of a real Desktop thread with code mode, into Pi and Codex, on 2026-11-12 (Limits 1
 above; [Windows record](../verification/windows-2026-11-12.md), step 3).
 
-The rest, with the checklist: [`next.md`](../../next.md).
+See the [harness regression plan](../verification/harness-regression-plan.md).
 
 ## Sources
 
@@ -778,7 +777,7 @@ All accessed 2026-10-28 unless a source says otherwise.
 17. npm registry metadata for `@openai/codex` (`npm view @openai/codex version license time`: latest 0.165.0, 0.164.0 published 2026-10-23, licence Apache-2.0), https://www.npmjs.com/package/@openai/codex
 18. Installed binary `C:\Users\alfio\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe`: `codex --version` (`codex-cli 0.164.0`); `--help` of `codex`, `exec`, `exec resume`, `exec fork`, `resume`, `fork`, `login`, `mcp`, `mcp add`, `plugin`, `plugin add`, `app-server`, `app`, `agents`, `queue`, `sandbox`, `features`, `debug`
 19. Repository: [`docs/session-interchange-spec.md`](../session-interchange-spec.md) §1.3, §2.2, §3, §4, §5, §8, §10
-20. Repository: [`docs/reference/harness-session-persistence-reference.md`](../reference/harness-session-persistence-reference.md), the *OpenAI Codex* dossier under *Local and open-format harness dossiers*
+20. Repository: [`docs/reference/harness-session-persistence-reference.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/reference/harness-session-persistence-reference.md), the *OpenAI Codex* dossier under *Local and open-format harness dossiers*
 21. Repository: [`docs/tool-conversion-tables.md`](../tool-conversion-tables.md) §2–§6
 22. Repository: [`src/reader/codex.rs`](../../src/reader/codex.rs), `src/reader/codex/exec.rs`, `src/reader/codex_state.rs`, `src/reader/json.rs`
 23. Repository: [`src/writer/codex.rs`](../../src/writer/codex.rs), `src/writer/plan.rs`, `src/policy.rs`, `src/tools.rs`, `src/tools/patch.rs`, `src/harnesses/codex.rs` (the adapter), `src/model/tool.rs`, `src/hop.rs`
@@ -818,6 +817,6 @@ files of `openai/codex` at that tag, under `codex-rs/`, at
 49. Installed `codex` binary, accessed 2026-11-04: `codex --version` (`codex-cli 0.166.0`); `codex delete --help` (permanent deletion by id or name; used with `--force` for the test threads of [48], no residue). Live refusal the same day: `The 'gpt-5.1' model is not supported when using Codex with a ChatGPT account.` (also `gpt-5.1-codex`, `gpt-5.1-codex-max`); the item-ID refusal is quoted under *How mukade writes it*.
 50. [`docs/verification/2026-11-11-codex-code-mode.md`](../verification/2026-11-11-codex-code-mode.md): read-only code-mode census of 2026-11-11 (34 rollouts of Codex 0.167.0, 0.167.0-alpha.3.2, 0.167.1; 981 `exec` calls, 725 split into 1,139 calls; per-destination counts).
 51. [`docs/verification/listing-coverage-2026-11-08.md`](../verification/listing-coverage-2026-11-08.md): listing coverage of 2026-11-08 (Codex 0.166; 8598 `threads` rows, none with an existing rollout; 1105 listed threads, 7493 subagent and guardian threads left out).
-52. Codex CLI 0.167.1 and Desktop 26.1106 code, read only, 2026-11-12: `shell_detect.rs` (the shell per platform), the `<environment_context>` and `world_state` shell names. Decisions: [`docs/superpowers/specs/2026-11-12-destination-shell-design.md`](../superpowers/specs/2026-11-12-destination-shell-design.md).
-53. The author's Codex home, read only for shape (no content copied), 2026-11-12, 0.167.0-alpha.3.2 to 0.167.1: 19 subagent and 6 guardian `session_meta` headers; `state_5.sqlite` columns (`agent_role`, `thread_source`) and `thread_spawn_edges`; 320 `agent_message` rows in 29 rollouts (265 with `encrypted_content`). Decisions: [`docs/superpowers/specs/2026-11-12-subagents-design.md`](../superpowers/specs/2026-11-12-subagents-design.md).
-54. The author's Codex Desktop 26.1117.41037 and `codex-cli` 0.167.0-alpha.3.2 on Windows 11, read only, 2026-11-21: `sqlite/codex.db` (`local_thread_catalog` 137 rows, `local_thread_catalog_hosts`, `codex_schema_migrations` 40 rows) opened `mode=ro`, `state_5.sqlite` (`projects`, `project_roots`), `git status` of the project folder, the app's log, and a live probe of `codex app-server` (`thread/list`, `thread/read`, `thread/items/list`) and `codex cloud list`. No conversation text was read or copied. Decisions: [`docs/superpowers/specs/2026-11-21-chatgpt-hosted-chats-design.md`](../superpowers/specs/2026-11-21-chatgpt-hosted-chats-design.md), [ADR-0005](../adr/ADR-0005-hosted-chats-read-locally.md).
+52. Codex CLI 0.167.1 and Desktop 26.1106 code, read only, 2026-11-12: `shell_detect.rs` (the shell per platform), the `<environment_context>` and `world_state` shell names. Decisions: [`docs/superpowers/specs/2026-11-12-destination-shell-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-destination-shell-design.md).
+53. The author's Codex home, read only for shape (no content copied), 2026-11-12, 0.167.0-alpha.3.2 to 0.167.1: 19 subagent and 6 guardian `session_meta` headers; `state_5.sqlite` columns (`agent_role`, `thread_source`) and `thread_spawn_edges`; 320 `agent_message` rows in 29 rollouts (265 with `encrypted_content`). Decisions: [`docs/superpowers/specs/2026-11-12-subagents-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-subagents-design.md).
+54. The author's Codex Desktop 26.1117.41037 and `codex-cli` 0.167.0-alpha.3.2 on Windows 11, read only, 2026-11-21: `sqlite/codex.db` (`local_thread_catalog` 137 rows, `local_thread_catalog_hosts`, `codex_schema_migrations` 40 rows) opened `mode=ro`, `state_5.sqlite` (`projects`, `project_roots`), `git status` of the project folder, the app's log, and a live probe of `codex app-server` (`thread/list`, `thread/read`, `thread/items/list`) and `codex cloud list`. No conversation text was read or copied. Decisions: [`docs/superpowers/specs/2026-11-21-chatgpt-hosted-chats-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-21-chatgpt-hosted-chats-design.md), [ADR-0005](../adr/ADR-0005-hosted-chats-read-locally.md).

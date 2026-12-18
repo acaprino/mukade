@@ -5,8 +5,7 @@ import type { Questions } from './questions.ts';
 import type { Found, Installation, SessionRow, Transcript } from './types.ts';
 import { visible, type Place } from './tree.ts';
 
-/** The three views of the window. */
-export type ViewId = 'sessions' | 'chat' | 'harnesses' | 'plugins' | 'projects';
+export type ViewId = 'sessions' | 'chat' | 'harnesses' | 'plugins' | 'projects' | 'help';
 
 export interface ReaderState {
   key: string;

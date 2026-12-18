@@ -6,6 +6,8 @@
 
 ## Exit codes
 
+Read `$LASTEXITCODE` in PowerShell or `$?` in Bash immediately after the command. In the desktop app you can open **Help** with **F1** even when the CLI is unavailable.
+
 | Code | Meaning in the main CLI | What to do |
 | --- | --- | --- |
 | 0 | Completed, sometimes with a warning | Inspect the result. A list can be empty, Git can return a note and a partial output pipe can close early. |
@@ -17,6 +19,8 @@
 `vago` reports 0 or 1. `mukade factory` has command-specific meanings such as `baseline` returning 1 for an outdated source and `repin` returning 2 for required AI review. `chat launch` and `handoff --run` can return the launched process's exit status. For [host requests](automation.md), read the individual reply.
 
 ## The window or command cannot find a program
+
+Use `Get-Command mukade -All` in PowerShell or `type -a mukade` in Bash to identify other copies. In the Windows release directory, run `.\mukade.exe --version` to check the local one.
 
 Run `mukade --identity`, `mukade harnesses --json` and `vago list --json`. Compare the resolved executable with **Settings → About** and **Harnesses**. A recognized history can outlive an installation. Restore a complete, matching release if chat, plugin or Vago commands are missing. Check WebView2 if the Windows UI fails to open.
 
@@ -44,6 +48,8 @@ A clipped preview or a stream cannot be imported. Export again without either op
 
 ## Ask and models
 
+If **Ask** is unavailable in the reader, check for an installed harness with ephemeral sessions and full tool suppression. See [Ask about a session](../desktop.md#ask-about-a-session).
+
 - **No model list.** Check `models` in `mukade harnesses --json`. A harness can answer without providing a list. A direct endpoint can support generation without a discovery route. Try a documented deployment ID.
 - **Unexpected provider.** Check the profile, model and provider together. `remote` means API access, even for localhost. Confirm the URL and the server's own forwarding settings before sending private text.
 - **Unsupported options.** Review [harness restrictions](ask-and-models.md#what-each-harness-takes). Read `no_tools.partial` on Codex. Investigate plugins or policy conflicts before relaxing restrictions.
@@ -59,6 +65,8 @@ A clipped preview or a stream cannot be imported. Export again without either op
 | Service stopped, unreachable or outdated | Check `mukade chat status`. Start it before manual room commands. For an old version, stop and start after coordinating with other participants. If the port is busy, omit `--port` or select a free one. |
 | Agent never joins | Check [launch requirements](chat.md#launch-an-agent). Review trust for Codex or Hermes. Prompt OpenCode once. Restart sessions after a persistent MCP change. |
 | Member reads but cannot answer | Check its role and tools. A worker signals against a lead instruction. Antigravity CLI needs a connection for replies. |
+| Role change refused | Check that the room is open. Use the host handle and the target member ID. Only active non-host members can change roles. [Try a local example](swarm.md#try-a-room-without-a-model). |
+| Invalid RFC 3339 timestamp | Pass a timestamp such as `2026-01-01T00:00:00Z` to `ledger --since` or `--until`. [Filter the ledger](swarm.md#filter-and-export-the-ledger). |
 | No wake or repeated events | Address the current member name. Check listen time and wake count. A custom MCP reader must acknowledge batches. |
 | `stale_member` | Rejoin by member ID and use the new handle. The host can retire an abandoned member. |
 | Configuration conflict | Preview `connect` or `disconnect` with `--dry-run`. Inspect the existing entry and `bus/backups`. Keep unrelated user settings. |

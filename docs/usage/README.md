@@ -1,6 +1,28 @@
 # Using Mukade
 
-[Manuale italiano](../manuale-utente.md) · [Documentation home](../README.md) · [Desktop](../desktop.md) · [Commands and options](commands.md) · [Errors and recovery](troubleshooting.md)
+[First steps](getting-started.md) · [Desktop](../desktop.md) · [Command reference](commands.md) · [Troubleshooting](troubleshooting.md)
+
+Press **F1** in Mukade to open this manual offline. Search for a command, option or error in the index. Press Enter to open the first result. Command results have a copy button. Replace uppercase placeholders and review the command before running it. On narrow windows, choose **Index** to see it again. The search box above the article finds text within the current page. Press **F1** again to return to work.
+
+## Find an example
+
+| What do you want to do? | Start here |
+| --- | --- |
+| Look up a command and see what it changes | [CLI examples by task](examples.md) |
+| Transfer a session or query a model | [PowerShell and Bash recipes](recipes.md) |
+| Assign work, change roles or follow an agent | [Swarm walkthrough](swarm.md) |
+| Review a plugin or build a package | [Plugin actions and factory commands](plugin-cli.md) |
+| Understand a failure before retrying | [Exit codes and recovery](troubleshooting.md) |
+
+## Try a local scan
+
+Try a small directory you own. Enter its path in Help, or replace `{FOLDER}` with a quoted path in a terminal. The preview stays on your computer. Copy the command and run it yourself when ready.
+
+```mukade
+mukade scan {FOLDER} --depth 2
+```
+
+The result shows recognized installations and any search limits reached. Check the paths for private information before sharing the output.
 
 A **harness** is the program you use to run an agent. Its **store** holds conversations. Its **profile** holds the settings, plugins and login state it uses. A program can run with several profiles, and several installations can share one profile. Check both the executable and the folder before changing either.
 

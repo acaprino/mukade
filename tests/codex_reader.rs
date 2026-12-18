@@ -933,7 +933,7 @@ fn the_thread_name_comes_from_the_session_index() {
 }
 
 /// The list carries the same name, read from the catalogue once per `list` and never from the
-/// rollouts (docs/superpowers/specs/2026-10-30-mukade-ui-design.md §7.1): the explorer shows the
+/// rollouts: the explorer shows the
 /// thread's name instead of its uuid.
 #[test]
 fn listing_shows_the_thread_name_from_the_session_index() {

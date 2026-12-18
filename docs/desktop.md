@@ -1,16 +1,18 @@
 # Mukade desktop guide
 
-Open **mukade-ui.exe** on Windows. The five views in the title bar cover sessions, chat, harness installations, plugin authoring and plugin installation. Press **Ctrl+K** to find an action by name. On a narrow window, look under **Actions** for commands that no longer fit in the toolbar.
+Open **mukade-ui.exe** on Windows. Use the title bar to switch between Sessions, Chat, Harnesses, Plugin Synthesis, Plugins and Help. Press **Ctrl+K** to find an action by name. On a narrow window, look under **Actions** for commands that no longer fit in the toolbar.
 
 ## Run and build
 
-Use the [Windows x64 release](https://github.com/acaprino/mukade/releases/latest). Run the installer or extract the entire ZIP to a writable local directory. Keep **mukade.exe**, **mukade-chat.exe**, **vago.exe**, the desktop program and its resources together. The window needs WebView2.
+Use the [Windows x64 release](https://github.com/acaprino/mukade/releases/latest). Run the installer or extract the entire ZIP to a writable local directory. Keep **mukade.exe**, **mukade-chat.exe**, **vago.exe**, **mukade-plugins.exe**, **mukade-synthesis.exe**, the desktop program and its resources together. The window needs WebView2.
 
 By default, the programs share a folder called `mukade-data` beside them. To choose another one, set `MUKADE_DATA_DIR` to an absolute path before starting any of the programs. For chat, choose a private folder outside Git repositories and synchronized locations such as OneDrive.
 
 This guide also ships as `README-desktop.md`. The [online manual](https://github.com/acaprino/mukade/tree/main/docs/usage) covers the command line. Contributors can follow the [build instructions](https://github.com/acaprino/mukade/blob/develop/docs/development.md).
 
 ## The window
+
+Open **Help** or press **F1** to read the offline manual even if the command line is unavailable. Use the index to search across guides, or the document's search field to step through matches on the current page. Narrow windows show **Index** to reopen the index. Interactive examples prepare PowerShell and Bash commands for you to review and copy. They never run commands. Press **F1** again to return to your previous view.
 
 Use **Ctrl+K** to find commands available in the current view and **Shift+?** for shortcuts. **F6** moves through regions. Arrow keys, Home, End and Page Up or Page Down navigate the focused list or reader. **Esc** leaves a field, closes the reader or backs out one level. Choose light, dark or system appearance from the command palette. Open **Settings** with **Ctrl+,** to inspect this installation.
 

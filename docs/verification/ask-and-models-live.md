@@ -6,7 +6,7 @@
 | **Machine** | Linux (a cloud container), the harnesses the live runner pins, installed in `.live/harnesses` |
 | **Harnesses** | Claude Code 2.1.332, Codex CLI 0.172.0, OpenCode 2.4.2, Pi 1.7.0, Hermes Agent 0.23.5, DeepSeek Harness 0.2.2-rc.5 |
 | **Not run** | Antigravity CLI (not installed by the live runner), Antigravity IDE and VS Code Copilot (no headless run); Windows **[U]** |
-| **Design** | [`docs/superpowers/specs/2026-12-08-ask-and-models-design.md`](../superpowers/specs/2026-12-08-ask-and-models-design.md) |
+| **Design** | [`docs/superpowers/specs/2026-12-08-ask-and-models-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-12-08-ask-and-models-design.md) |
 | **Result** | First round: 75 of 75 checks pass: every option on every harness that takes it, every refusal, and the model listings; three readers fixed on the way. Second round, after the code review and its fixes: the 72 checks of the matrix again, a session continued from another folder, `--no-tools` with an MCP server configured, and what a continued run counts ([below](#second-round-after-the-review)) |
 
 ## Method

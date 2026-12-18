@@ -1,5 +1,5 @@
 //! A session's subagent sessions, found and read through the source's own reader
-//! (docs/superpowers/specs/2026-11-12-subagents-design.md, phase 2).
+//! (see `docs/usage/what-travels.md`).
 //!
 //! The reader's `list_all` names every child with its `parent`; the children of a session are the
 //! sessions whose parent it is, and the children of those, parent before child. Nothing here knows

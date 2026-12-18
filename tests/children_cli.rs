@@ -1,5 +1,5 @@
 //! `dump --children` and `hop --children` end to end
-//! (docs/superpowers/specs/2026-11-12-subagents-design.md, phase 2, task 3).
+//! (see `docs/usage/what-travels.md`).
 //!
 //! The source is the Claude Code fixture with a `subagents/` folder: a foreground child, a
 //! background child with a child of its own, and a teammate.

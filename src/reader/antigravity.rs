@@ -1,6 +1,6 @@
 //! The Antigravity CLI reader (`agy` 1.2.0 to 1.5.20: conversation databases of schema 1).
 //!
-//! Facts this reader depends on (docs/superpowers/specs/2026-11-28-antigravity-cli-design.md):
+//! Facts this reader depends on (docs/harnesses/antigravity.md):
 //!
 //! - the store is `~/.gemini/antigravity-cli`; agy has no variable that moves it, so mukade reads
 //!   it from its own `MUKADE_AGY_HOME`;

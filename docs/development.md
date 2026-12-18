@@ -15,7 +15,7 @@ cargo build --locked -p mukade --bin mukade
 target/debug/mukade --identity
 ```
 
-On Windows run `.\target\debug\mukade.exe`. To build the other command lines use `cargo build --locked -p mukade-chat -p vago`. Set [`MUKADE_DATA_DIR`](usage/configuration.md#where-its-files-go) to an absolute private folder outside the checkout before starting chat or using endpoint profiles.
+On Windows run `.\target\debug\mukade.exe`. To build the other command lines use `cargo build --locked -p mukade-chat -p vago -p mukade-plugins -p mukade-synthesis`. Set [`MUKADE_DATA_DIR`](usage/configuration.md#where-its-files-go) to an absolute private folder outside the checkout before starting chat or using endpoint profiles.
 
 The [fixture walkthrough](usage/getting-started.md#try-the-same-conversion-from-a-checkout) converts a Claude Code conversation into a fresh Pi store without signing in to an agent. Add the build directory to PATH or use the full executable path.
 
@@ -28,6 +28,10 @@ The [fixture walkthrough](usage/getting-started.md#try-the-same-conversion-from-
 | `plugins` | Plugin registry and factory integration. A checkout uses Python 3.10+, Git and curl. |
 
 All three are on by default. Rust clients can disable default features for the session readers and writers. The release builds the main CLI with `--no-default-features --features plugins` and delegates chat and remote commands to the sibling `mukade-chat`.
+
+### Standalone plugin commands
+
+Build either program independently with `cargo build --locked -p mukade-plugins` or `cargo build --locked -p mukade-synthesis`. The two packages share the registry and factory libraries and can run without the desktop or the main CLI. For a checkout, run package commands from the workspace build directory with Python available. The Windows package includes its own tools in `resources`. See [commands and payloads](usage/plugin-cli.md).
 
 ## Run the desktop app
 

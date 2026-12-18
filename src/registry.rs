@@ -1,4 +1,4 @@
-//! The hop registry: what mukade wrote where (docs/superpowers/specs/2026-11-12-hop-registry-design.md).
+//! The hop registry: what mukade wrote where (docs/usage/moving-sessions.md).
 //!
 //! Each written session is one record under the session it came from: `mukade-data/registry/
 //! <source harness>/<hash of the source id>.json`, a JSON array, newest last. A record names the

@@ -1,6 +1,6 @@
 # Work with plugin packages from the CLI
 
-[Plugin Synthesis](projects.md) · [Sync](plugins.md) · [Detailed factory options](../../factory/docs/cli.md)
+[Plugin Synthesis](projects.md) · [Sync](plugins.md) · [Examples by command](plugin-cli.md#factory-commands) · [Detailed factory options](../../factory/docs/cli.md)
 
 Use **Plugin Synthesis** for a project assembled from multiple inputs. The factory CLI also lets you inspect individual steps, validate a working package or read an existing archive. The Windows distribution bundles private Python, Git and curl. A checkout needs Python 3.10+, Git and curl on PATH.
 
@@ -53,7 +53,7 @@ Older [factory examples](../../factory/docs/cli.md) use the command prefix `muro
 
 ## Command syntax
 
-Prefix each form with `mukade factory`. Brackets mark optional arguments. Braces show choices. The factory uses its own adapter spellings such as `claude-code` and `deepseek`. Use `--help` on any command for parameter descriptions. These forms come from the 0.1.11 package CLI.
+Prefix each form with `mukade-synthesis factory` or `mukade factory`. Brackets mark optional arguments. Braces show choices. The factory uses its own adapter spellings such as `claude-code` and `deepseek`. Use `--help` on any command for parameter descriptions.
 
 ```text
 validate [--manifest MANIFEST]

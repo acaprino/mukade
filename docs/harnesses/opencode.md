@@ -679,14 +679,14 @@ MCP server's tools, would otherwise stay usable (checked on 2.4.2, 2026-12-08:
   summary in its error.
 - **Model:** `--summary-model` as given (`provider/model`); else the session's last model with its
   provider, or none when the provider is unknown; then the manifest still names the recorded model
-  though OpenCode ran with its default (a review point in next.md).
+  though OpenCode ran with its default.
 - **`opencode.cmd`:** the prompt must be one line of ASCII letters, digits, spaces and `.,;:()`, or
   it is refused; an edited intent prompt can break this.
 - **Refused** (exit 2): `--from-file` for an OpenCode source, and `--all-branches` [27 §4.5].
 
 ## Open points
 
-Ranked by cost to a user. The rest: [../../next.md](../../next.md) and the **[U]** marks above.
+Ranked by cost to a user. See also the **[U]** marks above.
 
 1. **What the live runner leaves out [U].** 2.4.2 is verified end to end without a model
    ([live runner, 2026-11-28](../verification/2026-11-28-live-runner.md)): OpenCode's fixture imported
@@ -696,8 +696,8 @@ Ranked by cost to a user. The rest: [../../next.md](../../next.md) and the **[U]
    mukade's own project lookup through `session list` is not exercised there; it was verified on
    2.1.4 [1]. A hop of a session with an image into a scratch store, without `--project-id`, settles
    both.
-2. **OpenCode's own `anthropic` provider [U]:** `native.signature` / `native.encrypted` written, only `openrouter` verified live; needs an API key (next.md, "Needs an API key": *OpenCode's own `anthropic` provider*).
-3. **OpenAI encrypted reasoning through OpenRouter [U]:** written as `reasoning.encrypted`, never exercised; needs an API key (next.md, "Needs an API key": *OpenAI encrypted reasoning through OpenRouter*).
+2. **OpenCode's own `anthropic` provider [U]:** `native.signature` / `native.encrypted` written, only `openrouter` verified live; needs an API key.
+3. **OpenAI encrypted reasoning through OpenRouter [U]:** written as `reasoning.encrypted`, never exercised; needs an API key.
 4. **Replay of a kept `reasoningDetails` array [U]:** import and storage are proven, the outgoing
    request and provider acceptance are not. Observing at least two sequential tool steps (three model
    requests) and the outgoing proof settles it [27 §3.3].
@@ -736,7 +736,7 @@ All accessed 2026-10-28 unless a source says otherwise.
 25. OpenCode docs, Migrate from V1, <https://opencode.ai/v2/docs/migrate-v1/>.
 26. OpenCode docs index, <https://opencode.ai/v2/llms.txt>.
 27. Repository: [`docs/session-interchange-spec.md`](../session-interchange-spec.md) §1.3, §2.3, §3.3, §4, §5.
-28. Repository: [`docs/reference/harness-session-persistence-reference.md`](../reference/harness-session-persistence-reference.md), OpenCode dossier and version table (secondary source).
+28. Repository: [`docs/reference/harness-session-persistence-reference.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/reference/harness-session-persistence-reference.md), OpenCode dossier and version table (secondary source).
 30. Repository: [`docs/tool-conversion-tables.md`](../tool-conversion-tables.md) §2, §3.
 31. Repository: [`src/reader/opencode.rs`](../../src/reader/opencode.rs).
 32. Repository: [`src/writer/opencode.rs`](../../src/writer/opencode.rs) (`image_attachment`, `image_block`), [`src/writer/media.rs`](../../src/writer/media.rs).
@@ -765,5 +765,5 @@ All accessed 2026-10-28 unless a source says otherwise.
 55. [`docs/verification/listing-coverage-2026-11-08.md`](../verification/listing-coverage-2026-11-08.md): the listing check of 2026-11-08 on the real stores (OpenCode 2.2.5).
 56. [`docs/verification/native-compaction-live.md`](../verification/native-compaction-live.md): the live native-compaction check of 2026-11-04 (OpenCode 2.2.5).
 57. [`docs/verification/2026-11-02-opaque-reasoning.md`](../verification/2026-11-02-opaque-reasoning.md): the opaque-reasoning check of 2026-11-02 (OpenCode 2.2.3 importer).
-58. OpenCode 2.2.5 code and docs, read only, 2026-11-12: the shell lookup (configuration `shell`, `$SHELL`, the Windows order) and the dialect by base name; the configuration sources and their merge order. Decisions: [`docs/superpowers/specs/2026-11-12-destination-shell-design.md`](../superpowers/specs/2026-11-12-destination-shell-design.md).
-59. OpenCode 2.2.5 source `packages/core/src/session/info.ts` (`fromRow`: `parentID`, `fork {sessionID, boundary}`) at tag `v2.2.5`, read 2026-11-12 (summarising fetch); the author's `opencode.db` read only for shape (no content copied), 2026-11-12: 145 `synthetic` rows, 46 of them `metadata.source: "subagent"` in 8 sessions. Decisions: [`docs/superpowers/specs/2026-11-12-subagents-design.md`](../superpowers/specs/2026-11-12-subagents-design.md).
+58. OpenCode 2.2.5 code and docs, read only, 2026-11-12: the shell lookup (configuration `shell`, `$SHELL`, the Windows order) and the dialect by base name; the configuration sources and their merge order. Decisions: [`docs/superpowers/specs/2026-11-12-destination-shell-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-destination-shell-design.md).
+59. OpenCode 2.2.5 source `packages/core/src/session/info.ts` (`fromRow`: `parentID`, `fork {sessionID, boundary}`) at tag `v2.2.5`, read 2026-11-12 (summarising fetch); the author's `opencode.db` read only for shape (no content copied), 2026-11-12: 145 `synthetic` rows, 46 of them `metadata.source: "subagent"` in 8 sessions. Decisions: [`docs/superpowers/specs/2026-11-12-subagents-design.md`](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-subagents-design.md).

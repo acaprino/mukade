@@ -62,7 +62,7 @@ decision stays as the record of what was proposed.
 Also decided on 2026-11-12: `--compaction summary` is refused from both (no run that leaves the
 session untouched: `hermes --resume` and `dsh --session-id` append to it); the TUI lists and hops
 both, resumes Hermes with `hermes --resume`, and says dsh has no terminal UI. Design:
-[2026-11-12-hermes-deepseek-design.md](../superpowers/specs/2026-11-12-hermes-deepseek-design.md).
+[2026-11-12-hermes-deepseek-design.md](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-12-hermes-deepseek-design.md).
 
 ## Context and Problem Statement
 

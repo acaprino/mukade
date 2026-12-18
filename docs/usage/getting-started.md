@@ -4,7 +4,7 @@ Start with a short, finished Claude Code session. You will copy it into a fresh 
 
 ## Get it
 
-On Windows x64, download the installer or portable ZIP from [GitHub Releases](https://github.com/acaprino/mukade/releases/latest). Extract the whole ZIP to a writable local folder. The desktop app uses WebView2. Keep the four programs and the supplied resources together.
+On Windows x64, download the installer or portable ZIP from [GitHub Releases](https://github.com/acaprino/mukade/releases/latest). Extract the whole ZIP to a writable local folder. The desktop app uses WebView2. Keep the programs and the supplied resources together.
 
 | Program | Use it for |
 | --- | --- |
@@ -12,6 +12,8 @@ On Windows x64, download the installer or portable ZIP from [GitHub Releases](ht
 | `mukade.exe` | Sessions, local prompts, plugins and the factory |
 | `mukade-chat.exe` | Chat service, endpoint profiles, registry and direct API requests delegated by the release CLI |
 | `vago.exe` | Installation inventory and maintenance |
+| `mukade-plugins.exe` | [Plugin profiles, plans and sync](plugin-cli.md#plugin-management) |
+| `mukade-synthesis.exe` | [Project authoring and package commands](plugin-cli.md#plugin-synthesis) |
 
 On Linux or macOS see [Build from source](../development.md). To follow the PowerShell examples below, open a shell in the release directory. These first commands identify your copy and show the detected programs and stores.
 

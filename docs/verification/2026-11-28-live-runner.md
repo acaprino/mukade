@@ -1,7 +1,7 @@
 # The live runner, first runs — 2026-11-28
 
 The first runs of [`tests/live/run.mjs`](../../tests/live/run.mjs) ([guide](../live-tests.md),
-[design](../superpowers/specs/2026-11-28-live-tests-and-harness-parity-design.md)): the six harnesses
+[design](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-28-live-tests-and-harness-parity-design.md)): the six harnesses
 installed at their pins, each with its own store, every source hopped into every destination, and every
 destination opening what was written. No model was called: Claude Code, Codex and DeepSeek Harness resumed
 against the runner's local mock.
@@ -104,7 +104,7 @@ already exists`); the installs and every harness process now start without the s
 ## Not covered by this run
 
 - Windows, where the owner runs it: the `.cmd` launchers, `taskkill` and the PowerShell process sweep are written
-  for it and not yet run there ([Windows checklist, step 19](windows-checklist.md#19-the-live-runner-on-windows-20-min-most-of-it-the-installs-)).
+  for it and not yet run there ([Windows checklist, step 19](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/verification/windows-checklist.md#19-the-live-runner-on-windows-20-min-most-of-it-the-installs-)).
 - The default path that fetches mukade with `gh run download`, and `--release`: this container's `gh` is limited
   to searches.
 - `--latest` and `--models` (no keys here).

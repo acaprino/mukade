@@ -18,7 +18,8 @@
   <a href="#supported-harnesses">Harnesses</a> ·
   <a href="docs/README.md">Docs</a> ·
   <a href="docs/usage/commands.md">CLI reference</a> ·
-  <a href="docs/manuale-utente.md">Manuale italiano</a> ·
+  <a href="docs/usage/examples.md">CLI examples</a> ·
+  <a href="docs/usage/README.md">User manual</a> ·
   <a href="https://github.com/acaprino/mukade/issues/new">Report a bug</a>
 </p>
 
@@ -102,7 +103,7 @@ The preview uses sample paths and versions. [Inspect your installations](docs/us
 
 ## Quickstart
 
-Install [Mukade for Windows x64](https://github.com/acaprino/mukade/releases/latest) or extract the entire portable ZIP. Keep the four programs and `resources` together. The desktop app uses WebView2. In PowerShell, run the examples from the release folder.
+Install [Mukade for Windows x64](https://github.com/acaprino/mukade/releases/latest) or extract the entire portable ZIP. Keep the programs and `resources` together. The desktop app uses WebView2. In PowerShell, run the examples from the release folder. Press **F1** in the desktop app to search the offline manual, explore [swarm roles](docs/usage/swarm.md) and prepare [PowerShell or Bash commands](docs/usage/recipes.md).
 
 ### Continue a session in another harness
 
@@ -154,6 +155,14 @@ Ask the lead to address a specific task to the worker by name. A worker signals 
 
 In **Plugin Synthesis → New project**, enter one plugin or skill source per line. Review the generated project, simulate a request and choose **Install via Plugins**. Select the destination profiles, then **Check now** and review the plan. For an existing plugin, start at **Plugins → Add plugin**.
 
+The [standalone plugin commands](docs/usage/plugin-cli.md) share the same data with the desktop and the existing `mukade plugins` and `mukade factory` commands.
+
+```powershell
+.\mukade-plugins.exe list
+.\mukade-synthesis.exe projects
+.\mukade-synthesis.exe factory --help
+```
+
 <details>
 <summary><strong>Build the CLI from source on Linux, macOS or Windows</strong></summary>
 
@@ -163,6 +172,7 @@ Use Git and a current Rust toolchain supporting edition 2024. On Linux, install 
 git clone https://github.com/acaprino/mukade.git
 cd mukade
 cargo build --release --locked -p mukade --bin mukade
+cargo build --release --locked -p mukade-plugins -p mukade-synthesis
 ```
 
 Run `target/release/mukade --version` (on Windows, `target\release\mukade.exe --version`). See [desktop builds](docs/desktop.md#run-and-build) for the full app.

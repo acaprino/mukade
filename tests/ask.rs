@@ -1,5 +1,5 @@
 //! `mukade ask` as a library: the command each harness is asked with, and how its output is read
-//! (design `docs/superpowers/specs/2026-12-08-ask-and-models-design.md`, live record
+//! (see `docs/usage/ask-and-models.md`, live record
 //! `docs/verification/ask-and-models-live.md`).
 //!
 //! The outputs under `fixtures/<harness>/ask/` are what the pinned harnesses printed in the live

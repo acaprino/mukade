@@ -2,7 +2,7 @@
 
 [Harness inventory](vago.md) · [Supported capabilities](harnesses/README.md) · [Plugin sync](plugins.md)
 
-On **Harnesses**, a card shows which executable Mukade would use. Open **Copies on this computer** to manage a specific installation. A newer copy may use the same profile as an older one. Compare the program path, version, profile, login status and other users of that profile before making changes.
+Open **Harnesses** and choose **Overview** to see which executable Mukade would use. Select **All copies** to manage a specific installation. A newer copy may use the same profile as an older one. Compare the program path, version, profile, login status and other users of that profile before making changes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/harnesses-dark.png">

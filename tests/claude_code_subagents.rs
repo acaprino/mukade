@@ -1,4 +1,4 @@
-//! Claude Code subagent sessions (docs/superpowers/specs/2026-11-12-subagents-design.md, phase 1).
+//! Claude Code subagent sessions (see `docs/usage/what-travels.md`).
 //!
 //! A subagent's transcript is `projects/<p>/<parent-id>/subagents/agent-<agentId>.jsonl`, every
 //! conversation row `isSidechain`, beside an `agent-<agentId>.meta.json` that names the call and

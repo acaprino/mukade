@@ -26,6 +26,7 @@ function runners(c: Controller): Record<string, () => void> {
   const s = c.state;
   const chat = c.chat;
   return {
+    'help-center': () => c.toggleHelp(),
     'search-everything': () => c.open({ kind: 'search' }),
     chat: () => c.chooseView(s.view === 'chat' ? 'sessions' : 'chat'),
     harnesses: () => c.chooseView(s.view === 'harnesses' ? 'sessions' : 'harnesses'),

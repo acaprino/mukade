@@ -42,7 +42,7 @@ with `mukade chat status`, and stopped with `mukade chat stop`. Conversation sta
 its lifecycle. Existing native-session readers and domain foundations should serve that design.
 
 The authoritative requirements are in the
-[MCP chat specification](../superpowers/specs/2026-11-11-mcp-chat-design.md).
+[MCP chat specification](https://github.com/acaprino/mukade/blob/70f1e2617dc1558499f4af7f5f326f82e3c06ee6/docs/superpowers/specs/2026-11-11-mcp-chat-design.md).
 
 ## Decision Drivers
 

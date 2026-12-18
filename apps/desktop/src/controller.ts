@@ -13,6 +13,7 @@ import { HarnessController } from './harnesscontroller.ts';
 import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, portableFolders, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
 import { Questions } from './questions.ts';
+import { home } from './help.ts';
 import { toTranscript } from './transcript.ts';
 import { clockTime } from './time.ts';
 import { ancestors, plural } from './tree.ts';
@@ -70,6 +71,9 @@ export class Controller extends Store {
   focusChatFilter: () => void = () => {};
   /** Ctrl+F on the Harnesses page: its filter takes the focus (screens/harnesses.tsx sets it while drawn). */
   focusHarnessFilter: () => void = () => {};
+  focusHelp: () => void = () => {};
+  helpPage = home;
+  private beforeHelp: ViewId = 'sessions';
   /** What the keys do to the conversation drawn (the reader sets it while it is on the page). */
   readerKeys: { top(): void; end(): void; by(pixels: number): void } | null = null;
   private startupScan: string[] = [];
@@ -270,9 +274,14 @@ export class Controller extends Store {
 
   switchView(view: ViewId): void {
     if (this.state.view === view) return;
+    if (view === 'help') this.beforeHelp = this.state.view;
     this.state.view = view;
     this.onView(view);
     this.changed();
+  }
+
+  toggleHelp(): void {
+    this.chooseView(this.state.view === 'help' ? this.beforeHelp : 'help');
   }
 
   /** The window's own choice of a view, from its title bar or its palette. */
