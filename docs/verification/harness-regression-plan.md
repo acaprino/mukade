@@ -909,9 +909,7 @@ checked against the run on commit `8d41a81`.
 | H.9 | Codex | `preflights_and_the_run_share_one_deadline` | Ends at the 3 s deadline; its processes are not checked |
 | H.10 | Codex | `a_harness_that_is_not_there_is_a_spawn_error` | A program that is not there is a spawn error, exit 4 |
 | H.10 | Codex | `a_listing_command_that_cannot_start_is_a_spawn_error` | The error names the missing program, exit 4 |
-| H.11 | Claude Code, Codex, Pi, OpenCode, Hermes, DeepSeek | `a_system_prompt_is_spelled_each_harness_own_way` | The harness's own option, file, variable or patch is on the command; the provider is not checked |
-| H.11 | Pi | `a_system_prompt_goes_to_a_harness_its_own_way_or_is_refused` | `--system` and `--system-file` reach the stand-in program as a file's name |
-| H.7 | Antigravity, Codex, DeepSeek | `a_system_prompt_that_cannot_be_honoured_is_refused` | `--system` is refused where there is no way to take it, or the text cannot travel whole |
+| H.11 | Claude Code, Codex, Pi, OpenCode, Hermes, DeepSeek | `the_system_prompt_takes_the_harness_switch_or_goes_ahead_of_the_prompt` | The harness's own option, file, variable or patch is on the command, and a text it cannot carry is ahead of the prompt; the provider is not checked |
 | I.1 | Claude Code | `a_launch_writes_hooks_that_run_mukade_chat_and_join_the_room` | A stand-in is launched; the start hook it was given, run, joins the room |
 | I.1 | Claude Code | `the_first_hook_joins_once_and_introduces_the_member` | The start hook joins one member and gives the model its name and rules |
 | I.1 | Pi | `the_pi_extension_keeps_a_session_in_the_room` | Its extension, run by Node, joins a real service's room at session start |

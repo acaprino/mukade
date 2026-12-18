@@ -269,6 +269,13 @@ impl Harness for Codex {
     // reviewer the user, never the automatic one), so the read-only sandbox has the last word on
     // `apply_patch`. The caller's arguments are those of `NO_TOOLS_ARGS`: a model, a provider, an
     // effort, a feature turned off, an image, an output schema.
+    fn system_prompt(&self) -> super::SystemPrompt {
+        super::SystemPrompt::Native {
+            how: "-c developer_instructions=<text>; ahead of the prompt where a batch launcher \
+                  cannot carry it",
+        }
+    }
+
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Partial {
             how: "-c sandbox_mode=\"read-only\", -c approval_policy=\"never\", -c \
@@ -286,13 +293,6 @@ impl Harness for Codex {
         }
     }
 
-    // `developer_instructions` is Codex's setting for instructions of the user's own: it sends
-    // them to the model as a developer message, after its base instructions. A `-c` override sets
-    // it for one run, and takes the place of the one in the user's configuration.
-    fn system_prompt(&self) -> Option<&'static str> {
-        Some("-c developer_instructions=<the text, a TOML string>")
-    }
-
     // `exec` reads the prompt on stdin when it is `-`. A continued session is `exec resume`; an
     // ephemeral one is `exec fork --ephemeral`, because `exec resume --ephemeral` still appends
     // the turn to the rollout it resumes ("Ephemeral runs").
@@ -304,6 +304,17 @@ impl Harness for Codex {
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         ask::no_tools_guard(HarnessId::Codex, opts)?;
+        let program = ask::program(HarnessId::Codex, opts);
+        // Codex has no file for added instructions: they travel as a `-c` value, unless a batch
+        // launcher would mangle them, and then ahead of the prompt.
+        let (developer, stdin) = match &opts.system {
+            Some(system)
+                if crate::exe::is_batch(&program) && !crate::summary::batch_safe(system) =>
+            {
+                (None, ask::prepend_system(system, prompt))
+            }
+            system => (system.as_deref(), prompt.to_string()),
+        };
         let file = scratch.join("last-message.txt");
         let mut args = vec!["exec".to_string()];
         match (&opts.session, opts.ephemeral) {
@@ -332,14 +343,17 @@ impl Harness for Codex {
                 format!("model_reasoning_effort={}", toml_text(effort)),
             ]);
         }
+        if let Some(developer) = developer {
+            args.extend([
+                "-c".into(),
+                format!("developer_instructions={}", toml_text(developer)),
+            ]);
+        }
         if opts.ephemeral {
             args.push("--ephemeral".into());
         }
         args.extend(opts.extra_args.iter().cloned());
         // After the caller's own, so that the last word on a setting is mukade's.
-        if let Some(system) = opts.system_text() {
-            args.extend(["-c".into(), developer_instructions(opts, system)?]);
-        }
         if opts.no_tools {
             if let Some(session) = &opts.session {
                 check_thread_without_agents(session, roots)?;
@@ -365,9 +379,9 @@ impl Harness for Codex {
             }
         };
         Ok(AskCommand {
-            program: ask::program(HarnessId::Codex, opts),
+            program,
             args,
-            stdin: Some(prompt.into()),
+            stdin: Some(stdin),
             env: Vec::new(),
             output_file: Some(file),
             files: Vec::new(),
@@ -979,42 +993,6 @@ fn check_thread_without_agents(session: &str, roots: &StoreRoots) -> Result<(), 
     Ok(())
 }
 
-/// The `-c` override that gives a run its system prompt. The text travels as one argument: one
-/// line, whatever it holds ([`toml_line`]), no longer than a command line takes, and through a
-/// batch launcher only a text the launcher passes intact.
-fn developer_instructions(opts: &AskOpts, system: &str) -> Result<String, AskError> {
-    let system = ask::system_inline(HarnessId::Codex, "a -c argument", system)?;
-    let program = ask::program(HarnessId::Codex, opts);
-    if crate::exe::is_batch(&program) && !crate::summary::batch_safe(system) {
-        return Err(AskError::unsupported(format!(
-            "Codex takes the system prompt as an argument, and the batch launcher {program} cannot \
-             pass it intact: it must be one line of ASCII letters, digits, spaces and .,;:() ; name \
-             Codex's native executable (--codex-exe)"
-        )));
-    }
-    Ok(format!("developer_instructions={}", toml_line(system)))
-}
-
-/// A TOML basic string on one line: a line break and every other control character escaped, so
-/// that the text is one argument a shell or a launcher cannot split.
-fn toml_line(text: &str) -> String {
-    let mut line = String::with_capacity(text.len() + 2);
-    line.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => line.push_str("\\\""),
-            '\\' => line.push_str("\\\\"),
-            '\n' => line.push_str("\\n"),
-            '\r' => line.push_str("\\r"),
-            '\t' => line.push_str("\\t"),
-            c if c.is_control() => line.push_str(&format!("\\u{:04X}", c as u32)),
-            c => line.push(c),
-        }
-    }
-    line.push('"');
-    line
-}
-
 /// A TOML string, quoted and escaped, for a `-c key=value` override.
 fn toml_text(text: &str) -> String {
     toml_edit::Value::from(text).to_string().trim().to_string()
@@ -1272,23 +1250,7 @@ mod trust_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{Shell, platform_shell, toml_line, top_level_string};
-
-    /// The system prompt of a run is one line Codex reads back whole as a TOML string.
-    #[test]
-    fn a_text_is_one_toml_line_read_back_whole() {
-        for text in [
-            "plain",
-            "two\nlines\r\n\tand a tab",
-            "a \"quoted\" word, a back\\slash and 'single' quotes",
-            "a bell \u{7}, a delete \u{7f}, a C1 \u{85} and \u{e9}\u{4e2d}",
-        ] {
-            let line = toml_line(text);
-            assert!(!line.contains(['\n', '\r']), "{line:?}");
-            let read: toml_edit::DocumentMut = format!("x = {line}").parse().unwrap();
-            assert_eq!(read["x"].as_str(), Some(text), "{line:?}");
-        }
-    }
+    use super::{Shell, platform_shell, top_level_string};
 
     #[test]
     fn codex_runs_powershell_on_windows_only() {

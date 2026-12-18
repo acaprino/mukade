@@ -428,6 +428,12 @@ impl Harness for Pi {
     // that may register and turn on its own: the caller's arguments are those of the model, the
     // prompt and what Pi leaves out. Pi reads an option by its whole argument (`--model=x` goes to
     // its extensions as a flag of theirs), so each value is the next argument.
+    fn system_prompt(&self) -> super::SystemPrompt {
+        super::SystemPrompt::Native {
+            how: "--append-system-prompt <file>",
+        }
+    }
+
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--no-tools --no-mcp --no-extensions --agent-dir <the folder checked>, and \
@@ -455,12 +461,6 @@ impl Harness for Pi {
         }
     }
 
-    // `--append-system-prompt` takes a text or the name of a file, whose content it adds after
-    // its own system prompt: a file's name is all a launcher has to pass, whatever the text holds.
-    fn system_prompt(&self) -> Option<&'static str> {
-        Some("--append-system-prompt <a file of the run>")
-    }
-
     // Print mode reads the prompt on stdin; `--mode json` prints its events. The session continued
     // is named by its file, absolute: given an id, Pi asks on stdin whether to fork a session of
     // another project folder, and would read the prompt as the answer; and it would read a relative
@@ -474,7 +474,6 @@ impl Harness for Pi {
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         ask::no_tools_guard(HarnessId::Pi, opts)?;
-        ask::system_argument_twice(HarnessId::Pi, opts, &["--append-system-prompt"])?;
         if opts.model.is_none() && opts.provider.is_some() {
             return Err(AskError::invalid(
                 "Pi searches a provider for the model named: pass --model too",
@@ -489,6 +488,14 @@ impl Harness for Pi {
         }
         if let Some(effort) = &opts.effort {
             args.extend(["--thinking".into(), effort.clone()]);
+        }
+        // Pi reads a value that names a file as the file's text: no length or leading '-' meets
+        // the command line.
+        let mut files = Vec::new();
+        if let Some(system) = &opts.system {
+            let file = scratch.join("system-prompt.md");
+            files.push((file.clone(), system.clone()));
+            args.extend(["--append-system-prompt".into(), file.display().to_string()]);
         }
         if opts.no_tools {
             let folder = no_tools_models_json(opts, roots)?;
@@ -517,12 +524,6 @@ impl Harness for Pi {
             (Some(session), false) => args.extend(["--session".into(), continued(session)?]),
             (None, true) => args.push("--no-session".into()),
             (None, false) => {}
-        }
-        let mut files = Vec::new();
-        if let Some(system) = opts.system_text() {
-            let file = scratch.join(ask::SYSTEM_FILE);
-            files.push((file.clone(), system.to_string()));
-            args.extend(["--append-system-prompt".into(), file.display().to_string()]);
         }
         args.extend(opts.extra_args.iter().cloned());
         Ok(AskCommand {

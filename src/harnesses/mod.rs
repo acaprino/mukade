@@ -281,12 +281,10 @@ pub trait Harness: Send + Sync {
         NoTools::Refused("it has no headless run mukade can start")
     }
 
-    /// How [`AskOpts::system`] reaches the model: the harness's own way of adding instructions to
-    /// its system prompt for one run, or `None` where it has none. Checked by
-    /// [`crate::ask::ask_command`] before the adapter builds a command, and reported by
-    /// `mukade harnesses --json` (`system`).
-    fn system_prompt(&self) -> Option<&'static str> {
-        None
+    /// How [`crate::ask::AskOpts::system`] reaches the model: reported by
+    /// `mukade harnesses --json`.
+    fn system_prompt(&self) -> SystemPrompt {
+        SystemPrompt::Prepended
     }
 
     /// The command that sends `prompt` to this harness's own binary, headless, with `opts`. The
@@ -537,6 +535,18 @@ fn destination_of(harness: &dyn Harness) -> Result<&dyn Destination, HopError> {
             harness.id()
         ))
     })
+}
+
+/// How a harness takes the caller's system prompt ([`Harness::system_prompt`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemPrompt {
+    /// The harness's own switch adds it to the harness's system prompt.
+    Native {
+        /// The switch, in the harness's words.
+        how: &'static str,
+    },
+    /// The harness has no such switch: the system prompt goes ahead of the prompt.
+    Prepended,
 }
 
 /// Whether a harness can be asked with no tool ([`Harness::no_tools`]). A harness that would

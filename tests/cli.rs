@@ -2808,8 +2808,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "catalog",
-                "no_tools": {"supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\" --settings <CLAUDE_CODE_EXTRA_BODY={}, CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1>, and no managed settings that give a tool back", "args": claude_args},
-                "system": {"supported": true, "how": "--append-system-prompt-file <a file of the run>"}
+                "system": {"mode": "native", "how": "--append-system-prompt-file"},
+                "no_tools": {"supported": true, "partial": false, "how": "--strict-mcp-config --tools \"\" --settings <CLAUDE_CODE_EXTRA_BODY={}, CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1>, and no managed settings that give a tool back", "args": claude_args}
             },
             {
                 "harness": "codex",
@@ -2823,8 +2823,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": true, "how": codex_how, "remaining": codex_remaining, "args": codex_args},
-                "system": {"supported": true, "how": "-c developer_instructions=<the text, a TOML string>"}
+                "system": {"mode": "native", "how": "-c developer_instructions=<text>; ahead of the prompt where a batch launcher cannot carry it"},
+                "no_tools": {"supported": true, "partial": true, "how": codex_how, "remaining": codex_remaining, "args": codex_args}
             },
             {
                 "harness": "opencode",
@@ -2838,8 +2838,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)", "args": opencode_args},
-                "system": {"supported": true, "how": "OPENCODE_CONFIG_CONTENT, with a file of the run added to its instructions"}
+                "system": {"mode": "native", "how": "OPENCODE_CONFIG_CONTENT, with a file of the run added to its instructions"},
+                "no_tools": {"supported": true, "partial": false, "how": "--agent mukade-no-tools, an agent whose permission denies every tool (OPENCODE_CONFIG_CONTENT)", "args": opencode_args}
             },
             {
                 "harness": "pi",
@@ -2853,8 +2853,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": "harness",
-                "no_tools": {"supported": true, "partial": false, "how": "--no-tools --no-mcp --no-extensions --agent-dir <the folder checked>, and models.json's samplingParams only sampling parameters, and no session made with tools", "args": pi_args},
-                "system": {"supported": true, "how": "--append-system-prompt <a file of the run>"}
+                "system": {"mode": "native", "how": "--append-system-prompt <file>"},
+                "no_tools": {"supported": true, "partial": false, "how": "--no-tools --no-mcp --no-extensions --agent-dir <the folder checked>, and models.json's samplingParams only sampling parameters, and no session made with tools", "args": pi_args}
             },
             {
                 "harness": "hermes",
@@ -2868,8 +2868,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)", "args": hermes_args},
-                "system": {"supported": true, "how": "HERMES_EPHEMERAL_SYSTEM_PROMPT=<the text>"}
+                "system": {"mode": "native", "how": "HERMES_EPHEMERAL_SYSTEM_PROMPT=<text>; ahead of the prompt where it is too long for a variable"},
+                "no_tools": {"supported": true, "partial": false, "how": "--toolsets= (no toolset)", "args": hermes_args}
             },
             {
                 "harness": "deepseek_harness",
@@ -2879,8 +2879,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "config": {"path":text(home.join(".dsh")),"source":"default","default":text(home.join(".dsh"))},
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every plugin of the headless profile (the caller's patches included) but those known to offer the model no tool", "args": [{"names": ["--patch"], "value": "any", "equals": true}]},
-                "system": {"supported": true, "how": "a patch that sets the personaSuffix of the system-prompt plugin"}
+                "system": {"mode": "native", "how": "a patch that sets the personaSuffix of the system-prompt plugin; ahead of the prompt where the text holds {{"},
+                "no_tools": {"supported": true, "partial": false, "how": "a patch, applied last, that disables every plugin of the headless profile (the caller's patches included) but those known to offer the model no tool", "args": [{"names": ["--patch"], "value": "any", "equals": true}]}
             },
             {
                 "harness": "antigravity",
@@ -2894,8 +2894,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": true,
                 "models": null,
-                "no_tools": {"supported": false, "reason": agy_refusal},
-                "system": {"supported": false}
+                "system": {"mode": "prepended"},
+                "no_tools": {"supported": false, "reason": agy_refusal}
             },
             {
                 "harness": "antigravity_ide",
@@ -2909,8 +2909,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 },
                 "ask": false,
                 "models": null,
-                "no_tools": {"supported": false, "reason": "it has no headless run mukade can start"},
-                "system": {"supported": false}
+                "system": {"mode": "prepended"},
+                "no_tools": {"supported": false, "reason": "it has no headless run mukade can start"}
             },
             {
                 "harness": "vscode_copilot",
@@ -2920,8 +2920,8 @@ fn harnesses_json_golden_output_matches_vago_core_backed_catalog() {
                 "config": null,
                 "ask": false,
                 "models": null,
-                "no_tools": {"supported": false, "reason": "it has no headless run mukade can start"},
-                "system": {"supported": false}
+                "system": {"mode": "prepended"},
+                "no_tools": {"supported": false, "reason": "it has no headless run mukade can start"}
             }
         ]
     });

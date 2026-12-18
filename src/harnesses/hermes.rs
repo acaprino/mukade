@@ -322,8 +322,11 @@ impl Harness for Hermes {
     // `HERMES_EPHEMERAL_SYSTEM_PROMPT` is a system prompt for the calls of one run, added to
     // Hermes's own and kept in no session. It takes the place of the user's `agent.system_prompt`
     // or personality for that run.
-    fn system_prompt(&self) -> Option<&'static str> {
-        Some("HERMES_EPHEMERAL_SYSTEM_PROMPT=<the text>")
+    fn system_prompt(&self) -> super::SystemPrompt {
+        super::SystemPrompt::Native {
+            how: "HERMES_EPHEMERAL_SYSTEM_PROMPT=<text>; ahead of the prompt where it is too \
+                  long for a variable",
+        }
     }
 
     // One turn that exits (`--oneshot`), the query read from stdin (`--query-file -`), the
@@ -388,18 +391,21 @@ impl Harness for Hermes {
                 session_usage(session, roots).map_or(ask::Counted::Unknown, ask::Counted::Since)
             }
         };
-        let mut env = Vec::new();
-        if let Some(system) = opts.system_text() {
-            let system = ask::system_inline(HarnessId::Hermes, "a variable", system)?;
-            env.push((
-                "HERMES_EPHEMERAL_SYSTEM_PROMPT".to_string(),
-                system.to_string(),
-            ));
-        }
+        // Windows holds a variable to 32,767 characters: a longer text goes ahead of the prompt.
+        let (env, stdin) = match &opts.system {
+            Some(system) if system.len() > SYSTEM_VARIABLE_LIMIT => {
+                (Vec::new(), ask::prepend_system(system, prompt))
+            }
+            Some(system) => (
+                vec![("HERMES_EPHEMERAL_SYSTEM_PROMPT".to_string(), system.clone())],
+                prompt.to_string(),
+            ),
+            None => (Vec::new(), prompt.to_string()),
+        };
         Ok(AskCommand {
             program: ask::program(HarnessId::Hermes, opts),
             args,
-            stdin: Some(prompt.into()),
+            stdin: Some(stdin),
             env,
             output_file: None,
             files: Vec::new(),
@@ -489,6 +495,9 @@ impl Harness for Hermes {
         )
     }
 }
+
+/// The longest system prompt handed to Hermes in a variable, in bytes.
+const SYSTEM_VARIABLE_LIMIT: usize = 30_000;
 
 /// How long one `hermes` command that `--no-tools` reads may take.
 const NO_TOOLS_READ: std::time::Duration = std::time::Duration::from_secs(60);

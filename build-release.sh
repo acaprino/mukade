@@ -3,6 +3,8 @@
 #   release/mukade-ui        the desktop app (Tauri, the UI embedded)
 #   release/mukade           the command line of sessions and hops
 #   release/mukade-chat      the swarm chat's and the remote endpoints', release/vago finds the harnesses
+#   release/muro             plugins, their sync and plugin projects (Muro's), with mukade-plugins and
+#                            mukade-synthesis, the commands of 0.1.13
 # All sit in one folder: they share release/mukade-data (exports, manifests, the chat service).
 set -eu
 
@@ -15,9 +17,9 @@ command -v cargo >/dev/null || { echo "cargo is required (Rust)"; exit 1; }
 echo "[1/4] Frontend dependencies"
 npm ci
 
-echo "[2/4] Command lines (mukade, mukade-chat, vago; release profile)"
-cargo build --release --locked -p mukade --bin mukade --no-default-features --features plugins
-cargo build --release --locked -p mukade-chat -p vago
+echo "[2/4] Command lines (mukade, mukade-chat, vago, muro; release profile)"
+cargo build --release --locked -p mukade --bin mukade --no-default-features
+cargo build --release --locked -p mukade-chat -p vago -p muro
 
 echo "[3/4] Desktop app (mukade-ui, the UI embedded)"
 (cd apps/desktop && npx tauri build --no-bundle --features custom-protocol)
@@ -25,7 +27,7 @@ echo "[3/4] Desktop app (mukade-ui, the UI embedded)"
 echo "[4/4] Copy to release"
 mkdir -p release
 # Only the programs are replaced: release/mukade-data, if it is there, is the user's and stays.
-for program in mukade mukade-chat vago; do
+for program in mukade mukade-chat vago muro mukade-plugins mukade-synthesis; do
   cp "target/release/$program" "release/$program"
 done
 cp target/release/mukade-ui release/mukade-ui

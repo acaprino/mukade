@@ -6,7 +6,7 @@ Use **Plugin Synthesis** for a project assembled from multiple inputs. The facto
 
 ## Check the example without an AI account
 
-Run from the root of a Mukade checkout with `mukade` on PATH.
+Run from the root of a Mukade checkout with `mukade` on PATH and `muro` in the same folder as `mukade` (`cargo build --locked` builds both), or use `muro factory` in place of `mukade factory`.
 
 ```sh
 mukade factory validate --manifest factory/tests/fixtures/package/sources.json
@@ -53,7 +53,7 @@ Older [factory examples](../../factory/docs/cli.md) use the command prefix `muro
 
 ## Command syntax
 
-Prefix each form with `mukade-synthesis factory` or `mukade factory`. Brackets mark optional arguments. Braces show choices. The factory uses its own adapter spellings such as `claude-code` and `deepseek`. Use `--help` on any command for parameter descriptions.
+Prefix each form with `muro factory` or `mukade factory`. Brackets mark optional arguments. Braces show choices. The factory uses its own adapter spellings such as `claude-code` and `deepseek`. Use `--help` on any command for parameter descriptions.
 
 ```text
 validate [--manifest MANIFEST]

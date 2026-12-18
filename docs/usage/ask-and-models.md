@@ -60,6 +60,24 @@ mukade ask remote --endpoint local --prompt-file review.txt --timeout 90 --json
 
 A harness normally receives the prompt on stdin. Antigravity CLI uses an argument, which must not begin with a dash. Avoid passing secrets in command arguments. The default generation deadline is 600 seconds. `--timeout 0` removes it.
 
+### Which options work where
+
+One option has the same name for a harness and for an API call wherever both can honour it. An option used on the wrong side is refused with exit 2, never ignored.
+
+| Option | Local harness | `remote` |
+| --- | --- | --- |
+| `--model` | Yes | Yes |
+| `--system`, `--system-file` | Yes, [each harness its own way](#system-prompt) | Yes, in the system role |
+| `--no-tools` | Yes, where the harness can [enforce it](#no-tools) | Yes. It is the default without `--mcp`. |
+| `--effort` | Yes, in the harness's own words | Yes, in fixed words: `zero`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
+| `--prompt-file`, `--timeout`, `--json` | Yes | Yes |
+| `--ephemeral` | Claude Code, Codex, OpenCode and Pi | Accepted. An API call keeps nothing. |
+| `--provider`, `--session`, `--cwd`, `--root`, `--HARNESS-exe`, arguments after `--` | Yes | No. They name a local program, its store or its session. |
+| `--endpoint`, `--base-url`, `--protocol`, `--key-env` | No. They name where an API call goes. | Yes |
+| `--schema`, `--schema-mode`, `--schema-name` | No. Pass the harness's own option after `--` where it has one. | Yes |
+| `--max-tokens`, `--output-field` | No | Yes |
+| `--mcp`, `--max-tool-rounds`, `--vision`, `--max-vision-bytes` | No. A harness uses the MCP servers of its own configuration. | Yes |
+
 ### Continue a session
 
 Take the native ID from [list](finding-sessions.md) or a previous `session_id`. Select the same [store and executable](configuration.md) when multiple profiles exist.
@@ -99,31 +117,23 @@ Check `no_tools.supported`, `partial` and `remaining` in `mukade harnesses --jso
 
 ### System prompt
 
-`--system TEXT` gives the run its instructions, and `--system-file FILE` reads them from a UTF-8 file. Use the file for a long text, or one with line breaks and quotes: it never passes through a command line.
+`--system TEXT` or `--system-file FILE` gives the model instructions beside the harness's own. Check `system.mode` in `mukade harnesses --json`.
 
-```sh
-mukade ask claude_code --system "Answer in one sentence." "What does a CSV header row do?"
-mukade ask codex --no-tools --system-file contract.md --prompt-file question.txt --json
-mukade ask remote --endpoint local --system-file contract.md "What does a CSV header row do?"
-```
-
-A direct API call sends the text as the system instruction. A harness keeps its own system prompt, which holds its rules and tools, and adds yours to it. Each adapter uses the harness's own mechanism. Read it in `system.how` of `mukade harnesses --json`. A harness whose `system.supported` is false refuses the option with exit 2 before it starts.
-
-| Harness | How the text reaches the model | Limits |
+| Harness | How the system prompt reaches the model | `system.mode` |
 | --- | --- | --- |
-| Claude Code | A file of the run, with `--append-system-prompt-file` | Cannot be combined with your own `--append-system-prompt` after `--` |
-| Pi | A file of the run, with `--append-system-prompt` | Cannot be combined with your own `--append-system-prompt` after `--` |
-| OpenCode | A file of the run, added to `instructions` in the inline configuration | Your own `OPENCODE_CONFIG_CONTENT` is kept. It must be a JSON object. |
-| Codex | `-c developer_instructions=…`, sent as a developer message | Replaces `developer_instructions` from your configuration for the run. At most 30,000 bytes. Through a `.cmd` launcher only one plain line passes: name the native executable with `--codex-exe`. |
-| Hermes Agent | The `HERMES_EPHEMERAL_SYSTEM_PROMPT` variable | Replaces your `agent.system_prompt` or personality for the run. At most 30,000 bytes. |
-| DeepSeek Harness | A patch that sets `personaSuffix` of the `system-prompt` plugin | Replaces a `personaSuffix` from your profile for the run. A text with `{{` is refused. |
-| Antigravity CLI | Refused | Put the instructions at the start of the prompt. |
+| Claude Code | `--append-system-prompt-file`, a file of the run. The harness keeps its own rules for the tools. | `native` |
+| Codex | `-c developer_instructions=TEXT`, sent as a developer message. A `.cmd` launcher cannot carry every text: then it goes ahead of the prompt. | `native` |
+| OpenCode | A file of the run added to `instructions` in `OPENCODE_CONFIG_CONTENT`. An inline configuration you set is kept. | `native` |
+| Pi | `--append-system-prompt`, given a file of the run | `native` |
+| Hermes Agent | The variable `HERMES_EPHEMERAL_SYSTEM_PROMPT`. For that run it takes the place of `agent.system_prompt` and of a personality. A text over 30,000 bytes goes ahead of the prompt. | `native` |
+| DeepSeek Harness | A patch of the run that sets `personaSuffix` of the `system-prompt` plugin, in place of one your profile sets. A text that holds `{{` goes ahead of the prompt. | `native` |
+| Antigravity CLI | No switch: the text goes ahead of the prompt, as the user's words | `prepended` |
 
-An empty text is no system prompt. The [recorded system prompt tests](../verification/system-prompt-live.md) show where each harness put the text in its request.
+With `native` the text is added to the harness's own system prompt and never replaces it. See the [recorded system prompt tests](../verification/system-prompt-live.md) for where each harness's request carries it.
 
 ## Use the answer
 
-Plain output contains the reply. `--json` returns one `mukade.ask/1` object. Check the process exit code and `ok` before reading `text`. Compare requested `model` and `provider` with `reported_model` and `reported_provider` when present. Record `duration_ms` and available `usage` counts. A missing count does not mean zero.
+Plain output contains the reply. `--json` returns one `mukade.ask/1` object. Check the process exit code and `ok` before reading `text`. Compare requested `model` and `provider` with `reported_model` and `reported_provider` when present. For an API call through a gateway such as OpenRouter, `reported_provider` names the provider that served it. Record `duration_ms` and available `usage` counts. A missing count does not mean zero.
 
 Use `session_id` for a later local turn when present. For API calls check `truncated` and, for structured answers, [validate the returned JSON](remote-models.md#structured-answers). On exit 5, inspect `leftover` and the recovery instructions before repeating a call.
 

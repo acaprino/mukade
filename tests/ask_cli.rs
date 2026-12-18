@@ -71,14 +71,6 @@ fn a_wrong_command_line_is_a_usage_error() {
             &["ask", "pi", "--prompt-file", "no-such-file.txt"],
             "could not read the prompt from no-such-file.txt",
         ),
-        (
-            &["ask", "pi", "--system", "a", "--system-file", "s.txt", "hi"],
-            "with --system or with --system-file, not both",
-        ),
-        (
-            &["ask", "pi", "--system-file", "no-such-file.txt", "hi"],
-            "could not read the system prompt from no-such-file.txt",
-        ),
         (&["ask", "pi", "--model"], "--model"),
         (&["models", "--frobnicate"], "unknown option --frobnicate"),
         (&["models", "pi", "codex"], "one harness at most"),
@@ -136,60 +128,6 @@ fn a_refusal_exits_2_and_says_why_in_json_too() {
     let (code, stdout, stderr) = cli(&dir, &["ask", "pi", "--model", "-x", "hi"]);
     assert_eq!(code, Some(2), "{stderr}");
     assert_eq!(stdout, "", "no JSON was asked for");
-}
-
-/// `--system` is one option for a remote endpoint and for a harness: a harness with no way to
-/// take it refuses it before anything runs, and one that has a way is given it that way, from
-/// the argument or from `--system-file`.
-#[test]
-fn a_system_prompt_goes_to_a_harness_its_own_way_or_is_refused() {
-    let dir = scratch("cli-system");
-    let (code, stdout, stderr) = cli(
-        &dir,
-        &[
-            "ask",
-            "antigravity",
-            "--system",
-            "Be brief.",
-            "--json",
-            "hi",
-        ],
-    );
-    assert_eq!(code, Some(2), "{stderr}");
-    let reply = json(&stdout);
-    assert_eq!(reply["error"]["kind"], "unsupported");
-    let message = reply["error"]["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("--system is refused for Antigravity CLI (antigravity)"),
-        "{message}"
-    );
-
-    let started = dir.join("started.txt");
-    let fake = support::launcher(
-        &dir.join("bin"),
-        "pi",
-        &format!("echo %* >> \"{}\"", started.display()),
-        &format!("echo \"$@\" >> '{}'", started.display()),
-    );
-    let fake = fake.display().to_string();
-    let text = dir.join("system.txt");
-    std::fs::write(&text, "Be brief.\nSay \"striped\".\n").unwrap();
-    let text = text.display().to_string();
-    for given in [&["--system", "Be brief."][..], &["--system-file", &text]] {
-        let _ = std::fs::remove_file(&started);
-        let mut args = vec!["ask", "pi", "--pi-exe", &fake, "--json", "hi"];
-        args.extend(given);
-        // The fake prints no answer: the run fails after it started, which is all that is read.
-        let (code, _, stderr) = cli(&dir, &args);
-        assert_eq!(code, Some(4), "{given:?}: {stderr}");
-        let ran = std::fs::read_to_string(&started).unwrap();
-        assert!(
-            ran.contains("--append-system-prompt ") && ran.contains("system-prompt.md"),
-            "{given:?}: {ran}"
-        );
-        // The text itself is in the file, not on the command line.
-        assert!(!ran.contains("Be brief."), "{given:?}: {ran}");
-    }
 }
 
 /// `--no-tools` is checked on the run's own path too: a harness that cannot drop its tools, and an

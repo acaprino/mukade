@@ -75,6 +75,9 @@ pub fn executable_name() -> String {
 /// The variable that names another `mukade-chat` for development, as [`VARIABLE`] names `mukade`.
 pub const CHAT_VARIABLE: &str = "MUKADE_CHAT_CLI";
 
+/// The variable that names another `muro` for development, as [`VARIABLE`] names `mukade`.
+pub const MURO_VARIABLE: &str = "MURO_CLI";
+
 impl Launcher {
     /// `mukade serve`, `mukade` being the one `MUKADE_CLI` names, else the one beside this program.
     pub fn beside_this_program() -> CmdResult<Self> {
@@ -85,6 +88,12 @@ impl Launcher {
     /// requests: the one `MUKADE_CHAT_CLI` names, else the one beside this program.
     pub fn chat_beside_this_program() -> CmdResult<Self> {
         Self::chat(Self::named(CHAT_VARIABLE), &Self::this_program()?)
+    }
+
+    /// `muro --serve`, Muro's command line, which answers the window's `plugins` requests: the
+    /// one `MURO_CLI` names, else the one beside this program.
+    pub fn muro_beside_this_program() -> CmdResult<Self> {
+        Self::muro(Self::named(MURO_VARIABLE), &Self::this_program()?)
     }
 
     fn named(variable: &str) -> Option<PathBuf> {
@@ -106,6 +115,11 @@ impl Launcher {
     /// `mukade-chat --serve` with `named`, else the `mukade-chat` beside `exe`.
     pub fn chat(named: Option<PathBuf>, exe: &Path) -> CmdResult<Self> {
         Self::command_line(named, exe, "mukade-chat", "--serve", CHAT_VARIABLE)
+    }
+
+    /// `muro --serve` with `named`, else the `muro` beside `exe`.
+    pub fn muro(named: Option<PathBuf>, exe: &Path) -> CmdResult<Self> {
+        Self::command_line(named, exe, "muro", "--serve", MURO_VARIABLE)
     }
 
     fn command_line(
@@ -474,6 +488,12 @@ impl Cli {
     /// by the first chat request, not with the window.
     pub fn chat_beside_this_program() -> Self {
         Self::new(Launcher::chat_beside_this_program)
+    }
+
+    /// The `muro` beside this program (or the one `MURO_CLI` names). It is started by the first
+    /// plugin request.
+    pub fn muro_beside_this_program() -> Self {
+        Self::new(Launcher::muro_beside_this_program)
     }
 
     pub fn new(launcher: impl Fn() -> CmdResult<Launcher> + Send + Sync + 'static) -> Self {

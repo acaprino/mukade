@@ -392,8 +392,10 @@ impl Harness for OpenCode {
 
     // `instructions` are files OpenCode adds to its system prompt: the run's inline configuration
     // names one more, beside the caller's own.
-    fn system_prompt(&self) -> Option<&'static str> {
-        Some("OPENCODE_CONFIG_CONTENT, with a file of the run added to its instructions")
+    fn system_prompt(&self) -> super::SystemPrompt {
+        super::SystemPrompt::Native {
+            how: "OPENCODE_CONFIG_CONTENT, with a file of the run added to its instructions",
+        }
     }
 
     // `run` reads the prompt on stdin, with a private server that keeps to the store the caller
@@ -487,10 +489,10 @@ impl Harness for OpenCode {
         // The inline configuration the caller set, with the run's system prompt among its
         // instructions: what a run with no tool adds its rules to.
         let mut files = Vec::new();
-        let inline = match opts.system_text() {
+        let inline = match &opts.system {
             Some(system) => {
-                let file = scratch.join(ask::SYSTEM_FILE);
-                files.push((file.clone(), system.to_string()));
+                let file = scratch.join("system-prompt.md");
+                files.push((file.clone(), system.clone()));
                 let caller = std::env::var(INLINE_CONFIG).ok();
                 Some(with_instructions(caller.as_deref(), &file).map_err(AskError::invalid)?)
             }

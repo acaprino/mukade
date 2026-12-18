@@ -74,8 +74,9 @@ mukade ask remote [PROMPT|-] (--endpoint NAME | --base-url URL --model ID [--pro
 | Scope | Options |
 | --- | --- |
 | [Listing and asking](ask-and-models.md) | `--json`, `--timeout SECONDS` (120 for listing, 600 for ask, zero disables). Local profiles accept `--root PATH` and executable overrides. |
-| One prompt | Argument, stdin or `--prompt-file FILE`. Choose `--model ID`, `--effort LEVEL` or `--no-tools` where supported. Give [instructions for the run](ask-and-models.md#system-prompt) with `--system TEXT` or `--system-file FILE`. |
+| One prompt | Argument, stdin or `--prompt-file FILE`. Choose `--model ID`, `--effort LEVEL` or `--no-tools` where supported. |
 | Local ask | `--cwd PATH`, `--provider ID`, `--session ID`, `--ephemeral` and harness arguments after `--`. Codex tool suppression is partial. |
+| System prompt | `--system TEXT` or `--system-file FILE`, for remote and for local harnesses. `system.mode` in `mukade harnesses --json` says whether a harness takes it with its own switch (`native`) or ahead of the prompt (`prepended`). |
 | [API ask](remote-models.md) | `--max-tokens N`, `--output-field max_tokens\|max_completion_tokens`. Efforts include `zero`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max` subject to adapter limits. |
 | Structured answer | `--schema FILE_OR_JSON`, `--schema-name NAME`, `--schema-mode auto\|strict\|tool\|json\|prompt` |
 | [MCP tools](mcp-vision.md) | Repeat `--mcp SPEC`. `--max-tool-rounds N` defaults to 20, maximum 200. `--vision` opts in to images. `--max-vision-bytes N` caps file bytes at up to 134,217,728. |
@@ -95,7 +96,7 @@ mukade models search TEXT [--provider ID] [--offline] [--json]
 mukade models inspect (PROVIDER/MODEL | --endpoint NAME) [--offline] [--json]
 ```
 
-Both `add` forms accept `--key-env VARIABLE`, `--max-output N`, `--output-field FIELD` for OpenAI Chat, `--schema-mode MODE` and `--replace`. Use the variable name only. [Profiles](remote-models.md#save-an-endpoint) · [Registry refresh](model-registry.md).
+Both `add` forms accept `--key-env VARIABLE`, `--max-output N`, `--output-field FIELD` for OpenAI Chat, `--schema-mode MODE`, `--extra-body JSON`, `--system-mode native|prepended` and `--replace`. Use the variable name only. [Profiles](remote-models.md#save-an-endpoint) · [Registry refresh](model-registry.md).
 
 ## Chat
 
@@ -148,7 +149,7 @@ Close a room before deleting it. Deletion is permanent. Launch roles are `lead`,
 
 ## Plugins and factory
 
-- `mukade-plugins [list|ACTION] [--input FILE|-]` manages plugins and profiles. `mukade-synthesis [projects|ACTION] [--input FILE|-]` manages projects. `mukade-synthesis factory COMMAND [OPTIONS]` runs the package CLI. Both tools support `--identity`, `--version` and `--help`. See [examples for every action](plugin-cli.md).
+- `muro [list|ACTION] [--input FILE|-]` manages plugins, profiles and projects. `muro factory COMMAND [OPTIONS]` runs the package CLI. `muro --serve` answers the desktop's plugin requests. It supports `--identity`, `--version` and `--help`. `mukade-plugins` and `mukade-synthesis`, the commands of 0.1.13, still run their half of the actions. See [examples for every action](plugin-cli.md).
 - `mukade plugins [list|ACTION] [--input FILE|-]` reads a JSON payload. See [all actions](plugins.md#action-reference) and [a review before apply](plugins.md#command-line).
 - `mukade factory COMMAND [OPTIONS]` operates on packages. See [all factory, evaluation and project commands](factory.md) and the [complete syntax](factory.md#command-syntax). `mukade factory project COMMAND --help` also lists each archive operation's options.
 

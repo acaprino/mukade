@@ -47,7 +47,9 @@ mukade chat: one shared local chat service for harness instances
   mukade chat endpoints add <name> --protocol <name>
                      --base-url <url> --model <id> [--key-env <VARIABLE>]
                      --context-window <tokens> [--max-output <tokens>]
-                     [--output-field max_tokens|max_completion_tokens] [--replace]
+                     [--output-field max_tokens|max_completion_tokens]
+                     [--extra-body <json object>] [--system-mode native|prepended]
+                     [--replace]
                                       add a profile; the key stays in the environment
                                       variable, whose name alone is written
   mukade chat endpoints add <name> --from <provider>/<model> [options]
@@ -133,12 +135,23 @@ mukade endpoints protocols           list the available --protocol names (offlin
 mukade endpoints add <name> --protocol <name>
                  --base-url <url> --model <id> [--key-env <VARIABLE>]
                  --context-window <tokens> [--max-output <tokens>]
-                 [--output-field max_tokens|max_completion_tokens] [--replace]
+                 [--output-field max_tokens|max_completion_tokens]
+                 [--extra-body <json object>] [--system-mode native|prepended] [--replace]
 mukade endpoints add <name> --from <provider>/<model> [--protocol <name>]
                  [--base-url <url> | --use-catalog-url] [--key-env <VARIABLE>]
                  [--context-window <tokens>] [--max-output <tokens>]
-                 [--output-field max_tokens|max_completion_tokens] [--offline] [--replace]
+                 [--output-field max_tokens|max_completion_tokens]
+                 [--extra-body <json object>] [--system-mode native|prepended]
+                 [--offline] [--replace]
 mukade endpoints remove <name>
+
+--system-mode prepended puts the system prompt ahead of the first user message, for a model that
+refuses or ignores the system role; native (the default) sends it in that role.
+
+--extra-body adds fields to every request body, such as OpenRouter's routing:
+'{\"provider\": {\"ignore\": [\"alibaba\"]}}' or
+'{\"provider\": {\"only\": [\"deepinfra/fp8\"], \"allow_fallbacks\": false}}'. It may not set a field
+mukade sets itself (model, messages, tools, response_format, the output limit and the others).
 
 Both forms of add accept --schema-mode auto|strict|tool|json|prompt.
 Use mukade models search or inspect to find a reference. Check the destination before
@@ -150,6 +163,8 @@ Keys are never written to disk: pass the name of the environment variable holdin
 ";
 
 /// `mukade chat endpoints` and top-level `mukade endpoints`.
+// Parsed once per command line: the size of `Add` costs nothing worth a box.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Endpoints {
     Help,
@@ -169,6 +184,10 @@ pub enum Endpoints {
         max_output: Option<u32>,
         /// `max_tokens` or `max_completion_tokens`, for an `openai-chat` alias of a model.
         output_field: Option<String>,
+        /// A JSON object merged into every request body.
+        extra_body: Option<String>,
+        /// `native` or `prepended`: where the system prompt travels.
+        system_mode: Option<String>,
         replace: bool,
     },
     Remove {
@@ -650,7 +669,7 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
             let name = name_of(rest, 0)?;
             let (mut protocol, mut base_url, mut model, mut key_env) = (None, None, None, None);
             let (mut context_window, mut max_output, mut replace) = (None, None, false);
-            let mut output_field = None;
+            let (mut output_field, mut extra_body, mut system_mode) = (None, None, None);
             let mut schema_mode = None;
             let (mut from, mut offline, mut use_catalog_url) = (None, false, false);
             let mut i = 1;
@@ -687,6 +706,16 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
                             ));
                         }
                         output_field = Some(field.to_string());
+                    }
+                    "--system-mode" => {
+                        let mode = value_of(rest, &mut i, "--system-mode")?;
+                        if !matches!(mode, "native" | "prepended") {
+                            return Err(usage("--system-mode takes native or prepended"));
+                        }
+                        system_mode = Some(mode.to_string());
+                    }
+                    "--extra-body" => {
+                        extra_body = Some(value_of(rest, &mut i, "--extra-body")?.to_string());
                     }
                     "--replace" => replace = true,
                     other
@@ -748,6 +777,8 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
                 schema_mode,
                 max_output,
                 output_field,
+                extra_body,
+                system_mode,
                 replace,
             })
         }
@@ -1374,6 +1405,12 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
         if let Some(field) = endpoint.output_field {
             value["output_field"] = json!(field.as_str());
         }
+        if let Some(body) = &endpoint.extra_body {
+            value["extra_body"] = json!(body);
+        }
+        if let Some(mode) = endpoint.system_mode {
+            value["system_mode"] = json!(mode.as_str());
+        }
         if let Some(env) = &endpoint.key_env {
             value["key_env"] = json!(env);
             value["key_set"] = json!(std::env::var_os(env).is_some_and(|v| !v.is_empty()));
@@ -1404,6 +1441,8 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
             context_window,
             max_output,
             output_field,
+            extra_body,
+            system_mode,
             replace,
             use_catalog_url,
             ..
@@ -1476,6 +1515,13 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
                         .min(output_limit)
                 }),
                 output_field: output_field.as_deref().and_then(OutputField::parse),
+                extra_body: extra_body
+                    .as_deref()
+                    .map(profile::parse_extra_body)
+                    .transpose()?,
+                system_mode: system_mode
+                    .as_deref()
+                    .and_then(crate::chat::remote::plan::SystemMode::parse),
             }
             .checked()?;
             let mut value = shown(name, &endpoint);

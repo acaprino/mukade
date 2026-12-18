@@ -28,13 +28,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from . import project, project_store as store
+from . import invocation, project, project_store as store
 from .project_work import CHANGED
 from .sources import _blob, _git, _tagged_commit, read_blobs, tree_entries
 
 # The steps that move a whole project file: the fetch of the tip, the commit and the push. Seconds.
 NETWORK_TIMEOUT = 900.0
-NO_REPOSITORY = "This project names no repository: give it one with `muro project edit --repository`"
 NO_IDENTITY = ('Git does not know who you are ("Please tell me who you are"): set your name and your email with '
                '`git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`')
 NO_CALLER = ("No workflow of the repository calls Mukade's store workflow, so nothing builds the store or publishes "
@@ -87,7 +86,8 @@ def _identity(mp: Path, cache_root: Path) -> dict:
         raise ValueError(f"The project file cannot be read: {read['error']}")
     found = store.identity(read)
     if found["url"] is None:
-        raise ValueError(NO_REPOSITORY)
+        raise ValueError("This project names no repository: give it one with "
+                         f"`{invocation.command()} project edit --repository`")
     said = store.identity_refusals(found)
     if said:
         raise ValueError("; ".join(said))
@@ -189,7 +189,7 @@ def _release(scratch: Path, copy: Path, sha: str, found: dict, url: str, branch:
     warnings: list[str] = []
     if "@" in urlsplit(url).netloc:
         warnings.append("The repository address in project.json holds a user name or a password, and the file is "
-                        "published with it: take it out with `muro project edit --repository`")
+                        f"published with it: take it out with `{invocation.command()} project edit --repository`")
 
     if shutil.which("git") is None:
         raise ValueError("Git is not installed, or not on PATH: a project is released with your own Git")
@@ -215,7 +215,7 @@ def _release(scratch: Path, copy: Path, sha: str, found: dict, url: str, branch:
         callers = _callers(repo, tip, entries, warnings)
     elif heads:
         raise ValueError(f"The repository has no branch {branch}: create it there, or name the project's branch with "
-                         "`muro project edit --repository URL --branch NAME`")
+                         f"`{invocation.command()} project edit --repository URL --branch NAME`")
 
     action, sentence = store.tag_action(sha, exists=tagged, released=held)
     if action == "fail":

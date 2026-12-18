@@ -51,6 +51,7 @@ function checkInstaller() {
   try {
     const identity = JSON.parse(execFileSync(cli, ['--identity'], options));
     expect(identity.version === version && identity.commit === process.env.GITHUB_SHA, 'Installed Mukade identity', identity);
+    execFileSync(join(installed, 'muro.exe'), ['list'], options);
     execFileSync(join(installed, 'mukade-plugins.exe'), ['list'], options);
     execFileSync(join(installed, 'mukade-synthesis.exe'), ['factory', 'validate', '--manifest', join(project, 'sources.json')], options);
     for (const command of ['validate', 'harmonize']) {
@@ -66,7 +67,7 @@ function checkInstaller() {
 }
 
 try {
-  const commands = ['mukade', 'mukade-chat', 'vago', 'mukade-plugins', 'mukade-synthesis'];
+  const commands = ['mukade', 'mukade-chat', 'vago', 'muro', 'mukade-plugins', 'mukade-synthesis'];
   for (const name of [...commands, 'mukade-ui']) expect(existsSync(exe(name)), `${name} is in the release`, exe(name));
   for (const name of commands) {
     const identity = JSON.parse(run(name, ['--identity']));
@@ -76,8 +77,10 @@ try {
     const commit = process.env.GITHUB_SHA;
     if (commit && name !== 'vago') expect(identity.commit === commit, `${name} --identity names commit ${commit}`, identity);
   }
-  const profiles = JSON.parse(run('mukade-plugins', ['registry']));
-  expect(profiles.revision === JSON.parse(run('mukade', ['plugins', 'registry'])).revision, 'Both CLIs read the same registry', profiles.revision);
+  const profiles = JSON.parse(run('muro', ['registry']));
+  expect(profiles.revision === JSON.parse(run('mukade', ['plugins', 'registry'])).revision, 'mukade plugins reaches muro', profiles.revision);
+  expect(profiles.revision === JSON.parse(run('mukade-plugins', ['registry'])).revision, 'mukade-plugins reads the same registry', profiles.revision);
+  expect(Array.isArray(JSON.parse(run('muro', ['projects']))), 'muro reads projects');
   expect(Array.isArray(JSON.parse(run('mukade-synthesis', ['projects']))), 'Standalone synthesis reads projects');
   expect(run('mukade-synthesis', ['factory', '--help']).includes('mukade-synthesis factory'), 'Standalone synthesis reaches the bundled factory');
   const factoryHelp = run('mukade', ['factory', '--help']);

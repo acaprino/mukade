@@ -138,4 +138,4 @@ Get `TARGET` from `vago list --json`. Review a maintenance proposal before repla
 
 ## Plugins and factory
 
-Run `mukade-plugins list` for the registry or `mukade-synthesis projects` for projects. `mukade-synthesis factory --help` lists package commands. The same operations are available through `mukade plugins` and `mukade factory`. See [action payloads and factory examples](plugin-cli.md), [complete syntax](factory.md#command-syntax) and [review before sync](recipes.md#review-a-plugin-sync).
+Run `muro list` for the registry or `muro projects` for projects. `muro factory --help` lists package commands. The same operations are available through `mukade plugins` and `mukade factory`, which run `muro`. See [action payloads and factory examples](plugin-cli.md), [complete syntax](factory.md#command-syntax) and [review before sync](recipes.md#review-a-plugin-sync).

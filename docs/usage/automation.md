@@ -104,7 +104,7 @@ Optional fields are `children`, `all_branches`, `reasoning`, `dest_shell`, `with
 
 ### Plugins and chat
 
-Send [plugin actions](plugins.md#action-reference) to `mukade serve`, for example `{"id":4,"op":"plugins","args":{"action":"snapshot","payload":{}}}`. Use the current registry revision for edits.
+Send [plugin actions](plugins.md#action-reference) to **`muro --serve`**, which speaks the same protocol and answers only `plugins`, for example `{"id":4,"op":"plugins","args":{"action":"snapshot","payload":{}}}`. Use the current registry revision for edits. `mukade serve` no longer answers `plugins`.
 
 The Windows release handles chat operations through **`mukade-chat --serve`**. The default source build of `mukade serve` handles them directly. This line protocol is separate from the [MCP chat service](chat.md).
 

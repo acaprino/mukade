@@ -6,7 +6,8 @@
 //   node tests/live/system_prompt.mjs --mukade <path> [--harness <id>,...]
 //
 // Every harness talks to the live runner's mock provider (mock-model.mjs), which logs each request
-// it gets. For each harness that `mukade harnesses --json` says takes a system prompt (`system`):
+// it gets. For each harness that `mukade harnesses --json` says takes a system prompt its own way
+// (`system.mode` is `native`):
 //
 //   system     `mukade ask <harness> --system <one line>`: an answer, and a model request carries
 //              the line where the API puts the system's instructions (`system` of Anthropic
@@ -16,8 +17,8 @@
 //              angle brackets: the same, and the text is there whole, character for character.
 //   no-tools   the same file with `--no-tools`: the same.
 //
-// A harness with no way to take one must refuse it before anything starts: exit 2, kind
-// `unsupported`, and no request reaches the mock.
+// A harness whose mode is `prepended` gets the text ahead of the prompt, as the user's words: no
+// request of it is checked here.
 //
 // Exit 0 when every check passed, 1 when one failed, 2 when the run could not start.
 import fs from 'node:fs';
@@ -91,16 +92,7 @@ async function main() {
     for (const [id, row] of Object.entries(support)) {
       if (only && !only.has(id)) continue;
       const home = path.join(runDir, id);
-      if (!row.system?.supported) {
-        if (!row.ask) continue;
-        // Refused before anything starts: no executable is needed, and none is given.
-        mkdir(home);
-        const { res, reply, calls } = await ask(id, baseEnv(home, {}), ['--system', LINE], home);
-        check(id, 'refused', res.code === 2 && reply?.ok === false && reply.error?.kind === 'unsupported' && calls.length === 0
-          && reply.error.message.includes(`(${id})`),
-        `exit ${res.code}, ${calls.length} requests: ${reply?.error?.message ?? res.stderr.trim()}`);
-        continue;
-      }
+      if (row.system?.mode !== 'native') continue;
       const h = TABLE.harnesses.find((x) => x.id === id);
       if (!h) { check(id, 'setup', false, 'takes a system prompt, but the live table does not install it'); continue; }
       const bin = binPath(h);

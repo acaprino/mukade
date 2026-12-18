@@ -809,6 +809,8 @@ mod tests {
             output_field: None,
             registry: None,
             schema_mode: None,
+            extra_body: None,
+            system_mode: None,
         };
         let mut s = settings("gpt", None);
         s.max_tokens = 512;

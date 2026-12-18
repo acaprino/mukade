@@ -49,12 +49,11 @@ options:
                           remove gone, and the ones its model catalog gives left: partial.
                           `mukade harnesses --json` says which (`no_tools`). Default for remote
                           unless --mcp is given, refused alongside --mcp
-  --system <text>         instructions for this run. A local harness adds them to its own system
-                          prompt, its own way (`mukade harnesses --json`, `system`), and one with
-                          no such way refuses them (exit 2); for remote they are the system
-                          instruction sent ahead of the prompt
-  --system-file <path>    read --system from a file
   --prompt-file <path>    read the prompt from a file (`-`: stdin)
+  --system <text>         a system prompt: remote sends it in the system role; a local harness
+                          adds it to its own with its switch where it has one, else it goes
+                          ahead of the prompt (`mukade harnesses --json` says which: `system`)
+  --system-file <path>    the system prompt from a file, for one that is long or starts with '-'
   --cwd <dir>             the folder a local harness runs in (default: this one)
   --timeout <seconds>     stop the run after this long (default 600; 0: no deadline)
   --json                  print one JSON object (schema mukade.ask/1): text, session_id, model,
@@ -337,10 +336,9 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     let mut remote_opts = RemoteAskOpts::default();
     let mut positional: Vec<&str> = Vec::new();
     let mut prompt_file: Option<String> = None;
-    let mut system: Option<String> = None;
-    let mut system_file: Option<String> = None;
     let mut raw_schema: Option<String> = None;
     let mut raw_mcps: Vec<String> = Vec::new();
+    let (mut system, mut system_file): (Option<String>, Option<String>) = (None, None);
     let mut i = 0;
     while i < rest.len() {
         let arg = rest[i].as_str();
@@ -426,15 +424,6 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         }
         i += 1;
     }
-    let system = match (system, system_file) {
-        (Some(_), Some(_)) => {
-            anyhow::bail!("give the system prompt with --system or with --system-file, not both")
-        }
-        (system, None) => system,
-        (None, Some(path)) => Some(std::fs::read_to_string(&path).map_err(|error| {
-            anyhow::anyhow!("could not read the system prompt from {path}: {error}")
-        })?),
-    };
     let (target, prompt) = match positional.as_slice() {
         [target] => (*target, None),
         [target, prompt] => (*target, Some(*prompt)),
@@ -446,6 +435,19 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     if target == "remote" {
         return super::forward_command("mukade-chat", "ask", rest);
     }
+    let system = match (system, system_file) {
+        (Some(_), Some(_)) => anyhow::bail!("give --system or --system-file, not both"),
+        (None, Some(path)) => Some(std::fs::read_to_string(&path).map_err(|error| {
+            anyhow::anyhow!("could not read the system prompt from {path}: {error}")
+        })?),
+        (system, None) => system,
+    };
+    // A file saved by a Windows editor may start with a byte order mark.
+    let system = system.map(|text| {
+        text.strip_prefix('\u{feff}')
+            .map(str::to_owned)
+            .unwrap_or(text)
+    });
     let mut out = crate::output::Stdout;
     if target == "remote" {
         remote_opts.system = system;
@@ -514,10 +516,10 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         };
     }
     let harness: HarnessId = target.parse()?;
+    opts.system = system;
     if let Some(timeout) = shared.timeout {
         opts.timeout = timeout;
     }
-    opts.system = system;
     let prompt = read_prompt(prompt, prompt_file.as_deref())?;
     let result = if let Some(flag) =
         first_remote_ask_flag(&remote_opts, raw_schema.is_some(), !raw_mcps.is_empty())

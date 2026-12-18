@@ -164,10 +164,12 @@ impl Harness for DeepSeekHarness {
     }
 
     // The profile's `system-prompt` plugin puts its `personaSuffix` after dsh's own guidance: a
-    // patch of the run's own sets it, in place of one the user's profile sets. dsh reads `{{name}}`
-    // there as a variable of its own, and stops when it knows none by that name.
-    fn system_prompt(&self) -> Option<&'static str> {
-        Some("a patch that sets the personaSuffix of the system-prompt plugin")
+    // patch of the run's own sets it, in place of one the user's profile sets.
+    fn system_prompt(&self) -> super::SystemPrompt {
+        super::SystemPrompt::Native {
+            how: "a patch that sets the personaSuffix of the system-prompt plugin; ahead of the \
+                  prompt where the text holds {{",
+        }
     }
 
     // The headless profile answers one task, read from stdin when it is `-`; `--json` prints its
@@ -191,6 +193,12 @@ impl Harness for DeepSeekHarness {
                 "DeepSeek Harness has no effort switch: set it in a profile patch",
             ));
         }
+        // dsh reads `{{name}}` in a persona as a variable of its own, and stops when it knows none
+        // by that name: such a text goes ahead of the prompt.
+        let (system, stdin) = match &opts.system {
+            Some(system) if system.contains("{{") => (None, ask::prepend_system(system, prompt)),
+            system => (system.as_deref(), prompt.to_string()),
+        };
         let mut args: Vec<String> = ["--profile", "headless"].map(String::from).to_vec();
         // The launcher reads its own options only before the app's first one: a caller's patches
         // go first, and mukade's model patch after them, so the model asked for wins.
@@ -224,13 +232,7 @@ impl Harness for DeepSeekHarness {
             }
             (None, None) => {}
         }
-        if let Some(system) = opts.system_text() {
-            if system.contains("{{") {
-                return Err(AskError::invalid(
-                    "DeepSeek Harness reads {{name}} in a system prompt as a variable of its own, \
-                     and stops when it knows none by that name: write it without the braces",
-                ));
-            }
+        if let Some(system) = system {
             let patch = scratch.join("system-prompt.patch.yml");
             // A JSON string is a YAML double-quoted scalar: no text can break out of it.
             files.push((
@@ -257,7 +259,7 @@ impl Harness for DeepSeekHarness {
         Ok(AskCommand {
             program: ask::program(HarnessId::DeepSeekHarness, opts),
             args,
-            stdin: Some(prompt.into()),
+            stdin: Some(stdin),
             env: Vec::new(),
             output_file: None,
             files,
