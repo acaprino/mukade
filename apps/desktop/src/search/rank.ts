@@ -2,7 +2,7 @@ import { DIM, type Potion } from './potion.ts';
 
 // Local hybrid retrieval. Exact strings and identifiers win, BM25 ranks word matches,
 // and normalized Model2Vec vectors can add related results without shared words.
-export type Document = { text: string; extra?: string; heading?: string };
+export type Document = { text: string; extra?: string; heading?: string; labels?: string[] };
 const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
 const terms = (s: string) => s.match(/[\p{L}\p{N}]+/gu) ?? [];
 const wordsForModel = (s: string) => s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
@@ -28,7 +28,7 @@ export class SearchIndex {
   constructor(documents: readonly Document[], model?: Pick<Potion, 'encode'>) {
     this.model = model;
     let size = 0;
-    this.rows = documents.map(({ text, extra, heading }) => {
+    this.rows = documents.map(({ text, extra, heading, labels }) => {
       const title = fold(heading ?? text);
       const content = heading ? title + '\n' + fold(text) : title;
       const plain = extra ? content + '\n' + fold(extra) : content;
@@ -41,8 +41,9 @@ export class SearchIndex {
       size += lexical.length;
       // Short passages retain a specific topic in a long turn. IDs and paths stay lexical.
       const vectors: Float32Array[] = [];
-      if (model && heading) {
-        const subject = model.encode(wordsForModel(heading));
+      if (model) for (const label of [heading, ...(labels ?? [])]) {
+        if (!label) continue;
+        const subject = model.encode(wordsForModel(label));
         if (subject) vectors.push(subject);
       }
       const semantic = model ? wordsForModel(text.slice(0, 4096)) : [];

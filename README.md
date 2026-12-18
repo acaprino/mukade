@@ -82,6 +82,19 @@ Press **Ctrl+Shift+F** for [offline multilingual search](docs/desktop.md#multili
 </details>
 
 <details>
+<summary><strong>Multilingual search</strong> · Find English instructions with a question in another language</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/help-search-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/help-search-light.png">
+  <img src="docs/assets/screenshots/help-search-light.png" alt="An Italian search for agent permissions opens the English guide to swarm roles.">
+</picture>
+
+Press **F1** to search the offline manual. Try the same [local search](docs/desktop.md#multilingual-search) in chat or in a loaded session.
+
+</details>
+
+<details>
 <summary><strong>Plugins</strong> · Turn several inputs into one plugin and distribute it across profiles</summary>
 
 | [Plugin Synthesis](docs/usage/projects.md) | [Plugin sync](docs/usage/plugins.md) |

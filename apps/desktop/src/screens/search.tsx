@@ -9,7 +9,7 @@ import type { Controller } from '../controller.ts';
 import { shortTime } from '../time.ts';
 import { plural } from '../tree.ts';
 import type { ChatEvent, Room } from '../types.ts';
-import { entryDocument, eventDocument, sessionDocument } from '../search/client.ts';
+import { entryDocument, eventDocument, roomDocument, sessionDocument } from '../search/client.ts';
 import type { Document } from '../search/rank.ts';
 import { useRanked } from '../search/useRanked.ts';
 import { guides, pages, topics } from './guides.ts';
@@ -76,12 +76,12 @@ async function sources(c: Controller, scope: Scope) {
     const index = wants('rooms') || wants('members') || wants('messages') ? await chatIndex() : null;
     if (index && wants('rooms')) {
       for (const room of index.rooms) items.push({
-        document: { text: room.name, extra: room.room_id }, result: () => ({ id: `room:${room.room_id}`, group: 'Rooms', title: room.name, detail: `${room.closed_at ? 'closed' : 'open'} · ${plural(room.members, 'member', 'members')}`, open: () => chat.openRoom(room.room_id) }),
+        document: roomDocument(room), result: () => ({ id: `room:${room.room_id}`, group: 'Rooms', title: room.name, detail: `${room.closed_at ? 'closed' : 'open'} · ${plural(room.members, 'member', 'members')}`, open: () => chat.openRoom(room.room_id) }),
       });
     }
     if (index && wants('members')) {
       for (const { room, member } of index.members) items.push({
-        document: { text: member.name, extra: [member.role, member.harness, member.member_id].join('\n') },
+        document: { text: member.name, labels: [member.role], extra: [member.role, member.harness, member.member_id].join('\n') },
         result: () => ({ id: `member:${room.room_id}:${member.member_id}`, group: 'Members', title: member.name, mark: member.harness, detail: `${member.role} in ${room.name}${member.left_at ? ' · left' : ''}`, open: () => chat.openRoom(room.room_id, { member: member.member_id }) }),
       });
     }

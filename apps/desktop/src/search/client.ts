@@ -1,8 +1,12 @@
 import { eventLine } from '../chatmodel.ts';
-import type { ChatEvent, EntryView, SessionRow } from '../types.ts';
+import type { ChatEvent, EntryView, Room, SessionRow } from '../types.ts';
 import { SearchIndex, type Document } from './rank.ts';
 import type { Answer, Request } from './worker.ts';
 
+// A room name is often a slug. "hop-review" should also match the concept of review alone.
+export const roomDocument = (room: Pick<Room, 'name' | 'room_id'>): Document => ({
+  text: room.name, extra: room.room_id, labels: room.name.split(/[-_.]+/).filter(part => part && part !== room.name),
+});
 export const sessionDocument = (row: SessionRow): Document => ({ text: row.title ?? '', extra: row.id + '\n' + (row.cwd ?? '') });
 export const eventDocument = (event: ChatEvent): Document => ({
   text: eventLine(event, new Map()).text,

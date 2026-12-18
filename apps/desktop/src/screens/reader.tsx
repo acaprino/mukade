@@ -172,7 +172,7 @@ export function Reader({ single }: { single: boolean }) {
               if (event.key === 'Escape' && query) { event.stopPropagation(); setQuery(''); }
             }} />
           {searching ? <>
-            <Text variant="muted" role="status">{count ? (position + 1) + ' / ' + count : !ranked || ranked.mode === 'loading' ? 'Searching…' : 'No matches'}</Text>
+            <Badge variant="secondary" role="status">{count ? (position + 1) + '/' + count : !ranked || ranked.mode === 'loading' ? 'Searching…' : 'No matches'}</Badge>
             <Button variant="ghost" size="icon-sm" aria-label="Previous match" disabled={!count} onClick={() => move(-1)}><Icon name="chevronUp" /></Button>
             <Button variant="ghost" size="icon-sm" aria-label="Next match" disabled={!count} onClick={() => move(1)}><Icon name="chevronDown" /></Button>
           </> : null}

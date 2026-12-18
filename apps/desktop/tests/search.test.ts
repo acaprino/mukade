@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { GROUPS, passes } from '../src/chatmodel.ts';
-import { SearchScope, entryDocument, eventDocument, sessionDocument } from '../src/search/client.ts';
+import { SearchScope, entryDocument, eventDocument, roomDocument, sessionDocument } from '../src/search/client.ts';
 import { DIM, Potion } from '../src/search/potion.ts';
 import { SearchIndex } from '../src/search/rank.ts';
 import { placed, visible } from '../src/tree.ts';
@@ -117,4 +117,7 @@ if (existsSync(asset)) test('packaged Potion retrieves English content in multip
     assert.equal(index.rank(q)[0], first, q);
   }
   assert.deepEqual(index.rank('"permessi degli agenti"'), []);
+  const rooms = new SearchIndex(['hop-review', 'codex-code-mode'].map(name => roomDocument({ name, room_id: name })), model);
+  assert.deepEqual(rooms.rank('revisione'), [0]);
+  assert.deepEqual(rooms.rank('código'), [1]);
 });
