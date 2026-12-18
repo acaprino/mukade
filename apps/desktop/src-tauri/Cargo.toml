@@ -19,7 +19,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 # No dependency on the `mukade` crate: the window does its work through the `mukade` command line
 # beside it (`mukade serve`, src/cli.rs).
 [dependencies]
-# Resolve exactly the same data folder as the two CLIs before opening a window.
+# Resolve exactly the same data folder as the CLIs before opening a window.
 vago-core = { path = "../../../crates/vago-core" }
 # The window the apps of the suite share, as a Tauri plugin: its material and theme, glass, Snap Layouts, the guard, WebView2 recovery,
 # its place, the title and the taskbar. The tag is the one @acaprino/sigrid has in package.json; tauri is pinned to 2.12.5.

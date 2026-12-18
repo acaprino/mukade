@@ -376,16 +376,7 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
     }
     #[cfg(feature = "plugins")]
     if command == "factory" {
-        let factory =
-            mukade_plugin_factory::factory::Factory::from_settings(&serde_json::Value::Null)?;
-        let (python, args) = factory.invocation(rest);
-        // Keep the caller's working directory, stdio (including MCP) and exit status.
-        let status = std::process::Command::new(python)
-            .env("MUKADE_FACTORY_CLI", "1")
-            .args(args)
-            .status()
-            .context("Starting the plugin factory")?;
-        std::process::exit(status.code().unwrap_or(1));
+        std::process::exit(mukade_synthesis::factory(false, rest)?);
     }
     #[cfg(feature = "plugins")]
     if command == "plugins" {

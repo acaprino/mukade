@@ -2246,7 +2246,8 @@ dependencies = [
  "libc",
  "mukade-model-registry",
  "mukade-plugin-factory",
- "mukade-plugin-registry",
+ "mukade-plugins",
+ "mukade-synthesis",
  "png",
  "process-wrap",
  "reqwest",
@@ -2335,6 +2336,30 @@ dependencies = [
  "url",
  "uuid",
  "vago-core",
+]
+
+[[package]]
+name = "mukade-plugins"
+version = "0.1.12"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "mukade-plugin-factory",
+ "mukade-plugin-registry",
+ "serde_json",
+ "tempfile",
+ "vago-core",
+]
+
+[[package]]
+name = "mukade-synthesis"
+version = "0.1.12"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "mukade-plugin-factory",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

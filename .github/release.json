@@ -9,6 +9,8 @@
     "crates/vago-core/Cargo.toml",
     "crates/vago/Cargo.toml",
     "crates/mukade-chat/Cargo.toml",
+    "crates/plugin-management/Cargo.toml",
+    "crates/plugin-synthesis/Cargo.toml",
     "apps/desktop/src-tauri/Cargo.toml",
     "apps/desktop/src-tauri/tauri.conf.json"
   ],
@@ -20,6 +22,8 @@
     "vago-core",
     "vago",
     "mukade-chat",
+    "mukade-plugins",
+    "mukade-synthesis",
     "mukade-desktop"
   ],
   "prepare": [],
@@ -28,7 +32,7 @@
     "python factory/scripts/desktop_resources.py --out \"%RELEASE_DIR%/resources\"",
     "python factory/scripts/desktop_tools.py --out \"%RELEASE_DIR%/resources/tools\"",
     "cargo build --release --locked -p mukade --bin mukade --no-default-features --features plugins",
-    "cargo build --release --locked -p mukade-chat -p vago",
+    "cargo build --release --locked -p mukade-chat -p vago -p mukade-plugins -p mukade-synthesis",
     "cd apps\\desktop && ..\\..\\node_modules\\.bin\\tauri.cmd build --no-bundle --features custom-protocol -- --locked"
   ],
   "release": [
@@ -36,6 +40,8 @@
     "target/release/mukade.exe",
     "target/release/mukade-chat.exe",
     "target/release/vago.exe",
+    "target/release/mukade-plugins.exe",
+    "target/release/mukade-synthesis.exe",
     "docs/desktop.md -> README-desktop.md",
     "LICENSE"
   ],
