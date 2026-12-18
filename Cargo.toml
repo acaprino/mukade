@@ -38,6 +38,11 @@ tracing = { version = "=0.1.44", optional = true, default-features = false, feat
 base64 = { version = "=0.23.1", optional = true }
 png = { version = "=0.18.1", optional = true }
 zune-jpeg = { version = "=0.5.17", optional = true, default-features = false, features = ["std"] }
+# The encrypted, portable profile file `endpoints.vault` (ADR-0009): a passphrase stretched with
+# Argon2id seals the profiles and their keys with XChaCha20-Poly1305; getrandom draws salt and nonce.
+argon2 = { version = "=0.6.0", optional = true, default-features = false, features = ["alloc"] }
+chacha20poly1305 = { version = "=0.11.0", optional = true, default-features = false, features = ["alloc"] }
+getrandom = { version = "=0.4.3", optional = true }
 # Decodes the frames of a DeepSeek Harness session log. Without its `hash` feature: the content
 # checksum is compared by `reader::zstd_frames`, which carries its own XXH64.
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
@@ -54,7 +59,7 @@ mukade-model-registry = { path = "crates/model-registry", optional = true }
 default = ["chat", "remote"]
 chat = ["dep:rmcp", "dep:tokio", "dep:tokio-util", "dep:axum", "dep:reqwest", "dep:subtle", "dep:futures-util"]
 # A room member that is a remote model (`mukade chat remote`). It needs the chat service.
-remote = ["chat", "dep:mukade-model-registry", "dep:genai", "dep:tracing", "dep:base64", "dep:png", "dep:zune-jpeg", "reqwest/native-tls"]
+remote = ["chat", "dep:mukade-model-registry", "dep:genai", "dep:tracing", "dep:base64", "dep:png", "dep:zune-jpeg", "dep:argon2", "dep:chacha20poly1305", "dep:getrandom", "reqwest/native-tls"]
 
 [target.'cfg(windows)'.dependencies]
 process-wrap = { version = "11.1", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }

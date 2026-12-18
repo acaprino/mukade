@@ -265,7 +265,7 @@ fn execute(data: &Path, command: Command<'_>, offline: bool) -> Result<Value, As
                 "object_schema":{"structured_via":via, "error":error},
                 "origins": {
                     "model":"profile","protocol":"profile","base_url":"profile",
-                    "key_env": if ep.key_env.is_some() { "profile" } else { "none" },
+                    "key_env": if ep.key.is_some() { "vault" } else if ep.key_env.is_some() { "profile" } else { "none" },
                     "context_window":"profile","max_output":"profile",
                     "output_field":if ep.output_field.is_some(){"profile"}else{"adapter"},
                     "schema_mode":if ep.schema_mode.is_some(){"profile"}else{"auto"}

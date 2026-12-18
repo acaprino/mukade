@@ -38,6 +38,7 @@ fn profile(model: &str, mode: Option<SystemMode>) -> Endpoint {
         base_url: "https://openrouter.ai/api/v1/".into(),
         model: model.into(),
         key_env: Some("OPENROUTER_API_KEY".into()),
+        key: None,
         context_window: 262_144,
         max_output: 2048,
         output_field: None,

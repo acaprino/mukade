@@ -46,6 +46,22 @@ Check `key_set` for a keyed profile. The [data folder](configuration.md) holds `
 - **Extra request fields** go in `--extra-body '<JSON object>'`, merged into every request of the profile. Use it for a provider's own options, such as OpenRouter's routing. Mukade refuses a field it sets itself (`model`, `messages`, `tools`, `response_format`, the output limit and the others) and anything shaped like a credential.
 - **System prompt.** `--system TEXT` or `--system-file FILE` sends it in the system role. For a model that refuses or ignores that role, save the profile with `--system-mode prepended`: the system prompt then goes ahead of the first user message.
 
+### Keep profiles and keys in the vault
+
+Pre-configure profiles with their keys in `endpoints.vault`, an encrypted file in the same data folder. It opens with a passphrase alone, on any computer: copy the portable folder, set the same passphrase, and the profiles are ready.
+
+```sh
+export MUKADE_VAULT_PASSPHRASE='a long passphrase'   # PowerShell: $env:MUKADE_VAULT_PASSPHRASE = '...'
+mukade endpoints add openrouter-1 --vault --key-stdin --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.5-27b --context-window 262144 < openrouter.key
+mukade ask remote --endpoint openrouter-1 "When do CSV fields need quoting?"
+```
+
+- `--key-stdin` reads the key from standard input and seals it with the profile, so it needs no `--key-env`. A vault profile may name `--key-env` instead and keep only its settings sealed.
+- A new vault takes a passphrase of at least 12 characters. The file is sealed with XChaCha20-Poly1305 under a key Argon2id stretches from the passphrase, and nothing in it is bound to one computer. A lost passphrase cannot be recovered.
+- With the passphrase set, `list` marks vault profiles with `"vault": true`, and `ask`, `models` and room members use them as any other profile. Without it, the vault stays sealed and `endpoints.json` works as before.
+- A name lives in `endpoints.json` or in the vault, not both. `mukade endpoints remove NAME` removes it from whichever holds it.
+- Mukade takes the passphrase out of its environment when it starts: the harnesses and MCP servers it runs do not inherit it.
+
 ### Choose the OpenRouter provider
 
 OpenRouter routes one model to several providers, which do not all behave alike. On 2026-12-18 the Alibaba endpoint of `qwen/qwen3.5-27b` dropped the system message whenever the request carried a JSON schema. Keep a profile off such a provider, or pin the ones you trust:

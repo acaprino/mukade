@@ -332,6 +332,7 @@ impl Fixture {
             base_url: base_url.into(),
             model: "mock-model".into(),
             key_env: Some("MUKADE_TEST_REMOTE_KEY".into()),
+            key: None,
             context_window: 32_000,
             max_output: 1_024,
             output_field,
@@ -1034,6 +1035,8 @@ fn endpoints_take_a_profile_and_never_a_key() {
             output_field: None,
             extra_body: None,
             system_mode: None,
+            vault: false,
+            key_stdin: false,
             replace: false,
         })
     );
@@ -1373,6 +1376,7 @@ fn endpoint(base: &str, protocol: Protocol) -> Endpoint {
         base_url: base.into(),
         model: "mock-model".into(),
         key_env: Some("K".into()),
+        key: None,
         context_window: 8_192,
         max_output: 512,
         output_field: None,

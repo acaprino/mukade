@@ -1114,6 +1114,7 @@ async fn ask_remote_supports_saved_profile_and_model_override() {
             base_url: base,
             model: "default-model".into(),
             key_env: None,
+            key: None,
             context_window: 32_768,
             max_output: 512,
             output_field: None,
@@ -1159,6 +1160,7 @@ async fn profile_extra_body_reported_provider_and_prepended_system() {
         base_url: base.clone(),
         model: "qwen/qwen3.5-27b".into(),
         key_env: None,
+        key: None,
         context_window: 32_768,
         max_output: 512,
         output_field: Some(mukade::chat::remote::OutputField::MaxCompletionTokens),
@@ -1600,6 +1602,56 @@ async fn cli_ask_remote_supports_ad_hoc_protocols_profiles_stdin_and_json_contra
     assert_eq!(seen[2].path, "/v1/messages");
     assert_eq!(seen[2].headers["x-api-key"], KEY);
     assert_eq!(seen[3].path, "/v1/models");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A profile sealed in the vault with its key answers with no key variable set, and only with
+/// the vault's passphrase.
+#[tokio::test]
+async fn a_vault_profile_sends_its_sealed_key() {
+    let (mock, base) = Mock::start().await;
+    let dir = scratch("cli-vault");
+    let data = dir.join("data");
+    let pass = [("MUKADE_VAULT_PASSPHRASE", "correct horse battery")];
+    let add = [
+        "endpoints",
+        "add",
+        "sealed",
+        "--vault",
+        "--key-stdin",
+        "--protocol",
+        "openai-chat",
+        "--base-url",
+        &base,
+        "--model",
+        "mock-model",
+        "--context-window",
+        "32768",
+    ];
+    let refused = run_cli(&data, &add, &[], Some(KEY.as_bytes())).await;
+    assert_eq!(
+        refused.status.code(),
+        Some(2),
+        "a vault needs its passphrase"
+    );
+    let added = run_cli(&data, &add, &pass, Some(format!("{KEY}\n").as_bytes())).await;
+    assert_eq!(added.status.code(), Some(0), "{added:?}");
+    let file = std::fs::read_to_string(data.join("endpoints.vault")).unwrap();
+    assert!(
+        !file.contains(KEY) && !file.contains("mock-model"),
+        "{file}"
+    );
+    assert!(!data.join("endpoints.json").exists());
+    let ask = ["ask", "remote", "--endpoint", "sealed", "--json", "hi"];
+    let sealed = run_cli(&data, &ask, &[], None).await;
+    assert_ne!(sealed.status.code(), Some(0), "{sealed:?}");
+    assert!(String::from_utf8_lossy(&sealed.stderr).contains("MUKADE_VAULT_PASSPHRASE"));
+    let out = run_cli(&data, &ask, &pass, None).await;
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(json_out(&out)["text"], "Hello from mock.");
+    let seen = mock.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].headers["authorization"], format!("Bearer {KEY}"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

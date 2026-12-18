@@ -136,14 +136,22 @@ mukade endpoints add <name> --protocol <name>
                  --base-url <url> --model <id> [--key-env <VARIABLE>]
                  --context-window <tokens> [--max-output <tokens>]
                  [--output-field max_tokens|max_completion_tokens]
-                 [--extra-body <json object>] [--system-mode native|prepended] [--replace]
+                 [--extra-body <json object>] [--system-mode native|prepended]
+                 [--vault [--key-stdin]] [--replace]
 mukade endpoints add <name> --from <provider>/<model> [--protocol <name>]
                  [--base-url <url> | --use-catalog-url] [--key-env <VARIABLE>]
                  [--context-window <tokens>] [--max-output <tokens>]
                  [--output-field max_tokens|max_completion_tokens]
                  [--extra-body <json object>] [--system-mode native|prepended]
-                 [--offline] [--replace]
+                 [--vault [--key-stdin]] [--offline] [--replace]
 mukade endpoints remove <name>
+
+--vault saves the profile in `<data dir>/endpoints.vault`, sealed with the passphrase in
+MUKADE_VAULT_PASSPHRASE (at least 12 characters for a new vault), instead of endpoints.json.
+--key-stdin reads the profile's key from standard input and seals it with the profile, so the key
+needs no environment variable: `mukade endpoints add openrouter-1 --vault --key-stdin ... < key.txt`.
+The vault is portable: copy it with the portable folder and set the same passphrase on the other
+computer. With the passphrase set, every command that takes --endpoint sees the vault's profiles.
 
 --system-mode prepended puts the system prompt ahead of the first user message, for a model that
 refuses or ignores the system role; native (the default) sends it in that role.
@@ -158,8 +166,8 @@ Use mukade models search or inspect to find a reference. Check the destination b
 using --use-catalog-url. The default budget is at most 1024 and respects limit.output.
 Manage remote endpoint profiles in `<data dir>/endpoints.json` (shared with `mukade chat endpoints`,
 `mukade chat remote`, `mukade ask remote --endpoint`, and `mukade models remote --endpoint`).
-Keys are never written to disk: pass the name of the environment variable holding the key with
-`--key-env`.
+Keys are never written to disk in clear: pass the name of the environment variable holding the
+key with `--key-env`, or seal the key in the vault with `--vault --key-stdin`.
 ";
 
 /// `mukade chat endpoints` and top-level `mukade endpoints`.
@@ -188,6 +196,10 @@ pub enum Endpoints {
         extra_body: Option<String>,
         /// `native` or `prepended`: where the system prompt travels.
         system_mode: Option<String>,
+        /// Save into `endpoints.vault` instead of `endpoints.json`.
+        vault: bool,
+        /// Read the key from standard input and seal it with the profile (with `vault` only).
+        key_stdin: bool,
         replace: bool,
     },
     Remove {
@@ -671,6 +683,7 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
             let (mut context_window, mut max_output, mut replace) = (None, None, false);
             let (mut output_field, mut extra_body, mut system_mode) = (None, None, None);
             let mut schema_mode = None;
+            let (mut vault, mut key_stdin) = (false, false);
             let (mut from, mut offline, mut use_catalog_url) = (None, false, false);
             let mut i = 1;
             while i < rest.len() {
@@ -718,13 +731,15 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
                         extra_body = Some(value_of(rest, &mut i, "--extra-body")?.to_string());
                     }
                     "--replace" => replace = true,
+                    "--vault" => vault = true,
+                    "--key-stdin" => key_stdin = true,
                     other
                         if ["--key", "--api-key", "--token", "--api-token"].iter().any(
                             |flag| other == *flag || other.starts_with(&format!("{flag}=")),
                         ) =>
                     {
                         return Err(usage(
-                            "a key is never written: put it in an environment variable and name the variable with --key-env",
+                            "a key is never written in clear: name its environment variable with --key-env, or seal it with --vault --key-stdin",
                         ));
                     }
                     other => {
@@ -735,6 +750,12 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
                     }
                 }
                 i += 1;
+            }
+            if key_stdin && !vault {
+                return Err(usage("--key-stdin seals the key in the vault: add --vault"));
+            }
+            if key_stdin && key_env.is_some() {
+                return Err(usage("use --key-env or --key-stdin, not both"));
             }
             if from.is_none() {
                 if offline || use_catalog_url {
@@ -779,6 +800,8 @@ fn parse_endpoints(args: &[String]) -> Result<Endpoints, ChatError> {
                 output_field,
                 extra_body,
                 system_mode,
+                vault,
+                key_stdin,
                 replace,
             })
         }
@@ -1346,7 +1369,10 @@ async fn run_remote(_: &lifecycle::Paths, _: &Remote) -> Result<(), ChatError> {
 /// only whether the variable a profile names is set.
 #[cfg(feature = "remote")]
 fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatError> {
-    use crate::chat::remote::{Endpoint, Endpoints as Profiles, OutputField, Protocol, profile};
+    use crate::chat::remote::profile::{Secret, Vault};
+    use crate::chat::remote::{
+        Endpoint, Endpoints as Profiles, OutputField, Protocol, profile, vault,
+    };
     if matches!(command, Endpoints::Help) {
         return Ok(());
     }
@@ -1354,6 +1380,25 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
         return print_value(out, &json!({"protocols": Protocol::ALL.as_slice()}));
     }
     let paths = lifecycle::Paths::from_env()?;
+    // The key is read before any lock: standard input may be a person typing.
+    let sealed_key = match command {
+        Endpoints::Add {
+            key_stdin: true, ..
+        } => {
+            let mut text = String::new();
+            io::stdin()
+                .take(16 * 1024)
+                .read_to_string(&mut text)
+                .map_err(|error| failed("invalid_endpoint", format!("standard input: {error}")))?;
+            Some(Secret::new(text).ok_or_else(|| {
+                failed(
+                    "invalid_endpoint",
+                    "--key-stdin read no key from standard input",
+                )
+            })?)
+        }
+        _ => None,
+    };
     // Never hold the endpoint writer lock over a catalog download.
     let schema_mode = match command {
         Endpoints::Add {
@@ -1415,20 +1460,44 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
             value["key_env"] = json!(env);
             value["key_set"] = json!(std::env::var_os(env).is_some_and(|v| !v.is_empty()));
         }
+        if endpoint.key.is_some() {
+            value["key_set"] = json!(true);
+        }
         value
     };
+    let in_vault = |profiles: &Profiles, name: &str| matches!(&profiles.vault, Vault::Open(names) if names.contains(name));
     match command {
         Endpoints::Help | Endpoints::Protocols => Ok(()),
         Endpoints::List => {
+            if profiles.vault == Vault::Sealed {
+                eprintln!(
+                    "mukade: {} is sealed; set {} to list its profiles too",
+                    vault::FILE,
+                    vault::PASSPHRASE_ENV
+                );
+            }
             for (name, endpoint) in &profiles.endpoints {
-                print_value(out, &shown(name, endpoint))?;
+                let mut value = shown(name, endpoint);
+                if in_vault(&profiles, name) {
+                    value["vault"] = json!(true);
+                }
+                print_value(out, &value)?;
             }
             Ok(())
         }
         Endpoints::Remove { name } => {
-            profiles.get(name)?;
-            profiles.endpoints.remove(name);
-            profiles.save(&paths.data_dir)?;
+            if profiles.endpoints.remove(name).is_some() {
+                profiles.save(&paths.data_dir)?;
+            } else if vault::exists(&paths.data_dir) {
+                let passphrase = vault::required_passphrase()?;
+                let mut sealed =
+                    vault::open(&paths.data_dir, Some(&passphrase))?.unwrap_or_default();
+                sealed.get(name)?;
+                sealed.endpoints.remove(name);
+                vault::save(&paths.data_dir, &passphrase, &sealed)?;
+            } else {
+                profiles.get(name)?;
+            }
             drop(lock);
             print_value(out, &json!({"status": "removed", "name": name}))
         }
@@ -1445,6 +1514,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
             system_mode,
             replace,
             use_catalog_url,
+            vault: to_vault,
             ..
         } => {
             use crate::chat::remote::registry;
@@ -1491,7 +1561,34 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
                     "--max-output exceeds the catalog limit.output of {output_limit}"
                 )));
             }
-            let exists = profiles.endpoints.contains_key(name);
+            // The vault is opened only to add to it, or with its passphrase set, to keep a name in
+            // one of the two files.
+            let passphrase = if *to_vault {
+                Some(vault::required_passphrase()?)
+            } else {
+                vault::passphrase()
+            };
+            let mut sealed = match &passphrase {
+                Some(p) => vault::open(&paths.data_dir, Some(p))?,
+                None => None,
+            };
+            let (here, there) = if *to_vault {
+                (sealed.as_ref(), Some(&profiles))
+            } else {
+                (Some(&profiles), sealed.as_ref())
+            };
+            if there.is_some_and(|other| other.endpoints.contains_key(name)) {
+                let file = if *to_vault {
+                    profile::FILE
+                } else {
+                    vault::FILE
+                };
+                return Err(failed(
+                    "endpoint_exists",
+                    format!("a profile named {name} is in {file}; remove it there first"),
+                ));
+            }
+            let exists = here.is_some_and(|p| p.endpoints.contains_key(name));
             if exists && !replace {
                 return Err(failed(
                     "endpoint_exists",
@@ -1508,6 +1605,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
                 registry: row.map(|r| r.reference.clone()),
                 schema_mode,
                 key_env: key_env.clone(),
+                key: sealed_key,
                 context_window,
                 max_output: max_output.unwrap_or_else(|| {
                     profile::DEFAULT_MAX_OUTPUT
@@ -1537,8 +1635,15 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
                     "output_field": if output_field.is_some() { "explicit" } else { "adapter" }
                 });
             }
-            profiles.endpoints.insert(name.clone(), endpoint);
-            profiles.save(&paths.data_dir)?;
+            if let (true, Some(passphrase)) = (*to_vault, &passphrase) {
+                value["vault"] = json!(true);
+                let mut sealed = sealed.take().unwrap_or_default();
+                sealed.endpoints.insert(name.clone(), endpoint);
+                vault::save(&paths.data_dir, passphrase, &sealed)?;
+            } else {
+                profiles.endpoints.insert(name.clone(), endpoint);
+                profiles.save(&paths.data_dir)?;
+            }
             drop(lock);
             let mut report = json!({"status": if exists { "replaced" } else { "added" }});
             if let (Some(report), Some(value)) = (report.as_object_mut(), value.as_object()) {

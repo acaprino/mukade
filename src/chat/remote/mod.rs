@@ -17,6 +17,7 @@ pub mod plan;
 pub mod profile;
 pub mod provider;
 pub mod registry;
+pub mod vault;
 pub(crate) mod vision;
 
 pub use context::{Context, Turn, TurnRole};

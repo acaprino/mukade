@@ -96,7 +96,7 @@ mukade models search TEXT [--provider ID] [--offline] [--json]
 mukade models inspect (PROVIDER/MODEL | --endpoint NAME) [--offline] [--json]
 ```
 
-Both `add` forms accept `--key-env VARIABLE`, `--max-output N`, `--output-field FIELD` for OpenAI Chat, `--schema-mode MODE`, `--extra-body JSON`, `--system-mode native|prepended` and `--replace`. Use the variable name only. [Profiles](remote-models.md#save-an-endpoint) · [Registry refresh](model-registry.md).
+Both `add` forms accept `--key-env VARIABLE`, `--max-output N`, `--output-field FIELD` for OpenAI Chat, `--schema-mode MODE`, `--extra-body JSON`, `--system-mode native|prepended`, `--vault [--key-stdin]` and `--replace`. Use the variable name only, or seal the key in the [vault](remote-models.md#keep-profiles-and-keys-in-the-vault) with `MUKADE_VAULT_PASSPHRASE` set. [Profiles](remote-models.md#save-an-endpoint) · [Registry refresh](model-registry.md).
 
 ## Chat
 

@@ -4,6 +4,9 @@
 //! of the environment variable that holds the key (never the key), the model's context window and
 //! the output limit of one answer. The window and the limit are what the user declares: mukade
 //! never guesses a window and keeps no price.
+//!
+//! A profile may instead live in `<data dir>/endpoints.vault` with its key, sealed with a
+//! passphrase ([`super::vault`]): [`Endpoints::load`] reads both files when the passphrase is set.
 
 use crate::bus::{ChatError, secrets};
 use crate::chat::security;
@@ -52,6 +55,28 @@ impl OutputField {
     }
 }
 
+/// A key held in memory: never printed, never serialized with a profile.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    /// The text without the spaces and line breaks around it; `None` when that is empty.
+    pub fn new(text: String) -> Option<Self> {
+        let trimmed = text.trim();
+        (!trimmed.is_empty()).then(|| Secret(trimmed.to_string()))
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(…)")
+    }
+}
+
 /// One endpoint profile, as `endpoints.json` holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,6 +90,9 @@ pub struct Endpoint {
     /// (e.g. a local OpenAI-compatible server or Ollama).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_env: Option<String>,
+    /// The key itself, for a profile read from the vault only: `endpoints.json` never holds one.
+    #[serde(skip)]
+    pub key: Option<Secret>,
     /// The model's context window in tokens, as the user declares it.
     pub context_window: u32,
     /// The most output tokens one answer may take; at most half the window.
@@ -324,10 +352,25 @@ pub fn check_env_var_name(what: &str, name: &str) -> Result<(), ChatError> {
 
 /// Check the environment variable name holding a key (never the key itself).
 pub fn check_key_env(protocol: Protocol, key_env: Option<&str>) -> Result<(), ChatError> {
+    check_key_source(protocol, key_env, false)
+}
+
+/// Check where a profile's key comes from: the variable `key_env` names, or the vault (`sealed`).
+fn check_key_source(
+    protocol: Protocol,
+    key_env: Option<&str>,
+    sealed: bool,
+) -> Result<(), ChatError> {
+    if sealed && key_env.is_some() {
+        return Err(invalid(
+            "a profile takes its key from --key-env or from the vault, not both",
+        ));
+    }
     // The value is never repeated: it may be the key itself, typed or expanded by the shell.
     if let Some(env) = key_env {
         check_env_var_name("--key-env", env)?;
     }
+    let key_env = key_env.or(sealed.then_some("vault"));
     match protocol {
         Protocol::OpenaiChat | Protocol::OpenaiResponses | Protocol::Omlx => {}
         Protocol::Ollama if key_env.is_some() => {
@@ -338,7 +381,7 @@ pub fn check_key_env(protocol: Protocol, key_env: Option<&str>) -> Result<(), Ch
         Protocol::Ollama => {}
         _ if key_env.is_none() => {
             return Err(invalid(format!(
-                "an endpoint using {} needs --key-env",
+                "an endpoint using {} needs --key-env, or its key in the vault (--vault --key-stdin)",
                 protocol.as_str()
             )));
         }
@@ -453,8 +496,18 @@ pub fn read_key(
 impl Endpoint {
     /// The profile checked, with its base URL ending in `/`.
     pub fn checked(mut self) -> Result<Self, ChatError> {
-        check_key_env(self.protocol, self.key_env.as_deref())?;
-        self.base_url = check_base_url(self.protocol, &self.base_url, self.key_env.is_some())?;
+        check_key_source(self.protocol, self.key_env.as_deref(), self.key.is_some())?;
+        if self
+            .key
+            .as_ref()
+            .is_some_and(|k| k.expose().chars().any(char::is_control))
+        {
+            return Err(invalid(
+                "the key holds a control character; give the key alone",
+            ));
+        }
+        let keyed = self.key_env.is_some() || self.key.is_some();
+        self.base_url = check_base_url(self.protocol, &self.base_url, keyed)?;
         self.model = check_target_model(self.protocol, &self.model)?;
         if !(MIN_CONTEXT_WINDOW..=MAX_CONTEXT_WINDOW).contains(&self.context_window) {
             return Err(invalid(format!(
@@ -485,8 +538,35 @@ impl Endpoint {
     /// The key, read now from the variable the profile names, without the spaces and line breaks
     /// around it. `Ok(None)`: the endpoint takes none.
     pub fn key(&self, get: impl Fn(&str) -> Option<String>) -> Result<Option<String>, ChatError> {
-        read_key(self.key_env.as_deref(), get)
+        match &self.key {
+            Some(key) => Ok(Some(key.expose().to_string())),
+            None => read_key(self.key_env.as_deref(), get),
+        }
     }
+}
+
+/// A profile read from a file, checked with its name.
+pub(super) fn checked_named(name: &str, endpoint: Endpoint) -> Result<Endpoint, ChatError> {
+    if !valid_name(name) {
+        return Err(invalid(format!(
+            "{name} is not a profile name (a-z, 0-9, - and _, at most 32)"
+        )));
+    }
+    endpoint
+        .checked()
+        .map_err(|error| invalid(format!("{name}: {}", error.message)))
+}
+
+/// What [`Endpoints::load`] found of the vault.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Vault {
+    /// No `endpoints.vault`.
+    #[default]
+    Absent,
+    /// There is one, and no passphrase to open it.
+    Sealed,
+    /// Opened: the names of the profiles that came from it.
+    Open(std::collections::BTreeSet<String>),
 }
 
 /// Every profile, by name.
@@ -495,6 +575,9 @@ impl Endpoint {
 pub struct Endpoints {
     #[serde(default)]
     pub endpoints: BTreeMap<String, Endpoint>,
+    /// Never written: what [`Endpoints::load`] found of the vault.
+    #[serde(skip)]
+    pub vault: Vault,
 }
 
 fn unreadable(path: &Path, why: impl std::fmt::Display) -> ChatError {
@@ -527,7 +610,36 @@ impl Endpoints {
     /// could write, or that does not parse, or that holds a profile that does not check, is refused
     /// whole: its base URLs decide where a key is sent.
     pub fn load(data_dir: &Path) -> Result<Self, ChatError> {
-        Self::read(data_dir, true)
+        Self::load_with(data_dir, super::vault::passphrase().as_ref())
+    }
+
+    /// [`Endpoints::load`] with the vault's passphrase given.
+    pub fn load_with(data_dir: &Path, passphrase: Option<&Secret>) -> Result<Self, ChatError> {
+        let mut profiles = Self::read(data_dir, true)?;
+        profiles.vault = match passphrase {
+            None if super::vault::exists(data_dir) => Vault::Sealed,
+            None => Vault::Absent,
+            Some(passphrase) => match super::vault::open(data_dir, Some(passphrase))? {
+                None => Vault::Absent,
+                Some(sealed) => {
+                    let names = sealed.endpoints.keys().cloned().collect();
+                    for (name, endpoint) in sealed.endpoints {
+                        if profiles.endpoints.contains_key(&name) {
+                            return Err(unreadable(
+                                &Self::path(data_dir),
+                                format!(
+                                    "{name} is also in {}; remove one of the two",
+                                    super::vault::FILE
+                                ),
+                            ));
+                        }
+                        profiles.endpoints.insert(name, endpoint);
+                    }
+                    Vault::Open(names)
+                }
+            },
+        };
+        Ok(profiles)
     }
 
     /// The profiles to change one of: a profile that no longer checks (edited by hand, or written
@@ -557,15 +669,8 @@ impl Endpoints {
         }
         let mut checked = Endpoints::default();
         for (name, endpoint) in parsed.endpoints {
-            if !valid_name(&name) {
-                return Err(unreadable(
-                    &path,
-                    format!("{name} is not a profile name (a-z, 0-9, - and _, at most 32)"),
-                ));
-            }
-            let endpoint = endpoint
-                .checked()
-                .map_err(|error| unreadable(&path, format!("{name}: {}", error.message)))?;
+            let endpoint =
+                checked_named(&name, endpoint).map_err(|error| unreadable(&path, error.message))?;
             checked.endpoints.insert(name, endpoint);
         }
         Ok(checked)
@@ -574,6 +679,13 @@ impl Endpoints {
     /// Write every profile to `data_dir`, private, replacing the file atomically.
     pub fn save(&self, data_dir: &Path) -> Result<(), ChatError> {
         let path = Self::path(data_dir);
+        // A key, or a profile from the vault, never reaches the file in clear.
+        if self.vault != Vault::Absent || self.endpoints.values().any(|e| e.key.is_some()) {
+            return Err(ChatError::new(
+                "storage_failure",
+                format!("{} is written from its own profiles only", path.display()),
+            ));
+        }
         let failed = |error: io::Error| {
             ChatError::new(
                 "storage_failure",
@@ -589,10 +701,19 @@ impl Endpoints {
 
     pub fn get(&self, name: &str) -> Result<&Endpoint, ChatError> {
         self.endpoints.get(name).ok_or_else(|| {
+            let sealed = if self.vault == Vault::Sealed {
+                format!(
+                    "; {} is sealed: set {} to look there too",
+                    super::vault::FILE,
+                    super::vault::PASSPHRASE_ENV
+                )
+            } else {
+                String::new()
+            };
             ChatError::new(
                 "unknown_endpoint",
                 format!(
-                    "no endpoint named {name}; add one with mukade chat endpoints add, list them with mukade chat endpoints"
+                    "no endpoint named {name}; add one with mukade chat endpoints add, list them with mukade chat endpoints{sealed}"
                 ),
             )
         })
@@ -609,6 +730,7 @@ mod tests {
             base_url: base_url.into(),
             model: "some-model".into(),
             key_env: key_env.map(str::to_string),
+            key: None,
             context_window: 32_000,
             max_output: 1024,
             output_field: None,

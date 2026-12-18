@@ -1639,12 +1639,28 @@ pub(crate) struct ResolvedRemote {
     pub base_url: String,
     pub model: Option<String>,
     pub key_env: Option<String>,
+    /// The saved profile's key, when it lives in the vault.
+    pub key: Option<crate::chat::remote::profile::Secret>,
     pub max_output: Option<u32>,
     pub output_field: Option<crate::chat::remote::OutputField>,
     /// The saved profile's fields for every request body.
     pub extra_body: Option<crate::chat::remote::profile::ExtraBody>,
     /// Where the saved profile sends the system prompt.
     pub system_mode: Option<crate::chat::remote::plan::SystemMode>,
+}
+
+#[cfg(feature = "remote")]
+impl ResolvedRemote {
+    /// The key: the vault's, or the one read now from the variable the target names.
+    pub(crate) fn read_key(&self) -> Result<Option<String>, AskError> {
+        match &self.key {
+            Some(key) => Ok(Some(key.expose().to_string())),
+            None => crate::chat::remote::profile::read_key(self.key_env.as_deref(), |name| {
+                std::env::var(name).ok()
+            })
+            .map_err(map_chat_error),
+        }
+    }
 }
 
 /// Resolve a remote target from either a saved profile (`endpoint`) or direct flags (`base_url`,
@@ -1697,6 +1713,7 @@ pub(crate) fn resolve_remote_target(
                 base_url: profile.base_url.clone(),
                 model: Some(profile.model.clone()),
                 key_env: profile.key_env.clone(),
+                key: profile.key.clone(),
                 max_output: Some(profile.max_output),
                 output_field: profile.output_field,
                 extra_body: profile.extra_body.clone(),
@@ -1724,6 +1741,7 @@ pub(crate) fn resolve_remote_target(
                 base_url,
                 model: None,
                 key_env: key_env.map(str::to_string),
+                key: None,
                 max_output: None,
                 output_field: None,
                 extra_body: None,
@@ -2039,7 +2057,7 @@ pub(crate) async fn ask_remote_cancellable(
         opts.key_env.as_deref(),
     )
     .await?;
-    let model_id = match (&opts.model, resolved.model) {
+    let model_id = match (&opts.model, resolved.model.clone()) {
         (Some(explicit), _) => {
             profile::check_target_model(resolved.protocol, explicit).map_err(map_chat_error)?
         }
@@ -2071,8 +2089,7 @@ pub(crate) async fn ask_remote_cancellable(
             "--output-field names the output limit field and requires --max-tokens (or a saved profile)",
         ));
     }
-    let key = profile::read_key(resolved.key_env.as_deref(), |name| std::env::var(name).ok())
-        .map_err(map_chat_error)?;
+    let key = resolved.read_key()?;
     let llm_key_for_mcp = (!opts.mcp_servers.is_empty())
         .then(|| key.clone())
         .flatten();
