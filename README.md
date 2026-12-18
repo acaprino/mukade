@@ -2,8 +2,8 @@
   <img src="docs/assets/branding/mukade-logo-oni.png" alt="Mukade" width="460">
 </h1>
 
-<p align="center"><strong>One desktop app and CLI for your AI coding agents.</strong></p>
-<p align="center">Move sessions between agents. Query local models. Coordinate a swarm.<br>Combine plugins and skills into one plugin. Sync it across harnesses.</p>
+<p align="center"><strong>Mukade is a desktop app and CLI for managing AI coding agents across harnesses.</strong></p>
+<p align="center">Start in Claude Code. Continue in Codex. Ask a local model. Run an agent swarm.<br>Combine plugins and skills into one plugin. Sync it across harnesses.</p>
 
 <p align="center">
   <a href="https://github.com/acaprino/mukade/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/acaprino/mukade?sort=date&amp;style=flat-square"></a>
@@ -16,7 +16,9 @@
   <a href="https://github.com/acaprino/mukade/releases/latest"><strong>Download for Windows x64</strong></a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#supported-harnesses">Harnesses</a> ·
-  <a href="docs/README.md">Documentation</a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="docs/usage/commands.md">CLI reference</a> ·
+  <a href="docs/manuale-utente.md">Manuale italiano</a> ·
   <a href="https://github.com/acaprino/mukade/issues/new">Report a bug</a>
 </p>
 
@@ -136,12 +138,17 @@ $model = Read-Host 'Model ID'
 
 ### Start a swarm
 
-With Claude Code and Pi configured, run each line in a **separate terminal** from the project directory with Mukade on PATH. The first launch opens the room. Open **Chat → review** to see participants and assignments.
+With Claude Code and Pi configured, run the two commands in **separate terminals** from the project directory with Mukade on PATH. The first launch opens the room. Open **Chat → review** to see participants and assignments.
 
 ```sh
 mukade chat launch claude_code --room review --role lead --listen 300
+```
+
+```sh
 mukade chat launch pi --room review --role worker --listen 300
 ```
+
+Ask the lead to address a specific task to the worker by name. A worker signals `done` or `blocked`. Choose `--role peer` for free-form replies. [Chat guide](docs/usage/chat.md)
 
 ### Build once and sync across harnesses
 
@@ -182,7 +189,7 @@ A harness is the program that runs an agent and stores its history. Mukade can r
 
 ## Documentation and contributing
 
-[Desktop guide](docs/desktop.md) · [CLI reference](docs/usage/commands.md) · [Rust and JSON integration](docs/usage/automation.md) · [Troubleshooting](docs/usage/troubleshooting.md)
+[User manual](docs/usage/README.md) · [Desktop guide](docs/desktop.md) · [CLI reference](docs/usage/commands.md) · [Rust and JSON integration](docs/usage/automation.md) · [Troubleshooting](docs/usage/troubleshooting.md)
 
 Target `develop`. For session bugs, include the app and harness versions, the command or screen, and a small sanitized example. Transcripts and exported JSON can contain private code and credentials.
 
