@@ -51,7 +51,8 @@ pub fn request(action: &str, payload: Value) -> Result<Value> {
 }
 
 /// Run the package CLI in the caller's directory and preserve its exit status and stdio. `program`
-/// names the command line the factory's help shows: `muro`, `mukade` or `synthesis`.
+/// names the command line the factory's help shows (`factory/muro/cli.py`): `muro`, `1` for
+/// `mukade factory` or `synthesis` for `mukade-synthesis factory`.
 pub fn factory(program: &str, rest: &[String]) -> Result<i32> {
     let factory = mukade_plugin_factory::factory::Factory::from_settings(&serde_json::Value::Null)?;
     let (python, args) = factory.invocation(rest);

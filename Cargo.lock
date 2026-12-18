@@ -2358,6 +2358,7 @@ dependencies = [
  "anyhow",
  "mukade-plugin-factory",
  "mukade-plugin-registry",
+ "serde",
  "serde_json",
  "vago-core",
 ]

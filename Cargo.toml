@@ -77,11 +77,11 @@ path = "src/bin/mukade.rs"
 
 [workspace]
 members = ["crates/model-registry", "crates/plugin-factory", "crates/plugin-registry", "crates/muro-core", "crates/muro", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
-default-members = [".", "crates/vago-core", "crates/vago"]
+default-members = [".", "crates/vago-core", "crates/vago", "crates/muro-core", "crates/muro"]
 resolver = "3"
 
 # The CLI stays the default build: `cargo build` and `cargo test` never pull the desktop app's
-# dependencies. The desktop app builds with npm (docs/desktop.md).
+# dependencies. `muro` is built with it: `mukade plugins` and `mukade factory` run the `muro` beside it. The desktop app builds with npm (docs/desktop.md).
 
 # The programs are files that are copied around (the release's four stay in one folder): small and
 # fast matter more than build time.

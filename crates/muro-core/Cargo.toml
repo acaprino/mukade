@@ -9,7 +9,9 @@ publish = false
 
 [dependencies]
 anyhow = "1"
-serde_json = "1"
+# As in plugin-registry: muro built alone keeps the key order of the files it rewrites.
+serde_json = { version = "1", features = ["preserve_order"] }
+serde = { version = "1", features = ["derive"] }
 mukade-plugin-factory = { path = "../plugin-factory" }
 mukade-plugin-registry = { path = "../plugin-registry" }
 vago-core = { path = "../vago-core" }

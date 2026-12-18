@@ -6,7 +6,7 @@ Use **Plugin Synthesis** for a project assembled from multiple inputs. The facto
 
 ## Check the example without an AI account
 
-Run from the root of a Mukade checkout with `mukade` on PATH.
+Run from the root of a Mukade checkout with `mukade` on PATH and `muro` in the same folder as `mukade` (`cargo build --locked` builds both), or use `muro factory` in place of `mukade factory`.
 
 ```sh
 mukade factory validate --manifest factory/tests/fixtures/package/sources.json

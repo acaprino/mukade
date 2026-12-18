@@ -149,7 +149,8 @@ fn the_window_and_cli_share_a_plugin_list_and_only_sync_selected_copies() {
     publish("1.0");
     std::fs::write(
         &settings,
-        r#"{"packages":["npm:leave-alone"],"theme":"original"}"#,
+        // Not in key order: a sync writes the person's keys back where they were.
+        r#"{"theme":"original","packages":["npm:leave-alone"]}"#,
     )
     .unwrap();
     let request = |action: &str, payload: Value| json!({"action":action,"payload":payload});
@@ -185,6 +186,8 @@ fn the_window_and_cli_share_a_plugin_list_and_only_sync_selected_copies() {
     let synced = serve.ask("plugins", request("sync_now", json!({"automatic":true})));
     assert_eq!(synced["applied"], 1, "{synced}");
     let first = read();
+    let text = std::fs::read_to_string(&settings).unwrap();
+    assert!(text.find("theme") < text.find("packages"), "{text}");
     assert_eq!(first["packages"].as_array().unwrap().len(), 2);
     publish("2.0");
     let cli = Command::new(MURO)

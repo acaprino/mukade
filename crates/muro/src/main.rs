@@ -15,7 +15,9 @@ fn main() {
             };
             match args {
                 [prefix, rest @ ..] if prefix == "factory" => {
-                    muro_core::synthesis::factory("muro", rest)
+                    // `mukade factory …` says so (`MUKADE_FACTORY_CLI=1`), and its help keeps its name.
+                    let mukade = std::env::var("MUKADE_FACTORY_CLI").is_ok_and(|v| v == "1");
+                    muro_core::synthesis::factory(if mukade { "1" } else { "muro" }, rest)
                 }
                 [serve] if serve == "--serve" => muro_core::serve::run().map(|()| 0),
                 _ => {

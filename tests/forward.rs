@@ -123,15 +123,21 @@ fn the_chat_and_the_remote_commands_are_run_by_the_program_beside_mukade() {
         said.contains(&folder.join("muro").display().to_string()),
         "{said}"
     );
+    // This stand-in also says what the factory is told to call itself (`MUKADE_FACTORY_CLI`).
     let muro = folder.join("muro");
-    std::fs::copy(&stand_in, &muro).unwrap();
+    std::fs::write(
+        &muro,
+        "#!/bin/sh\nfor arg in \"$@\"; do printf '[%s]' \"$arg\"; done\nprintf '{%s}|' \"$MUKADE_FACTORY_CLI\"\ncat\nexit 7\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&muro, std::fs::Permissions::from_mode(0o755)).unwrap();
     for (args, handed) in [
-        (&["plugins", "sync_now"][..], "[plugins][sync_now]"),
+        (&["plugins", "sync_now"][..], "[plugins][sync_now]{}"),
         (
             &["plugins", "apply", "--input", "-"][..],
-            "[plugins][apply][--input][-]",
+            "[plugins][apply][--input][-]{}",
         ),
-        (&["factory", "--help"][..], "[factory][--help]"),
+        (&["factory", "--help"][..], "[factory][--help]{1}"),
     ] {
         let out = mukade(&folder, args, "plan");
         assert_eq!(

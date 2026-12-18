@@ -48,9 +48,8 @@ pub fn run() -> anyhow::Result<()> {
             break;
         }
         if line.len() > MAX_LINE && line.last() != Some(&b'\n') {
-            // Drop the rest of the line, then refuse it.
-            let mut rest = Vec::new();
-            stdin.read_until(b'\n', &mut rest)?;
+            // Drop the rest of the line unread into memory, then refuse it.
+            stdin.skip_until(b'\n')?;
             let refused = error_answer(None, "refused", format!("longer than {MAX_LINE} bytes"));
             if !emit(&output, &refused) {
                 break;
@@ -77,33 +76,51 @@ pub fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// One request line, as `mukade serve` reads it: a numeric id, an operation and its arguments.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    id: u64,
+    op: String,
+    #[serde(default)]
+    args: Option<Value>,
+}
+
+/// The arguments of `plugins`, refused as `mukade serve` refused them: no other key.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Args {
+    action: String,
+    payload: Value,
+}
+
 /// The answer to one request line.
 pub fn answer(line: &str) -> Value {
-    let request: Value = match serde_json::from_str(line) {
+    let request: Request = match serde_json::from_str(line) {
         Ok(request) => request,
-        Err(error) => return error_answer(None, "refused", format!("invalid request: {error}")),
+        Err(error) => {
+            // Name the request when its id can be read, as `mukade serve` does.
+            let id = serde_json::from_str::<Value>(line)
+                .ok()
+                .and_then(|value| value.get("id").and_then(Value::as_u64));
+            return error_answer(id, "refused", format!("not a request: {error}"));
+        }
     };
-    let id = request.get("id").and_then(Value::as_u64);
-    if request["op"] != OPERATION {
-        let op = request["op"].as_str().unwrap_or("");
+    let id = Some(request.id);
+    if request.op != OPERATION {
+        let op = request.op;
         return error_answer(
             id,
             "refused",
             format!("muro --serve answers only `{OPERATION}`, not `{op}`"),
         );
     }
-    let (Some(action), Some(payload)) = (
-        request["args"]["action"].as_str(),
-        request["args"].get("payload"),
-    ) else {
-        return error_answer(
-            id,
-            "refused",
-            format!("{OPERATION}: expected {{\"action\",\"payload\"}}"),
-        );
+    let args = request.args.unwrap_or_else(|| json!({}));
+    let Args { action, payload } = match serde_json::from_value(args) {
+        Ok(args) => args,
+        Err(error) => return error_answer(id, "refused", format!("{OPERATION}: {error}")),
     };
-    let payload = payload.clone();
-    let outcome = std::panic::catch_unwind(|| crate::request(action, payload));
+    let outcome = std::panic::catch_unwind(|| crate::request(&action, payload));
     match outcome {
         Ok(Ok(result)) => json!({"id": id, "ok": true, "result": result}),
         Ok(Err(error)) => error_answer(id, "failed", format!("{error:#}")),
@@ -130,6 +147,23 @@ mod tests {
         assert_eq!(other["error"]["kind"], "refused");
         let shapeless = answer(r#"{"id":4,"op":"plugins","args":{"action":"list"}}"#);
         assert_eq!(shapeless["error"]["kind"], "refused");
+        let extra =
+            answer(r#"{"id":6,"op":"plugins","args":{"action":"list","payload":{},"x":1}}"#);
+        assert_eq!(
+            (extra["id"].as_u64(), &extra["error"]["kind"]),
+            (Some(6), &json!("refused"))
+        );
+        // A line without a numeric id runs nothing: nobody could match its answer.
+        for line in [
+            r#"{"op":"plugins","args":{"action":"list","payload":{}}}"#,
+            r#"{"id":"x","op":"plugins","args":{"action":"list","payload":{}}}"#,
+        ] {
+            let refused = answer(line);
+            assert_eq!(
+                (&refused["id"], &refused["error"]["kind"]),
+                (&Value::Null, &json!("refused"))
+            );
+        }
         let unknown = answer(r#"{"id":5,"op":"plugins","args":{"action":"nope","payload":{}}}"#);
         assert_eq!(unknown["error"]["kind"], "failed");
         assert!(
