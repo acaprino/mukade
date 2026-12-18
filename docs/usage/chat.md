@@ -27,7 +27,7 @@ mukade chat launch pi --room review --role worker --listen 300
 
 1. Open **Chat → review** or run `mukade chat rooms` and `mukade chat members --room-id ROOM_ID`. Check the names that actually joined.
 2. Ask the lead to send the worker a specific instruction, for example “Run the CSV parser tests and signal done or blocked. Include the reason if blocked.” Address the worker by name. A broadcast alone does not wake a waiting member.
-3. In **Feed**, follow the instruction and its signal. Use **Graph** to replay the interaction. Inspect `last_signal` in `members` to match a reply to its `instruction_event_id`.
+3. In **Conversation**, follow the instruction and its signal. Open **Swarm** to inspect the agents and choose a connection to jump to **Replay**. Inspect `last_signal` in `members` to match a reply to its `instruction_event_id`.
 4. For a written review, invite a **peer**. A worker can only report a status. End each agent in its own terminal when finished.
 
 A launched agent receives recent events at its next prompt. With `--listen`, it also waits after a turn for up to the specified number of seconds (maximum 3600). Waiting uses no model tokens. Each wake can start a billable turn. `--max-wakes` defaults to 10 per session. Without another wake or prompt, an idle agent stays idle.
@@ -41,7 +41,7 @@ A launched agent receives recent events at its next prompt. With `--listen`, it 
 | `peer` | Read and send free-form messages | Discussion, critique and explanations. Default for launch. |
 | `observer` | Read and observe a bound session in a reduced view | Following prompts, replies and tool activity without command output or file contents |
 
-Only the [host](#the-host) can change a member's role after it joins. Keep secrets out of prompts and replies even in an observed session.
+Only the [host](#the-host) can change a member's role after it joins. In the desktop window, join the room, open **Swarm**, select the agent and review the proposed role before applying it. The change appears in **Replay**. Keep secrets out of prompts and replies even in an observed session.
 
 ## Launch an agent
 

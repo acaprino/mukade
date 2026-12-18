@@ -73,7 +73,7 @@ Use the installation keys returned by `installations`. Standard keys are [harnes
 
 | Read operation | Arguments and result |
 | --- | --- |
-| `harness_inventory` | No arguments. Executables, versions, stores and variables. |
+| `harness_inventory` | No arguments. Executables, versions, stores, variables and an `ask_session` flag for compatible installations. |
 | `system_roots` | No arguments. Directories scanned for a system inventory. |
 | `scan_folder` | `dir`. Finds installations below that directory. |
 | `installations` | Optional `scan` array of folders. Refreshes installations, counts, scan results and listing errors. |
@@ -84,6 +84,7 @@ Use the installation keys returned by `installations`. Standard keys are [harnes
 
 | Session operation | Arguments and effect |
 | --- | --- |
+| `ask_session` | Only `harness` and `prompt` (nonempty, up to 96 KiB). Review and authorize the full prompt before calling. Runs Claude Code, OpenCode or Pi with tools disabled in an ephemeral session. The provider may receive the text and charge for the request. Returns `text`, `model`, `duration_ms` and a cleanup command in `leftover` if needed. |
 | `hop_options` | `source`, `id`. Lists destinations, compactions, intents, branches, children and forks. |
 | `hop` | Nested `args` as shown below. Creates a new session and returns a receipt. |
 | `export` | `installation`, `id` and optional `to`. Exports a fresh read and returns path and message count. Defaults to `exports` in the data folder. |
@@ -112,9 +113,9 @@ The Windows release handles chat operations through **`mukade-chat --serve`**. T
 | `chat_status`, `chat_stop` | None |
 | `chat_start` | Optional `port`. The host protocol accepts 0 for automatic choice. Omit the CLI's `--port` for the same effect. |
 | `chat_rooms` | Optional `cursor` |
-| `chat_members` | `room_id` |
+| `chat_members` | `room_id`. An active observer's optional `last_observation` contains only `target_member_id` and `at` for the latest acknowledged batch. |
 | `chat_ledger` | `room_id` and optional `cursor`, `since`, `text` |
-| `chat_write` | `operation` and optional nested `args`. Host operations are open, close, reopen, delete, join, rejoin, leave and send. |
+| `chat_write` | `operation` and optional nested `args`. Host operations are open, close, reopen, delete, join, rejoin, leave, send and `set_role`. The latter requires `room_id`, the host's `member_handle`, the target's `member_id` and `role`. |
 | `chat_launch` | `harness`, `room`, `role`, `listen` and optional existing `cwd`. Starts an agent in a new terminal. |
 
 ## Host and automation options

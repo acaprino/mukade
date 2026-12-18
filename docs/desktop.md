@@ -23,6 +23,12 @@ Use **Ctrl+K** to find commands available in the current view and **Shift+?** fo
 
 **Search everything** searches session titles, IDs and folders across installations, plus room names, members and messages. For a phrase inside a long transcript, use the CLI's `dump --stream` and search its output locally.
 
+### Ask about a session
+
+Open **Ask** in the reader, choose an installed Claude Code, OpenCode or Pi and select how many recent turns to include. Mukade takes visible prompts and answers from the loaded turns, up to 16,000 characters. It leaves out tool calls, results, attachments, reasoning blocks and raw records. A follow-up can include the preceding question and a portion of the answer from the same harness.
+
+Expand **Exact text to send** to check for private information. **Edit question** returns to the draft. **Send once** runs the selected harness with tools disabled in a separate ephemeral session. The provider may retain the text and charge for the request. The original conversation stays unchanged. Feedback on answers stays in the open reader.
+
 ## Copy a session to a different harness
 
 Select a readable session and choose **Hop**. A hop creates a separate native session. Worktree changes, dependencies and logins stay on the original machine.
@@ -54,13 +60,15 @@ Choose **Start in…** to review an editable handoff note. Add the task goal, de
 1. Choose **Chat**, start the service and create a room. In another terminal, `mukade chat status` should report the same data directory.
 2. Choose **Launch agent**, the harness and a working folder. Read the proposed command. Codex and Hermes may require a separate trust step. Launch each participant in its own terminal.
 3. Join from the window as a peer or lead to write as the user. Check **To** before sending. Press **Enter** to send or **Shift+Enter** for a new line. A lead can address instructions to workers.
-4. Follow **Feed** and **Graph** together when space permits. Use **1** or **2** to focus either view, then **J** and **K** to step through events. Play or pause the replay from the room actions. Select a member to see its role and linked session. A stale membership can be recovered with **Rejoin**.
+4. Follow messages and task status in **Conversation**. The update suggestion prepares an editable draft. Feedback on a message stays in this window. Open **Members** for linked sessions and **Rejoin** to recover a stale membership.
+5. In **Swarm**, select an agent to inspect its role and permissions. Arrows show direct exchanges, assignments and observations. A joined host can choose a new role for an active agent in an open room. Review the change before applying it. Room roles do not change the agent's local tool permissions.
+6. Follow a task or message arrow to **Replay**. Press **J** or **K** to step through events, drag the slider or start playback. **Show in chat** returns to the selected message. An observation arrow selects the observer and shows the time of its latest acknowledgment. Observed session contents stay out of the graph.
 
 Closing a room preserves its history and allows reopening. Deleting a room removes its history after confirmation. Stopping the service leaves rooms and messages on disk. A remote member can send room content to its API provider.
 
 ## Harnesses
 
-Open a card to compare the program Mukade runs with **Copies on this computer**. Select a copy to see its version, location, profile, login information and other programs sharing that profile. **Check for updates** reads upstream feeds. A failed feed leaves the latest version unknown.
+Use **All copies** to compare versions, status and the program Mukade runs. Select a column heading to sort. Narrow windows show a list. Switch to **Overview** for cards with the standard store and other installations. Select a copy in either view to see its location, profile, login information and other programs sharing that profile. **Check for updates** reads upstream feeds. A failed feed leaves the latest version unknown.
 
 - **Scan folder** finds custom stores and registers portable copies. **Scan this computer** covers a wider area and can be stopped. **Forget copy** removes a registration for a missing folder.
 - **Install**, **Update** and **Repair** show a plan. Close affected sessions and read the paths before confirming. **History** lists recent maintenance events.
@@ -86,7 +94,7 @@ Automatic sync starts off. An open review pauses automatic changes. If you enabl
 | Views | **C** chat · **M** harnesses · **Ctrl+F** filter where available |
 | Sessions | **O** scan folder · **R** reload · **D** details · **H** hop · **E** export · **I** import · **Shift+R** resume · **S** start in |
 | Transcript | **J** / **K** scroll · **G** top · **Shift+G** bottom · **T** turn range |
-| Chat | **N** new room · **L** launch agent · **1** feed · **2** graph · **J** / **K** next or previous event |
+| Chat | **N** new room · **L** launch agent · **1** conversation · **2** replay · **3** swarm · **J** / **K** next or previous event |
 | Harnesses | **U** check for updates · **D** copy details |
 
 Launch options include `--scan <directory>` (repeatable), `--turns N` (default 50, zero opens all turns) and `--background` for background startup.

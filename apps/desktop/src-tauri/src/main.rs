@@ -120,6 +120,7 @@ fn main() {
             commands::installations,
             commands::sessions,
             commands::transcript,
+            commands::ask_session,
             commands::session_stamp,
             commands::raw,
             commands::write_status,

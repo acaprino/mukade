@@ -1,25 +1,23 @@
-// The chat view (spec 2026-11-16, layer A): the room in two views of the same events, the feed and beside it the graph, in a `SplitPane`
-// (where only one fits, the one chosen in a `ToggleGroup`); an event chosen in either is the one the other shows. One
-// filter, the replay of the room as a slider, and under it a composer through which the window writes as the room's host. The rooms are
-// the sidebar's and the members the inspector's (members.tsx). Without the service running the view says so, with the button that
-// starts it.
-import { Disclosure, Empty, Note, SearchField } from '@acaprino/sigrid/components';
+// Conversation and replay share a selected event. Swarm presents current room permissions.
+import { useMedia } from '@acaprino/sigrid';
+import { Empty, Note, SearchField, Suggestions } from '@acaprino/sigrid/components';
 import { Panel, SplitPane, useAppShell } from '@acaprino/sigrid/layout';
 import { PromptInput } from '@acaprino/sigrid/assemblies';
 import { Badge, Button, Cell, Cluster, Column, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
-import { useEffect, useId, useRef, useState } from 'react';
-import { GROUPS, activeMentions, memberNameRefusal, type Group } from '../chatmodel.ts';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { GROUPS, activeMentions, activeTask, eventLine, instructions, memberNameRefusal, type Group } from '../chatmodel.ts';
 import { CHAT_VIEWS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
 import { plural } from '../tree.ts';
 import type { Room } from '../types.ts';
-import { Feed, Graph } from './chatviews.tsx';
+import { Swarm } from './swarm.tsx';
+import { conversation, EventList, Feed, Graph } from './chatviews.tsx';
 import { useController, useStore } from './hooks.ts';
 import { HarnessMark } from './mark.tsx';
 
 const KIND_LABEL: Record<Group, string> = { message: 'Messages', signal: 'Signals', system: 'System' };
-const VIEW_LABEL: Record<ChatViewId, string> = { feed: 'Feed', graph: 'Graph' };
+const VIEW_LABEL: Record<ChatViewId, string> = { feed: 'Conversation', swarm: 'Swarm', graph: 'Replay' };
 
 /** The service is off or does not answer: what it says, and the button that starts it. */
 function Off({ chat }: { chat: ChatController }) {
@@ -238,6 +236,7 @@ function RoomMenu({ c, chat, room }: { c: Controller; chat: ChatController; room
         {room.closed_at ? <DropdownMenuItem disabled={chat.busy !== null} onSelect={() => void chat.deleteRoom(room)}>Delete the room…</DropdownMenuItem> : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={chat.busy !== null} onSelect={() => chat.stopService()}>Stop the service…</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => c.open({ kind: 'search' })}>Search everything</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => c.open({ kind: 'new-room' })}>New room…</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -248,81 +247,107 @@ export function ChatScreen() {
   const c = useController();
   const chat = c.chat;
   useStore(chat);
-  const [panes, setPanes] = useState<1 | 2>(2);
-  const both = panes === 2;
-  // On a narrow frame the filters fold into one row, so that the events keep the room; Ctrl+F unfolds them.
   const narrow = useAppShell().sidebar === 'drawer';
+  const compact = useMedia('(width < 1150px)');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filterAsked, setFilterAsked] = useState(false);
+  const [showLog, setShowLog] = useState(false);
+  const [both, setBoth] = useState(true);
+  // A text search only returns matching events. Missing signals would make completed work look pending.
+  const tasks = useMemo(() => chat.text ? [] : instructions(chat.events, chat.members), [chat.text, chat.events, chat.members]);
+  const swarm = chat.view === 'swarm';
+  const replay = chat.view === 'graph';
+  const filtering = !swarm && (filtersOpen || chat.filtered);
   useEffect(() => {
-    if (!narrow || filtersOpen) return;
-    c.focusChatFilter = () => { setFilterAsked(true); setFiltersOpen(true); };
+    if (filtering) return;
+    c.focusChatFilter = () => { if (swarm) chat.setView('feed'); setFiltersOpen(true); };
     return () => { c.focusChatFilter = () => {}; };
-  }, [c, narrow, filtersOpen]);
+  }, [c, chat, filtering, swarm]);
   if (!chat.running) return <Off chat={chat} />;
   const room = chat.current();
   if (!room) {
-    const opening = 'Open a room, and the agents you launch into it meet there.';
-    return <Empty fill title="No room yet" description={chat.status?.message ? <Column gap="sm" align="center"><Text as="p">{opening}</Text><OtherVersion chat={chat} /></Column> : opening} action={<Button variant="outline" onClick={() => c.open({ kind: 'new-room' })}><Icon name="plus" />New room</Button>} />;
+    return <Empty fill title="No room yet" description={<Column gap="sm"><Text>Open a room to bring agents together.</Text>
+      <OtherVersion chat={chat} />{chat.error ? <Note tone="error" title={chat.error} /> : null}</Column>}
+      action={<Button variant="outline" onClick={() => c.open({ kind: 'new-room' })}><Icon name="plus" />New room</Button>} />;
   }
-  const shown = chat.shown();
-  const body = chat.events.length ? (
-    <SplitPane
-      start={shown.length ? <Feed chat={chat} follow={both} /> : <Empty fill title="Nothing in this room matches the filter" action={<Button variant="outline" onClick={() => chat.clearFilter()}>Clear the filter</Button>} />}
-      startLabel="Events of the room"
-      endLabel="Who wrote to whom"
-      label="Resize the events of the room"
-      storageKey="mukade.split.chat"
-      defaultSize={460}
-      minStart={320}
-      minEnd={360}
-      show={chat.view === 'graph' ? 'end' : 'start'}
-      onPanesChange={setPanes}
-    >
-      <Graph chat={chat} />
-    </SplitPane>
-  ) : <Empty fill title={chat.text ? 'No message matches the filter' : 'No events yet'} action={chat.text ? <Button variant="outline" onClick={() => chat.clearFilter()}>Clear the filter</Button> : undefined} />;
+  const shown = replay ? chat.shown() : swarm ? [] : conversation(chat);
+  const selected = chat.selected();
+  const pending = tasks.filter(activeTask).at(-1);
+  const mine = chat.mine[room.room_id];
+  const host = chat.members.find(m => m.member_id === mine?.member_id && m.host && !m.left_at);
+  const choices = (
+    <ToggleGroup aria-label="View of the room" value={chat.view} onValueChange={value => {
+      const next = value as ChatViewId;
+      if (next === 'feed' && replay && selected?.kind === 'message') chat.showMessage(selected.event_id);
+      else chat.setView(next);
+      setShowLog(false);
+    }}>
+      {CHAT_VIEWS.map(view => <ToggleGroupItem key={view} value={view}>{VIEW_LABEL[view]}</ToggleGroupItem>)}
+    </ToggleGroup>
+  );
+  const filter = () => {
+    if (filtering) chat.clearFilter();
+    setFiltersOpen(!filtering);
+  };
+  const names = new Map(chat.members.map(m => [m.member_id, m.name]));
+  const showTools = narrow || filtering || replay || chat.status?.message || chat.error || (chat.busy && chat.busy !== 'sending');
+  const short = narrow || (compact && !swarm);
   return (
-    <Panel
-      title={room.name}
-      subtitle={<>{plural(chat.events.length, 'event', 'events')}{chat.filtered ? ` · ${shown.length} shown` : ''}{room.closed_at ? ' · closed' : ''}</>}
+    <Panel title={room.name} subtitle={narrow ? undefined : swarm ? 'Agent roles' : plural(shown.length, replay ? 'event' : 'message', replay ? 'events' : 'messages')}
       actions={(
         <Cluster gap="sm">
-          {room.closed_at ? <Badge>closed</Badge> : null}
-          {both ? null : (
-            <ToggleGroup aria-label="View of the room" value={chat.view} onValueChange={(value) => chat.setView(value as ChatViewId)}>
-              {CHAT_VIEWS.map((view) => <ToggleGroupItem key={view} value={view}>{VIEW_LABEL[view]}</ToggleGroupItem>)}
-            </ToggleGroup>
+          {!narrow ? choices : null}
+          {swarm ? host ? <Text variant="soft">{host.name} · host</Text> : null : (
+            <>
+              <Button variant="ghost" size="icon-sm" aria-label={filtering ? 'Clear and close filters' : 'Search and filter'} aria-pressed={filtering} onClick={filter}><Icon name="search" /></Button>
+              <Button variant="outline" size="sm" onClick={() => chat.setMembersOpen(!chat.membersOpen)}><Icon name="contacts" />Members</Button>
+            </>
           )}
-          <Button variant="outline" size="sm" onClick={() => chat.setMembersOpen(true)}><Icon name="contacts" />Members</Button>
-          <Button variant="outline" size="sm" disabled={!!room.closed_at} title={`Run an agent in ${room.name}, in a new terminal`} onClick={() => c.open({ kind: 'launch' })}><Icon name="code" />Launch agent</Button>
+          <Button variant="outline" size={short ? 'icon-sm' : 'sm'} disabled={!!room.closed_at} aria-label="Launch agent"
+            title="Launch an agent in a new terminal" onClick={() => c.open({ kind: 'launch' })}><Icon name="code" />{short ? null : 'Launch agent'}</Button>
           <RoomMenu c={c} chat={chat} room={room} />
         </Cluster>
       )}
-      tools={(
-        // One part that takes the row's whole width, as the foot's.
+      tools={showTools ? (
         <Cell grow>
           <Column gap="sm">
-            {narrow ? (
-              <Disclosure
-                label="Filter"
-                summary={chat.filtered ? `${shown.length} shown` : undefined}
-                open={filtersOpen}
-                onOpenChange={(open) => { setFiltersOpen(open); if (!open) setFilterAsked(false); }}
-              >
-                {filtersOpen ? <Filters chat={chat} focusNow={filterAsked} /> : null}
-              </Disclosure>
-            ) : <Filters chat={chat} />}
-            {both || chat.view !== 'feed' ? <Replay chat={chat} /> : null}
+            {narrow ? choices : null}
+            {filtering ? <Filters chat={chat} focusNow={filtersOpen} /> : null}
+            {replay && shown.length ? <Replay chat={chat} /> : null}
             <OtherVersion chat={chat} />
             {chat.error ? <Note tone="error" title={chat.error} /> : null}
             {chat.busy && chat.busy !== 'sending' ? <Text variant="muted" role="status">{chat.busy}…</Text> : null}
           </Column>
         </Cell>
-      )}
-      footer={<Footer chat={chat} room={room} />}
-    >
-      {body}
+      ) : undefined}
+      footer={swarm ? undefined : replay ? (selected && shown.length ? (
+        <Cell grow>
+          <Cluster gap="sm">
+            <Text variant="strong">#{selected.event_id}</Text>
+            <Cell grow><Text variant="soft" truncate>{eventLine(selected, names).text}</Text></Cell>
+            {!both ? <Button variant="outline" size="sm" onClick={() => setShowLog(!showLog)}>{showLog ? 'Graph' : 'Events'}</Button> : null}
+            {selected.kind === 'message' ? <Button variant="outline" size="sm" onClick={() => chat.showMessage(selected.event_id)}>Show in chat</Button> : null}
+          </Cluster>
+        </Cell>
+      ) : undefined) : (
+        <Cell grow>
+          <Column gap="sm">
+            {mine && pending && !room.closed_at && !chat.draft().text && !chat.draft().to.length ? (
+              <Suggestions items={[{ id: 'status', label: 'Ask ' + pending.worker.name + ' for an update', icon: 'threads' }]}
+                onSelect={() => chat.setDraft('@' + pending.worker.name + ' How is #' + pending.event.event_id + ' going?')} />
+            ) : null}
+            <Footer chat={chat} room={room} />
+          </Column>
+        </Cell>
+      )}>
+      {swarm ? <Swarm key={room.room_id} chat={chat} room={room} /> : !shown.length && chat.filtered ? (
+        <Empty fill title="No events match" action={<Button variant="outline" onClick={() => chat.clearFilter()}>Clear the filter</Button>} />
+      ) : replay ? shown.length ? (
+        <SplitPane start={<EventList chat={chat} events={shown} />} startLabel="Events" endLabel="Graph" label="Resize events"
+          storageKey="mukade.split.replay" defaultSize={310} minStart={265} minEnd={355}
+          onPanesChange={count => setBoth(count === 2)} show={showLog ? 'start' : 'end'}>
+          <Graph chat={chat} />
+        </SplitPane>
+      ) : <Empty fill title="No events yet" /> : <Feed chat={chat} shown={shown} tasks={tasks} />}
     </Panel>
   );
 }

@@ -61,6 +61,7 @@ requests! {
     /// The open session drawn with `turns` user turns; `fresh` reads it again.
     fn transcript(installation: String, id: String, turns: usize, fresh: Option<bool>);
     /// The listed session's file as it is now: a live session is read again when this changes.
+    fn ask_session(harness: String, prompt: String);
     fn session_stamp(installation: String, id: String);
     fn raw(installation: String, id: String, offset: usize, limit: usize);
     fn hop_options(source: String, id: String);

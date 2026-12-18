@@ -349,11 +349,18 @@ fn collect_members(
     let source = if export {
         "FROM members m"
     } else {
-        ",m.chat_cursor,s.instruction,s.event,s.signal,s.reason
+        // Acknowledged observations are receipts, separate from the event ledger. The map only
+        // needs the latest target and timestamp, never any of the observed session's contents.
+        ",m.chat_cursor,s.instruction,s.event,s.signal,s.reason,t.chat_id,o.at
         FROM members m LEFT JOIN chat_signals s ON s.rowid=(
             SELECT latest.rowid FROM chat_signals latest WHERE latest.worker=m.chat_id
             ORDER BY latest.event DESC LIMIT 1
-        )"
+        )
+        LEFT JOIN observations o ON o.id=CASE WHEN m.role='observer' AND m.left_at IS NULL THEN (
+            SELECT latest.id FROM observations latest
+            WHERE latest.room=m.room AND latest.observer=m.name ORDER BY latest.id DESC LIMIT 1
+        ) END
+        LEFT JOIN members t ON t.room=o.room AND t.name=o.target"
     };
     let mut stmt = conn.prepare(&format!(
         "{fields} {source} WHERE m.room=?1 ORDER BY m.joined_at,m.rowid"
@@ -374,6 +381,9 @@ fn collect_members(
             return Ok(json!({"type":"member","member":member}));
         }
         member["read_cursor"] = json!(row.get::<_,i64>(13)?.to_string());
+        if let Some(target) = row.get::<_, Option<String>>(18)? {
+            member["last_observation"] = json!({"target_member_id":target,"at":row.get::<_,String>(19)?});
+        }
         member["last_signal"] = match row.get::<_,Option<i64>>(14)? {
             Some(instruction) => json!({
                 "instruction_event_id":instruction.to_string(),

@@ -1,6 +1,7 @@
 // The window's state: one object, changed by the controller (controller.ts), read by the screens when they draw. Plain data and
 // the functions that read it, so node tests them without a window.
 
+import type { Questions } from './questions.ts';
 import type { Found, Installation, SessionRow, Transcript } from './types.ts';
 import { visible, type Place } from './tree.ts';
 
@@ -13,7 +14,8 @@ export interface ReaderState {
   transcript: Transcript | null;
   /** 0: every turn. */
   turns: number;
-  tab: 'conversation' | 'raw';
+  tab: 'conversation' | 'raw' | 'ask';
+  questions: Questions;
   /** The entry the Raw tab shows. */
   rawEntry: string | null;
   /** The native records of that entry, once read. */

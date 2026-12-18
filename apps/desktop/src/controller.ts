@@ -12,6 +12,7 @@ import { FinderController } from './findercontroller.ts';
 import { HarnessController } from './harnesscontroller.ts';
 import { createState, currentInstallation, migrateLegacyScanFolders, pathKey, portableFolders, selectedRow, visiblePlaces, type ReaderState, type State, type ViewId } from './state.ts';
 import { Store } from './store.ts';
+import { Questions } from './questions.ts';
 import { toTranscript } from './transcript.ts';
 import { clockTime } from './time.ts';
 import { ancestors, plural } from './tree.ts';
@@ -458,7 +459,7 @@ export class Controller extends Store {
     const key = state.installation;
     if (!row || key === null) return;
     if (row.unreadable) { this.report(`${row.id} cannot be read: ${row.unreadable}`, true); return; }
-    const mine: ReaderState = { key, id: row.id, transcript: null, turns, tab: 'conversation', rawEntry: null, raw: null, error: null };
+    const mine: ReaderState = { key, id: row.id, transcript: null, turns, tab: 'conversation', questions: new Questions(), rawEntry: null, raw: null, error: null };
     state.reader = mine;
     this.changed();
     this.setJob(`Reading ${row.title ?? row.id}…`);

@@ -10,7 +10,7 @@ import { ConfirmDialog, CopyButton, Dialog, DescriptionList, FormField, Note, Se
 import { Button, Cell, Cluster, Column, Icon, Input, Progress, Section, Select, Spacer, Switch, Text, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { api, errorText } from '../api.ts';
 import { HARNESSES, ROLES } from '../chatcontroller.ts';
-import { commandLine, roomNameRefusal, roomNamed, serviceError } from '../chatmodel.ts';
+import { ROOM_ROLES, commandLine, roomNameRefusal, roomNamed, serviceError } from '../chatmodel.ts';
 import type { Controller, Dialog as DialogState } from '../controller.ts';
 import { plural } from '../tree.ts';
 import type { HandoffOptions, Resumed, SessionRow } from '../types.ts';
@@ -303,6 +303,7 @@ function Launch({ c }: { c: Controller }) {
             <ToggleGroup aria-label="Role" value={role} onValueChange={setRole}>
               {ROLES.map(([key, label]) => <ToggleGroupItem key={key} value={key}>{label}</ToggleGroupItem>)}
             </ToggleGroup>
+            <Text variant="note">{ROOM_ROLES.find(([id]) => id === role)?.[2]} Room permissions do not restrict the agent’s local tools.</Text>
           </Column>
           <Cluster gap="md" align="start">
             <FormField label="Listens · seconds between turns" error={valid ? undefined : 'From 0 to 3600 seconds.'}>

@@ -105,3 +105,52 @@ test('the checks before a write: text, names, mentions, ids', () => {
   assert.equal(roomNamed(rooms, 'x')?.room_id, 'b');
   assert.equal(roomNamed(rooms.slice(0, 1), 'x')?.room_id, 'a');
 });
+
+import { activeTask, canManage, rolesThrough, swarmLinks } from '../src/chatmodel.ts';
+
+test('only an active host of this open room can reassign an active non-host member', () => {
+  const host = { ...member('h', 'desk', 'peer'), host: true };
+  const joined = [...room, host];
+  const open = { room_id: 'r', closed_at: null } as Room;
+  assert.ok(canManage(open, joined, 'h', worker));
+  assert.ok(!canManage(open, joined, lead.member_id, worker));
+  assert.ok(!canManage(open, joined, 'h', host));
+  assert.ok(!canManage(open, joined, 'h', { ...peer, host: true }));
+  assert.ok(!canManage(open, joined, 'h', { ...worker, left_at: 'yesterday' }));
+  assert.ok(!canManage(open, joined, 'h', { ...worker, room_id: 'elsewhere' }));
+  assert.ok(!canManage({ ...open, closed_at: 'today' }, joined, 'h', worker));
+  assert.ok(!canManage(open, [{ ...host, left_at: 'today' }, worker], 'h', worker));
+});
+
+test('role changes leave historical assignments intact and the replay shows the role at the time', () => {
+  const promoted = { ...worker, role: 'peer' };
+  const history = [
+    by(worker, '0', 'join', { role: 'worker' }), ...ledger,
+    by(lead, '6', 'role', { member_id: worker.member_id, role: 'peer' }),
+    by(lead, '7', 'message', { text: 'hi' }, [worker.member_id]),
+  ];
+  const tasks = instructions(history, [lead, promoted]);
+  assert.deepEqual(tasks.map(t => t.event.event_id), ['1', '5']);
+  assert.equal(tasks.filter(activeTask).length, 0);
+  assert.equal(rolesThrough(history, 4).get(worker.member_id), 'worker');
+  assert.equal(rolesThrough(history, 6).get(worker.member_id), 'peer');
+  assert.match(eventLine(history[6], new Map([['m2', 'codex-b']])).text, /codex-b.*peer/);
+});
+
+test('swarm links reference real events, keeping open tasks, observations and messages separate', () => {
+  const observer = member('m4', 'pi-d', 'observer');
+  const events = [...ledger, by(observer, '6', 'observe', {}, ['m2']), by(lead, '7', 'message', {}, ['m3'])];
+  const agents = [...room, observer];
+  const tasks = instructions(events, agents);
+  const links = swarmLinks(events, agents, tasks);
+  assert.deepEqual(links.map(link => [link.kind, link.event?.event_id, link.from, link.to]), [
+    ['task', '5', 'm1', 'm2'], ['observe', '6', 'm4', 'm2'], ['message', '7', 'm1', 'm3'],
+  ]);
+  assert.equal(swarmLinks(events, [lead, peer], tasks).length, 1);
+  const receipt = { target_member_id: 'm2', at: '2026-11-12T12:05:00Z' };
+  const watching = { ...observer, last_observation: receipt };
+  assert.deepEqual(swarmLinks([], [watching, worker], []), [
+    { from: 'm4', to: 'm2', event: null, kind: 'observe', at: receipt.at },
+  ]);
+  assert.equal(swarmLinks([], [watching, { ...worker, left_at: 'today' }], []).length, 0);
+});

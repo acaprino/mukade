@@ -76,6 +76,31 @@ fn mutation(bus: &mut Bus, op: &str, mut args: Value, roots: &StoreRoots) -> Val
 }
 
 #[test]
+fn members_only_report_acknowledged_observations_without_session_content() {
+    let mut f = Fixture::new("observe-member-map", 1, "private reply");
+    let batch = f.observe();
+    let observer = |f: &mut Fixture| {
+        f.bus
+            .chat_call("members", json!({"room_id":f.room}), &f.roots)
+            .unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["member_id"] == f.observer["member_id"])
+            .unwrap()
+            .clone()
+    };
+    assert!(observer(&mut f).get("last_observation").is_none());
+    f.ack(&batch).unwrap();
+    let member = observer(&mut f);
+    let receipt = &member["last_observation"];
+    assert_eq!(receipt["target_member_id"], f.target["member_id"]);
+    assert!(receipt["at"].is_string());
+    assert_eq!(receipt.as_object().unwrap().len(), 2);
+    assert!(!member.to_string().contains("private reply"));
+}
+
+#[test]
 fn full_permitted_field_changes_emit_updates_after_receipt() {
     let old = format!("{}a", "x".repeat(1300));
     let new = format!("{}b", "x".repeat(1300));

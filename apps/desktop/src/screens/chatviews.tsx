@@ -1,18 +1,14 @@
-// The room's two views of the same events (spec 2026-11-16): the feed (a conversation) and the graph (who wrote to whom, up to the
-// selected event), with one event selected in the graph and one filter. Drawn with Sigrid's `VirtualConversation` and `GraphCanvas`; the
-// lines of the graph are computed by chatmodel.ts and here, from the events. A message's text is always text.
-// The lanes of the first design (a column per member, a row per event) were tried on `GraphCanvas` with places given by the app: at the
-// size that fits a room the names are too small to read and the canvas has to be panned, so the view is not kept (Feed and Graph).
+// Messages stay plain text. The replay and its graph use the same event selection and filter.
 import { useEffect, useMemo, useRef } from 'react';
-import { Message } from '@acaprino/sigrid/components';
+import { AvatarGroup, CopyButton, Empty, ItemRow, Message, ResponseFeedback } from '@acaprino/sigrid/components';
 import { GraphCanvas, GraphLegend, type GraphEdge, type GraphLegendEntry, type GraphNode } from '@acaprino/sigrid/graph';
 import { VirtualConversation, type VirtualConversationHandle } from '@acaprino/sigrid/virtual';
-import { Badge, Button, Cluster, Column, Icon, Text } from '@acaprino/sigrid/primitives';
+import { Badge, Button, Cluster, Column, Icon, Spacer, Text } from '@acaprino/sigrid/primitives';
 import type { ChatController } from '../chatcontroller.ts';
 import {
-  actorOf, eventLine, instructions, linesUpTo, mentionRanges, presentAt, recipientsOf, segments, type Segment,
+  activeTask, actorOf, eventLine, rolesThrough, type Instruction, instructions, linesUpTo, mentionRanges, presentAt, recipientsOf, segments, type Segment,
 } from '../chatmodel.ts';
-import { clockTime } from '../time.ts';
+import { clockTime, shortTime } from '../time.ts';
 import type { ChatEvent, Member } from '../types.ts';
 import { HarnessMark, logoOf } from './mark.tsx';
 
@@ -38,7 +34,7 @@ function Words({ text, members }: { text: string; members: Member[] }) {
 }
 
 /** One event as the feed shows it: a message as a `Message`, any other event as a line of soft text. */
-function FeedItem({ event, chat }: { event: ChatEvent; chat: ChatController }) {
+function FeedItem({ event, chat, states }: { event: ChatEvent; chat: ChatController; states: Instruction[] }) {
   const members = chat.members;
   if (event.kind !== 'message') {
     return <Text variant="soft">{clock(event)} · #{event.event_id} · {eventLine(event, namesOf(members)).text}</Text>;
@@ -46,52 +42,106 @@ function FeedItem({ event, chat }: { event: ChatEvent; chat: ChatController }) {
   const mine = chat.room ? chat.mine[chat.room]?.member_id ?? null : null;
   const member = members.find((one) => one.member_id === actorOf(event));
   const to = recipientsOf(event, members).map((id) => nameOf(id, members));
-  const states = instructions(chat.events, members).filter((one) => one.event.event_id === event.event_id);
   const host = event.actor.type === 'member' && (event.actor.host || member?.host);
   const own = actorOf(event) === mine || Boolean(host);
-  const chosen = chat.selected()?.event_id === event.event_id;
+  const body = String(event.payload.text ?? '');
+  const explicit = to.filter(name => !body.includes('@' + name));
   return (
-    <Message
-      from={own ? 'user' : 'assistant'}
-      name={actorName(event)}
-      avatar={own ? undefined : <HarnessMark harness={member?.harness ?? 'other'} />}
-      time={`${event.actor.type === 'member' ? `${event.actor.role ?? ''} · ` : ''}${clock(event)} · #${event.event_id}`}
-      copyText={String(event.payload.text ?? '')}
-      actions={<Button variant="ghost" size="icon-sm" aria-label="Show in the graph" title="Show in the graph" aria-pressed={chosen} onClick={() => chat.choose(event.event_id)}><Icon name="graph" /></Button>}
-    >
+    <Message from={own ? 'user' : 'assistant'} name={actorName(event)}
+      avatar={own ? undefined : <HarnessMark harness={member?.harness ?? 'other'} size="md" />}>
       <Column gap="xs">
-        <Words text={String(event.payload.text ?? '')} members={members} />
-        <Cluster gap="sm">
-          <Text variant="muted">to {to.length ? to.join(', ') : 'everyone'}</Text>
-          {states.map((state) => <Badge key={state.worker.member_id} tone={state.state === 'done' ? 'success' : state.state === 'blocked' ? 'danger' : 'info'}>{state.worker.name}: {state.state}</Badge>)}
+        <Cluster gap="xs">
+          <Text variant="strong">{actorName(event)}</Text>
+          <Text variant="note">{event.actor.type === 'member' && event.actor.role ? event.actor.role + ' · ' : ''}{shortTime(event.timestamp)} · #{event.event_id}</Text>
+          {states.map(state => (
+            <Badge key={state.worker.member_id} tone={state.state === 'done' ? 'success' : state.state === 'blocked' ? 'danger' : 'info'}>
+              {state.worker.name} · {state.state}
+            </Badge>
+          ))}
+          <Spacer />
+          <Cluster gap="xs" wrap={false}>
+            <CopyButton size="sm" value={body} />
+            {!own ? <ResponseFeedback value={chat.votes.get(event.room_id + '/' + event.event_id)} onValueChange={vote => chat.rate(event, vote)} /> : null}
+            <Button variant="ghost" size="icon-sm" aria-label={'Replay from #' + event.event_id} title="Show in replay"
+              onClick={() => chat.replay(event.event_id)}><Icon name="graph" /></Button>
+          </Cluster>
         </Cluster>
+        <Words text={body} members={members} />
+        {explicit.length ? <Text variant="muted">To {explicit.join(', ')}</Text> : null}
       </Column>
     </Message>
   );
 }
 
-/** `follow`: the graph is beside the feed, so the feed goes to the event chosen there (the replay, a member's instruction). */
-export function Feed({ chat, follow = false }: { chat: ChatController; follow?: boolean }) {
-  const shown = chat.shown();
+/** Hide room administration in the conversation unless the person explicitly filtered it in. */
+export function conversation(chat: ChatController): ChatEvent[] {
+  const events = chat.shown();
+  return chat.filtered ? events : events.filter(e => e.kind === 'message' || (e.kind === 'signal' && e.payload.signal === 'blocked'));
+}
+
+export function Feed({ chat, shown, tasks }: { chat: ChatController; shown: ChatEvent[]; tasks: Instruction[] }) {
   const handle = useRef<VirtualConversationHandle>(null);
-  // A search result opens the feed at its event, once.
   const target = chat.scrollTo;
   useEffect(() => {
     if (target === null) return;
-    const at = shown.findIndex((event) => event.event_id === target);
-    if (at >= 0) handle.current?.scrollToIndex(at, 'center');
-    chat.scrollTo = null;
+    const at = shown.findIndex(event => event.event_id === target);
+    if (at >= 0) { handle.current?.scrollToIndex(at, 'center'); chat.scrollTo = null; }
   }, [chat, target, shown]);
-  // The newest event is where the thread already is: only an earlier one moves it.
-  const picked = chat.selected();
-  const pickedAt = follow && picked && picked !== shown.at(-1) ? shown.indexOf(picked) : -1;
+  const byEvent = new Map<string, Instruction[]>();
+  for (const task of tasks) {
+    const id = task.event.event_id;
+    if (!byEvent.has(id)) byEvent.set(id, []);
+    byEvent.get(id)!.push(task);
+  }
+  return (
+    <Column fill pad="sm">
+      <VirtualConversation label="Conversation" ref={handle} count={shown.length} rowKey={index => shown[index]!.event_id} estimateSize={100}
+        empty={<Empty title="No messages yet" description="Replay shows the full room history." />}>
+        {index => <FeedItem event={shown[index]!} chat={chat} states={byEvent.get(shown[index]!.event_id) ?? []} />}
+      </VirtualConversation>
+    </Column>
+  );
+}
+
+export function RoomStatus({ chat, compact }: { chat: ChatController; compact: boolean }) {
+  const at = chat.view === 'graph' ? chat.selected()?.timestamp : undefined;
+  const members = chat.members.filter(m => at ? m.joined_at <= at && (!m.left_at || m.left_at > at) : !m.left_at);
+  const pending = useMemo(() => chat.text ? [] : instructions(chat.events, chat.members).filter(activeTask), [chat.text, chat.events, chat.members]);
+  const replay = chat.view === 'graph';
+  return (
+    <>
+      {chat.current()?.closed_at ? <Badge>Closed</Badge> : replay ? <Badge tone="info">Replay</Badge> : <Badge tone="success">Live</Badge>}
+      {!compact ? <AvatarGroup label="Room members" size="xs" max={3} items={members.map(m => ({ name: m.name, src: logoOf(m.harness) }))} /> : null}
+      <Text truncate>{members.length} {members.length === 1 ? 'member' : 'members'}</Text>
+      <Spacer />
+      {pending.length && !chat.current()?.closed_at ? (
+        <Button variant="ghost" size="sm" onClick={() => chat.replay(pending[0].event.event_id)}>
+          <Icon name="history" />{pending.length} pending · #{pending[0].event.event_id}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+export function EventList({ chat, events }: { chat: ChatController; events: ChatEvent[] }) {
+  const log = useRef<VirtualConversationHandle>(null);
+  const selected = chat.selected();
+  const names = namesOf(chat.members);
+  const at = selected ? events.indexOf(selected) : -1;
   useEffect(() => {
-    if (pickedAt >= 0) handle.current?.scrollToIndex(pickedAt, 'center');
-  }, [pickedAt]);
+    if (at >= 0) log.current?.scrollToIndex(at, 'center');
+  }, [at, events.length]);
   return (
     <Column fill>
-      <VirtualConversation label="Events of the room" ref={handle} count={shown.length} rowKey={(index) => shown[index]!.event_id} estimateSize={88}>
-        {(index) => <FeedItem event={shown[index]!} chat={chat} />}
+      <VirtualConversation ref={log} label="Room history" count={events.length} estimateSize={72}
+        rowKey={i => events[i].event_id}>
+        {i => {
+          const event = events[i];
+          const actor = chat.members.find(m => m.member_id === actorOf(event));
+          return <ItemRow title={actorName(event)} leading={<HarnessMark harness={actor?.harness ?? 'other'} />}
+            meta={'#' + event.event_id} description={eventLine(event, names).text} wrapDescription={selected === event}
+            current={selected === event} onClick={() => chat.choose(event.event_id)} />;
+        }}
       </VirtualConversation>
     </Column>
   );
@@ -115,6 +165,7 @@ export function Graph({ chat }: { chat: ChatController }) {
   const mine = chat.room ? chat.mine[chat.room]?.member_id ?? null : null;
   const filter = chat.filter();
   const { nodes, edges, legend } = useMemo(() => {
+    const roles = rolesThrough(events, at);
     const present = current ? presentAt(members, current.timestamp) : [];
     const here = new Set(present.map((one) => one.member.member_id));
     const lines = current ? linesUpTo(events, at, members, filter) : [];
@@ -125,7 +176,7 @@ export function Graph({ chat }: { chat: ChatController }) {
     const graphNodes: GraphNode[] = present.map(({ member, left }) => ({
       id: member.member_id,
       label: member.name,
-      detail: [member.role, left ? 'left' : member.member_id === mine ? 'you' : ''].filter(Boolean).join(' · '),
+      detail: [roles.get(member.member_id) ?? member.role, left ? 'left' : member.member_id === mine ? 'you' : ''].filter(Boolean).join(' · '),
       image: logoOf(member.harness),
       icon: logoOf(member.harness) ? undefined : 'device',
     }));

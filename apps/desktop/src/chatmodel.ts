@@ -3,6 +3,13 @@
 
 import type { ChatEvent, Member, Room } from './types.ts';
 
+export const ROOM_ROLES = [
+  ['lead', 'Lead', 'Send messages and assign tasks.'],
+  ['worker', 'Worker', 'Read and report done or blocked on a task.'],
+  ['peer', 'Peer', 'Read and send messages.'],
+  ['observer', 'Observer', 'Read chat and follow a limited view of bound sessions.'],
+] as const;
+
 /** A ledger event as one line of text: a message, or a muted line for the rest. */
 export function eventLine(event: ChatEvent, names: Map<string, string>): { kind: 'message' | 'muted'; text: string; to: string[]; mentions: string[] } {
   const who = event.actor.type === 'member' ? event.actor.name : 'local admin';
@@ -20,7 +27,7 @@ export function eventLine(event: ChatEvent, names: Map<string, string>): { kind:
     case 'reopen': return { kind: 'muted', text: `${who} reopened the room`, to: [], mentions: [] };
     case 'bind': return { kind: 'muted', text: `${who} bound a session`, to: [], mentions: [] };
     case 'unbind': return { kind: 'muted', text: `${who} unbound their session`, to: [], mentions: [] };
-    case 'set_role': case 'role': return { kind: 'muted', text: `${who} changed a role${payload.role ? ` to ${payload.role}` : ''}`, to: [], mentions: [] };
+    case 'set_role': case 'role': return { kind: 'muted', text: `${who} changed ${names.get(String(payload.member_id)) ?? 'a member'}’s role${payload.role ? ` to ${payload.role}` : ''}`, to: [], mentions: [] };
     case 'retire': return { kind: 'muted', text: `${who} retired ${targets.join(', ') || 'a member'}`, to: [], mentions: [] };
     default: return { kind: 'muted', text: `${who}: ${event.kind}`, to: [], mentions: [] };
   }
@@ -58,23 +65,86 @@ export function passes(event: ChatEvent, filter: Filter, members: Member[]): boo
 }
 
 export interface Instruction { event: ChatEvent; worker: Member; state: 'waiting' | 'blocked' | 'done' }
-/** Every message a lead addressed to a worker, oldest first, with the state the worker's signals give it. */
+
+/** Role changes affect future work. Rebuild a member's role at the event where possible. */
+function recordRole(roles: Map<string, string>, event: ChatEvent): void {
+  if (event.kind === 'join' || event.kind === 'rejoin' || event.kind === 'role' || event.kind === 'set_role') {
+    const id = event.payload.member_id ?? actorOf(event);
+    if (typeof id === 'string' && typeof event.payload.role === 'string') roles.set(id, event.payload.role);
+  }
+}
+
+export function rolesThrough(events: ChatEvent[], at: number): Map<string, string> {
+  const roles = new Map<string, string>();
+  for (let i = 0; i <= at && i < events.length; i++) recordRole(roles, events[i]);
+  return roles;
+}
+
+/** A single pass over the ledger, with the most recent signal for each instruction and worker. */
 export function instructions(events: ChatEvent[], members: Member[]): Instruction[] {
   const out: Instruction[] = [];
+  const assigned = new Map<string, Instruction>();
+  const byId = new Map(members.map(m => [m.member_id, m]));
+  const roles = new Map<string, string>();
   for (const event of events) {
+    recordRole(roles, event);
+    if (event.kind === 'signal') {
+      const match = assigned.get(event.payload.instruction_event_id + '/' + actorOf(event));
+      const signal = event.payload.signal;
+      if (match && (signal === 'done' || signal === 'blocked')) match.state = signal;
+    }
     if (event.kind !== 'message' || event.actor.type !== 'member' || event.actor.role !== 'lead') continue;
     for (const id of recipientsOf(event, members)) {
-      const worker = members.find((member) => member.member_id === id);
-      if (worker?.role !== 'worker') continue;
-      let state: Instruction['state'] = 'waiting';
-      for (const other of events) {
-        if (other.kind !== 'signal' || String(other.payload.instruction_event_id) !== event.event_id || actorOf(other) !== id) continue;
-        if (other.payload.signal === 'done' || other.payload.signal === 'blocked') state = other.payload.signal;
-      }
-      out.push({ event, worker, state });
+      const worker = byId.get(id);
+      if (!worker || (roles.get(id) ?? worker.role) !== 'worker') continue;
+      const task: Instruction = { event, worker, state: 'waiting' };
+      assigned.set(event.event_id + '/' + id, task);
+      out.push(task);
     }
   }
   return out;
+}
+
+export function activeTask(task: Instruction): boolean {
+  return task.state !== 'done' && !task.worker.left_at && task.worker.role === 'worker';
+}
+
+export function canManage(room: Room | undefined, members: Member[], mine: string | undefined, target: Member): boolean {
+  return !!room && !room.closed_at && room.room_id === target.room_id && !target.left_at && !target.host &&
+    mine !== target.member_id && members.some(m => m.room_id === room.room_id && m.member_id === mine && m.host && !m.left_at);
+}
+
+export type Relation = { from: string; to: string; state?: Instruction['state'] } & (
+  { event: ChatEvent; kind: 'task' | 'message' | 'observe' } | { event: null; kind: 'observe'; at: string }
+);
+
+export const relationTime = (link: Relation) => link.event ? link.event.timestamp : link.at;
+
+/** One link per direction. Open assignments take priority over the last direct exchange. */
+export function swarmLinks(events: ChatEvent[], members: Member[], tasks: Instruction[]): Relation[] {
+  const active = new Set(members.filter(m => !m.left_at).map(m => m.member_id));
+  const links = new Map<string, Relation>();
+  const add = (event: ChatEvent, to: string, kind: Relation['kind'], state?: Instruction['state']) => {
+    const from = actorOf(event);
+    if (from && from !== to && active.has(from) && active.has(to)) {
+      links.set(from + '/' + to, { from, to, event, kind, state });
+    }
+  };
+  for (const event of events) {
+    if (event.kind !== 'message' && event.kind !== 'observe') continue;
+    for (const to of recipientsOf(event, members)) add(event, to, event.kind);
+  }
+  for (const observer of members) {
+    const receipt = observer.last_observation;
+    if (!receipt || observer.role !== 'observer' || observer.left_at || !active.has(receipt.target_member_id)) continue;
+    const from = observer.member_id, to = receipt.target_member_id;
+    const previous = links.get(from + '/' + to);
+    if (!previous || relationTime(previous) < receipt.at) {
+      links.set(from + '/' + to, { from, to, kind: 'observe', event: null, at: receipt.at });
+    }
+  }
+  for (const task of tasks) if (activeTask(task)) add(task.event, task.worker.member_id, 'task', task.state);
+  return [...links.values()];
 }
 
 /** The instruction a signal answers. */

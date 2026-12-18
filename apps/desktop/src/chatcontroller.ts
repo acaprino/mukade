@@ -1,12 +1,12 @@
 // The chat rooms (spec 2026-11-16, layer A): the state of the room the window shows, read through the running service only, polled
 // every 3 s while the chat is shown, and the writes the window makes as the room's host. Rooms on the left (the sidebar), the room in
-// three views of the same events (feed, graph) with one selected event and one filter, members and the instructions leads gave
+// three views of the same events (conversation, swarm, replay) with one selected event and one filter, members and the instructions leads gave
 // on the right (the inspector), and under the room a composer. The window starts and stops the service and launches agents; it joins a
 // room only when asked to, and never as worker or observer. Plain TypeScript with no screen in it: screens/chat*.tsx draw it.
 
 import { api, errorKind, errorText } from './api.ts';
 import {
-  GROUPS, commandLine, memberNameRefusal, mergeEvents, passes, requestId, roomNameRefusal, roomNamed, sendRefusal, serviceError,
+  GROUPS, ROOM_ROLES, canManage, commandLine, memberNameRefusal, mergeEvents, passes, requestId, roomNameRefusal, roomNamed, sendRefusal, serviceError,
   type Filter, type Group,
 } from './chatmodel.ts';
 import type { Controller } from './controller.ts';
@@ -15,7 +15,7 @@ import type { ChatEvent, ChatStatus, Joined, Member, Room } from './types.ts';
 
 export const POLL_MS = 3000;
 const MAX_PAGES = 20;
-export const CHAT_VIEWS = ['feed', 'graph'] as const;
+export const CHAT_VIEWS = ['feed', 'swarm', 'graph'] as const;
 export type ChatViewId = (typeof CHAT_VIEWS)[number];
 /** What the replay steps through: one event a second. */
 const PLAY_MS = 1000;
@@ -25,7 +25,7 @@ export const HARNESSES = [
   ['claude_code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['deepseek_harness', 'DeepSeek Harness'],
   ['hermes', 'Hermes'], ['antigravity', 'Antigravity'],
 ] as const;
-export const ROLES = [['peer', 'peer'], ['lead', 'lead'], ['worker', 'worker'], ['observer', 'observer']] as const;
+export const ROLES = ROOM_ROLES.map(([id, label]) => [id, label] as const);
 
 /** The window's member in a room: the handle it writes with, kept across restarts. */
 export interface Mine { member_id: string; handle: string; name: string; role: string; /** When it joined (ms). */ at?: number }
@@ -78,6 +78,8 @@ export class ChatController extends Store {
   playing = false;
   /** The event to scroll the feed to, once (a search result). */
   scrollTo: string | null = null;
+  // Feedback stays in this window. It is never a message or a signal to an agent.
+  readonly votes = new Map<string, 'up' | 'down'>();
   private membersAsked = 0;
   /** A send whose answer was lost keeps its request id, so sending the same again writes once. */
   private pending = new Map<string, { id: string; key: string }>();
@@ -152,18 +154,19 @@ export class ChatController extends Store {
 
   private async loadRoom(roomId: string): Promise<void> {
     const asked = Date.now();
+    const text = this.text;
     const members = (await api.chatMembers(roomId)).items;
     const since = this.events.length ? this.events[this.events.length - 1].timestamp : undefined;
     let cursor: string | undefined;
     const fresh: ChatEvent[] = [];
     for (let page = 0; page < MAX_PAGES; page += 1) {
-      const reply = await api.chatLedger(roomId, { cursor, since, text: this.text || undefined });
+      const reply = await api.chatLedger(roomId, { cursor, since, text: text || undefined });
       fresh.push(...reply.items);
       if (!reply.next_cursor) break;
       cursor = reply.next_cursor;
     }
     // A slower answer for a room no longer shown does not replace the one shown.
-    if (roomId !== this.room) return;
+    if (roomId !== this.room || text !== this.text) return;
     this.members = members;
     this.membersAsked = asked;
     this.events = mergeEvents(this.events, fresh);
@@ -218,7 +221,7 @@ export class ChatController extends Store {
   /** Show a room, with a member's details open or an event selected (search, a session's rooms). */
   openRoom(roomId: string, at: { member?: string; event?: string } = {}): void {
     this.enter(roomId);
-    if (at.member) { this.openMember = at.member; if (!this.app.docked) this.membersOpen = true; }
+    if (at.member) { this.view = 'feed'; this.openMember = at.member; this.membersOpen = true; }
     if (at.event) {
       this.picked.set(roomId, at.event);
       this.textInput = '';
@@ -246,7 +249,13 @@ export class ChatController extends Store {
 
   selected(): ChatEvent | undefined {
     const id = this.room ? this.picked.get(this.room) : undefined;
-    return (id === undefined ? undefined : this.events.find((event) => event.event_id === id)) ?? this.events.at(-1);
+    const filter = this.filter();
+    const picked = id === undefined ? undefined : this.events.find(event => event.event_id === id);
+    if (picked && passes(picked, filter, this.members)) return picked;
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      if (passes(this.events[i], filter, this.members)) return this.events[i];
+    }
+    return undefined;
   }
 
   select(id: string): void {
@@ -316,14 +325,43 @@ export class ChatController extends Store {
     if (this.view === view) return;
     this.view = view;
     save('mukade.chat.view', view);
-    if (view === 'feed') this.stopPlay();
+    if (view !== 'graph') this.stopPlay();
+    if (view === 'swarm') {
+      this.membersOpen = false;
+      if (this.filtered) this.clearFilter();
+    }
+    this.changed();
+  }
+
+  replay(id: string): void {
+    this.choose(id);
+    this.setView('graph');
+  }
+
+  stepReplay(by: number): void {
+    this.stopPlay();
+    this.setView('graph');
+    if (!this.step(by)) this.changed();
+  }
+
+  showMessage(id: string): void {
+    this.choose(id);
+    this.scrollTo = id;
+    this.setView('feed');
+    this.changed();
+  }
+
+  rate(event: ChatEvent, vote: 'up' | 'down' | null): void {
+    const key = event.room_id + '/' + event.event_id;
+    if (vote) this.votes.set(key, vote); else this.votes.delete(key);
+    this.app.report(vote ? 'Feedback kept in this window only' : 'Feedback removed');
     this.changed();
   }
 
   /** Play the room back from the selection, one event a second; from the start at the newest. */
   togglePlay(): void {
     if (this.playing) { this.stopPlay(); this.changed(); return; }
-    if (this.view === 'feed') this.setView('graph');
+    this.setView('graph');
     const shown = this.shown();
     if (!shown.length) return;
     if (this.selected() === shown.at(-1)) this.select(shown[0].event_id);
@@ -349,7 +387,7 @@ export class ChatController extends Store {
   toggleMember(id: string): void {
     this.openMember = this.openMember === id ? null : id;
     // Docked, the members are open already; as a drawer a member asks for them.
-    if (this.openMember !== null && !this.app.docked) this.membersOpen = true;
+    if (this.openMember !== null) this.membersOpen = true;
     this.changed();
   }
 
@@ -419,6 +457,26 @@ export class ChatController extends Store {
     else this.app.report(`${operation === 'close' ? 'Closed' : operation === 'reopen' ? 'Reopened' : 'Deleted'} ${room.name}`, false, undo);
     await this.poll(true);
     return done !== null;
+  }
+
+  /** Only the member created by this window can request a role change. The service rechecks it. */
+  async setRole(target: Member, role: string): Promise<void> {
+    const room = this.current();
+    const mine = room && this.mine[room.room_id];
+    const current = this.members.find(m => m.member_id === target.member_id);
+    if (this.busy || !room || !mine || !current || current.role !== target.role || current.role === role ||
+        !ROLES.some(([allowed]) => allowed === role) || !canManage(room, this.members, mine.member_id, current)) {
+      this.app.report('The room or member changed. Review permissions again.', true);
+      return;
+    }
+    const result = await this.write('changing role', 'set_role', {
+      room_id: room.room_id, member_handle: mine.handle, member_id: current.member_id, role,
+    });
+    if (result === null) {
+      this.app.report('Role change failed: ' + this.writeText, true);
+      this.writeError = null;
+    } else this.app.report(current.name + ' is now ' + role);
+    await this.poll(true);
   }
 
   async join(room: Room): Promise<boolean> {

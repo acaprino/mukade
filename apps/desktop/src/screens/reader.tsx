@@ -9,6 +9,7 @@ import { Panel } from '@acaprino/sigrid/layout';
 import { Button, Cluster, Column, Icon, Progress, ScrollArea, Select, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { clockTime } from '../time.ts';
 import type { Block, EntryView } from '../types.ts';
+import { Ask } from './ask.tsx';
 import { useAfter, useController } from './hooks.ts';
 
 /** The entry's first role, for its label. */
@@ -129,6 +130,8 @@ export function Reader({ single }: { single: boolean }) {
     body = <Empty fill title="The transcript could not be read" description={<Note tone="error" title={reader.error} actions={<Button variant="outline" onClick={() => void c.openReader(reader.turns)}>Read transcript again</Button>} />} />;
   } else if (transcript === null) {
     body = waiting ? <Empty fill title="Reading the transcript" action={<Progress inline aria-label="Reading the transcript" value={null} />} /> : null;
+  } else if (tab === 'ask') {
+    body = <Ask thread={reader.questions} transcript={transcript} />;
   } else if (tab === 'raw') {
     body = <Raw />;
   } else {
@@ -157,14 +160,15 @@ export function Reader({ single }: { single: boolean }) {
       tools={(
         <Cluster gap="sm">
           {single ? <Button variant="outline" size="sm" onClick={() => c.closeReader(true)}><Icon name="back" />Sessions</Button> : null}
-          <ToggleGroup aria-label="Reader tab" value={tab} onValueChange={(value) => c.setTab(value as 'conversation' | 'raw')}>
+          <ToggleGroup aria-label="Reader tab" value={tab} onValueChange={(value) => c.setTab(value as typeof tab)}>
             <ToggleGroupItem value="conversation">Conversation</ToggleGroupItem>
             <ToggleGroupItem value="raw">Raw</ToggleGroupItem>
+            <ToggleGroupItem value="ask">Ask</ToggleGroupItem>
           </ToggleGroup>
-          <ToggleGroup aria-label="How much to show" value={reader.turns === 0 ? 'all' : 'last'} onValueChange={(value) => { if ((value === 'all') !== (reader.turns === 0)) void c.toggleTurns(); }}>
+          {tab !== 'ask' ? <ToggleGroup aria-label="How much to show" value={reader.turns === 0 ? 'all' : 'last'} onValueChange={(value) => { if ((value === 'all') !== (reader.turns === 0)) void c.toggleTurns(); }}>
             <ToggleGroupItem value="last">{turns}</ToggleGroupItem>
             <ToggleGroupItem value="all">All</ToggleGroupItem>
-          </ToggleGroup>
+          </ToggleGroup> : null}
           {hidden > 0 && tab === 'conversation' ? <Text variant="muted">{hidden} earlier turn{hidden === 1 ? '' : 's'} not shown</Text> : null}
         </Cluster>
       )}

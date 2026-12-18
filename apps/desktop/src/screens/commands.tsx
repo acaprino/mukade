@@ -18,7 +18,7 @@ function back(c: Controller): void {
   if (!c.docked && s.view === 'harnesses' && c.finder.detailsOpen) { c.finder.setDetailsOpen(false); return; }
   const reader = s.reader;
   if (s.view === 'sessions' && reader) {
-    if (reader.tab === 'raw') c.setTab('conversation'); else c.closeReader(true);
+    if (reader.tab !== 'conversation') c.setTab('conversation'); else c.closeReader(true);
   }
 }
 
@@ -39,20 +39,21 @@ function runners(c: Controller): Record<string, () => void> {
     resume: () => { const row = selectedRow(s); if (row && s.installation !== null) void c.resume(s.installation, row.id); },
     'start-in': () => c.startIn(),
     'open-reader': () => { void c.openReader(); },
-    details: () => c.setDetailOpen(!(s.detailOpen ?? c.docked)),
+    details: () => c.setDetailOpen(!(s.detailOpen ?? (c.docked && s.reader?.tab !== 'ask'))),
     turns: () => { void c.toggleTurns(); },
     'reader-down': () => c.readerKeys?.by(60),
     'reader-up': () => c.readerKeys?.by(-60),
     'reader-top': () => c.readerKeys?.top(),
     'reader-bottom': () => c.readerKeys?.end(),
     'chat-feed': () => chat.setView('feed'),
+    'chat-swarm': () => chat.setView('swarm'),
     'chat-graph': () => chat.setView('graph'),
-    'chat-next': () => { chat.choose(chat.shown()[Math.min(chat.shown().length - 1, Math.max(0, chat.shown().indexOf(chat.selected()!)) + 1)]?.event_id ?? ''); },
-    'chat-prev': () => { chat.choose(chat.shown()[Math.max(0, chat.shown().indexOf(chat.selected()!) - 1)]?.event_id ?? ''); },
+    'chat-next': () => chat.stepReplay(1),
+    'chat-prev': () => chat.stepReplay(-1),
     'new-room': () => c.open({ kind: 'new-room' }),
     launch: () => c.open({ kind: 'launch' }),
     play: () => chat.togglePlay(),
-    members: () => chat.setMembersOpen(!(chat.membersOpen ?? c.docked)),
+    members: () => { if (chat.view === 'swarm') chat.setView('feed'); chat.setMembersOpen(!chat.membersOpen); },
     'start-service': () => { void chat.startService(); },
     'stop-service': () => chat.stopService(),
     back: () => back(c),
@@ -85,6 +86,7 @@ export function useMukadeCommands(c: Controller): void {
     'chat-prev': chat.running && chat.hasRoom,
     'chat-feed': chat.running,
     'chat-graph': chat.running,
+    'chat-swarm': chat.running,
     hop: !selectedRow(s)?.unreadable,
     export: !selectedRow(s)?.unreadable,
     'export-as': !selectedRow(s)?.unreadable,

@@ -13,6 +13,7 @@ import { Controller } from '../controller.ts';
 import { FOOTER } from '../keys.ts';
 import type { ViewId } from '../state.ts';
 import { useMukadeCommands } from './commands.tsx';
+import { RoomStatus } from './chatviews.tsx';
 import { ChatScreen } from './chat.tsx';
 import { Dialogs } from './dialogs.tsx';
 import { SessionInspector } from './detail.tsx';
@@ -115,6 +116,9 @@ function Window() {
   useEffect(() => { window_.setTitle(`${viewLabel} - Mukade`); }, [window_, viewLabel]);
 
   const chatOn = view === 'chat' && chat.running;
+  const asking = view === 'sessions' && s.reader?.tab === 'ask';
+  const showRoom = chatOn && !!chat.current();
+  const swarm = showRoom && chat.view === 'swarm';
   let screen;
   if (view === 'sessions') screen = <SessionsScreen field={field} />;
   else if (view === 'chat') screen = <ChatScreen />;
@@ -152,14 +156,14 @@ function Window() {
         : view === 'chat'
           ? () => c.focusChatFilter()
           : view === 'harnesses' ? () => c.focusHarnessFilter() : undefined}
-      status={view === 'projects' ? active[0]?.phase ?? 'Plugin projects' : view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
-      sidebar={blocked ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn ? (state) => <RoomsSidebar state={state} /> : undefined}
+      status={(asking || view === 'harnesses') && !s.job && !s.statusError ? undefined : showRoom && !blocked && !s.job ? <RoomStatus chat={chat} compact={stacked} /> : view === 'projects' ? active[0]?.phase ?? 'Plugin projects' : view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
+      sidebar={blocked ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn && !swarm ? (state) => <RoomsSidebar state={state} /> : undefined}
       inspector={blocked ? undefined : view === 'sessions'
         ? <ScreenBoundary of={s.selected}><SessionInspector /></ScreenBoundary>
-        : chatOn ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary>
+        : chatOn && !swarm ? <ScreenBoundary of={chat.room}><MembersInspector /></ScreenBoundary>
           : view === 'projects' ? <ScreenBoundary><ProjectInspector /></ScreenBoundary>
           : view === 'harnesses' ? <ScreenBoundary of={c.finder.selected}><InstallationInspector /></ScreenBoundary> : undefined}
-      actions={view === 'projects' ? (project.view && project.info
+      actions={view === 'chat' || view === 'harnesses' || asking ? undefined : view === 'projects' ? (project.view && project.info
         ? <ProjectActions onInstall={installProject} checkingProject={!snapshot} />
         : <Button variant="outline" onClick={() => c.open({ kind: 'settings' })}>AI settings</Button>) : view === 'plugins' ? <SyncActions /> : <Actions c={c} />}
       hints={FOOTER[place]}
