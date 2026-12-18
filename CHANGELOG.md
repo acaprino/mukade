@@ -3,6 +3,14 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.13
+
+- Press **Ctrl+Shift+F** to [search across languages](https://github.com/acaprino/mukade/blob/v0.1.13/docs/desktop.md#multilingual-search) in Help, chat, session listings and the open conversation. Search runs locally with BM25 and a bundled 138 MB multilingual model. Put a phrase in double quotes for a literal match.
+- In a conversation, use **Ctrl+F** to find a loaded turn. Choose **All** to include earlier turns, then use **Enter** and **Shift+Enter** to move between results. Open **Ask** to review the excerpt before sending a question to a supported harness.
+- In **Chat**, open **Swarm** to inspect [agent roles and permissions](https://github.com/acaprino/mukade/blob/v0.1.13/docs/usage/swarm.md) and change roles as the room host. Follow assignments and replies in **Replay**. Filtering messages keeps the full task history available.
+- Press **F1** for the English offline manual. Find [CLI examples](https://github.com/acaprino/mukade/blob/v0.1.13/docs/usage/examples.md), explore the swarm diagram and prepare PowerShell or Bash commands to review and copy.
+- The Windows installer and portable ZIP include [two standalone plugin commands](https://github.com/acaprino/mukade/blob/v0.1.13/docs/usage/plugin-cli.md). Use `mukade-plugins` to manage plugins and `mukade-synthesis` to work with projects. Existing `mukade plugins` and `mukade factory` commands still work.
+
 ## 0.1.12
 
 - Follow the [quickstart](https://github.com/acaprino/mukade/blob/v0.1.12/README.md#quickstart) to copy a Claude Code session into Pi and inspect it before you resume.

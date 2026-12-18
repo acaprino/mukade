@@ -1,7 +1,7 @@
 [package]
 name = "mukade-synthesis"
 description = "Create, review and build plugin projects and packages."
-version = "0.1.12"
+version = "0.1.13"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/acaprino/mukade"
