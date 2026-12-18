@@ -428,6 +428,12 @@ impl Harness for Pi {
     // that may register and turn on its own: the caller's arguments are those of the model, the
     // prompt and what Pi leaves out. Pi reads an option by its whole argument (`--model=x` goes to
     // its extensions as a flag of theirs), so each value is the next argument.
+    fn system_prompt(&self) -> super::SystemPrompt {
+        super::SystemPrompt::Native {
+            how: "--append-system-prompt <file>",
+        }
+    }
+
     fn no_tools(&self) -> super::NoTools {
         super::NoTools::Supported {
             how: "--no-tools --no-mcp --no-extensions --agent-dir <the folder checked>, and \
@@ -483,6 +489,14 @@ impl Harness for Pi {
         if let Some(effort) = &opts.effort {
             args.extend(["--thinking".into(), effort.clone()]);
         }
+        // Pi reads a value that names a file as the file's text: no length or leading '-' meets
+        // the command line.
+        let mut files = Vec::new();
+        if let Some(system) = &opts.system {
+            let file = scratch.join("system-prompt.md");
+            files.push((file.clone(), system.clone()));
+            args.extend(["--append-system-prompt".into(), file.display().to_string()]);
+        }
         if opts.no_tools {
             let folder = no_tools_models_json(opts, roots)?;
             args.extend([
@@ -518,7 +532,7 @@ impl Harness for Pi {
             stdin: Some(prompt.into()),
             env: Vec::new(),
             output_file: None,
-            files: Vec::new(),
+            files,
             counted: ask::Counted::Run,
         })
     }

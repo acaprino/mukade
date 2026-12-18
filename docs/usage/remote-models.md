@@ -43,6 +43,19 @@ Check `key_set` for a keyed profile. The [data folder](configuration.md) holds `
 - **Address** the service by its real API root. Keep credentials out of URLs. Use HTTPS for keys outside loopback. Only OpenAI Chat and Responses accept a query string. Redirects are refused.
 - **Model** IDs can include deployment paths up to 256 characters without spaces or `::`. A one-call `--model` override keeps the destination, protocol and credentials. Use [registry import](model-registry.md) if you have a provider/model reference.
 - **Context** is the actual combined window, from 1,024 to 100,000,000 tokens. The saved reply budget may use up to half. Reasoning can consume tokens before any answer appears. Use `--output-field max_completion_tokens` if an OpenAI Chat alias requires that field.
+- **Extra request fields** go in `--extra-body '<JSON object>'`, merged into every request of the profile. Use it for a provider's own options, such as OpenRouter's routing. Mukade refuses a field it sets itself (`model`, `messages`, `tools`, `response_format`, the output limit and the others) and anything shaped like a credential.
+- **System prompt.** `--system TEXT` or `--system-file FILE` sends it in the system role. For a model that refuses or ignores that role, save the profile with `--system-mode prepended`: the system prompt then goes ahead of the first user message.
+
+### Choose the OpenRouter provider
+
+OpenRouter routes one model to several providers, which do not all behave alike. On 2026-12-18 the Alibaba endpoint of `qwen/qwen3.5-27b` dropped the system message whenever the request carried a JSON schema. Keep a profile off such a provider, or pin the ones you trust:
+
+```sh
+mukade endpoints add qwen-27b --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.5-27b --key-env OPENROUTER_API_KEY --context-window 262144 --max-output 16384 --extra-body '{"provider": {"ignore": ["alibaba"]}}'
+mukade endpoints add qwen-27b-deepinfra --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.5-27b --key-env OPENROUTER_API_KEY --context-window 262144 --max-output 16384 --extra-body '{"provider": {"only": ["deepinfra/fp8"], "allow_fallbacks": false}}'
+```
+
+`reported_provider` in the `--json` answer names the provider that served the call. `tests/system_prompt_live.rs` checks that a profile's answers read the system prompt, by a code word and by the prompt tokens it adds.
 
 ## Structured answers
 

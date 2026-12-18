@@ -44,6 +44,9 @@ pub struct AskOpts {
     pub ephemeral: bool,
     /// Offer the model no tools: it can only answer.
     pub no_tools: bool,
+    /// Instructions for the model's system prompt, beside the harness's own: with the harness's
+    /// switch where it has one ([`crate::harnesses::SystemPrompt`]), else ahead of the prompt.
+    pub system: Option<String>,
     /// The folder the harness runs in. `None`: the caller's.
     pub cwd: Option<PathBuf>,
     /// Arguments handed to the harness as they are, before the prompt: whatever setting mukade
@@ -64,6 +67,7 @@ impl Default for AskOpts {
             session: None,
             ephemeral: false,
             no_tools: false,
+            system: None,
             cwd: None,
             extra_args: Vec::new(),
             timeout: DEFAULT_TIMEOUT,
@@ -379,6 +383,13 @@ fn check(prompt: &str, opts: &AskOpts) -> Result<(), AskError> {
             )));
         }
     }
+    if opts
+        .system
+        .as_deref()
+        .is_some_and(|system| system.contains('\0'))
+    {
+        return Err(AskError::invalid("the system prompt holds a NUL character"));
+    }
     if let Some(arg) = opts.extra_args.iter().find(|arg| arg.contains('\0')) {
         return Err(AskError::invalid(format!(
             "an argument for the harness holds a NUL character: {arg:?}"
@@ -408,7 +419,34 @@ pub fn ask_command(
     roots: &StoreRoots,
     scratch: &Path,
 ) -> Result<AskCommand, AskError> {
+    let (prompt, opts) = &with_system(harness, prompt, opts);
     checked(harness, prompt, opts)?.ask_command(prompt, opts, roots, scratch)
+}
+
+/// The prompt and options a harness's adapter is given: the system prompt stays an option where
+/// the harness has a switch for it, else it goes ahead of the prompt and the option is dropped.
+/// An empty system prompt is none.
+fn with_system(harness: HarnessId, prompt: &str, opts: &AskOpts) -> (String, AskOpts) {
+    let mut opts = opts.clone();
+    let system = opts
+        .system
+        .take()
+        .filter(|system| !system.trim().is_empty());
+    match (system, crate::harnesses::get(harness).system_prompt()) {
+        (None, _) => (prompt.to_string(), opts),
+        (Some(system), crate::harnesses::SystemPrompt::Prepended) => {
+            (prepend_system(&system, prompt), opts)
+        }
+        (Some(system), crate::harnesses::SystemPrompt::Native { .. }) => {
+            opts.system = Some(system);
+            (prompt.to_string(), opts)
+        }
+    }
+}
+
+/// `system` ahead of `prompt`, for a harness that has no system prompt of the caller's.
+pub(crate) fn prepend_system(system: &str, prompt: &str) -> String {
+    format!("{}\n\n{prompt}", system.trim_end())
 }
 
 /// The adapter of `harness`, once the common checks of what the caller asked for are made.
@@ -656,6 +694,7 @@ pub fn ask(
     roots: &StoreRoots,
     opts: &AskOpts,
 ) -> Result<AskReply, AskError> {
+    let (prompt, opts) = &with_system(harness, prompt, opts);
     let adapter = checked(harness, prompt, opts)?;
     // The harness may run in another folder (`opts.cwd`): a relative store is this process's.
     let roots = &roots.absolute();
@@ -1602,6 +1641,10 @@ pub(crate) struct ResolvedRemote {
     pub key_env: Option<String>,
     pub max_output: Option<u32>,
     pub output_field: Option<crate::chat::remote::OutputField>,
+    /// The saved profile's fields for every request body.
+    pub extra_body: Option<crate::chat::remote::profile::ExtraBody>,
+    /// Where the saved profile sends the system prompt.
+    pub system_mode: Option<crate::chat::remote::plan::SystemMode>,
 }
 
 /// Resolve a remote target from either a saved profile (`endpoint`) or direct flags (`base_url`,
@@ -1656,6 +1699,8 @@ pub(crate) fn resolve_remote_target(
                 key_env: profile.key_env.clone(),
                 max_output: Some(profile.max_output),
                 output_field: profile.output_field,
+                extra_body: profile.extra_body.clone(),
+                system_mode: profile.system_mode,
             })
         }
         (None, Some(url)) => {
@@ -1681,6 +1726,8 @@ pub(crate) fn resolve_remote_target(
                 key_env: key_env.map(str::to_string),
                 max_output: None,
                 output_field: None,
+                extra_body: None,
+                system_mode: None,
             })
         }
     }
@@ -2038,7 +2085,9 @@ pub(crate) async fn ask_remote_cancellable(
         opts.timeout,
     )
     .map_err(map_provider_error)?
-    .with_schema_mode(mode);
+    .with_schema_mode(mode)
+    .with_extra_body(resolved.extra_body.clone())
+    .with_system_mode(resolved.system_mode);
     model
         .validate_options(
             !opts.mcp_servers.is_empty(),
@@ -2183,7 +2232,7 @@ pub(crate) async fn ask_remote_cancellable(
         model: Some(model_id),
         provider,
         reported_model: reply.reported_model,
-        reported_provider: None,
+        reported_provider: reply.reported_provider,
         usage: (!usage.is_empty()).then_some(usage),
         duration_ms,
         leftover: None,

@@ -1439,6 +1439,10 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
         "ask": crate::harnesses::get(harness).can_ask(),
         "models": crate::models::source(harness).map(crate::models::ModelSource::as_str),
         "no_tools": no_tools_json(harness),
+        "system": match crate::harnesses::get(harness).system_prompt() {
+            crate::harnesses::SystemPrompt::Native { how } => json!({ "mode": "native", "how": how }),
+            crate::harnesses::SystemPrompt::Prepended => json!({ "mode": "prepended" }),
+        },
     })
 }
 

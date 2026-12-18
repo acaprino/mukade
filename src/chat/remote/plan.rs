@@ -37,6 +37,31 @@ impl SchemaMode {
     }
 }
 
+/// Where the system prompt travels: in the protocol's system role, or ahead of the first user
+/// turn for a model that refuses or ignores that role.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SystemMode {
+    #[default]
+    Native,
+    Prepended,
+}
+
+impl SystemMode {
+    pub const ALL: [SystemMode; 2] = [SystemMode::Native, SystemMode::Prepended];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Prepended => "prepended",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.as_str() == name)
+    }
+}
+
 pub(crate) fn schema_mode(
     opts: &RemoteAskOpts,
     protocol: Protocol,

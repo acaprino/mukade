@@ -337,6 +337,8 @@ impl Fixture {
             output_field,
             registry: None,
             schema_mode: None,
+            extra_body: None,
+            system_mode: None,
         }
         .checked()
         .unwrap();
@@ -1030,6 +1032,8 @@ fn endpoints_take_a_profile_and_never_a_key() {
             schema_mode: None,
             max_output: None,
             output_field: None,
+            extra_body: None,
+            system_mode: None,
             replace: false,
         })
     );
@@ -1374,6 +1378,8 @@ fn endpoint(base: &str, protocol: Protocol) -> Endpoint {
         output_field: None,
         registry: None,
         schema_mode: None,
+        extra_body: None,
+        system_mode: None,
     }
     .checked()
     .unwrap()
