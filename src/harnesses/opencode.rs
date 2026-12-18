@@ -390,6 +390,12 @@ impl Harness for OpenCode {
         }
     }
 
+    // `instructions` are files OpenCode adds to its system prompt: the run's inline configuration
+    // names one more, beside the caller's own.
+    fn system_prompt(&self) -> Option<&'static str> {
+        Some("OPENCODE_CONFIG_CONTENT, with a file of the run added to its instructions")
+    }
+
     // `run` reads the prompt on stdin, with a private server that keeps to the store the caller
     // named. Every run writes to the store: an ephemeral one is a new session, or a fork of the
     // one continued, deleted once the answer is in (`after_ask`). A model is `provider/model`, an
@@ -399,7 +405,7 @@ impl Harness for OpenCode {
         prompt: &str,
         opts: &AskOpts,
         roots: &StoreRoots,
-        _scratch: &Path,
+        scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         ask::no_tools_guard(HarnessId::OpenCode, opts)?;
         if opts.model.is_none() && opts.provider.is_some() {
@@ -478,11 +484,25 @@ impl Harness for OpenCode {
             }
             args.extend(["-m".into(), spec]);
         }
+        // The inline configuration the caller set, with the run's system prompt among its
+        // instructions: what a run with no tool adds its rules to.
+        let mut files = Vec::new();
+        let inline = match opts.system_text() {
+            Some(system) => {
+                let file = scratch.join(ask::SYSTEM_FILE);
+                files.push((file.clone(), system.to_string()));
+                let caller = std::env::var(INLINE_CONFIG).ok();
+                Some(with_instructions(caller.as_deref(), &file).map_err(AskError::invalid)?)
+            }
+            None => None,
+        };
         let env = if opts.no_tools {
             args.extend(["--agent".into(), NO_TOOLS_AGENT.into()]);
-            no_tools_env(opts, roots)?
+            no_tools_env(opts, roots, inline)?
         } else {
-            Vec::new()
+            inline
+                .map(|content| vec![(INLINE_CONFIG.to_string(), content)])
+                .unwrap_or_default()
         };
         args.extend(opts.extra_args.iter().cloned());
         Ok(AskCommand {
@@ -491,7 +511,7 @@ impl Harness for OpenCode {
             stdin: Some(prompt.into()),
             env,
             output_file: None,
-            files: Vec::new(),
+            files,
             counted: ask::Counted::Run,
         })
     }
@@ -899,13 +919,50 @@ fn deny_all(caller: Option<&str>) -> Result<String, String> {
     Ok(Value::Object(config).to_string())
 }
 
+/// The variable that holds OpenCode's inline configuration.
+const INLINE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
+
+/// The inline configuration of a run with a system prompt: the caller's own, with `file` added to
+/// its `instructions`, the files whose text OpenCode adds to its system prompt.
+fn with_instructions(caller: Option<&str>, file: &Path) -> Result<String, String> {
+    let mut config = match caller.map(str::trim).filter(|text| !text.is_empty()) {
+        None => serde_json::Map::new(),
+        Some(text) => match serde_json::from_str::<Value>(text) {
+            Ok(Value::Object(config)) => config,
+            _ => {
+                return Err(
+                    "OPENCODE_CONFIG_CONTENT is set, and it is not a JSON object mukade can add \
+                     the run's system prompt to"
+                        .into(),
+                );
+            }
+        },
+    };
+    let instructions = config
+        .entry("instructions")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Value::Array(instructions) = instructions else {
+        return Err(
+            "OPENCODE_CONFIG_CONTENT is set, and its instructions are not a list mukade can add \
+             the run's system prompt to"
+                .into(),
+        );
+    };
+    instructions.push(Value::from(file.display().to_string()));
+    Ok(Value::Object(config).to_string())
+}
+
 /// The environment of a run that may use no tool: [`deny_all`] in `OPENCODE_CONFIG_CONTENT`,
 /// checked ([`check_no_tools_config`]), and every MCP server of the configuration turned off in it
 /// ([`mcp_off`]), checked again: a server the run would start is the caller's own code, run and
 /// connected to even when its tools are denied (seen live).
-fn no_tools_env(opts: &AskOpts, roots: &StoreRoots) -> Result<Vec<(String, String)>, AskError> {
-    let content = deny_all(std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref())
-        .map_err(AskError::invalid)?;
+fn no_tools_env(
+    opts: &AskOpts,
+    roots: &StoreRoots,
+    inline: Option<String>,
+) -> Result<Vec<(String, String)>, AskError> {
+    let caller = inline.or_else(|| std::env::var(INLINE_CONFIG).ok());
+    let content = deny_all(caller.as_deref()).map_err(AskError::invalid)?;
     let env = vec![("OPENCODE_CONFIG_CONTENT".to_string(), content.clone())];
     let servers = check_no_tools_config(opts, roots, &env)?;
     if servers.is_empty() {
@@ -1837,12 +1894,32 @@ fn standalone_args(args: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Host, opencode_config_beside, opencode_shell, strip_jsonc};
+    use super::{Host, opencode_config_beside, opencode_shell, strip_jsonc, with_instructions};
     use crate::roots::StoreRoots;
     use crate::scratch::Scratch;
     use crate::tools::Shell;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    /// The run's system prompt joins the instructions of the caller's inline configuration,
+    /// which is kept; one mukade cannot add to is refused.
+    #[test]
+    fn a_system_prompt_file_joins_the_callers_instructions() {
+        let file = Path::new("run").join("system-prompt.md");
+        let named = file.display().to_string();
+        let alone: serde_json::Value =
+            serde_json::from_str(&with_instructions(None, &file).unwrap()).unwrap();
+        assert_eq!(alone, serde_json::json!({"instructions": [named]}));
+        let caller = r#"{"model": "a/b", "instructions": ["RULES.md"]}"#;
+        let joined: serde_json::Value =
+            serde_json::from_str(&with_instructions(Some(caller), &file).unwrap()).unwrap();
+        assert_eq!(
+            joined,
+            serde_json::json!({"model": "a/b", "instructions": ["RULES.md", named]})
+        );
+        assert!(with_instructions(Some("[]"), &file).is_err());
+        assert!(with_instructions(Some(r#"{"instructions": "RULES.md"}"#), &file).is_err());
+    }
 
     #[cfg(unix)]
     #[test]

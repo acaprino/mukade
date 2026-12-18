@@ -281,6 +281,14 @@ pub trait Harness: Send + Sync {
         NoTools::Refused("it has no headless run mukade can start")
     }
 
+    /// How [`AskOpts::system`] reaches the model: the harness's own way of adding instructions to
+    /// its system prompt for one run, or `None` where it has none. Checked by
+    /// [`crate::ask::ask_command`] before the adapter builds a command, and reported by
+    /// `mukade harnesses --json` (`system`).
+    fn system_prompt(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The command that sends `prompt` to this harness's own binary, headless, with `opts`. The
     /// common checks of [`crate::ask::ask_command`] are made; an option this harness cannot honour
     /// is refused here, never dropped. `roots` are the stores the caller named (Pi looks up the

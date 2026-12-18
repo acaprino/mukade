@@ -74,9 +74,9 @@ mukade ask remote [PROMPT|-] (--endpoint NAME | --base-url URL --model ID [--pro
 | Scope | Options |
 | --- | --- |
 | [Listing and asking](ask-and-models.md) | `--json`, `--timeout SECONDS` (120 for listing, 600 for ask, zero disables). Local profiles accept `--root PATH` and executable overrides. |
-| One prompt | Argument, stdin or `--prompt-file FILE`. Choose `--model ID`, `--effort LEVEL` or `--no-tools` where supported. |
+| One prompt | Argument, stdin or `--prompt-file FILE`. Choose `--model ID`, `--effort LEVEL` or `--no-tools` where supported. Give [instructions for the run](ask-and-models.md#system-prompt) with `--system TEXT` or `--system-file FILE`. |
 | Local ask | `--cwd PATH`, `--provider ID`, `--session ID`, `--ephemeral` and harness arguments after `--`. Codex tool suppression is partial. |
-| [API ask](remote-models.md) | `--system TEXT`, `--max-tokens N`, `--output-field max_tokens\|max_completion_tokens`. Efforts include `zero`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max` subject to adapter limits. |
+| [API ask](remote-models.md) | `--max-tokens N`, `--output-field max_tokens\|max_completion_tokens`. Efforts include `zero`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max` subject to adapter limits. |
 | Structured answer | `--schema FILE_OR_JSON`, `--schema-name NAME`, `--schema-mode auto\|strict\|tool\|json\|prompt` |
 | [MCP tools](mcp-vision.md) | Repeat `--mcp SPEC`. `--max-tool-rounds N` defaults to 20, maximum 200. `--vision` opts in to images. `--max-vision-bytes N` caps file bytes at up to 134,217,728. |
 

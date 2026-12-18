@@ -455,6 +455,12 @@ impl Harness for Pi {
         }
     }
 
+    // `--append-system-prompt` takes a text or the name of a file, whose content it adds after
+    // its own system prompt: a file's name is all a launcher has to pass, whatever the text holds.
+    fn system_prompt(&self) -> Option<&'static str> {
+        Some("--append-system-prompt <a file of the run>")
+    }
+
     // Print mode reads the prompt on stdin; `--mode json` prints its events. The session continued
     // is named by its file, absolute: given an id, Pi asks on stdin whether to fork a session of
     // another project folder, and would read the prompt as the answer; and it would read a relative
@@ -468,6 +474,7 @@ impl Harness for Pi {
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         ask::no_tools_guard(HarnessId::Pi, opts)?;
+        ask::system_argument_twice(HarnessId::Pi, opts, &["--append-system-prompt"])?;
         if opts.model.is_none() && opts.provider.is_some() {
             return Err(AskError::invalid(
                 "Pi searches a provider for the model named: pass --model too",
@@ -511,6 +518,12 @@ impl Harness for Pi {
             (None, true) => args.push("--no-session".into()),
             (None, false) => {}
         }
+        let mut files = Vec::new();
+        if let Some(system) = opts.system_text() {
+            let file = scratch.join(ask::SYSTEM_FILE);
+            files.push((file.clone(), system.to_string()));
+            args.extend(["--append-system-prompt".into(), file.display().to_string()]);
+        }
         args.extend(opts.extra_args.iter().cloned());
         Ok(AskCommand {
             program: ask::program(HarnessId::Pi, opts),
@@ -518,7 +531,7 @@ impl Harness for Pi {
             stdin: Some(prompt.into()),
             env: Vec::new(),
             output_file: None,
-            files: Vec::new(),
+            files,
             counted: ask::Counted::Run,
         })
     }

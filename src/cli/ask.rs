@@ -49,6 +49,11 @@ options:
                           remove gone, and the ones its model catalog gives left: partial.
                           `mukade harnesses --json` says which (`no_tools`). Default for remote
                           unless --mcp is given, refused alongside --mcp
+  --system <text>         instructions for this run. A local harness adds them to its own system
+                          prompt, its own way (`mukade harnesses --json`, `system`), and one with
+                          no such way refuses them (exit 2); for remote they are the system
+                          instruction sent ahead of the prompt
+  --system-file <path>    read --system from a file
   --prompt-file <path>    read the prompt from a file (`-`: stdin)
   --cwd <dir>             the folder a local harness runs in (default: this one)
   --timeout <seconds>     stop the run after this long (default 600; 0: no deadline)
@@ -65,7 +70,6 @@ remote options (`mukade ask remote` only):
                           or http://localhost:11434/v1)
   --protocol <name>       ad-hoc adapter (default openai-chat, see `mukade endpoints protocols`)
   --key-env <VARIABLE>    ad-hoc environment variable holding the API key (omit if keyless)
-  --system <text>         optional system instruction sent ahead of the prompt
   --max-tokens <n>        output token limit for one answer
   --output-field <name>   openai-chat output limit field: max_tokens or max_completion_tokens
   --schema <file|{json}>  request structured output with JSON Schema (inline JSON if starting
@@ -283,8 +287,6 @@ fn first_remote_ask_flag(
         Some("--protocol")
     } else if remote_opts.key_env.is_some() {
         Some("--key-env")
-    } else if remote_opts.system.is_some() {
-        Some("--system")
     } else if remote_opts.max_tokens.is_some() {
         Some("--max-tokens")
     } else if remote_opts.output_field.is_some() {
@@ -335,6 +337,8 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     let mut remote_opts = RemoteAskOpts::default();
     let mut positional: Vec<&str> = Vec::new();
     let mut prompt_file: Option<String> = None;
+    let mut system: Option<String> = None;
+    let mut system_file: Option<String> = None;
     let mut raw_schema: Option<String> = None;
     let mut raw_mcps: Vec<String> = Vec::new();
     let mut i = 0;
@@ -360,7 +364,8 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
             "--base-url" => remote_opts.base_url = Some(super::next(rest, &mut i)?),
             "--protocol" => remote_opts.protocol = Some(super::next(rest, &mut i)?),
             "--key-env" => remote_opts.key_env = Some(super::next(rest, &mut i)?),
-            "--system" => remote_opts.system = Some(super::next(rest, &mut i)?),
+            "--system" => system = Some(super::next(rest, &mut i)?),
+            "--system-file" => system_file = Some(super::next(rest, &mut i)?),
             "--output-field" => remote_opts.output_field = Some(super::next(rest, &mut i)?),
             "--max-tokens" => {
                 let raw = super::next(rest, &mut i)?;
@@ -421,6 +426,15 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
         }
         i += 1;
     }
+    let system = match (system, system_file) {
+        (Some(_), Some(_)) => {
+            anyhow::bail!("give the system prompt with --system or with --system-file, not both")
+        }
+        (system, None) => system,
+        (None, Some(path)) => Some(std::fs::read_to_string(&path).map_err(|error| {
+            anyhow::anyhow!("could not read the system prompt from {path}: {error}")
+        })?),
+    };
     let (target, prompt) = match positional.as_slice() {
         [target] => (*target, None),
         [target, prompt] => (*target, Some(*prompt)),
@@ -434,6 +448,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     }
     let mut out = crate::output::Stdout;
     if target == "remote" {
+        remote_opts.system = system;
         let prompt = read_prompt(prompt, prompt_file.as_deref())?;
         let unsupported = if opts.session.is_some() {
             Some("remote endpoints are stateless and have no sessions; --session is not supported")
@@ -502,6 +517,7 @@ pub fn run_ask(rest: &[String]) -> Result<()> {
     if let Some(timeout) = shared.timeout {
         opts.timeout = timeout;
     }
+    opts.system = system;
     let prompt = read_prompt(prompt, prompt_file.as_deref())?;
     let result = if let Some(flag) =
         first_remote_ask_flag(&remote_opts, raw_schema.is_some(), !raw_mcps.is_empty())

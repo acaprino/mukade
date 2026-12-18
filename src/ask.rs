@@ -44,6 +44,9 @@ pub struct AskOpts {
     pub ephemeral: bool,
     /// Offer the model no tools: it can only answer.
     pub no_tools: bool,
+    /// Instructions for this run, added to the harness's own system prompt the harness's own way
+    /// ([`crate::harnesses::Harness::system_prompt`]). An empty one is none, as for a remote ask.
+    pub system: Option<String>,
     /// The folder the harness runs in. `None`: the caller's.
     pub cwd: Option<PathBuf>,
     /// Arguments handed to the harness as they are, before the prompt: whatever setting mukade
@@ -64,11 +67,19 @@ impl Default for AskOpts {
             session: None,
             ephemeral: false,
             no_tools: false,
+            system: None,
             cwd: None,
             extra_args: Vec::new(),
             timeout: DEFAULT_TIMEOUT,
             exe: None,
         }
+    }
+}
+
+impl AskOpts {
+    /// The system prompt asked for, when it says anything.
+    pub fn system_text(&self) -> Option<&str> {
+        self.system.as_deref().filter(|text| !text.is_empty())
     }
 }
 
@@ -379,6 +390,9 @@ fn check(prompt: &str, opts: &AskOpts) -> Result<(), AskError> {
             )));
         }
     }
+    if opts.system_text().is_some_and(|text| text.contains('\0')) {
+        return Err(AskError::invalid("the system prompt holds a NUL character"));
+    }
     if let Some(arg) = opts.extra_args.iter().find(|arg| arg.contains('\0')) {
         return Err(AskError::invalid(format!(
             "an argument for the harness holds a NUL character: {arg:?}"
@@ -419,7 +433,78 @@ fn checked(
 ) -> Result<&'static dyn crate::harnesses::Harness, AskError> {
     check(prompt, opts)?;
     no_tools_guard(harness, opts)?;
+    system_guard(harness, opts)?;
     Ok(crate::harnesses::get(harness))
+}
+
+/// `--system` for `harness`: refused where the harness has no way of its own to add instructions
+/// to its system prompt for one run. The [`crate::harnesses::Harness::ask_command`] of an adapter
+/// with no such way makes this check too, so that no command drops a system prompt the caller
+/// asked for, whoever builds it.
+pub(crate) fn system_guard(harness: HarnessId, opts: &AskOpts) -> Result<(), AskError> {
+    if opts.system_text().is_none() || crate::harnesses::get(harness).system_prompt().is_some() {
+        return Ok(());
+    }
+    Err(AskError::unsupported(format!(
+        "--system is refused for {} ({harness}): it has no way to add instructions to its system \
+         prompt for one run; put them at the start of the prompt",
+        crate::catalog::entry(harness).display
+    )))
+}
+
+/// The file of a run's folder that holds its system prompt, for a harness that reads one.
+pub(crate) const SYSTEM_FILE: &str = "system-prompt.md";
+
+/// The most a system prompt may hold where a harness takes it as one argument or one variable of
+/// its environment: Windows gives a command line, and a variable, 32,767 characters.
+pub(crate) const SYSTEM_INLINE_LIMIT: usize = 30_000;
+
+/// The system prompt for a harness that takes it in `how` (an argument, a variable), not in a
+/// file: refused beyond [`SYSTEM_INLINE_LIMIT`].
+pub(crate) fn system_inline<'a>(
+    harness: HarnessId,
+    how: &str,
+    text: &'a str,
+) -> Result<&'a str, AskError> {
+    if text.len() > SYSTEM_INLINE_LIMIT {
+        return Err(AskError::invalid(format!(
+            "--system is too long for {} ({harness}), which takes it in {how}: {} bytes, and at \
+             most {SYSTEM_INLINE_LIMIT} travel intact on every system",
+            crate::catalog::entry(harness).display,
+            text.len()
+        )));
+    }
+    Ok(text)
+}
+
+/// A harness argument that sets what `--system` sets, among the caller's own: the two would
+/// disagree, and the harness would keep one. `names` are the harness's options, a value after
+/// `=` included.
+pub(crate) fn system_argument_twice(
+    harness: HarnessId,
+    opts: &AskOpts,
+    names: &[&str],
+) -> Result<(), AskError> {
+    if opts.system_text().is_none() {
+        return Ok(());
+    }
+    let twice = opts.extra_args.iter().find(|arg| {
+        names.iter().any(|name| {
+            arg.as_str() == *name
+                || arg
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('='))
+        })
+    });
+    match twice {
+        Some(arg) => Err(AskError::invalid(format!(
+            "--system and the harness argument {} both add to the system prompt of {} \
+             ({harness}): pass one",
+            arg.split('=').next().unwrap_or(arg),
+            crate::catalog::entry(harness).display
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// `--no-tools` for `harness`: refused where its switches would leave the model a tool, and where
@@ -841,9 +926,13 @@ fn ask_in(
     })
 }
 
+/// The most of one argument an error shows.
+const SHOWN_ARGUMENT: usize = 200;
+
 /// The command as an error names it: the prompt is not repeated. A harness that takes the prompt
 /// as an argument (no stdin) has it last among the arguments equal to it; that one is shown as
-/// `<prompt>`.
+/// `<prompt>`. A long argument is cut: a system prompt a harness takes as an argument is not
+/// repeated whole either.
 fn shown(command: &AskCommand, prompt: &str) -> String {
     let hidden = command
         .stdin
@@ -854,6 +943,9 @@ fn shown(command: &AskCommand, prompt: &str) -> String {
     words.extend(command.args.iter().enumerate().map(|(at, arg)| {
         if Some(at) == hidden {
             "<prompt>".to_string()
+        } else if arg.chars().nth(SHOWN_ARGUMENT).is_some() {
+            let start: String = arg.chars().take(SHOWN_ARGUMENT).collect();
+            format!("{start:?}…")
         } else if arg.is_empty() || arg.contains(char::is_whitespace) {
             format!("{arg:?}")
         } else {
@@ -2247,6 +2339,28 @@ pub fn ask_remote(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An error names the command without a long argument whole: a system prompt Codex takes as
+    /// an argument is not repeated.
+    #[test]
+    fn an_error_cuts_a_long_argument() {
+        let command = AskCommand {
+            program: "codex".into(),
+            args: vec![
+                "-c".into(),
+                format!("developer_instructions={}", "x".repeat(500)),
+            ],
+            stdin: Some("the prompt".into()),
+            ..AskCommand::default()
+        };
+        let line = shown(&command, "the prompt");
+        assert!(
+            line.starts_with("codex -c \"developer_instructions=xxx"),
+            "{line}"
+        );
+        assert!(line.ends_with("\"…"), "{line}");
+        assert!(line.chars().count() < 250, "{line}");
+    }
 
     #[cfg(feature = "remote")]
     #[test]

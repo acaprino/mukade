@@ -502,6 +502,12 @@ impl Harness for ClaudeCode {
         }
     }
 
+    // Print mode adds a file of instructions after its own system prompt: a file's name is all
+    // a launcher has to pass, whatever the text holds.
+    fn system_prompt(&self) -> Option<&'static str> {
+        Some("--append-system-prompt-file <a file of the run>")
+    }
+
     // Print mode reads the prompt on stdin. `--tools` takes several values: it goes first, so it
     // cannot swallow an option that follows.
     fn ask_command(
@@ -512,6 +518,11 @@ impl Harness for ClaudeCode {
         scratch: &Path,
     ) -> Result<AskCommand, AskError> {
         ask::no_tools_guard(HarnessId::ClaudeCode, opts)?;
+        ask::system_argument_twice(
+            HarnessId::ClaudeCode,
+            opts,
+            &["--append-system-prompt", "--append-system-prompt-file"],
+        )?;
         if opts.provider.is_some() {
             return Err(AskError::unsupported(
                 "Claude Code takes no provider on its command line: it chooses one from its \
@@ -572,6 +583,14 @@ impl Harness for ClaudeCode {
         // With `--resume`, the transcript it continues stays byte-identical too.
         if opts.ephemeral {
             args.push("--no-session-persistence".into());
+        }
+        if let Some(system) = opts.system_text() {
+            let file = scratch.join(ask::SYSTEM_FILE);
+            files.push((file.clone(), system.to_string()));
+            args.extend([
+                "--append-system-prompt-file".into(),
+                file.display().to_string(),
+            ]);
         }
         args.extend(opts.extra_args.iter().cloned());
         Ok(AskCommand {

@@ -286,6 +286,13 @@ impl Harness for Codex {
         }
     }
 
+    // `developer_instructions` is Codex's setting for instructions of the user's own: it sends
+    // them to the model as a developer message, after its base instructions. A `-c` override sets
+    // it for one run, and takes the place of the one in the user's configuration.
+    fn system_prompt(&self) -> Option<&'static str> {
+        Some("-c developer_instructions=<the text, a TOML string>")
+    }
+
     // `exec` reads the prompt on stdin when it is `-`. A continued session is `exec resume`; an
     // ephemeral one is `exec fork --ephemeral`, because `exec resume --ephemeral` still appends
     // the turn to the rollout it resumes ("Ephemeral runs").
@@ -330,6 +337,9 @@ impl Harness for Codex {
         }
         args.extend(opts.extra_args.iter().cloned());
         // After the caller's own, so that the last word on a setting is mukade's.
+        if let Some(system) = opts.system_text() {
+            args.extend(["-c".into(), developer_instructions(opts, system)?]);
+        }
         if opts.no_tools {
             if let Some(session) = &opts.session {
                 check_thread_without_agents(session, roots)?;
@@ -969,6 +979,42 @@ fn check_thread_without_agents(session: &str, roots: &StoreRoots) -> Result<(), 
     Ok(())
 }
 
+/// The `-c` override that gives a run its system prompt. The text travels as one argument: one
+/// line, whatever it holds ([`toml_line`]), no longer than a command line takes, and through a
+/// batch launcher only a text the launcher passes intact.
+fn developer_instructions(opts: &AskOpts, system: &str) -> Result<String, AskError> {
+    let system = ask::system_inline(HarnessId::Codex, "a -c argument", system)?;
+    let program = ask::program(HarnessId::Codex, opts);
+    if crate::exe::is_batch(&program) && !crate::summary::batch_safe(system) {
+        return Err(AskError::unsupported(format!(
+            "Codex takes the system prompt as an argument, and the batch launcher {program} cannot \
+             pass it intact: it must be one line of ASCII letters, digits, spaces and .,;:() ; name \
+             Codex's native executable (--codex-exe)"
+        )));
+    }
+    Ok(format!("developer_instructions={}", toml_line(system)))
+}
+
+/// A TOML basic string on one line: a line break and every other control character escaped, so
+/// that the text is one argument a shell or a launcher cannot split.
+fn toml_line(text: &str) -> String {
+    let mut line = String::with_capacity(text.len() + 2);
+    line.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => line.push_str("\\\""),
+            '\\' => line.push_str("\\\\"),
+            '\n' => line.push_str("\\n"),
+            '\r' => line.push_str("\\r"),
+            '\t' => line.push_str("\\t"),
+            c if c.is_control() => line.push_str(&format!("\\u{:04X}", c as u32)),
+            c => line.push(c),
+        }
+    }
+    line.push('"');
+    line
+}
+
 /// A TOML string, quoted and escaped, for a `-c key=value` override.
 fn toml_text(text: &str) -> String {
     toml_edit::Value::from(text).to_string().trim().to_string()
@@ -1226,7 +1272,23 @@ mod trust_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{Shell, platform_shell, top_level_string};
+    use super::{Shell, platform_shell, toml_line, top_level_string};
+
+    /// The system prompt of a run is one line Codex reads back whole as a TOML string.
+    #[test]
+    fn a_text_is_one_toml_line_read_back_whole() {
+        for text in [
+            "plain",
+            "two\nlines\r\n\tand a tab",
+            "a \"quoted\" word, a back\\slash and 'single' quotes",
+            "a bell \u{7}, a delete \u{7f}, a C1 \u{85} and \u{e9}\u{4e2d}",
+        ] {
+            let line = toml_line(text);
+            assert!(!line.contains(['\n', '\r']), "{line:?}");
+            let read: toml_edit::DocumentMut = format!("x = {line}").parse().unwrap();
+            assert_eq!(read["x"].as_str(), Some(text), "{line:?}");
+        }
+    }
 
     #[test]
     fn codex_runs_powershell_on_windows_only() {

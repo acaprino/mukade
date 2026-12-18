@@ -4,7 +4,7 @@ The regression playbook of Mukade: what to test on each harness so that a change
 does not bring back a solved problem, and what to do when a case fails. It covers finding and maintaining the harnesses,
 plugins and the projects they are built from, sessions, `ask` and chat.
 
-It has 268 cases: 128 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 19 on the tray, the
+It has 269 cases: 129 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 19 on the tray, the
 window and concurrency, 64 on what each harness has of its own, and 9 for the upgrade of a harness.
 
 The cases on maintenance and plugins ran on 17 December 2026 on native Windows, with the official 0.1.9 and the pre-release
@@ -283,6 +283,7 @@ What is left of the basic cases, by harness:
 | H.8 | `mukade models` lists its models | L | L | L | L | n/a | n/a | n/a | [ask] |
 | H.9 | At the deadline the harness and its child processes are stopped | L | new | CI | new | L\* | new | new | [ask] |
 | H.10 | A missing program is reported as such | CI | new | new | new | new | new | new |  |
+| H.11 | With `--system` the text reaches the model as the system's instructions, whole, and not as the user's | L | L | L | L | L | L | n/a | [system prompt] |
 
 ### I. Chat
 
@@ -908,6 +909,9 @@ checked against the run on commit `8d41a81`.
 | H.9 | Codex | `preflights_and_the_run_share_one_deadline` | Ends at the 3 s deadline; its processes are not checked |
 | H.10 | Codex | `a_harness_that_is_not_there_is_a_spawn_error` | A program that is not there is a spawn error, exit 4 |
 | H.10 | Codex | `a_listing_command_that_cannot_start_is_a_spawn_error` | The error names the missing program, exit 4 |
+| H.11 | Claude Code, Codex, Pi, OpenCode, Hermes, DeepSeek | `a_system_prompt_is_spelled_each_harness_own_way` | The harness's own option, file, variable or patch is on the command; the provider is not checked |
+| H.11 | Pi | `a_system_prompt_goes_to_a_harness_its_own_way_or_is_refused` | `--system` and `--system-file` reach the stand-in program as a file's name |
+| H.7 | Antigravity, Codex, DeepSeek | `a_system_prompt_that_cannot_be_honoured_is_refused` | `--system` is refused where there is no way to take it, or the text cannot travel whole |
 | I.1 | Claude Code | `a_launch_writes_hooks_that_run_mukade_chat_and_join_the_room` | A stand-in is launched; the start hook it was given, run, joins the room |
 | I.1 | Claude Code | `the_first_hook_joins_once_and_introduces_the_member` | The start hook joins one member and gives the model its name and rules |
 | I.1 | Pi | `the_pi_extension_keeps_a_session_in_the_room` | Its extension, run by Node, joins a real service's room at session start |
@@ -1086,6 +1090,7 @@ or `opencode`. `PROGRAMMA` is the folder of the build under test. Windows open o
 [live runner]: 2026-11-28-live-runner.md
 [native compaction]: native-compaction-live.md
 [no tools]: no-tools-live.md
+[system prompt]: system-prompt-live.md
 [opencode]: ../harnesses/opencode.md
 [reasoning]: 2026-11-02-opaque-reasoning.md
 [summary]: source-model-summary-live.md

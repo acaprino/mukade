@@ -163,6 +163,13 @@ impl Harness for DeepSeekHarness {
         }
     }
 
+    // The profile's `system-prompt` plugin puts its `personaSuffix` after dsh's own guidance: a
+    // patch of the run's own sets it, in place of one the user's profile sets. dsh reads `{{name}}`
+    // there as a variable of its own, and stops when it knows none by that name.
+    fn system_prompt(&self) -> Option<&'static str> {
+        Some("a patch that sets the personaSuffix of the system-prompt plugin")
+    }
+
     // The headless profile answers one task, read from stdin when it is `-`; `--json` prints its
     // events. dsh has no model switch: a model and its provider go in a patch of this run's own
     // (`agent-default-model`), applied after the profile. Every run is kept as a session.
@@ -216,6 +223,24 @@ impl Harness for DeepSeekHarness {
                 ));
             }
             (None, None) => {}
+        }
+        if let Some(system) = opts.system_text() {
+            if system.contains("{{") {
+                return Err(AskError::invalid(
+                    "DeepSeek Harness reads {{name}} in a system prompt as a variable of its own, \
+                     and stops when it knows none by that name: write it without the braces",
+                ));
+            }
+            let patch = scratch.join("system-prompt.patch.yml");
+            // A JSON string is a YAML double-quoted scalar: no text can break out of it.
+            files.push((
+                patch.clone(),
+                format!(
+                    "- id: system-prompt\n  config:\n    personaSuffix: {}\n",
+                    Value::from(system)
+                ),
+            ));
+            args.extend(["--patch".into(), patch.display().to_string()]);
         }
         if opts.no_tools {
             let patch = scratch.join("no-tools.patch.yml");

@@ -319,6 +319,13 @@ impl Harness for Hermes {
         }
     }
 
+    // `HERMES_EPHEMERAL_SYSTEM_PROMPT` is a system prompt for the calls of one run, added to
+    // Hermes's own and kept in no session. It takes the place of the user's `agent.system_prompt`
+    // or personality for that run.
+    fn system_prompt(&self) -> Option<&'static str> {
+        Some("HERMES_EPHEMERAL_SYSTEM_PROMPT=<the text>")
+    }
+
     // One turn that exits (`--oneshot`), the query read from stdin (`--query-file -`), the
     // events as JSON lines. Every run is kept as a session: no flag turns that off.
     fn ask_command(
@@ -381,11 +388,19 @@ impl Harness for Hermes {
                 session_usage(session, roots).map_or(ask::Counted::Unknown, ask::Counted::Since)
             }
         };
+        let mut env = Vec::new();
+        if let Some(system) = opts.system_text() {
+            let system = ask::system_inline(HarnessId::Hermes, "a variable", system)?;
+            env.push((
+                "HERMES_EPHEMERAL_SYSTEM_PROMPT".to_string(),
+                system.to_string(),
+            ));
+        }
         Ok(AskCommand {
             program: ask::program(HarnessId::Hermes, opts),
             args,
             stdin: Some(prompt.into()),
-            env: Vec::new(),
+            env,
             output_file: None,
             files: Vec::new(),
             counted,

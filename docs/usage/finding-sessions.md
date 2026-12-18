@@ -21,7 +21,7 @@ mukade harnesses --json
 mukade harnesses codex --json
 ```
 
-This form skips session enumeration. In `mukade.harnesses/1`, read each item's `executable`, `version`, `config`, `ask`, `models` and `no_tools`. Check for a null executable even if the adapter supports the operation. For all installed copies and shared profiles, use [Vago](vago.md).
+This form skips session enumeration. In `mukade.harnesses/1`, read each item's `executable`, `version`, `config`, `ask`, `models`, `no_tools` and `system`. Check for a null executable even if the adapter supports the operation. For all installed copies and shared profiles, use [Vago](vago.md).
 
 ## `mukade detect`
 

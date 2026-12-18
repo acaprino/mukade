@@ -1441,7 +1441,17 @@ fn harness_json(harness: HarnessId) -> serde_json::Value {
         "ask": crate::harnesses::get(harness).can_ask(),
         "models": crate::models::source(harness).map(crate::models::ModelSource::as_str),
         "no_tools": no_tools_json(harness),
+        "system": system_json(harness),
     })
+}
+
+/// Whether `mukade ask <harness> --system` runs: the harness's own way of adding instructions to
+/// its system prompt for one run (`how`), or none, and the ask refuses them.
+fn system_json(harness: HarnessId) -> serde_json::Value {
+    match crate::harnesses::get(harness).system_prompt() {
+        Some(how) => json!({ "supported": true, "how": how }),
+        None => json!({ "supported": false }),
+    }
 }
 
 /// Whether `mukade ask <harness> --no-tools` runs: with the harness's switches (`how`) that take

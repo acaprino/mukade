@@ -4859,3 +4859,205 @@ fn hermes_no_tools_refuses_a_prompt_with_a_context_reference() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------------- system prompt
+
+/// A text of several lines, with what a shell or a launcher would read as its own.
+const SYSTEM: &str = "Follow the contract.\nSay \"striped\", keep 100% & <never> skip.";
+
+fn with_system(text: &str) -> AskOpts {
+    AskOpts {
+        system: Some(text.into()),
+        ..opts()
+    }
+}
+
+/// `--system` is one option for every harness, and each adapter spells it the harness's own way:
+/// a file of the run wherever the harness reads one, so that no launcher has to pass the text.
+#[test]
+fn a_system_prompt_is_spelled_each_harness_own_way() {
+    let dir = scratch("ask-system");
+    let file = dir.join("system-prompt.md");
+    let named = file.display().to_string();
+    let held = (file.clone(), SYSTEM.to_string());
+
+    let claude = command(HarnessId::ClaudeCode, &with_system(SYSTEM), &dir);
+    assert_eq!(
+        claude.args,
+        strings(&[
+            "-p",
+            "--output-format",
+            "json",
+            "--append-system-prompt-file",
+            &named
+        ])
+    );
+    assert_eq!(claude.files, vec![held.clone()]);
+
+    let pi = command(HarnessId::Pi, &with_system(SYSTEM), &dir);
+    assert_eq!(
+        pi.args,
+        strings(&["-p", "--mode", "json", "--append-system-prompt", &named])
+    );
+    assert_eq!(pi.files, vec![held.clone()]);
+
+    // One argument on one line, a TOML string: Codex reads the text back whole.
+    let codex = command(HarnessId::Codex, &with_system(SYSTEM), &dir);
+    let line = "developer_instructions=\"Follow the contract.\\nSay \\\"striped\\\", keep 100% & <never> skip.\"";
+    assert!(
+        codex
+            .args
+            .windows(2)
+            .any(|pair| pair[0] == "-c" && pair[1] == line),
+        "{:?}",
+        codex.args
+    );
+    assert!(codex.files.is_empty());
+
+    let opencode = command(HarnessId::OpenCode, &with_system(SYSTEM), &dir);
+    let inline = opencode
+        .env
+        .iter()
+        .find(|(name, _)| name == "OPENCODE_CONFIG_CONTENT")
+        .map(|(_, content)| serde_json::from_str::<serde_json::Value>(content).unwrap())
+        .expect("an inline configuration");
+    let instructions = inline["instructions"].as_array().expect("a list");
+    assert_eq!(instructions.last(), Some(&serde_json::json!(named)));
+    assert_eq!(opencode.files, vec![held]);
+
+    let hermes = command(HarnessId::Hermes, &with_system(SYSTEM), &dir);
+    assert_eq!(
+        hermes.env,
+        vec![(
+            "HERMES_EPHEMERAL_SYSTEM_PROMPT".to_string(),
+            SYSTEM.to_string()
+        )]
+    );
+
+    let dsh = command(HarnessId::DeepSeekHarness, &with_system(SYSTEM), &dir);
+    let patch = dir.join("system-prompt.patch.yml");
+    assert!(
+        dsh.args
+            .windows(2)
+            .any(|pair| pair[0] == "--patch" && pair[1] == patch.display().to_string()),
+        "{:?}",
+        dsh.args
+    );
+    assert_eq!(
+        dsh.files,
+        vec![(
+            patch,
+            "- id: system-prompt\n  config:\n    personaSuffix: \"Follow the contract.\\nSay \\\"striped\\\", keep 100% & <never> skip.\"\n"
+                .to_string()
+        )]
+    );
+}
+
+/// An empty system prompt is none, as for a remote ask: the command is the plain one.
+#[test]
+fn an_empty_system_prompt_changes_no_command() {
+    let dir = scratch("ask-system-empty");
+    for harness in [
+        HarnessId::ClaudeCode,
+        HarnessId::Codex,
+        HarnessId::OpenCode,
+        HarnessId::Pi,
+        HarnessId::Hermes,
+        HarnessId::DeepSeekHarness,
+        HarnessId::Antigravity,
+    ] {
+        assert_eq!(
+            command(harness, &with_system(""), &dir),
+            command(harness, &opts(), &dir),
+            "{harness}"
+        );
+    }
+}
+
+/// A system prompt is refused, never dropped: by a harness with no way to take one, with a
+/// harness argument that sets the same thing, and where the text cannot travel whole.
+#[test]
+fn a_system_prompt_that_cannot_be_honoured_is_refused() {
+    let none = refusal(HarnessId::Antigravity, &with_system(SYSTEM));
+    assert_eq!(none.kind, ErrorKind::Unsupported);
+    assert!(
+        none.message
+            .starts_with("--system is refused for Antigravity CLI (antigravity)"),
+        "{}",
+        none.message
+    );
+
+    let nul = refusal(HarnessId::ClaudeCode, &with_system("a\0b"));
+    assert_eq!(nul.kind, ErrorKind::Invalid);
+
+    for (harness, theirs) in [
+        (HarnessId::ClaudeCode, &["--append-system-prompt=x"][..]),
+        (
+            HarnessId::ClaudeCode,
+            &["--append-system-prompt-file", "x.md"],
+        ),
+        (HarnessId::Pi, &["--append-system-prompt", "x"]),
+    ] {
+        let twice = refusal(
+            harness,
+            &AskOpts {
+                extra_args: strings(theirs),
+                ..with_system(SYSTEM)
+            },
+        );
+        assert_eq!(twice.kind, ErrorKind::Invalid, "{harness}");
+        assert!(
+            twice.message.contains("both add to the system prompt"),
+            "{}",
+            twice.message
+        );
+    }
+    // The harness's own argument alone is the caller's business.
+    let dir = scratch("ask-system-refused");
+    let theirs = AskOpts {
+        extra_args: strings(&["--append-system-prompt=x"]),
+        ..opts()
+    };
+    assert!(
+        command(HarnessId::ClaudeCode, &theirs, &dir)
+            .args
+            .contains(&"--append-system-prompt=x".to_string())
+    );
+
+    // Codex takes it as an argument, Hermes in a variable: neither holds more than a command
+    // line does on Windows.
+    let long = "x".repeat(30_001);
+    for harness in [HarnessId::Codex, HarnessId::Hermes] {
+        let refused = refusal(harness, &with_system(&long));
+        assert_eq!(refused.kind, ErrorKind::Invalid, "{harness}");
+        assert!(refused.message.contains("too long"), "{}", refused.message);
+    }
+    // A file holds any length.
+    assert!(
+        !command(HarnessId::ClaudeCode, &with_system(&long), &dir)
+            .files
+            .is_empty()
+    );
+
+    // A batch launcher cannot pass an arbitrary argument intact.
+    let batch = |text: &str| AskOpts {
+        exe: Some("C:\\npm\\codex.cmd".into()),
+        ..with_system(text)
+    };
+    let mangled = refusal(HarnessId::Codex, &batch(SYSTEM));
+    assert_eq!(mangled.kind, ErrorKind::Unsupported);
+    assert!(
+        mangled.message.contains("batch launcher"),
+        "{}",
+        mangled.message
+    );
+    assert!(
+        command(HarnessId::Codex, &batch("Answer in one word."), &dir)
+            .args
+            .contains(&"developer_instructions=\"Answer in one word.\"".to_string())
+    );
+
+    // dsh reads `{{name}}` in its persona as a variable, and stops at one it does not know.
+    let braces = refusal(HarnessId::DeepSeekHarness, &with_system("Use {{cwd}}."));
+    assert_eq!(braces.kind, ErrorKind::Invalid);
+}

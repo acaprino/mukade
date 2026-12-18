@@ -97,6 +97,30 @@ Check `no_tools.supported`, `partial` and `remaining` in `mukade harnesses --jso
 - **DeepSeek Harness** checks the effective headless profile and applies a final patch to disable tool plugins.
 - **Antigravity CLI** refuses the option. A direct API call already has no tools by default. Combining `--no-tools` and `--mcp` is invalid.
 
+### System prompt
+
+`--system TEXT` gives the run its instructions, and `--system-file FILE` reads them from a UTF-8 file. Use the file for a long text, or one with line breaks and quotes: it never passes through a command line.
+
+```sh
+mukade ask claude_code --system "Answer in one sentence." "What does a CSV header row do?"
+mukade ask codex --no-tools --system-file contract.md --prompt-file question.txt --json
+mukade ask remote --endpoint local --system-file contract.md "What does a CSV header row do?"
+```
+
+A direct API call sends the text as the system instruction. A harness keeps its own system prompt, which holds its rules and tools, and adds yours to it. Each adapter uses the harness's own mechanism. Read it in `system.how` of `mukade harnesses --json`. A harness whose `system.supported` is false refuses the option with exit 2 before it starts.
+
+| Harness | How the text reaches the model | Limits |
+| --- | --- | --- |
+| Claude Code | A file of the run, with `--append-system-prompt-file` | Cannot be combined with your own `--append-system-prompt` after `--` |
+| Pi | A file of the run, with `--append-system-prompt` | Cannot be combined with your own `--append-system-prompt` after `--` |
+| OpenCode | A file of the run, added to `instructions` in the inline configuration | Your own `OPENCODE_CONFIG_CONTENT` is kept. It must be a JSON object. |
+| Codex | `-c developer_instructions=…`, sent as a developer message | Replaces `developer_instructions` from your configuration for the run. At most 30,000 bytes. Through a `.cmd` launcher only one plain line passes: name the native executable with `--codex-exe`. |
+| Hermes Agent | The `HERMES_EPHEMERAL_SYSTEM_PROMPT` variable | Replaces your `agent.system_prompt` or personality for the run. At most 30,000 bytes. |
+| DeepSeek Harness | A patch that sets `personaSuffix` of the `system-prompt` plugin | Replaces a `personaSuffix` from your profile for the run. A text with `{{` is refused. |
+| Antigravity CLI | Refused | Put the instructions at the start of the prompt. |
+
+An empty text is no system prompt. The [recorded system prompt tests](../verification/system-prompt-live.md) show where each harness put the text in its request.
+
 ## Use the answer
 
 Plain output contains the reply. `--json` returns one `mukade.ask/1` object. Check the process exit code and `ok` before reading `text`. Compare requested `model` and `provider` with `reported_model` and `reported_provider` when present. Record `duration_ms` and available `usage` counts. A missing count does not mean zero.
