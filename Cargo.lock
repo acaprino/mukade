@@ -2233,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "mukade"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "anyhow",
  "axum",
@@ -2270,7 +2270,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-chat"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "embed-resource",
  "mukade",
@@ -2279,7 +2279,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-desktop"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "libc",
  "process-wrap",
@@ -4897,7 +4897,7 @@ dependencies = [
 
 [[package]]
 name = "vago"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -4915,7 +4915,7 @@ dependencies = [
 
 [[package]]
 name = "vago-core"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "libc",
  "process-wrap",

@@ -3,6 +3,12 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.12
+
+- Follow the [quickstart](https://github.com/acaprino/mukade/blob/v0.1.12/README.md#quickstart) to copy a Claude Code session into Pi and inspect it before you resume.
+- The [user guides](https://github.com/acaprino/mukade/blob/v0.1.12/docs/usage/README.md) walk through querying a local model, bringing agents from different harnesses into one chat, combining plugins and skills into a single plugin, and syncing it across profiles.
+- Look up commands and options in the [CLI reference](https://github.com/acaprino/mukade/blob/v0.1.12/docs/usage/commands.md) or download the [Italian user manual](https://github.com/acaprino/mukade/blob/v0.1.12/docs/manuale-utente.md) for offline access to the desktop and command-line instructions.
+
 ## 0.1.11
 
 - Open **Plugin Synthesis** (formerly **Projects**) to create or update a plugin. The desktop app

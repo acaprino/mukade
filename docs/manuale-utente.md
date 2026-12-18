@@ -1,6 +1,6 @@
 # Mukade · Manuale utente
 
-**Desktop e riga di comando** · Versione di riferimento 0.1.11 · [Scarica Mukade per Windows](https://github.com/acaprino/mukade/releases/latest) · [Guide in inglese](usage/README.md)
+**Desktop e riga di comando** · Versione di riferimento 0.1.12 · [Scarica Mukade per Windows](https://github.com/acaprino/mukade/releases/latest) · [Guide in inglese](usage/README.md)
 
 Con Mukade puoi iniziare una sessione in Claude Code e riprenderla in Pi, interrogare un modello locale dal terminale, far collaborare agenti diversi in una stanza e distribuire lo stesso plugin su più profili. Puoi anche creare un plugin unico a partire da più plugin e skill.
 
