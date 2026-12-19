@@ -3,6 +3,10 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.16
+
+- The README now opens with everything Mukade does: sessions read in nine harnesses and continued in another, local and API models, multi-agent chat rooms, harness installations, and building and syncing plugins and skills.
+
 ## 0.1.15
 
 - Pre-configure remote endpoint profiles with their API keys in `endpoints.vault`, an encrypted file in the data folder. Save one with `mukade endpoints add NAME --vault --key-stdin`, which asks for the key without showing it. The [profile vault](https://github.com/acaprino/mukade/blob/v0.1.15/docs/usage/remote-models.md#keep-profiles-and-keys-in-the-vault) opens on any computer with the passphrase in `MUKADE_VAULT_PASSPHRASE`, so it travels with a portable folder.
