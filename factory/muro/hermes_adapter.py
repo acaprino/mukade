@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shutil
 
+from .core import plugin_description
 from .runtime_bundle import RUNTIME_ARCHIVE
 
 
@@ -165,7 +166,7 @@ def write_hermes_adapter(root: Path, plugin: dict, has_policy: bool, *, reminder
     manifest = {
         "name": plugin["slug"],
         "version": plugin["version"],
-        "description": f"{plugin['name']} - unified multi-host coordinator plugin",
+        "description": plugin_description(plugin),
         "author": "Muro contributors",
     }
     # JSON is a YAML subset; generation needs no YAML library or host dependencies.

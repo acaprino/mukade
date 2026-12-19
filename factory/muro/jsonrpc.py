@@ -71,7 +71,10 @@ def capture_command(run: Callable[[], int]) -> tuple[int, str]:
 
 
 def serve_tools(server_name: str, definitions: list[dict],
-                dispatch: Callable[[str, dict], tuple[int, str]]) -> int:
+                dispatch: Callable[[str, dict], tuple[int, str]], *, title: str | None = None) -> int:
+    server_info = {"name": server_name, "version": __version__}
+    if title:
+        server_info["title"] = title
     for message in read_messages(sys.stdin):
         if message is None:
             write_message(error(None, PARSE_ERROR, "Parse error"))
@@ -85,7 +88,7 @@ def serve_tools(server_name: str, definitions: list[dict],
             write_message(result(msg_id, {
                 "protocolVersion": params.get("protocolVersion") or PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": server_name, "version": __version__},
+                "serverInfo": server_info,
             }))
             continue
         if method == "ping":

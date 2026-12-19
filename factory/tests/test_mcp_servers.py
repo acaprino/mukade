@@ -122,13 +122,13 @@ def test_claude_code_and_codex_register_the_declared_server(portable_project, tm
     release = build(portable_project, tmp_path)
     assert (release / "scripts/demo/SKILL.source.md").is_file()
     claude = json.loads((release / "adapters/claude-code/.mcp.json").read_text(encoding="utf-8"))
-    assert claude["mcpServers"].pop("muro-coordinator")["args"][-1] == "coordinator-server"
+    assert claude["mcpServers"].pop("muro")["args"][-1] == "coordinator-server"
     assert claude == {"mcpServers": {"stub": {
         "command": "python",
         "args": ["${CLAUDE_PLUGIN_ROOT}/skills/muro/scripts/demo/SKILL.source.md", "--stdio"],
         "env": {"STUB_HOME": "${CLAUDE_PLUGIN_ROOT}/skills/muro/scripts/demo"}}}}
     codex = json.loads((release / "adapters/codex/mcp.json").read_text(encoding="utf-8"))
-    assert codex["mcpServers"].pop("muro-coordinator")["args"][-1] == "coordinator-server"
+    assert codex["mcpServers"].pop("muro")["args"][-1] == "coordinator-server"
     assert codex == {"$schema": MCP_SCHEMA, "mcpServers": {"stub": {
         "type": "stdio", "command": "python",
         "args": ["${PLUGIN_ROOT}/skills/muro/scripts/demo/SKILL.source.md", "--stdio"],
@@ -140,7 +140,7 @@ def test_claude_code_and_codex_register_the_declared_server(portable_project, tm
 
 def test_a_capability_release_without_declared_servers_registers_only_its_coordinator(portable_project, tmp_path):
     release = build(portable_project, tmp_path)
-    assert set(json.loads((release / "adapters/claude-code/.mcp.json").read_text())["mcpServers"]) == {"muro-coordinator"}
+    assert set(json.loads((release / "adapters/claude-code/.mcp.json").read_text())["mcpServers"]) == {"muro"}
     assert "MCP server" not in (release / "adapters/claude-code/INSTALL.md").read_text(encoding="utf-8")
 
 
@@ -204,7 +204,7 @@ def test_a_server_and_a_hook_of_one_source_are_both_registered(portable_project,
     (portable_project / "delivery.json").write_text(json.dumps(document), encoding="utf-8")
     root = build(portable_project, tmp_path) / "adapters" / "claude-code"
     assert "UserPromptSubmit" in json.loads((root / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
-    assert list(json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]) == ["stub", "muro-coordinator"]
+    assert list(json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]) == ["stub", "muro"]
 
 
 # --- Hosts whose plugin registers a server in code (Pi, OpenCode) -----------------------------------------------
@@ -338,7 +338,7 @@ def test_hermes_gets_a_portable_package_beside_the_native_one(portable_project, 
                         "description": "Muro: MCP servers of the unified plugin"}
     mcp = json.loads((portable / "mcp.json").read_text(encoding="utf-8"))
     assert set(mcp) == {"$schema", "mcpServers"} and mcp["$schema"] == MCP_SCHEMA
-    assert mcp["mcpServers"].pop("muro-coordinator")["args"] == ["${PLUGIN_ROOT}/muro.py", "coordinator-server"]
+    assert mcp["mcpServers"].pop("muro")["args"] == ["${PLUGIN_ROOT}/muro.py", "coordinator-server"]
     assert mcp["mcpServers"] == {"stub": {"type": "stdio", "command": "python",
                                           "args": ["${PLUGIN_ROOT}/scripts/demo/SKILL.source.md", "--stdio"],
                                           "env": {"STUB_HOME": "${PLUGIN_ROOT}/scripts/demo"}}}

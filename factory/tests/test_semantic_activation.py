@@ -57,8 +57,8 @@ def test_umbrella_description_narrows_to_multi_area_when_entries_exist():
     plugin = {**PLUGIN, "description": "Use when writing stories, animations or editing manuscripts.", "replaces": ["story-planner"]}
     desc = _frontmatter_description(_skill(plugin, "claude-code", capabilities=caps, entries=entries))
     assert len(desc) <= 1024
-    assert "multi-area coordinator" in desc
-    assert "for one area invoke that pressroom-* skill instead" in desc
+    assert "coordinator" not in desc
+    assert "For one area of Pressroom, invoke the matching pressroom-* skill." in desc
     assert "Never invoke a skill it absorbs; its entries name them." in desc
     # No double-stutter of "fits no single" / "spans multiple".
     assert desc.lower().count("fits no single") == 1

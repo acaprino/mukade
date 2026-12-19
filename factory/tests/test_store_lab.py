@@ -64,6 +64,26 @@ def test_real_launchers_and_mcp_without_a_tests_folder(built, tmp_path, monkeypa
     assert "Check a fixture" not in json.dumps(report)
 
 
+def test_carried_release_with_old_server_and_description_still_replays(built, tmp_path):
+    root = tmp_path / "carried"
+    shutil.copytree(built, root)
+    hosts = root / "release" / SLUG / "adapters"
+    config = hosts / "codex/mcp.json"
+    doc = lab._json(config)
+    doc["mcpServers"][SLUG + "-coordinator"] = doc["mcpServers"].pop(SLUG)
+    config.write_text(json.dumps(doc), encoding="utf-8")
+    material = lab.evals.trigger_material(root)
+    main = next(item for item in material.skills if item["name"] == SLUG)
+    old = main["description"].replace("Use Tester also when", "Tester AI-routed coordinator: use it also when")
+    assert old != main["description"]
+    for host in lab.HOSTS:
+        skill = hosts / host / "skills" / SLUG / "SKILL.md"
+        text = skill.read_text(encoding="utf-8").replace(lab.adapters._yaml_scalar(main["description"]),
+                                                        lab.adapters._yaml_scalar(old))
+        skill.write_text(text, encoding="utf-8")
+    assert check(tmp_path, root)["status"] == "passed"
+
+
 @pytest.mark.parametrize("target, stage", [
     ("trigger-eval-cases.json", "case validation"),
     ("eval-cases.json", "case validation"),

@@ -521,7 +521,7 @@ pub(crate) fn folded_skill_description(pkg: &MuroPackageMeta) -> String {
     };
 
     let base_suffix = format!(
-        "{} AI-routed coordinator: use it also when this work comes up inside a larger task.",
+        "Use {} also when this work comes up inside a larger task.",
         pkg.name
     );
     let suffix = if !pkg.replaces.is_empty() {
@@ -566,7 +566,7 @@ fn yaml_scalar(text: &str) -> String {
     }
 }
 
-fn native_work_section(pkg: &MuroPackageMeta, launcher: &str) -> String {
+fn native_work_section(pkg: &MuroPackageMeta, launcher: &str, server: &str) -> String {
     if !pkg.native_classify || pkg.capabilities.is_empty() {
         return String::new();
     }
@@ -638,7 +638,7 @@ fn native_work_section(pkg: &MuroPackageMeta, launcher: &str) -> String {
 If the whole result needs more than one procedure, use Coordinated work before starting any part.\n\
 Use it also for a proposal, a continuation of mapped work or a request to resume later.\n\n\
 {links}\n\n\
-1. For a link marked **load saved inputs first**, call `coordinate` on `{slug}-coordinator`\n   \
+1. For a link marked **load saved inputs first**, call `coordinate` on `{server}`\n   \
 with action `inputs`, absolute project and capability ID (the filename without .md) before opening it.\n   \
 CLI: `python \"{launcher}\" inputs --project \"<project>\" --capability <id>`. Also use this check before\n   \
 changing files, sending data or saving a handoff, or if you need `<state_dir>`. For an active map,\n   \
@@ -652,13 +652,12 @@ outputs, or the user asked to save them, submit every output using `coordinate` 
 `direct=true`, project, capability, outputs as payload). Each output value is a nonempty string:\n   \
 serialize a structured value to a JSON string. CLI: use one line,\n   \
 `python \"{launcher}\" record --project \"<project>\" --direct --capability <id> --outputs-json '<json>'`.\n   \
-A check you could not run belongs in the evidence. Report a failed handoff.\n",
-        slug = pkg.slug
+A check you could not run belongs in the evidence. Report a failed handoff.\n"
     )
 }
 
 /// Render the standalone single-skill `<command>/SKILL.md` for a folded multi-entry Muro plugin.
-pub(crate) fn folded_umbrella_skill_md(pkg: &MuroPackageMeta, harness: &str) -> String {
+fn folded_umbrella_skill_md(pkg: &MuroPackageMeta, harness: &str, server: &str) -> String {
     let command = &pkg.command;
     let name = &pkg.name;
     let (launcher, allowed) = if harness == "claude-code" {
@@ -679,7 +678,7 @@ Read({root}/**) Read(/{root}/**)\n"
         yaml_scalar(&desc)
     );
     let intro = format!("{front}\n# {name}\n\n{WORKING_DIRECTORY}\n\n");
-    let local_work = native_work_section(pkg, &launcher);
+    let local_work = native_work_section(pkg, &launcher, server);
     let method = if local_work.is_empty() {
         "This file holds no method. "
     } else {
@@ -712,7 +711,7 @@ absorbs) comes back from the coordinator, with the step. Until you have a step's
 by hand, however small the task and however short the file: size is no reason to skip the calls. A task for one\n\
 capability takes two calls to reach its instructions (the catalog, then your decision), with no map and no\n\
 approval, and one to hand its result over.\n\n\
-Use the `coordinate` tool of the `{slug}-coordinator` server for the actions below. Its\n\
+Use the `coordinate` tool of the `{server}` server for the actions below. Its\n\
 arguments, with `project` the absolute project directory in every call:\n\n\
 - read the catalog: `{{\"action\": \"plan\", \"project\": \"<project>\", \"task\": \"<user task>\"}}`, with `\"focus\": [\"<capability id>\"]` to read capabilities in full\n\
 - decide: `{{\"action\": \"plan\", \"project\": \"<project>\", \"task\": \"<same task>\", \"payload\": {{<decision>}}}}`,\n  \
@@ -770,8 +769,7 @@ Send `{{\"outputs\": {{...}}, \"checks\": [...]}}` for the bound step and its li
 - Use `submit_check` for remaining checks by their `checks_by_capability` owner, then `submit_complete`.\n  \
 Record `name`, `status` and evidence. Use `pass` or `fail` from actual checks, `not-tested`\n  \
 with a reason when a check could not run, or `not-applicable` when its declared condition does not hold.\n  \
-Leave the saved map and source plugins intact. On a stale map or wrong step, report the error.\n",
-        slug = pkg.slug
+Leave the saved map and source plugins intact. On a stale map or wrong step, report the error.\n"
     )
 }
 
@@ -1432,7 +1430,20 @@ where
         }
     }
     let coordinator_md = skills_dir.join(&pkg.command).join("SKILL.md");
-    fs::write(&coordinator_md, folded_umbrella_skill_md(pkg, harness))?;
+    // A folded skill must still target the server that its original adapter registered.
+    let legacy = format!("{}-coordinator", pkg.slug);
+    let server = if is_regular_file(&coordinator_md)
+        && fs::read_to_string(&coordinator_md)?.contains(&format!(
+            "Use the `coordinate` tool of the `{legacy}` server"
+        )) {
+        &legacy
+    } else {
+        &pkg.slug
+    };
+    fs::write(
+        &coordinator_md,
+        folded_umbrella_skill_md(pkg, harness, server),
+    )?;
 
     let reminder_path = root.join("reminder.md");
     if is_regular_file(&reminder_path) {
@@ -1766,6 +1777,24 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(removed, user_doc);
+    }
+
+    #[test]
+    fn folding_keeps_the_server_of_new_and_existing_plugins() {
+        let pkg = sample_pkg("beta", "Beta", vec![]);
+        for server in ["beta", "beta-coordinator"] {
+            let root = tempfile::tempdir().unwrap();
+            let folder = root.path().join("skills/beta");
+            fs::create_dir_all(&folder).unwrap();
+            let skill = folder.join("SKILL.md");
+            let action = format!("Use the `coordinate` tool of the `{server}` server");
+            fs::write(&skill, &action).unwrap();
+            fold_skills_in_place(root.path(), "codex", &pkg, |_, _| false).unwrap();
+            let text = fs::read_to_string(skill).unwrap();
+            assert!(text.contains(&action));
+            assert!(text.contains(&format!("call `coordinate` on `{server}`")));
+            assert!(text.contains("Use Beta also when this work comes up inside a larger task."));
+        }
     }
 
     #[test]

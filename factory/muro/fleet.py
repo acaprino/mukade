@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 from typing import Any, Sequence
 
-from .adapters import _skill, _skill_description, _yaml_scalar
+from .adapters import _skill, _skill_description, _yaml_scalar, coordinator_registration
 from .core import validate_plugin_identity
 from .delivery import load_delivery, session_text, unregistered_active_hooks, validate_delivery
 from .entries import entry_description, load_entries, validate_entries
@@ -38,6 +38,7 @@ class FleetPackage:
     entries: tuple[dict[str, Any], ...]
     replaces: tuple[str, ...]
     always_on: str
+    server: str
 
     @property
     def unfolded_skill_count(self) -> int:
@@ -103,7 +104,7 @@ def folded_skill_description(plugin: dict[str, Any], capabilities: Sequence[Any]
     else:
         prefix = ""
 
-    base_suffix = f"{name} AI-routed coordinator: use it also when this work comes up inside a larger task."
+    base_suffix = f"Use {name} also when this work comes up inside a larger task."
     if replaces:
         full_never = " Never invoke a skill it absorbs: " + ", ".join(replaces) + "."
         short_never = " Never invoke a skill it absorbs (listed in Muro system)."
@@ -164,6 +165,10 @@ def load_fleet_package(target: Path | FleetPackage, *, cache_root: Path | None =
     replaces = tuple(
         r.strip() for r in plugin.get("replaces", []) if isinstance(r, str) and r.strip()
     )
+    release = package_root / "release" / plugin["slug"]
+    server = plugin["slug"]
+    if capabilities and (release / "adapters/codex/mcp.json").is_file():
+        server, _ = coordinator_registration(release, plugin)
     return FleetPackage(
         root=package_root,
         slug=plugin["slug"],
@@ -174,13 +179,14 @@ def load_fleet_package(target: Path | FleetPackage, *, cache_root: Path | None =
         entries=entries,
         replaces=replaces,
         always_on=session_text(delivery).strip(),
+        server=server,
     )
 
 
 def folded_umbrella_skill_md(target: Path | FleetPackage, *, host: str, native: bool = True) -> str:
     """Render the standalone single-skill `<command>/SKILL.md` for a folded multi-entry package."""
     pkg = load_fleet_package(target)
-    rendered = _skill(pkg.plugin, host, capabilities=list(pkg.capabilities), entry=None, entries=None, native=native)
+    rendered = _skill(pkg.plugin, host, capabilities=list(pkg.capabilities), native=native, server=pkg.server)
     desc = folded_skill_description(pkg.plugin, pkg.capabilities)
     _, front, rest = rendered.split("---\n", 2)
     updated_front_lines = [
@@ -253,16 +259,10 @@ def _package_exposed_skills(pkg: FleetPackage, *, folded: bool) -> list[dict[str
     if not pkg.capabilities:
         return []
     if not folded:
-        if pkg.entries:
-            items = [{"name": entry["name"], "description": entry_description(entry)} for entry in pkg.entries]
-            items.append(
-                {
-                    "name": pkg.command,
-                    "description": _skill_description(pkg.plugin, list(pkg.capabilities), list(pkg.entries)),
-                }
-            )
-            return items
-        return [{"name": pkg.command, "description": _skill_description(pkg.plugin, list(pkg.capabilities), None)}]
+        items = [{"name": entry["name"], "description": entry_description(entry)} for entry in pkg.entries]
+        description = _skill_description(pkg.plugin, list(pkg.capabilities), list(pkg.entries),
+                                         legacy=pkg.server != pkg.slug)
+        return [*items, {"name": pkg.command, "description": description}]
     return [{"name": pkg.command, "description": folded_skill_description(pkg.plugin, pkg.capabilities)}]
 
 

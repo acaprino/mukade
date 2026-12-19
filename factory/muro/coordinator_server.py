@@ -19,7 +19,7 @@ def serve(package: Path) -> int:
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    slug = json.loads((package / "sources.json").read_text(encoding="utf-8"))["plugin"]["slug"]
+    plugin = json.loads((package / "sources.json").read_text(encoding="utf-8"))["plugin"]
     name = "coordinate"
     properties = {
         "action": {"type": "string", "enum": list(ACTIONS),
@@ -47,7 +47,7 @@ def serve(package: Path) -> int:
                     "anyOf": [{"type": "object"}, {"type": "array", "items": {"type": "object"}}]},
     }
     definition = {"name": name,
-                  "description": f"Plan, advance or resume work with {slug}. Start with action plan, the task and "
+                  "description": f"Plan, advance or resume work with {plugin['name']}. Start with action plan, the task and "
                                  "focus; each answer says what to call next.",
                   "inputSchema": {"type": "object", "properties": properties, "required": ["action", "project"],
                                   "additionalProperties": False}}
@@ -103,4 +103,4 @@ def serve(package: Path) -> int:
             argv.append("--" + PAYLOAD[action] + "=" + json.dumps(payload))
         return capture_command(lambda: runtime_main(argv))
 
-    return serve_tools(slug + "-coordinator", [definition], dispatch)
+    return serve_tools(plugin["slug"], [definition], dispatch, title=plugin["name"])

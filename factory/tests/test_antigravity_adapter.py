@@ -52,7 +52,7 @@ def test_minimal_adapter_has_only_manifest_and_skills(portable_project, tmp_path
     root = adapter(portable_project, tmp_path)
     assert (root / "skills" / "muro" / "SKILL.md").is_file()
     assert not (root / "hooks.json").exists()
-    assert set(read(root / "mcp_config.json")["mcpServers"]) == {"muro-coordinator"}
+    assert set(read(root / "mcp_config.json")["mcpServers"]) == {"muro"}
     # Every release with a skill carries the Muro system section (ADR-0037), here as the plugin's rule.
     assert (root / "rules" / "AGENTS.md").read_bytes() == (root / "policy.md").read_bytes()
 

@@ -3,6 +3,12 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.17
+
+- Newly built plugins show the project name and use its slug for the main MCP server. For example, MCoder now exposes `coordinate` on `mcoder`. Update saved permissions and scripts that use `mcoder-coordinator` when you upgrade the plugin.
+- On Claude Code and Antigravity, a separate server for packaged tools uses the suffix `-tools`. For MAds, move advertising tool permissions from `mads` to `mads-tools`.
+- Older packages keep their original server names when Mukade combines their skills to fit a host's limit.
+
 ## 0.1.16
 
 - The README now opens with everything Mukade does: sessions read in nine harnesses and continued in another, local and API models, multi-agent chat rooms, harness installations, and building and syncing plugins and skills.

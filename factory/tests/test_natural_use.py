@@ -77,7 +77,7 @@ def test_the_umbrella_description_says_when_to_use_it_inside_a_larger_task():
     line = next(ln for ln in text.split("---", 2)[1].splitlines() if ln.startswith("description:"))
     description = line.split(": ", 1)[1].strip('"')
     assert len(description) <= 1024
-    assert description.endswith("Pressroom AI-routed coordinator: use it also when this work comes up inside a "
+    assert description.endswith("Use Pressroom also when this work comes up inside a "
                                 "larger task.")
 
 

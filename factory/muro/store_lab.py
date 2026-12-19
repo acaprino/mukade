@@ -169,12 +169,8 @@ def _adapters(root, release, build, surface, material, work, report):
 
 
 @contextmanager
-def _coordinator(release, plugin, work):
+def _coordinator(release, path, work):
     base = release / "adapters" / "codex"
-    config = _json(base / "mcp.json")["mcpServers"][plugin["slug"] + "-coordinator"]
-    path = "skills/" + plugin["command"] + "/muro.py"
-    _check(config["command"] == "python" and config["args"] == ["${PLUGIN_ROOT}/" + path, "coordinator-server"],
-           "Invalid coordinator registration")
     server = ChildServer("lab", {"command": sys.executable, "args": ["-I", str(base / path), "coordinator-server"],
                                  "env": {"MURO_STATE_HOME": str(work / "state"), "PLUGIN_ROOT": str(base)}},
                          cwd=str(work))
@@ -404,6 +400,14 @@ def run(root, store, build, report):
             _check(not any(report["coverage_gaps"].values()), "Incomplete intent or activation coverage")
     plugin = surface.plugin
     release = root / "release" / plugin["slug"]
+    report["stage"] = "release"
+    server, launcher = adapters.coordinator_registration(release, plugin) if material.by_id else (None, None)
+    if server and server != plugin["slug"]:
+        # Replay the discovery text carried by an older project, including its original truncation.
+        entries = (load_entries(root) or {}).get("entries", [])
+        description = adapters._skill_description(plugin, list(material.by_id.values()), entries, legacy=True)
+        skills = [dict(s, description=description) if s["name"] == plugin["command"] else s for s in surface.skills]
+        surface = evals.trigger_surface(plugin, surface.system_prompt, skills)
     samples = _fixtures(store)
     extra = samples[2]
     if extra:
@@ -421,9 +425,9 @@ def run(root, store, build, report):
         work = Path(tmp)
         report["stage"] = "release"
         report["catalog_digest"] = _adapters(root, release, build, surface, material, work, report)
-        if material.by_id:
+        if launcher:
             report["stage"] = "coordinator"
-            with _coordinator(release, plugin, work) as call:
+            with _coordinator(release, launcher, work) as call:
                 _replay(call, root, material, cases, work, samples, report)
     report.update(stage="done", status="passed")
 
