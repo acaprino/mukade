@@ -273,4 +273,4 @@ def test_every_host_skill_gives_the_tool_calls_and_says_the_method_is_in_the_ste
     # A procedure receives its own saved results (ADR-0043), so revising one loads them like declared reads.
     assert "- [Fact check](capabilities/fact-check.md)\n" in _skill(plugin, "codex", capabilities=capabilities)
     assert ("For a link marked **load saved inputs first**, or to revise a result the same procedure saved before, "
-            "call `coordinate` on `pressroom-coordinator` with action `inputs`") in alone
+            "call `coordinate` on `pressroom` with action `inputs`") in alone

@@ -89,7 +89,7 @@ def test_generated_bundle_reaches_model_and_registers_coordinator(portable_proje
         system = body["system"]
         instruction = system if isinstance(system, str) else "\n".join(part["text"] for part in system)
         assert (adapter / "policy.md").read_text().strip() in instruction
-        assert "mcp__muro-coordinator__coordinate" in {tool["name"] for tool in body["tools"]}
+        assert "mcp__muro__coordinate" in {tool["name"] for tool in body["tools"]}
     finally:
         server.terminate()
         server.wait(timeout=10)

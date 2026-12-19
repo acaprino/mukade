@@ -9,8 +9,8 @@ from .adapters import copy_as_lf, write_adapters
 from .commands import declared as declared_commands
 from .core import (catalog_source_ids, installed_name_errors, parse_router, read_json_object,
                    validate_capabilities_and_router, validate_plugin_identity)
-from .delivery import (DELIVERY_FILE, PACKAGE_SERVER_FILE, allows_empty_catalog, discovery_errors, load_delivery,
-                       package_server, package_server_gate_errors, packaged_path_errors, server_sections,
+from .delivery import (DELIVERY_FILE, allows_empty_catalog, discovery_errors, load_delivery,
+                       package_server_gate_errors, packaged_path_errors,
                        unregistered_active_hooks, validate_delivery)
 from .entries import ENTRIES_FILE, load_entries
 from .factory import (PROMPT_FILES, _helper_name, copy_source_helpers, prompts_dir, runtime_source,
@@ -102,9 +102,6 @@ def build_release(manifest_path: Path, project_root: Path, out_root: Path,
             shutil.copy2(project_root / ENTRIES_FILE, dist / ENTRIES_FILE)
         if delivery_doc is not None:
             shutil.copy2(project_root / DELIVERY_FILE, dist / DELIVERY_FILE)
-        if package_server(delivery_doc):
-            (dist / PACKAGE_SERVER_FILE).write_text(json.dumps(server_sections(delivery_doc), indent=2),
-                                                    encoding="utf-8", newline="\n")
         copy_runtime(project_root, dist, delivery_doc)
         for src in sources:
             # A file the intake AI declared as evidence only is not shipped, and no step may point at it.

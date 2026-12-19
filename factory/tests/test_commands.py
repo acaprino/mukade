@@ -417,7 +417,7 @@ def test_opencode_without_the_command_api_still_starts(portable_project, tmp_pat
     assert result["names"] == [] and result["prompts"] == []
     assert len(result["warnings"]) == 1 and "no command API" in result["warnings"][0]
     assert result["skills"] == ["muro"] and "context" in result["hooks"]
-    assert "muro-coordinator" in result["servers"]
+    assert "muro" in result["servers"]
 
 
 def test_opencode_starts_when_its_command_api_refuses_the_commands(portable_project, tmp_path):
@@ -427,7 +427,7 @@ def test_opencode_starts_when_its_command_api_refuses_the_commands(portable_proj
     assert result["names"] == [] and result["prompts"] == []
     assert len(result["warnings"]) == 1 and "refused by host" in result["warnings"][0]
     assert result["skills"] == ["muro"] and "context" in result["hooks"]
-    assert "muro-coordinator" in result["servers"]
+    assert "muro" in result["servers"]
 
 
 def test_typed_forms_name_the_plugin_and_the_body_names_its_skill(portable_project, tmp_path):

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from muro import build_release
+from muro.adapters import _server_delivery
 from muro.delivery import (FORMS, claude_code_mcp, install_note, package_server_gate_errors, server_section_errors,
                            server_sections, validate_delivery)
 from muro.guide import _I18N
@@ -422,13 +423,13 @@ def test_claude_code_registers_the_package_server_and_the_other_hosts_what_they_
     declare_packaged(portable_project)
     release = build(portable_project, tmp_path)
     claude = json.loads((release / "adapters/claude-code/.mcp.json").read_text(encoding="utf-8"))
-    assert claude["mcpServers"].pop("muro-coordinator")["args"][-1] == "coordinator-server"
-    assert claude == {"mcpServers": {"pack": {"command": "python", "env": {},
+    assert claude["mcpServers"].pop("muro")["args"][-1] == "coordinator-server"
+    assert claude == {"mcpServers": {"muro-tools": {"command": "python", "env": {},
         "args": ["${CLAUDE_PLUGIN_ROOT}/skills/muro/muro.py", "tools-server"]}}}
     codex = json.loads((release / "adapters/codex/mcp.json").read_text(encoding="utf-8"))
-    assert list(codex["mcpServers"]) == ["stub", "muro-coordinator"]            # not run live: the absorbed server, as today
+    assert list(codex["mcpServers"]) == ["stub", "muro"]            # not run live: the absorbed server, as today
     sections = json.loads((release / "package-server.json").read_text(encoding="utf-8"))
-    assert sections["package_server"]["name"] == "pack" and [s["name"] for s in sections["mcp_servers"]] == ["stub"]
+    assert sections["package_server"]["name"] == "muro-tools" and [s["name"] for s in sections["mcp_servers"]] == ["stub"]
     assert (release / "adapters/claude-code/skills/muro/package-server.json").read_text(encoding="utf-8") ==            (release / "package-server.json").read_text(encoding="utf-8")
 
 
@@ -436,7 +437,34 @@ def test_a_server_kept_beside_the_package_server_stays_registered(portable_proje
     declare_packaged(portable_project, children=[], tools=({**RUN, "run": ["python", PACKAGED, "{q}"]},))
     release = build(portable_project, tmp_path)
     claude = json.loads((release / "adapters/claude-code/.mcp.json").read_text(encoding="utf-8"))
-    assert list(claude["mcpServers"]) == ["stub", "muro-coordinator", "pack"]
+    assert list(claude["mcpServers"]) == ["stub", "muro", "muro-tools"]
+
+
+def test_project_server_ids_are_reserved_without_losing_children_or_forwarding():
+    original = packaged()
+    original["package_server"]["name"] = "studio"
+    original["mcp_servers"] = [dict(SERVER, name=name) for name in ("studio", "studio-source", "studio-tools")]
+    original["package_server"]["children"] = ["studio"]
+    tool(original, "echo")["forward"]["server"] = "studio"
+    before = copy.deepcopy(original)
+    exposed = _server_delivery(original, "studio", coordinated=True)
+    assert original == before
+    assert server_section_errors(server_sections(exposed)) == []
+    assert exposed["package_server"]["name"] == "studio-tools"
+    assert exposed["package_server"]["children"] == ["studio-source-2"]
+    assert tool(exposed, "echo")["forward"]["server"] == "studio-source-2"
+    assert [s["name"] for s in exposed["mcp_servers"]] == ["studio-source-2", "studio-source", "studio-tools-source"]
+    assert set(claude_code_mcp(exposed, "desk")["mcpServers"]) == {"studio-source", "studio-tools-source", "studio-tools"}
+    assert _server_delivery(original, "studio", coordinated=True) == exposed
+
+
+def test_derived_tool_names_fit_the_server_field_and_keep_long_projects_distinct():
+    names = []
+    for ending in ("one", "two"):
+        exposed = _server_delivery(packaged(), "42-" + "a" * 60 + ending, coordinated=True)
+        assert server_section_errors(server_sections(exposed)) == []
+        names.append(exposed["package_server"]["name"])
+    assert names[0] != names[1] and all(name.endswith("-tools") for name in names)
 
 
 def test_a_run_tool_must_name_files_the_release_carries(portable_project, tmp_path):
@@ -463,7 +491,7 @@ def test_a_release_without_a_package_server_writes_no_such_file(portable_project
 # --- The installed plugin end to end, and what INSTALL.md says ------------------------------------------------
 
 SCRIPT = "<package_root>/scripts/demo/tool.py"   # packaged by `scripted_project`: it prints its arguments as JSON
-LIVE = "the package server `pack` is registered only on Claude Code and Antigravity for now; this host is added after a live run on it."
+LIVE = "the package server `muro-tools` is registered only on Claude Code and Antigravity for now; this host is added after a live run on it."
 
 
 @pytest.fixture
@@ -491,7 +519,7 @@ def test_the_emitted_entry_serves_a_run_tool_from_a_root_with_spaces(scripted_pr
     release = build(scripted_project, tmp_path)
     root = tmp_path / "plugin root è & 100%"
     shutil.copytree(release / "adapters/claude-code", root)
-    entry = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["pack"]
+    entry = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["muro-tools"]
     assert entry["command"] == "python"
 
     def expand(text):  # as the host does, before it starts the entry
@@ -500,7 +528,7 @@ def test_the_emitted_entry_serves_a_run_tool_from_a_root_with_spaces(scripted_pr
     env = {**os.environ, **{name: expand(value) for name, value in entry["env"].items()}}
     host = Host([sys.executable, *map(expand, entry["args"])], tmp_path, env)   # this interpreter stands for `python`
     try:
-        assert host.ask("initialize", {"capabilities": {}})["result"]["serverInfo"]["name"] == "pack"
+        assert host.ask("initialize", {"capabilities": {}})["result"]["serverInfo"]["name"] == "muro-tools"
         assert [tool["name"] for tool in host.ask("tools/list")["result"]["tools"]] == ["lookup"]
         assert host.call("lookup", {"q": "two words"}) == tool_result('["two words"]')
     finally:
@@ -517,7 +545,7 @@ def test_antigravity_adapter_registers_and_runs_package_server(scripted_project,
     release = build(scripted_project, tmp_path)
     root = tmp_path / "agy root è"
     shutil.copytree(release / "adapters/antigravity", root)
-    entry = json.loads((root / "mcp_config.json").read_text(encoding="utf-8"))["mcpServers"]["pack"]
+    entry = json.loads((root / "mcp_config.json").read_text(encoding="utf-8"))["mcpServers"]["muro-tools"]
     assert entry["args"] == ["${PLUGIN_ROOT}/skills/muro/muro.py", "tools-server"]
 
     def expand(text):
@@ -526,7 +554,7 @@ def test_antigravity_adapter_registers_and_runs_package_server(scripted_project,
     env = {**os.environ, **{name: expand(value) for name, value in entry["env"].items()}}
     host = Host([sys.executable, *map(expand, entry["args"])], tmp_path, env)
     try:
-        assert host.ask("initialize", {"capabilities": {}})["result"]["serverInfo"]["name"] == "pack"
+        assert host.ask("initialize", {"capabilities": {}})["result"]["serverInfo"]["name"] == "muro-tools"
         assert [t["name"] for t in host.ask("tools/list")["result"]["tools"]] == ["lookup"]
         assert host.call("lookup", {"q": "hello"}) == tool_result('["hello"]')
     finally:
@@ -537,8 +565,8 @@ def test_install_notes_say_where_the_package_server_is_registered(portable_proje
     declare_packaged(portable_project)
     release = build(portable_project, tmp_path)
     claude = (release / "adapters/claude-code/INSTALL.md").read_text(encoding="utf-8")
-    assert "MCP server `pack`" in claude and "starts `stub` itself" in claude
-    assert ("Tools appear under the server `pack`. Their ids changed with the server's name: a permission rule "
+    assert "MCP server `muro-tools`" in claude and "starts `stub` itself" in claude
+    assert ("Tools appear under the server `muro-tools`. Their ids changed with the server's name: a permission rule "
             "saved for the old ids no longer matches.") in claude
     for host in ("codex", "pi", "opencode", "hermes"):
         note = (release / "adapters" / host / "INSTALL.md").read_text(encoding="utf-8")
@@ -563,7 +591,7 @@ def test_the_install_note_says_nothing_of_commands_when_the_tools_only_forward(p
     document["decisions"] = [item for item in document["decisions"] if item["form"] != "package-tool"]
     (portable_project / "delivery.json").write_text(json.dumps(document), encoding="utf-8")
     claude = (build(portable_project, tmp_path) / "adapters/claude-code/INSTALL.md").read_text(encoding="utf-8")
-    assert "The package server `pack` starts `stub` itself" in claude and "inherits" not in claude
+    assert "The package server `muro-tools` starts `stub` itself" in claude and "inherits" not in claude
 
 
 def test_the_other_hosts_register_none_of_the_package_server(portable_project, tmp_path):
@@ -571,9 +599,9 @@ def test_the_other_hosts_register_none_of_the_package_server(portable_project, t
     release = build(portable_project, tmp_path)
     for path in ("adapters/pi/extensions/mcp.js", "adapters/opencode/index.js"):
         text = (release / path).read_text(encoding="utf-8")
-        assert '"stub"' in text and '"pack"' not in text
+        assert '"stub"' in text and '"muro-tools"' not in text
     for path in ("adapters/codex/mcp.json", "adapters/hermes-mcp/mcp.json"):
-        assert list(json.loads((release / path).read_text(encoding="utf-8"))["mcpServers"]) == ["stub", "muro-coordinator"]
+        assert list(json.loads((release / path).read_text(encoding="utf-8"))["mcpServers"]) == ["stub", "muro"]
 
 
 def test_a_package_server_with_no_absorbed_server_is_still_named_in_the_notes(portable_project, tmp_path):
@@ -584,13 +612,13 @@ def test_a_package_server_with_no_absorbed_server_is_still_named_in_the_notes(po
     (portable_project / "delivery.json").write_text(json.dumps(document), encoding="utf-8")
     release = build(portable_project, tmp_path)
     claude = (release / "adapters/claude-code/INSTALL.md").read_text(encoding="utf-8")
-    assert "MCP server `pack`" in claude
-    assert "The package server `pack` serves the commands this package declares. Tools appear under" in claude
+    assert "MCP server `muro-tools`" in claude
+    assert "The package server `muro-tools` serves the commands this package declares. Tools appear under" in claude
     assert "Their ids changed" not in claude    # no child, so no tool had other ids before
-    assert list(json.loads((release / "adapters/claude-code/.mcp.json").read_text(encoding="utf-8"))["mcpServers"]) == ["muro-coordinator", "pack"]
+    assert list(json.loads((release / "adapters/claude-code/.mcp.json").read_text(encoding="utf-8"))["mcpServers"]) == ["muro", "muro-tools"]
     for host in ("codex", "pi", "opencode", "hermes"):
         note = (release / "adapters" / host / "INSTALL.md").read_text(encoding="utf-8")
-        assert f"This host registers no server of this package: {LIVE}" in note and "MCP server" not in note
+        assert f"This host does not register the packaged tools: {LIVE}" in note and "MCP server" not in note
 
 
 def test_without_a_package_server_install_notes_are_what_they_were(portable_project, tmp_path):

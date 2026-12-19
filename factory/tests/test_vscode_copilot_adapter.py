@@ -22,7 +22,7 @@ def test_adapter_writes_skills_instructions_and_coordinator(portable_project, tm
     assert inst.startswith('---\napplyTo: "**"\n---\n\n')
     assert (root / "policy.md").read_text(encoding="utf-8") in inst
     mcp = json.loads((root / "mcp.json").read_text(encoding="utf-8"))
-    assert mcp["servers"]["muro-coordinator"] == {
+    assert mcp["servers"]["muro"] == {
         "type": "stdio",
         "command": "python",
         "args": ["<path of this folder>/skills/muro/muro.py", "coordinator-server"],

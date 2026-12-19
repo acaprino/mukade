@@ -334,6 +334,10 @@ def trigger_material(project_root: Path) -> TriggerMaterial:
         raise ValueError("Invalid delivery: " + "; ".join(delivery_errors))
     system_prompt = injected_text(session_text(delivery), plugin, capabilities, entries)
     skills = _exposed_skills(plugin, capabilities, entries)
+    return trigger_surface(plugin, system_prompt, skills)
+
+
+def trigger_surface(plugin: dict, system_prompt: str, skills: list[dict[str, str]]) -> TriggerMaterial:
     payload = json.dumps({"system_prompt": system_prompt, "skills": skills}, sort_keys=True, ensure_ascii=False)
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     return TriggerMaterial(plugin, system_prompt, skills, frozenset(item["name"] for item in skills), digest)

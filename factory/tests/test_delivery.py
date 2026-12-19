@@ -202,7 +202,7 @@ def test_a_package_without_the_document_registers_only_the_muro_system(portable_
         for filename in (".mcp.json", "mcp.json"):
             if (root / filename).is_file():
                 registration = json.loads((root / filename).read_text(encoding="utf-8"))
-                assert set(registration.get("mcpServers", registration.get("servers", {}))) == {"muro-coordinator"}
+                assert set(registration.get("mcpServers", registration.get("servers", {}))) == {"muro"}
     claude = json.loads((release / "adapters/claude-code/hooks/hooks.json").read_text(encoding="utf-8"))
     assert claude == {"modules": ["./policy.mjs"]}                 # the section, and no declared hook
     codex = json.loads((release / "adapters/codex/hooks/hooks.json").read_text(encoding="utf-8"))

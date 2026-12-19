@@ -11,6 +11,7 @@ from zipfile import ZipFile
 import pytest
 
 from muro import build_release
+from muro.adapters import HOSTS
 from muro.routing import STRUCTURED_HANDOFF, LEGACY_HANDOFF
 from muro.state_location import import_legacy_state, state_directory
 from routing_helpers import response
@@ -25,6 +26,9 @@ def rpc(launcher, method, params):
                           capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
     hello, answer = [json.loads(line)["result"] for line in done.stdout.splitlines()]
     assert "tools" in hello["capabilities"]
+    plugin = json.loads(launcher.with_name("sources.json").read_text(encoding="utf-8"))["plugin"]
+    assert hello["serverInfo"]["name"] == plugin["slug"]
+    assert hello["serverInfo"]["title"] == plugin["name"]
     return answer
 
 
@@ -143,6 +147,46 @@ def test_old_package_runtime_refused_before_publishing(portable_project, tmp_pat
     assert not (output / "muro").exists()
 
 
+def test_project_name_slug_and_command_stay_distinct(portable_project, tmp_path):
+    source = portable_project / "sources.json"
+    manifest = json.loads(source.read_text(encoding="utf-8"))
+    manifest["plugin"].update(name="Studio È", slug="studio-e", command="verify", description="Verify a file.")
+    source.write_text(json.dumps(manifest), encoding="utf-8")
+    adapters = build_release(source, portable_project, tmp_path / "out") / "adapters"
+
+    def read(path):
+        return json.loads((adapters / path).read_text(encoding="utf-8"))
+
+    for path in ("claude-code/.claude-plugin/plugin.json", "codex/plugin.json", "codex/.codex-plugin/plugin.json",
+                 "antigravity/plugin.json", "hermes/plugin.yaml"):
+        doc = read(path)
+        assert doc["name"] == "studio-e" and doc["description"] == "Verify a file."
+    assert read("codex/.codex-plugin/plugin.json")["interface"]["displayName"] == "Studio È"
+    assert read("claude-code/.claude-plugin/plugin.json")["displayName"] == "Studio È"
+    assert set(read("codex/mcp.json")["mcpServers"]) == {"studio-e"}
+    assert [s["name"] for s in read("deepseek/package.json")["muro"]["servers"]] == ["studio-e"]
+    for host in HOSTS:
+        skill = adapters / host / "skills/verify/SKILL.md"
+        body = skill.read_text(encoding="utf-8")
+        assert "name: verify\n" in body and "# Studio È\n" in body
+        assert "tool of the `studio-e` server" in body
+        assert "studio-e-coordinator" not in body
+    launcher = adapters / "codex/skills/verify/muro.py"
+    assert "Studio È" in rpc(launcher, "tools/list", {})["tools"][0]["description"]
+
+
+@pytest.mark.parametrize("description", ["  ", ["not text"]])
+def test_manifests_fall_back_to_the_project_name(portable_project, tmp_path, description):
+    source = portable_project / "sources.json"
+    manifest = json.loads(source.read_text(encoding="utf-8"))
+    manifest["plugin"].update(name="Studio È", description=description)
+    source.write_text(json.dumps(manifest), encoding="utf-8")
+    adapters = build_release(source, portable_project, tmp_path / "out") / "adapters"
+    for path in ("claude-code/.claude-plugin/plugin.json", "codex/plugin.json", "antigravity/plugin.json",
+                 "hermes/plugin.yaml"):
+        assert json.loads((adapters / path).read_text(encoding="utf-8"))["description"] == "Studio È"
+
+
 def test_seven_adapter_transports(portable_project, tmp_path):
     package = tmp_path / "default-runtime-project"
     shutil.copytree(portable_project, package, ignore=shutil.ignore_patterns("muro"))
@@ -168,7 +212,8 @@ def test_seven_adapter_transports(portable_project, tmp_path):
     launchers = []
     for host, filename in registrations.items():
         adapter = release / "adapters" / host
-        assert "muro-coordinator" in (adapter / filename).read_text(encoding="utf-8")
+        registration = (adapter / filename).read_text(encoding="utf-8")
+        assert '"muro"' in registration and "muro-coordinator" not in registration
         launcher = adapter / ("muro.py" if host == "hermes-mcp" else "skills/muro/muro.py")
         launchers.append(launcher)
         assert rpc(launcher, "tools/list", {})["tools"][0]["name"] == "coordinate"

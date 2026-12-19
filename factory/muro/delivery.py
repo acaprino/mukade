@@ -707,7 +707,7 @@ def _package_server_note(declaration: dict[str, Any], host: str, absorbed: bool)
     name = declaration["name"]
     if host not in PACKAGE_SERVER_HOSTS:
         lead = "This host registers the absorbed servers as they are" if absorbed \
-            else "This host registers no server of this package"
+            else "This host does not register the packaged tools"
         return (f"{lead}: the package server `{name}` is registered only on Claude Code and Antigravity for now; "
                 "this host is added after a live run on it.")
     children = ", ".join(f"`{child}`" for child in declaration["children"])

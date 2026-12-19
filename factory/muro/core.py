@@ -157,6 +157,12 @@ def catalog_source_ids(sources: Any) -> set[str]:
     return {source["id"] for source in sources}
 
 
+def plugin_description(plugin: dict[str, Any]) -> str:
+    """Host manifests require text even when the optional description is absent or unusable."""
+    text = plugin.get("description")
+    return text.strip() if isinstance(text, str) and text.strip() else plugin["name"]
+
+
 def validate_plugin_identity(plugin: dict[str, Any], installed_roots: list[Path] | None = None) -> list[str]:
     """Return identity errors, optionally checking caller-approved host roots."""
     if not isinstance(plugin, dict):

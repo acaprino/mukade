@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import ast
+from copy import deepcopy
+from hashlib import sha256
 import json
 from pathlib import Path, PurePosixPath
 import shutil
@@ -9,9 +11,10 @@ import shutil
 from .delivery import (CODEX_HOOKS_DECLARED, DELIVERY_FILE, PACKAGE_SERVER_FILE, agent_plugins_mcp, antigravity_hooks,
                        antigravity_mcp, claude_code_hooks,
                        claude_code_mcp, codex_hooks, install_note, mcp_servers, package_server, placeholder_launches,
-                       session_text, vscode_copilot_mcp)
+                       server_sections, session_text, vscode_copilot_mcp)
 from .antigravity_adapter import write_antigravity_adapter
 from .commands import body as command_body, declared as declared_commands, install_note as command_note
+from .core import plugin_description
 from .vscode_copilot_adapter import write_vscode_copilot_adapter
 from .custom_instructions import DIRECTORY as CUSTOM_DIRECTORY, RECEIPT as CUSTOM_RECEIPT
 from .entries import ENTRIES_FILE, entry_description
@@ -46,7 +49,8 @@ MARKETPLACE_FILES = {"claude-code": ".claude-plugin/marketplace.json", "codex": 
 HOSTS = ("claude-code", "codex", "pi", "opencode", "hermes", "antigravity", "deepseek", "vscode-copilot")
 
 
-def _skill_description(plugin: dict, capabilities: list | None = None, entries: list | None = None) -> str:
+def _skill_description(plugin: dict, capabilities: list | None = None, entries: list | None = None,
+                       *, legacy: bool = False) -> str:
     name = plugin["name"]
     command = plugin["command"]
     replaces = [r for r in plugin.get("replaces", []) if isinstance(r, str) and r.strip()]
@@ -61,10 +65,13 @@ def _skill_description(plugin: dict, capabilities: list | None = None, entries: 
     # when to use it, not how it works: a host decides here whether work that comes up inside a larger task
     # or a later turn goes through the package (owner, 2026-11-27; ADR-0037). When narrow discovery entries
     # exist, scope the umbrella strictly to multi-area work so it does not act as a catch-all black-hole skill.
-    if entries:
-        suffix = f"{name} multi-area coordinator; for one area invoke that {command}-* skill instead." + never
+    if legacy:  # Store lab verifies the exact description and length budget in older .mp files.
+        suffix = (f"{name} multi-area coordinator; for one area invoke that {command}-* skill instead." if entries else
+                  f"{name} AI-routed coordinator: use it also when this work comes up inside a larger task.") + never
+    elif entries:
+        suffix = f"For one area of {name}, invoke the matching {command}-* skill." + never
     else:
-        suffix = f"{name} AI-routed coordinator: use it also when this work comes up inside a larger task." + never
+        suffix = f"Use {name} also when this work comes up inside a larger task." + never
     custom = str(plugin.get("description") or "").strip().replace(":", ";")
     if custom:
         if entries:
@@ -166,7 +173,7 @@ def _write_command_skills(root: Path, plugin: dict, host: str, commands: list[di
             (folder / "agents" / "openai.yaml").write_text(_CODEX_EXPLICIT_ONLY, encoding="utf-8", newline="\n")
 
 
-def _native_work(plugin: dict, capabilities: list, entry: dict | None, launcher: str) -> str:
+def _native_work(plugin: dict, capabilities: list, entry: dict | None, launcher: str, server: str) -> str:
     """Expose the authored procedures a host can use independently, with their actual data handoffs."""
     relative = f"../{plugin['command']}/" if entry else ""
     consumed = {key for cap in capabilities for key in cap.reads}
@@ -202,7 +209,7 @@ Use it also for a proposal, a continuation of mapped work or a request to resume
 {links}
 
 1. For a link marked **load saved inputs first**, or to revise a result the same procedure saved before,
-   call `coordinate` on `{plugin['slug']}-coordinator` with action `inputs`, absolute project and
+   call `coordinate` on `{server}` with action `inputs`, absolute project and
    capability ID (the filename without .md) before opening it.
    CLI: `python "{launcher}" inputs --project "<project>" --capability <id>`. Also use this check before
    changing files, sending data or saving a handoff, or if you need `<state_dir>`. For an active map,
@@ -221,7 +228,9 @@ Use it also for a proposal, a continuation of mapped work or a request to resume
 
 
 def _skill(plugin: dict, host: str, capabilities: list | None = None,
-           entry: dict | None = None, entries: list | None = None, *, native: bool = True) -> str:
+           entry: dict | None = None, entries: list | None = None, *, native: bool = True,
+           server: str | None = None) -> str:
+    server = server or plugin["slug"]
     slug, name = plugin["command"], plugin["name"]
     skill_name = entry["name"] if entry else slug
     if host == "claude-code":
@@ -253,7 +262,7 @@ def _skill(plugin: dict, host: str, capabilities: list | None = None,
         choose = "1. Read the user's task and relevant project context. Run:\n"
     front = f"---\nname: {skill_name}\ndescription: {_yaml_scalar(desc)}\n{allowed}---\n"
     intro = f"{front}\n# {name}\n\n{WORKING_DIRECTORY}\n\n"
-    local_work = _native_work(plugin, capabilities or [], entry, launcher) if native and (entry or not entries) else ""
+    local_work = _native_work(plugin, capabilities or [], entry, launcher, server) if native and (entry or not entries) else ""
     # The procedures linked above are the only method in this file; the rest comes with a step (live runs, 2026-12-03).
     method = ("Beyond the procedures linked above, this file holds no method. " if local_work
               else "This file holds no method. ")
@@ -300,7 +309,7 @@ by hand, however small the task and however short the file: size is no reason to
 capability takes two calls to reach its instructions (the catalog, then your decision), with no map and no
 approval, and one to hand its result over.
 
-Use the `coordinate` tool of the `{plugin["slug"]}-coordinator` server for the actions below. Its
+Use the `coordinate` tool of the `{server}` server for the actions below. Its
 arguments, with `project` the absolute project directory in every call:
 
 - read the catalog: `{{"action": "plan", "project": "<project>", "task": "<user task>"{tool_read}
@@ -437,6 +446,82 @@ def _check_coordinator_protocol(runtime: Path) -> None:
                      "Update the package runtime or use the factory runtime.")
 
 
+def coordinator_registration(release: Path, plugin: dict) -> tuple[str, str]:
+    """Use the packaged launcher to distinguish the main server from an imported namesake."""
+    config = release / "adapters/codex/mcp.json"
+    servers = json.loads(config.read_text(encoding="utf-8"))["mcpServers"]
+    slug = plugin["slug"]
+    path = "skills/" + plugin["command"] + "/muro.py"
+    for name in (slug, slug + "-coordinator"):
+        server = servers.get(name, {})
+        if server.get("command") == "python" and server.get("args") == ["${PLUGIN_ROOT}/" + path, "coordinator-server"]:
+            return name, path
+    raise ValueError("Invalid coordinator registration")
+
+
+def _update_stock_transport(runtime: Path) -> None:
+    """Some custom runtimes carry the unmodified factory transport from before the rename.
+
+    Update the staged copy only when both files are the stock protocol-1 pair from 0.1.14.
+    Never import project code or replace a customized transport.
+    """
+    previous = {
+        "coordinator_server.py": "411c0e6083b88187844a2c6f406ba9acca30b9d6a17440b60b68fa3f7f4ac062",
+        "jsonrpc.py": "d4f1343fb87b00ef1772ec852a135c58a5f8f8e24f08c5bd0d2b246d43713145",
+    }
+    for name, digest in previous.items():
+        path = runtime / name
+        if not path.is_file() or sha256(path.read_bytes()).hexdigest() != digest:
+            return
+    for name in previous:
+        copy_as_lf(str(Path(__file__).with_name(name)), str(runtime / name))
+
+
+def _server_id(base: str, suffix: str) -> str:
+    """Derived server IDs start with a letter and fit the 64-character delivery field."""
+    if base[0].isdigit():
+        base = "p-" + base
+    if len(base) + len(suffix) > 64:
+        digest = sha256(base.encode()).hexdigest()[:10]
+        base = base[:53 - len(suffix)].rstrip("-") + "-" + digest
+    return base + suffix
+
+
+def _server_delivery(delivery: dict | None, slug: str, *, coordinated: bool) -> dict | None:
+    """Give the same public IDs to manifests, install notes and the packaged tools server.
+
+    Only the generated wiring changes. The source declarations and review keep their original IDs.
+    """
+    if not delivery:
+        return delivery
+    sections = deepcopy(server_sections(delivery))
+    declared = sections["mcp_servers"]
+    tools = sections["package_server"]
+    reserved = {slug} if coordinated else set()
+    if tools:
+        tools["name"] = _server_id(slug, "-tools")
+        reserved.add(tools["name"])
+    taken = reserved | {server["name"] for server in declared}
+    aliases = {}
+    for server in declared:
+        name = server["name"]
+        if name in reserved:
+            alias = _server_id(name, "-source")
+            index = 2
+            while alias in taken:
+                alias = _server_id(name, f"-source-{index}")
+                index += 1
+            taken.add(alias)
+            aliases[name] = server["name"] = alias
+    if tools and aliases:
+        tools["children"] = [aliases.get(child, child) for child in tools["children"]]
+        for tool in tools["tools"]:
+            forward = tool.get("forward")
+            if forward and forward["server"] in aliases:
+                forward["server"] = aliases[forward["server"]]
+    return {**delivery, **sections}
+
+
 def write_adapters(dist: Path, plugin: dict, package_source: Path, capabilities: list | None = None,
                    entries: list[dict] | None = None, delivery: dict | None = None,
                    *, factory_runtime: bool) -> None:
@@ -453,11 +538,12 @@ def write_adapters(dist: Path, plugin: dict, package_source: Path, capabilities:
     else:
         shutil.copytree(package_source, dist / "muro", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
                         copy_function=copy_as_lf)
+        _update_stock_transport(dist / "muro")
     (dist / "muro.py").write_text(launcher, encoding="utf-8", newline="\n")
     plugin_doc = {
         "name": plugin["slug"], "displayName": plugin["name"],
         "version": plugin["version"],
-        "description": f"{plugin['name']} — unified multi-host coordinator plugin",
+        "description": plugin_description(plugin),
         "author": {"name": "Muro contributors"},
     }
     (dist / ".claude-plugin").mkdir()
@@ -476,14 +562,15 @@ def write_adapters(dist: Path, plugin: dict, package_source: Path, capabilities:
             native = classify_prompt == factory_rules.read_text(encoding="utf-8").replace(LEGACY_HANDOFF, STRUCTURED_HANDOFF)
         if original != classify_prompt:
             classify_file.write_text(classify_prompt, encoding="utf-8", newline="\n")
-    coordinator_name = plugin["slug"] + "-coordinator"
+    coordinator_name = plugin["slug"]
+    delivery = _server_delivery(delivery, coordinator_name, coordinated=bool(capabilities))
+    if package_server(delivery):
+        (dist / PACKAGE_SERVER_FILE).write_text(json.dumps(server_sections(delivery), indent=2),
+                                                encoding="utf-8", newline="\n")
     host_delivery = delivery
     if capabilities:
         existing = mcp_servers(delivery)
         _check_coordinator_protocol(package_source)
-        if coordinator_name in {server["name"] for server in existing} or (
-                (package_server(delivery) or {}).get("name") == coordinator_name):
-            raise ValueError(f"Coordinator server name already declared: {coordinator_name}")
         coordinator = {"name": coordinator_name, "run": ["python", "<package_root>/muro.py", "coordinator-server"]}
         host_delivery = {**(delivery or {}), "mcp_servers": [*existing, coordinator]}
     for host in HOSTS:
@@ -547,13 +634,13 @@ def write_adapters(dist: Path, plugin: dict, package_source: Path, capabilities:
         if replaces:
             replaces_note = ("\n\nThis package absorbs these skills or plugins: " + ", ".join(f"`{r}`" for r in replaces)
                              + ". If any is installed on this host, switch it off: hosts pick a skill by its "
-                             "description, and an installed original competes with this coordinator for the same requests.")
+                             f"description, and an installed original competes with {plugin['name']} for the same requests.")
         entries_note = ""
         if entry_names:
             listed = ", ".join(f"`skills/{n}`" for n in entry_names)
             entries_note = (f"Install the discovery entries {listed} beside it, in the same skills folder: each holds "
                             f"only a SKILL.md that runs the runtime of `skills/{plugin['command']}`. ")
-        coordinator_note = (" Install the hermes-mcp companion for the coordinator tool, or use the skill launcher."
+        coordinator_note = (f" Install the hermes-mcp companion for the `{plugin['slug']}` server, or use the skill launcher."
                             if capabilities and host == "hermes" else "")
         (root / "INSTALL.md").write_text(
             f"# {plugin['name']} on {host}\n\n"
@@ -601,7 +688,8 @@ def write_adapters(dist: Path, plugin: dict, package_source: Path, capabilities:
             (root / "plugin.json").write_text(json.dumps(portable, indent=2), encoding="utf-8", newline="\n")
             (root / ".codex-plugin").mkdir()
             compatibility = {"name": plugin["slug"], "version": plugin["version"],
-                             "description": plugin_doc["description"], "skills": "./skills/"}
+                             "description": plugin_doc["description"], "skills": "./skills/",
+                             "interface": {"displayName": plugin["name"]}}
             (root / ".codex-plugin/plugin.json").write_text(json.dumps(compatibility, indent=2), encoding="utf-8", newline="\n")
             # The adapter folder is its own marketplace, so `codex plugin marketplace add` accepts it as it is.
             marketplace = {"name": plugin["slug"], "interface": {"displayName": plugin["name"]},

@@ -228,6 +228,23 @@ def test_compile_fleet_surface_uniform_umbrella_folding_preserves_semantic_descr
     folded_md = folded_umbrella_skill_md(beta, host="codex")
     assert "`beta-…`" not in folded_md
     assert "--brief" in folded_md
+    assert "tool of the `beta` server" in folded_md
+
+
+@pytest.mark.parametrize("server", ["beta", "beta-coordinator"])
+def test_folding_preserves_the_packaged_server_even_with_an_imported_namesake(tmp_path, server):
+    beta = _make_fleet_package(tmp_path, slug="beta", name="Beta", description="Use when checking files.",
+                               entries=[("files", "Use when checking files.", ["check-files"])], replaces=[])
+    config = beta / "release/beta/adapters/codex/mcp.json"
+    config.parent.mkdir(parents=True)
+    servers = {"beta": {"command": "other", "args": []}}
+    servers[server] = {"command": "python", "args": ["${PLUGIN_ROOT}/skills/beta/muro.py", "coordinator-server"]}
+    config.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    folded = folded_umbrella_skill_md(beta, host="claude-code")
+    assert f"call `coordinate` on `{server}`" in folded
+    assert f"tool of the `{server}` server" in folded
+    umbrella = compile_fleet_surface([beta]).skills[-1]
+    assert ("multi-area coordinator" in umbrella["description"]) == (server == "beta-coordinator")
 
 
 def test_cli_fleet_trigger_eval_projects_per_package_cases_and_supports_mp_and_fleet_cases(tmp_path, capsys):

@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .core import plugin_description
+
 # agy cuts a rule file past 24,000 bytes (`agy plugin validate`: "the content is cut ... to fit the 24000-byte
 # limit"). A longer policy keeps its words and changes channel: a `SessionStart` hook, whose system message
 # reached the model whole at 29 KB and stayed on the next turn.
@@ -39,7 +41,7 @@ def write_antigravity_adapter(root: Path, plugin: dict, policy: str, mcp: dict |
     """
     _write_json(root / "plugin.json", {
         "name": plugin["slug"], "displayName": plugin["name"], "version": plugin["version"],
-        "description": f"{plugin['name']} — unified multi-host coordinator plugin",
+        "description": plugin_description(plugin),
         "author": {"name": "Muro contributors"},
     })
     events: dict[str, list] = {}
