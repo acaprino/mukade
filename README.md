@@ -2,7 +2,7 @@
   <img src="docs/assets/branding/mukade-logo-oni.png" alt="Mukade" width="460">
 </h1>
 
-<p align="center"><strong>Mukade is a desktop app and CLI for managing AI coding agents across harnesses.</strong></p>
+<p align="center"><strong>Mukade is a desktop app and CLI for working with AI coding agents across harnesses: read their sessions in nine of them and continue them in another, query local and API models, run multi-agent chat rooms, keep track of every installation, and build and sync plugins and skills.</strong></p>
 <p align="center">Start in Claude Code. Continue in Codex. Ask a local model. Run an agent swarm.<br>Combine plugins and skills into one plugin. Sync it across harnesses.</p>
 
 <p align="center">
