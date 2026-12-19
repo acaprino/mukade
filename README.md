@@ -150,7 +150,7 @@ $model = Read-Host 'Model ID'
 .\mukade.exe ask remote --base-url $api --model $model --json "Suggest two edge cases for a CSV parser."
 ```
 
-`remote` selects the API client, even on localhost. A harness runs on your machine but may use a cloud provider. [Local inference](docs/usage/ask-and-models.md) · [API profiles](docs/usage/remote-models.md) · [MCP tools and images](docs/usage/mcp-vision.md)
+`remote` selects the API client, even on localhost. A harness runs on your machine but may use a cloud provider. [Local inference](docs/usage/ask-and-models.md) · [API profiles](docs/usage/remote-models.md) · [Profile vault](docs/usage/remote-models.md#keep-profiles-and-keys-in-the-vault) · [MCP tools and images](docs/usage/mcp-vision.md)
 
 ### Start a swarm
 

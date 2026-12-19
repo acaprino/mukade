@@ -123,7 +123,7 @@ mukade endpoints list
 mukade ask remote --endpoint {PROFILE} --max-tokens 128 --json {PROMPT}
 ```
 
-Read `ok`, `text` and `truncated`. Increase the output budget if necessary. For an authenticated API, supply the variable name with `--key-env VARIABLE_NAME`. Keep the key itself out of commands. [Profiles and protocols](remote-models.md).
+Read `ok`, `text` and `truncated`. Increase the output budget if necessary. For an authenticated API, save the profile with `--key-env VARIABLE_NAME`, or seal its key in the [vault](remote-models.md#keep-profiles-and-keys-in-the-vault) with `--vault --key-stdin`. A vault profile needs `MUKADE_VAULT_PASSPHRASE` in the terminal that runs the command. Keep the key itself out of commands. [Profiles and protocols](remote-models.md).
 
 ## Request JSON and call a tool
 

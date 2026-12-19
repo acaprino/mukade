@@ -53,6 +53,7 @@ A **harness** is the program you use to run an agent. Its **store** holds conver
 | Start a harness with a prompt, or continue an existing thread | [Ask and models](ask-and-models.md) |
 | Compare provider limits offline and save a model profile | [Local model registry](model-registry.md) |
 | Send a request to an API or a local model server | [Remote endpoints](remote-models.md) |
+| Carry API profiles and their keys, encrypted, to another computer | [Profile vault](remote-models.md#keep-profiles-and-keys-in-the-vault) |
 | Allow an API model to use MCP tools and see screenshots | [Tool calls and images](mcp-vision.md) |
 | Coordinate local agents, send messages or observe a session | [Chat rooms](chat.md) |
 | Invite a model with no tools to a room | [Remote members](chat-remote.md) |

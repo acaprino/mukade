@@ -15,8 +15,10 @@ pub mod mcp;
 pub mod member;
 pub mod plan;
 pub mod profile;
+pub(crate) mod prompt;
 pub mod provider;
 pub mod registry;
+pub mod vault;
 pub(crate) mod vision;
 
 pub use context::{Context, Turn, TurnRole};

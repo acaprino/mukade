@@ -264,3 +264,33 @@ fn a_launch_writes_hooks_that_run_mukade_chat_and_join_the_room() {
     assert!(stopped.status.success());
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The vault's passphrase reaches nothing `mukade-chat` starts: a harness it asks finds no
+/// `MUKADE_VAULT_PASSPHRASE` in its environment.
+#[cfg(unix)]
+#[test]
+fn the_vault_passphrase_reaches_no_program_it_starts() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = folder("passphrase");
+    let seen = folder.join("environment");
+    let harness = folder.join("pi");
+    std::fs::write(&harness, format!("#!/bin/sh\nenv > '{}'\n", seen.display())).unwrap();
+    std::fs::set_permissions(&harness, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mukade-chat"))
+        .args(["ask", "pi", "--timeout", "5", "hi"])
+        .env("MUKADE_DATA_DIR", folder.join("data"))
+        .env("HOME", folder.join("home"))
+        .env("MUKADE_PI_EXE", &harness)
+        .env("MUKADE_VAULT_PASSPHRASE", "correct horse battery")
+        .stdin(Stdio::null())
+        .output()
+        .expect("mukade-chat runs");
+    let environment = std::fs::read_to_string(&seen)
+        .unwrap_or_else(|_| panic!("the harness ran: {}", String::from_utf8_lossy(&out.stderr)));
+    assert!(environment.contains("HOME="), "{environment}");
+    assert!(
+        !environment.contains("MUKADE_VAULT_PASSPHRASE"),
+        "{environment}"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}

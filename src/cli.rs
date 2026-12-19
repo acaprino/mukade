@@ -37,7 +37,7 @@ mukade models remote --endpoint <name> | --base-url <url>
 mukade models sync | status | search <text> | inspect <provider>/<model>
 mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
 mukade ask   remote [<prompt> | -] --endpoint <name> | --base-url <url> --model <id>
-mukade endpoints [list | protocols | add | remove]     (mukade endpoints --help)
+mukade endpoints [list | protocols | add | remove | passphrase]   (mukade endpoints --help)
 mukade factory COMMAND [OPTIONS]                   (mukade factory --help)
 mukade plugins [list | ACTION] [--input FILE]         (mukade plugins --help)
 mukade list  <harness> [options]
@@ -319,6 +319,10 @@ fn forward(program: &str, args: &[String]) -> Result<()> {
     );
     let mut command = std::process::Command::new(&sibling);
     command.args(args);
+    if program == "mukade-chat" {
+        // The one program that opens the vault: no other inherits its passphrase.
+        crate::passphrase::hand_to(&mut command);
+    }
     if program == "muro" && args.first().is_some_and(|command| command == "factory") {
         // The factory's help and errors name the command the person typed, `mukade factory`.
         command.env("MUKADE_FACTORY_CLI", "1");

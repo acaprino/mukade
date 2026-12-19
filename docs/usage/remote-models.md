@@ -37,7 +37,7 @@ mukade models remote --endpoint local --json
 mukade ask remote --endpoint local --system "Give concise examples." --max-tokens 512 --json "When do CSV fields need quoting?"
 ```
 
-Check `key_set` for a keyed profile. The [data folder](configuration.md) holds `endpoints.json`. The same folder restrictions apply as for [chat](chat.md#the-data-folder). `mukade chat endpoints` accesses these same profiles, even while the service is stopped.
+Check `key_set` for a keyed profile. The [data folder](configuration.md) holds `endpoints.json`, and [`endpoints.vault`](#keep-profiles-and-keys-in-the-vault) once you seal profiles there. The same folder restrictions apply as for [chat](chat.md#the-data-folder). `mukade chat endpoints` accesses these same profiles, even while the service is stopped.
 
 - **Name** profiles with up to 32 lowercase letters, digits, hyphens or underscores. Start with a letter or digit. `all` is reserved. Use `--replace` to change an existing profile and `mukade endpoints remove local` to forget it.
 - **Address** the service by its real API root. Keep credentials out of URLs. Use HTTPS for keys outside loopback. Only OpenAI Chat and Responses accept a query string. Redirects are refused.
@@ -45,6 +45,37 @@ Check `key_set` for a keyed profile. The [data folder](configuration.md) holds `
 - **Context** is the actual combined window, from 1,024 to 100,000,000 tokens. The saved reply budget may use up to half. Reasoning can consume tokens before any answer appears. Use `--output-field max_completion_tokens` if an OpenAI Chat alias requires that field.
 - **Extra request fields** go in `--extra-body '<JSON object>'`, merged into every request of the profile. Use it for a provider's own options, such as OpenRouter's routing. Mukade refuses a field it sets itself (`model`, `messages`, `tools`, `response_format`, the output limit and the others) and anything shaped like a credential.
 - **System prompt.** `--system TEXT` or `--system-file FILE` sends it in the system role. For a model that refuses or ignores that role, save the profile with `--system-mode prepended`: the system prompt then goes ahead of the first user message.
+
+### Keep profiles and keys in the vault
+
+Pre-configure profiles with their keys in `endpoints.vault`, an encrypted file in the same data folder. Nothing in it is bound to one computer: copy the data folder, or `endpoints.vault` alone, onto another computer, set the same passphrase there, and the profiles are ready.
+
+In PowerShell:
+
+```powershell
+$env:MUKADE_VAULT_PASSPHRASE = [Net.NetworkCredential]::new('', (Read-Host 'Vault passphrase' -AsSecureString)).Password
+mukade endpoints add openrouter-1 --vault --key-stdin --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.5-27b --context-window 262144 --max-output 16384
+mukade ask remote --endpoint openrouter-1 "When do CSV fields need quoting?"
+```
+
+In Bash or zsh:
+
+```sh
+read -rs MUKADE_VAULT_PASSPHRASE && export MUKADE_VAULT_PASSPHRASE
+mukade endpoints add openrouter-1 --vault --key-stdin --protocol openai-chat --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.5-27b --context-window 262144 --max-output 16384
+mukade ask remote --endpoint openrouter-1 "When do CSV fields need quoting?"
+```
+
+`add` asks `API key for openrouter-1 (not shown):`. Paste the key and press Enter.
+
+- **The key.** `--key-stdin` seals the key with the profile, so it needs no `--key-env`. In a terminal, Mukade asks for it and does not show what you type or paste. It also reads the key from a pipe or a file: `< openrouter.key` in Bash, `Get-Content openrouter.key | mukade endpoints add …` in PowerShell. Delete that file once the key is sealed, and never keep it in the portable folder. A byte order mark and the line break at the end are ignored. A vault profile may name `--key-env` instead and keep only its settings sealed.
+- **The passphrase.** A vault takes at least 12 characters. Set `MUKADE_VAULT_PASSPHRASE` in every terminal that uses a vault profile. `mukade` and `mukade-chat` take it out of their environment when they start, and the desktop window takes it out too, so the harnesses, MCP servers and other programs they run never see it. A lost passphrase cannot be recovered: to start over, remove every vault profile, and the file goes with the last one.
+- **Changing the passphrase.** With the current one in `MUKADE_VAULT_PASSPHRASE`, `mukade endpoints passphrase` asks for the new one twice without showing it, seals the vault again and reminds you to set `MUKADE_VAULT_PASSPHRASE` to the new one. From a pipe it takes the new passphrase as one line. A copy of the vault made before, on a stick or on another computer, still opens with the old passphrase: copy the new file over it.
+- **With the passphrase set,** `mukade endpoints list` marks vault profiles with `"vault": true`, and `ask`, `models` and [room members](chat-remote.md) use them as any other profile. A wrong passphrase stops every saved profile, `endpoints.json`'s included, until you correct or unset it.
+- **Without it,** the vault stays sealed and the profiles of `endpoints.json` work as before. `list` says the vault is sealed. Adding a profile to `endpoints.json` needs the passphrase while a vault exists, so that the two files never hold the same name.
+- **Changing a profile.** `--replace` without `--key-stdin` keeps the sealed key, as long as the protocol and the base URL stay the same; to send the key to another address, give it again. `mukade endpoints remove NAME` removes a profile from whichever file holds it.
+- **Where it opens.** Like the rest of the [data folder](chat.md#the-data-folder), the vault opens from a private folder on a local disk with file permissions, owned by the account that runs Mukade. FAT32 and exFAT, the usual formats of a USB stick, keep no file permissions: copy the folder onto the computer first. On Windows, a stick formatted NTFS works as it is. The file holds at most 64 KiB, enough for dozens of profiles; Mukade refuses a change that would go past it and keeps the vault as it was.
+- **How it is sealed.** Argon2id (64 MiB, 3 passes) stretches the passphrase into the key of XChaCha20-Poly1305. Every save draws a new salt and nonce, and a file changed by hand does not open. The passphrase is read in Unicode composed form (NFC), so the same passphrase typed on macOS, Windows or Linux opens the same vault. Keys, the passphrase and the opened profiles are wiped from Mukade's memory once it is done with them. See [ADR-0009](../adr/ADR-0009-portable-profile-vault.md).
 
 ### Choose the OpenRouter provider
 
@@ -104,9 +135,10 @@ Run `mukade endpoints protocols` offline for the installed adapters. The [regist
 
 The roots below come from the [pinned SDK](#sources-and-verification). Supply `--base-url`
 explicitly and check the address with your provider before sending a key. Mukade adds a trailing
-slash. Use `--key-env` for every adapter except `ollama` (keyless) and `omlx`, `openai-chat` or
-`openai-responses` (key optional). Keyed requests require HTTPS outside loopback. Mukade
-refuses redirects and reads only the named key variable.
+slash. Use `--key-env`, or a key sealed in the [vault](#keep-profiles-and-keys-in-the-vault), for
+every adapter except `ollama` (keyless) and `omlx`, `openai-chat` or `openai-responses` (key
+optional). Keyed requests require HTTPS outside loopback. Mukade refuses redirects and reads only
+the named key variable or the profile's sealed key.
 
 The tables use canonical names from `mukade endpoints protocols`. The SDK's lowercase
 names, such as `gemini_ix` and `open_router`, are also accepted. Use plain IDs without an SDK

@@ -239,6 +239,7 @@ async fn run_cli(data: &Path, args: &[&str], env: &[(&str, &str)], stdin: Option
             .args(&args)
             .env("MUKADE_DATA_DIR", &data)
             .env_remove("MUKADE_TEST_ASK_KEY")
+            .env_remove("MUKADE_VAULT_PASSPHRASE")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .stdin(if stdin.is_some() {
@@ -1114,6 +1115,7 @@ async fn ask_remote_supports_saved_profile_and_model_override() {
             base_url: base,
             model: "default-model".into(),
             key_env: None,
+            key: None,
             context_window: 32_768,
             max_output: 512,
             output_field: None,
@@ -1159,6 +1161,7 @@ async fn profile_extra_body_reported_provider_and_prepended_system() {
         base_url: base.clone(),
         model: "qwen/qwen3.5-27b".into(),
         key_env: None,
+        key: None,
         context_window: 32_768,
         max_output: 512,
         output_field: Some(mukade::chat::remote::OutputField::MaxCompletionTokens),
@@ -1600,6 +1603,158 @@ async fn cli_ask_remote_supports_ad_hoc_protocols_profiles_stdin_and_json_contra
     assert_eq!(seen[2].path, "/v1/messages");
     assert_eq!(seen[2].headers["x-api-key"], KEY);
     assert_eq!(seen[3].path, "/v1/models");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A profile sealed in the vault with its key answers with no key variable set, and only with
+/// the vault's passphrase.
+#[tokio::test]
+async fn a_vault_profile_sends_its_sealed_key() {
+    let (mock, base) = Mock::start().await;
+    let dir = scratch("cli-vault");
+    let data = dir.join("data");
+    let pass = [("MUKADE_VAULT_PASSPHRASE", "correct horse battery")];
+    let said = |out: &Output| {
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+    };
+    fn vault_add<'a>(base: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+        let mut args = vec![
+            "endpoints",
+            "add",
+            "sealed",
+            "--vault",
+            "--protocol",
+            "openai-chat",
+            "--base-url",
+            base,
+            "--model",
+            "mock-model",
+            "--context-window",
+            "32768",
+        ];
+        args.extend_from_slice(extra);
+        args
+    }
+    let add = |extra: &[&'static str]| vault_add(&base, extra);
+    let rekey = ["endpoints", "passphrase"];
+    let nothing = run_cli(&data, &rekey, &pass, Some(b"staple battery horse 9\n")).await;
+    assert_eq!(nothing.status.code(), Some(2), "{nothing:?}");
+    assert!(said(&nothing).contains("no endpoints.vault"), "{nothing:?}");
+    let refused = run_cli(&data, &add(&["--key-stdin"]), &[], Some(KEY.as_bytes())).await;
+    assert_eq!(
+        refused.status.code(),
+        Some(2),
+        "a vault needs its passphrase"
+    );
+    // A key saved by a Windows editor: a byte order mark, then CRLF.
+    let key_file = format!("\u{FEFF}{KEY}\r\n");
+    let added = run_cli(
+        &data,
+        &add(&["--key-stdin"]),
+        &pass,
+        Some(key_file.as_bytes()),
+    )
+    .await;
+    assert_eq!(added.status.code(), Some(0), "{added:?}");
+    let file = std::fs::read_to_string(data.join("endpoints.vault")).unwrap();
+    assert!(
+        !file.contains(KEY) && !file.contains("mock-model"),
+        "{file}"
+    );
+    assert!(!data.join("endpoints.json").exists());
+
+    // Listed with the passphrase, marked and keyed, never with the key.
+    let listed = run_cli(&data, &["endpoints"], &pass, None).await;
+    assert_eq!(listed.status.code(), Some(0), "{listed:?}");
+    let line = json_out(&listed);
+    assert_eq!(
+        (line["vault"].clone(), line["key_set"].clone()),
+        (json!(true), json!(true))
+    );
+    assert!(!said(&listed).contains(KEY));
+
+    // Without the passphrase the vault is sealed; a plain add cannot check its names.
+    let ask = ["ask", "remote", "--endpoint", "sealed", "--json", "hi"];
+    let sealed = run_cli(&data, &ask, &[], None).await;
+    assert_eq!(sealed.status.code(), Some(2), "{sealed:?}");
+    assert!(said(&sealed).contains("MUKADE_VAULT_PASSPHRASE"));
+    let plain = [
+        "endpoints",
+        "add",
+        "sealed",
+        "--protocol",
+        "openai-chat",
+        "--base-url",
+        &base,
+        "--model",
+        "m",
+        "--context-window",
+        "32768",
+    ];
+    let unchecked = run_cli(&data, &plain, &[], None).await;
+    assert_eq!(unchecked.status.code(), Some(2), "{unchecked:?}");
+    assert!(!data.join("endpoints.json").exists());
+    // A wrong passphrase is refused before anything starts.
+    let wrong = [("MUKADE_VAULT_PASSPHRASE", "wrong horse battery")];
+    let refused = run_cli(&data, &ask, &wrong, None).await;
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    assert!(said(&refused).contains("wrong passphrase"), "{refused:?}");
+
+    // A replace that gives no key keeps the sealed one for the same address, and refuses to send
+    // it anywhere else.
+    let replaced = run_cli(
+        &data,
+        &add(&["--replace", "--max-output", "2048"]),
+        &pass,
+        None,
+    )
+    .await;
+    assert_eq!(replaced.status.code(), Some(0), "{replaced:?}");
+    assert_eq!(json_out(&replaced)["key_set"], true);
+    let elsewhere = vault_add("https://api.example.com/v1", &["--replace"]);
+    let moved = run_cli(&data, &elsewhere, &pass, None).await;
+    assert_eq!(moved.status.code(), Some(2), "{moved:?}");
+    assert!(said(&moved).contains("--key-stdin"));
+
+    let out = run_cli(&data, &ask, &pass, None).await;
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(json_out(&out)["text"], "Hello from mock.");
+    let seen = mock.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].headers["authorization"], format!("Bearer {KEY}"));
+    assert_eq!(seen[0].body["max_tokens"], 2048, "the replaced settings");
+
+    // A new passphrase, piped as one line: then only it opens the vault.
+    for (input, why) in [
+        (&b"short\n"[..], "too short"),
+        (b"correct horse battery\n", "the same"),
+        (b"staple battery\nhorse 9\n", "two lines"),
+        (b"", "none"),
+    ] {
+        let refused = run_cli(&data, &rekey, &pass, Some(input)).await;
+        assert_eq!(refused.status.code(), Some(2), "{why}: {refused:?}");
+    }
+    let changed = run_cli(&data, &rekey, &pass, Some(b"staple battery horse 9\r\n")).await;
+    assert_eq!(changed.status.code(), Some(0), "{changed:?}");
+    assert_eq!(json_out(&changed)["profiles"], 1);
+    assert!(said(&changed).contains("set MUKADE_VAULT_PASSPHRASE"));
+    let old = run_cli(&data, &["endpoints"], &pass, None).await;
+    assert_eq!(old.status.code(), Some(2), "{old:?}");
+    let pass = [("MUKADE_VAULT_PASSPHRASE", "staple battery horse 9")];
+    let listed = run_cli(&data, &["endpoints"], &pass, None).await;
+    assert_eq!(json_out(&listed)["key_set"], true, "{listed:?}");
+
+    let removed = run_cli(&data, &["endpoints", "remove", "sealed"], &pass, None).await;
+    assert_eq!(removed.status.code(), Some(0), "{removed:?}");
+    let listed = run_cli(&data, &["endpoints"], &pass, None).await;
+    assert!(
+        String::from_utf8_lossy(&listed.stdout).trim().is_empty(),
+        "{listed:?}"
+    );
+    assert!(
+        !data.join("endpoints.vault").exists(),
+        "an empty vault goes"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

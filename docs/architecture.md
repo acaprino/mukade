@@ -10,7 +10,7 @@ Mukade exposes one set of session operations through a Rust library, a command l
 | --- | --- | --- |
 | Desktop | [React](../apps/desktop/src/) and [Tauri](../apps/desktop/src-tauri/src/) | Sigrid views, native dialogs, command routing and recovery after interrupted operations |
 | CLI and library | [CLI](../src/cli.rs), [public types](../src/lib.rs), [serve](../src/serve/mod.rs) | Session transfers, workspace reports, local prompts, and JSON Lines requests |
-| Chat | [mukade-chat](../crates/mukade-chat/), [chat](../src/chat/), [bus](../src/bus/) | Room service, member and host credentials, launches, delivery, direct API requests and remote members |
+| Chat | [mukade-chat](../crates/mukade-chat/), [chat](../src/chat/), [bus](../src/bus/) | Room service, member and host credentials, launches, delivery, direct API requests, endpoint profiles and their vault, and remote members |
 | Model catalog | [model-registry](../crates/model-registry/) | Validated local snapshots, provider variants and profile hints |
 | Plugin Management | [muro](../crates/muro/), [muro-core](../crates/muro-core/src/management.rs) and [plugin-registry](../crates/plugin-registry/) | Sources, target profiles, plans, registry revisions, ownership and recovery |
 | Plugin Synthesis | [muro](../crates/muro/), [muro-core](../crates/muro-core/src/synthesis.rs), [plugin-factory](../crates/plugin-factory/) and [factory](../factory/) | Project archives, authoring jobs, package checks and harness-specific builds |

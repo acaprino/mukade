@@ -16,6 +16,8 @@ mukade-chat: the chat of Mukade as its own command line
 ";
 
 fn main() {
+    // Before any thread: no harness, MCP server or service it starts inherits the passphrase.
+    mukade::passphrase::take_from_env();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         // The window's requests (JSON lines): `chat serve` is the chat service itself.

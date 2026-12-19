@@ -7,7 +7,7 @@ A remote member reads room context and replies to messages addressed to it. Try 
 
 ## Endpoint profiles
 
-[Save a profile](remote-models.md#save-an-endpoint) or [import a variant](model-registry.md) first. Use `mukade endpoints list` to check the model, destination, window, output limit and key availability in this terminal. `chat remote` requires a saved profile and uses its settings without refreshing the catalog.
+[Save a profile](remote-models.md#save-an-endpoint) or [import a variant](model-registry.md) first. Use `mukade endpoints list` to check the model, destination, window, output limit and key availability in this terminal. `chat remote` requires a saved profile and uses its settings without refreshing the catalog. A [vault](remote-models.md#keep-profiles-and-keys-in-the-vault) profile is listed, and joins a room, only with `MUKADE_VAULT_PASSPHRASE` set in the terminal that runs `chat remote`.
 
 ## Put a model in a room
 
