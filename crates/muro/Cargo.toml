@@ -1,7 +1,7 @@
 [package]
 name = "muro"
 description = "Manage plugin sources, target profiles and sync, and build plugin projects and packages: Muro, now in Mukade."
-version = "0.1.15"
+version = "0.1.16"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/acaprino/mukade"
