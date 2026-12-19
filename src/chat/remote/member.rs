@@ -804,6 +804,7 @@ mod tests {
             base_url: "http://127.0.0.1:1/v1/".into(),
             model: "m".into(),
             key_env: None,
+            key: None,
             context_window: 1_024,
             max_output: 512,
             output_field: None,

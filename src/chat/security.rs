@@ -113,12 +113,14 @@ pub fn verify_file(path: &Path) -> io::Result<()> {
     let f = platform::open(path, false, false)?;
     platform::validate(&f, false, true)
 }
+/// The largest file [`read_private`] reads.
+pub const MAX_PRIVATE_FILE: usize = 64 * 1024;
 pub fn read_private(path: &Path) -> io::Result<Vec<u8>> {
     let f = platform::open(path, false, false)?;
     platform::validate(&f, false, true)?;
     let mut b = Vec::new();
-    f.take(65537).read_to_end(&mut b)?;
-    if b.len() > 65536 {
+    f.take(MAX_PRIVATE_FILE as u64 + 1).read_to_end(&mut b)?;
+    if b.len() > MAX_PRIVATE_FILE {
         return Err(io::Error::other("Chat operational file is too large"));
     }
     Ok(b)

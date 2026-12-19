@@ -1,5 +1,5 @@
 # muro/__init__.py
-__version__ = "0.1.14"
+__version__ = "0.1.15"
 
 from .core import (
     validate_plugin_identity,

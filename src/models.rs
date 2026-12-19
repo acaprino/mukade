@@ -303,8 +303,8 @@ pub async fn list_remote_models_async(
     data_dir: Option<&Path>,
     opts: &RemoteModelsOpts,
 ) -> Result<RemoteModelList, AskError> {
-    use crate::ask::{map_chat_error, map_provider_error, resolve_remote_target_async};
-    use crate::chat::remote::{profile, provider};
+    use crate::ask::{map_provider_error, resolve_remote_target_async};
+    use crate::chat::remote::provider;
     if opts.offline {
         return Err(AskError::unsupported(
             "remote endpoints require the network; --offline is not supported",
@@ -321,8 +321,7 @@ pub async fn list_remote_models_async(
         opts.key_env.as_deref(),
     )
     .await?;
-    let key = profile::read_key(resolved.key_env.as_deref(), |name| std::env::var(name).ok())
-        .map_err(map_chat_error)?;
+    let key = resolved.read_key()?;
     let url =
         provider::models_url(resolved.protocol, &resolved.base_url).map_err(map_provider_error)?;
     let listing = provider::list_models(

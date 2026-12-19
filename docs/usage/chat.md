@@ -145,7 +145,7 @@ The next delivery explains a role change. Retiring a member invalidates its hand
 
 ## The data folder
 
-All clients must use the same local, private [data directory](configuration.md). With a source build, set `MUKADE_DATA_DIR` outside the checkout before starting any command. Chat refuses Git projects, configured workspace or sync roots, synchronized folders, links, junctions and nonlocal drives. Changing it also changes the cache and hop registry in use.
+All clients must use the same local, private [data directory](configuration.md). With a source build, set `MUKADE_DATA_DIR` outside the checkout before starting any command. Chat refuses Git projects, configured workspace or sync roots, synchronized folders, links, junctions and nonlocal drives. On Windows and Linux it also refuses a drive without file permissions, such as a USB stick formatted FAT32 or exFAT. Endpoint profiles and the [vault](remote-models.md#keep-profiles-and-keys-in-the-vault) follow the same rules. Changing it also changes the cache and hop registry in use.
 
 - `mukade chat status` reports the directory and whether the service is running, stopped or unreachable.
 - `mukade chat start` starts a detached service. `mukade chat serve` runs it in the foreground. Omit `--port` for automatic selection, or choose 1–65535.

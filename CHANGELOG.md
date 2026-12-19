@@ -3,6 +3,13 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.15
+
+- Pre-configure remote endpoint profiles with their API keys in `endpoints.vault`, an encrypted file in the data folder. Save one with `mukade endpoints add NAME --vault --key-stdin`, which asks for the key without showing it. The [profile vault](https://github.com/acaprino/mukade/blob/v0.1.15/docs/usage/remote-models.md#keep-profiles-and-keys-in-the-vault) opens on any computer with the passphrase in `MUKADE_VAULT_PASSPHRASE`, so it travels with a portable folder.
+- With the passphrase set, `ask remote`, `models remote` and `chat remote` use a vault profile as any other, and `mukade endpoints list` marks it with `"vault": true`. Without it the vault stays sealed and the profiles of `endpoints.json` work as before.
+- Change the vault's passphrase with `mukade endpoints passphrase`. A copy of the vault made before keeps the old one.
+- Mukade takes the passphrase out of its environment when it starts, so the harnesses, MCP servers and terminals it runs never see it.
+
 ## 0.1.14
 
 - Give `mukade ask` a system prompt with `--system` or `--system-file`, for remote endpoints and for [local harnesses](https://github.com/acaprino/mukade/blob/v0.1.14/docs/usage/ask-and-models.md#system-prompt). Claude Code, Codex, OpenCode, Pi, Hermes Agent and DeepSeek Harness add it to their own system prompt; Antigravity CLI gets it ahead of the prompt. `system.mode` in `mukade harnesses --json` says which.

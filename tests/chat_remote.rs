@@ -332,6 +332,7 @@ impl Fixture {
             base_url: base_url.into(),
             model: "mock-model".into(),
             key_env: Some("MUKADE_TEST_REMOTE_KEY".into()),
+            key: None,
             context_window: 32_000,
             max_output: 1_024,
             output_field,
@@ -1034,6 +1035,8 @@ fn endpoints_take_a_profile_and_never_a_key() {
             output_field: None,
             extra_body: None,
             system_mode: None,
+            vault: false,
+            key_stdin: false,
             replace: false,
         })
     );
@@ -1044,6 +1047,10 @@ fn endpoints_take_a_profile_and_never_a_key() {
         panic!("an add");
     };
     assert_eq!(output_field.as_deref(), Some("max_completion_tokens"));
+    assert_eq!(
+        chat::parse(&args("endpoints passphrase")).unwrap(),
+        Command::Endpoints(Endpoints::Passphrase)
+    );
     for bad in [
         "endpoints add gpt --protocol openai-chat --base-url https://x/v1 --model m",
         "endpoints add gpt --protocol openai-chat --base-url https://x/v1 --model m --context-window 8192 --key sk-x",
@@ -1053,6 +1060,9 @@ fn endpoints_take_a_profile_and_never_a_key() {
         "endpoints list gpt",
         "endpoints add gpt --protocol unknown --base-url https://x/v1 --model m --context-window 8192",
         "endpoints add gpt --protocol openai-chat --base-url https://x/v1 --model m --context-window 8192 --output-field max-tokens",
+        "endpoints add gpt --protocol openai-chat --base-url https://x/v1 --model m --context-window 8192 --key-stdin",
+        "endpoints add gpt --vault --key-stdin --key-env GPT_KEY --protocol openai-chat --base-url https://x/v1 --model m --context-window 8192",
+        "endpoints passphrase new-passphrase-here",
     ] {
         let error = chat::parse(&args(bad)).unwrap_err();
         assert_eq!(error.code, "invalid_arguments", "{bad}");
@@ -1373,6 +1383,7 @@ fn endpoint(base: &str, protocol: Protocol) -> Endpoint {
         base_url: base.into(),
         model: "mock-model".into(),
         key_env: Some("K".into()),
+        key: None,
         context_window: 8_192,
         max_output: 512,
         output_field: None,
@@ -1499,7 +1510,8 @@ fn cli(data: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> std::proc
         .arg("chat")
         .args(args)
         .env("MUKADE_DATA_DIR", data)
-        .env_remove("MUKADE_TEST_CLI_KEY");
+        .env_remove("MUKADE_TEST_CLI_KEY")
+        .env_remove("MUKADE_VAULT_PASSPHRASE");
     for (name, value) in env {
         command.env(name, value);
     }
