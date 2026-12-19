@@ -38,7 +38,7 @@ Mukade reads model-specific metadata ahead of provider defaults. A completions s
 
 A profile saved with `--from` links to an exact variant. [Schema selection](remote-models.md#structured-answers) can use its capability hints. Overriding the model skips hints for a different variant. Missing metadata stays unknown. The registry never grants permission to call tools or transmit images.
 
-A refresh does not change existing profiles. Use `models status` to review a disappeared variant, a changed context length or an excessive saved budget. Recreate the chosen profile with `--replace` only after reviewing the new values. Keep `mukade` and `mukade-chat` on matching versions so both understand saved fields.
+A refresh does not change existing profiles. Use `models status` to review a disappeared variant, a changed context length or an excessive saved budget. It compares the profiles of the [vault](remote-models.md#keep-profiles-and-keys-in-the-vault) too when `MUKADE_VAULT_PASSPHRASE` is set, and says so when the vault is sealed. Recreate the chosen profile with `--replace` only after reviewing the new values. Keep `mukade` and `mukade-chat` on matching versions so both understand saved fields.
 
 ## Refresh, offline use and recovery
 

@@ -37,7 +37,7 @@ mukade models remote --endpoint <name> | --base-url <url>
 mukade models sync | status | search <text> | inspect <provider>/<model>
 mukade ask   <harness> [<prompt> | -] [options] [-- <harness args>]   (mukade ask --help)
 mukade ask   remote [<prompt> | -] --endpoint <name> | --base-url <url> --model <id>
-mukade endpoints [list | protocols | add | remove]     (mukade endpoints --help)
+mukade endpoints [list | protocols | add | remove | passphrase]   (mukade endpoints --help)
 mukade factory COMMAND [OPTIONS]                   (mukade factory --help)
 mukade plugins [list | ACTION] [--input FILE]         (mukade plugins --help)
 mukade list  <harness> [options]
