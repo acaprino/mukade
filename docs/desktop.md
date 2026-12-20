@@ -76,7 +76,7 @@ Choose **Start in…** to review an editable handoff note. Add the task goal, de
 ## Chat
 
 1. Choose **Chat**, start the service and create a room. In another terminal, `mukade chat status` should report the same data directory.
-2. Choose **Launch agent**, the harness and a working folder. Read the proposed command. Codex and Hermes may require a separate trust step. Launch each participant in its own terminal.
+2. Choose **Launch agent**, the harness and a working folder. Both settings join immediately. **Start now** is the default and may use credits. **Wait for an @mention** starts the first model turn only when someone addresses this agent. Read the proposed command. Codex and Hermes may require a separate trust step.
 3. Join from the window as a peer or lead to write as the user. Check **To** before sending. Press **Enter** to send or **Shift+Enter** for a new line. A lead can address instructions to workers.
 4. Follow messages and task status in **Conversation**. The update suggestion prepares an editable draft. Feedback on a message stays in this window. Open **Members** for linked sessions and **Rejoin** to recover a stale membership.
 5. In **Swarm**, select an agent to inspect its role and permissions. Arrows show direct exchanges, assignments and observations. A joined host can choose a new role for an active agent in an open room. Review the change before applying it. Room roles do not change the agent's local tool permissions.

@@ -357,6 +357,8 @@ EOF
             .spawn()
             .unwrap()
     };
+    // History longer than a delivery page must not hide the first mention.
+    send(&"old history ".repeat(800));
     run.child = Some(launch("--wait-for-mention"));
     let child = run.child.as_mut().unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -406,6 +408,12 @@ EOF
     assert_eq!(after["items"].as_array().unwrap().len(), 2);
     assert_eq!(after["items"][1]["member_id"], agent["member_id"]);
     assert!(after["items"][1]["left_at"].is_string());
+    assert!(
+        !folder
+            .join("data/bus/adapters/claude_code/fresh.json")
+            .exists(),
+        "a manual resume must not inherit the departed member's handle"
+    );
 
     // The default starts without any new message. Its membership precedes even SessionStart.
     run.child = Some(launch("--start-now"));

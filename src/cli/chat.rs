@@ -1206,8 +1206,13 @@ fn run_hook(harness: crate::HarnessId, event: crate::chat::adapter::Event) {
             let mut out = io::stdout().lock();
             if writeln!(out, "{output}").and_then(|_| out.flush()).is_err() {
                 // The harness did not take it: hand it over again next time.
-                let _ =
-                    adapter::forget_delivery(&paths.bus_dir, harness.as_str(), &input.session_id);
+                let path = adapter::hook_path(
+                    &paths.bus_dir,
+                    harness.as_str(),
+                    &input.session_id,
+                    settings.launch_id,
+                );
+                let _ = adapter::forget_at(&path);
             }
             Ok(())
         })

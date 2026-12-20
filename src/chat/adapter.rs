@@ -225,6 +225,19 @@ fn state_path(bus_dir: &Path, harness: &str, session_id: &str) -> PathBuf {
         .join(format!("{session_id}.json"))
 }
 
+/// Automatic launches leave on exit. Keep their short-lived handles out of resumable sessions.
+pub(crate) fn hook_path(
+    bus_dir: &Path,
+    harness: &str,
+    session_id: &str,
+    launch_id: Option<uuid::Uuid>,
+) -> PathBuf {
+    match launch_id {
+        Some(id) => launch_folder(bus_dir, harness, id).join(format!("session-{session_id}.json")),
+        None => state_path(bus_dir, harness, session_id),
+    }
+}
+
 fn load(path: &Path) -> Result<Option<State>, ChatError> {
     match security::read_private(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -467,6 +480,34 @@ async fn read(client: &ChatClient, state: &State) -> Result<Value, ChatError> {
     }
 }
 
+/// A new launch needs recent context. Skip only full pages predating its own join so that
+/// old history cannot consume the first turn. Never advance past this member's first event.
+async fn launch_context(
+    client: &ChatClient,
+    state: &State,
+    mut staged: Value,
+) -> Result<Value, ChatError> {
+    let through = staged["high_water"].clone();
+    while staged["remaining"].as_u64().unwrap_or_default() > 0
+        && let Some(items) = staged["items"].as_array()
+        && !items.is_empty()
+        && !items
+            .iter()
+            .any(|e| e["actor"]["member_id"] == state.member_id.as_str())
+    {
+        staged = call_consuming(
+            client,
+            "read",
+            json!({
+                "room_id": state.room_id, "member_handle": state.member_handle,
+                "ack_batch_id": staged["batch_id"], "through_event_id": through
+            }),
+        )
+        .await?;
+    }
+    Ok(staged)
+}
+
 /// Take a staged batch: remember it for acknowledgement and say what it holds.
 fn take(state: &mut State, staged: &Value, wake: bool) -> Option<String> {
     let batch = staged["batch_id"].as_str()?;
@@ -512,10 +553,13 @@ async fn acknowledge(client: &ChatClient, state: &mut State) -> Result<(), ChatE
 /// The harness did not take what the last hook call handed it (its output could not be
 /// written): the batch stays pending and is delivered again at the next call.
 pub fn forget_delivery(bus_dir: &Path, harness: &str, session_id: &str) -> Result<(), ChatError> {
-    let path = state_path(bus_dir, harness, session_id);
-    if let Some(mut state) = load(&path)? {
+    forget_at(&state_path(bus_dir, harness, session_id))
+}
+
+pub(crate) fn forget_at(path: &Path) -> Result<(), ChatError> {
+    if let Some(mut state) = load(path)? {
         state.delivered = None;
-        save(&path, &state)?;
+        save(path, &state)?;
     }
     Ok(())
 }
@@ -700,7 +744,7 @@ pub async fn handle(
     event: Event,
     input: &HookInput,
 ) -> Result<Option<Delivery>, ChatError> {
-    let path = state_path(bus_dir, harness, &input.session_id);
+    let path = hook_path(bus_dir, harness, &input.session_id, settings.launch_id);
     let (mut state, introduce) =
         if let Some(state) = claim_launch(bus_dir, harness, settings, &path)? {
             (state, true)
@@ -721,7 +765,10 @@ pub async fn handle(
 
     let delivery = match event {
         Event::SessionStart | Event::Prompt => {
-            let staged = read(client, &state).await?;
+            let mut staged = read(client, &state).await?;
+            if introduce && settings.launch_id.is_some() {
+                staged = launch_context(client, &state, staged).await?;
+            }
             let news = take(&mut state, &staged, false);
             let text = match (introduce, news) {
                 (true, Some(news)) => Some(format!("{}\n\n{news}", introduction(&state))),

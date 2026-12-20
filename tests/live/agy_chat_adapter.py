@@ -45,6 +45,9 @@ def main(exe):
     context = hook("SessionStart")["injectSteps"][0]["systemMessage"]["systemMessage"]
     assert f"\nroom_id: {room}\n" in context
     assert "LIVE-PING-from-the-host" in context
+    if listen:
+        assert "LIVE-START-PLAIN" in context and "LIVE-START-SELF" in context
+        assert any("(to you)" in line and "LIVE-START-for-the-listener" in line for line in context.splitlines())
     handle = re.search(r"^member_handle: (\S+)$", context, re.MULTILINE).group(1)
 
     def answer(turn):
