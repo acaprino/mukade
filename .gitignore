@@ -10,6 +10,7 @@
 /release
 /.live
 /tests/live/__pycache__/
+/docs/verification/.harness-support.lock
 __pycache__/
 .pytest_cache/
 *.egg-info/

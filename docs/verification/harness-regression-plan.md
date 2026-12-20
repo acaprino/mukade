@@ -4,7 +4,7 @@ The regression playbook of Mukade: what to test on each harness so that a change
 does not bring back a solved problem, and what to do when a case fails. It covers finding and maintaining the harnesses,
 plugins and the projects they are built from, sessions, `ask` and chat.
 
-It has 269 cases: 129 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 19 on the tray, the
+It has 271 cases including 131 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 19 on the tray, the
 window and concurrency, 64 on what each harness has of its own, and 9 for the upgrade of a harness.
 
 The [chat round of 20 December](#chat-on-windows-20-december-2026) covers the seven launch adapters on 0.1.17.
@@ -32,7 +32,7 @@ to run once it is decided.
 | A case fails | The steps of [When a case fails](#when-a-case-fails) |
 | Before the pull request of a version | On its pre-release, the [tests to always run](#tests-to-always-run) on Codex, Claude Code, Pi and OpenCode, then every case of the area that changed |
 | A harness publishes a new version | Its [upgrade checks](#when-a-harness-publishes-a-new-version), which include the [tests to always run](#tests-to-always-run) and its [own cases](#cases-of-one-harness), then its [basic cases](#basic-cases) |
-| Chat launch, hooks, tools, delivery or listening change | [I.1 to I.5](#i-chat) on all seven harnesses, including a launch from the Chat window |
+| Chat launch, hooks, tools, delivery, status or listening change | [I.1 to I.5 and I.7 to I.8](#i-chat) on all seven harnesses, including a launch from the Chat window |
 | `rusqlite` changes | F.1, F.2, 4.6 and 4.7 on Codex and OpenCode, F.1 and F.2 on Hermes and Antigravity |
 | Projects, builds or cleanup change | Group L, then E.15 and E.19 |
 | The tray, the timer, the local monitor or Tauri change | The [tray and window cases](#tray-window-and-concurrency) with the real interval of 3600 seconds, then E.27 and E.28 |
@@ -65,7 +65,7 @@ The basic cases to run first on any harness. When one fails, the ones after it s
 | 2 | E.1, E.2, E.7 to E.10 | One plugin is installed, used and updated | `s1.py npm`, `s1_vuoto.py <harness>` |
 | 3 | F.1, F.2, G.1 to G.4 | Sessions are read, written and resumed | `node tests/live/run.mjs --mukade <mukade.exe>` from the repository. By hand: title, folder and date in `mukade list <harness>`, and G.4 on Pi, OpenCode and Hermes, which the runner opens without a model |
 | 4 | C.1, C.7, D.2 | Maintenance touches only what it says | `s2_reset.py <harness>`, `tolta_rimessa.py copiato <harness>` |
-| 5 | H.1, H.2, I.1 to I.5 | `ask` works, a mention gets one reply in the room and Ctrl+C leaves no process | Run [the chat round](#i-chat) on all seven harnesses. For H, use `mukade ask <harness>`, then the same with `--session <id>` where supported |
+| 5 | H.1, H.2, I.1 to I.5, I.7 and I.8 | `ask` works, a mention gets one reply, states reflect the launch and Ctrl+C leaves no process | Run [the chat and status rounds](#i-chat) on all seven harnesses. For H, use `mukade ask <harness>`, then the same with `--session <id>` where supported |
 
 What is by hand uses the mock model and a test profile too. For a new version of a harness `run.mjs` takes `--latest`.
 
@@ -127,7 +127,7 @@ About 12 minutes for each harness when its programs are already installed, from 
 The round on `dev-d3a79bc` was stopped after its first block. Most cases marked W on 17 December have no result on that
 build.
 
-What is left of the basic cases, by harness:
+The following counts predate the two agent status cases. See [the chat round](#i-chat) for I.7 and I.8.
 
 | Harness | Proved with the program | Proved in part | To confirm | Only an automatic test | Never tried | The ones never tried |
 |---|---|---|---|---|---|---|
@@ -305,8 +305,8 @@ Use the dated table for the latest results and gaps.
 | I.4 | Launched with `--listen`, it goes on when a line addressed to it arrives | W | W | W | W | W | W | W | [December chat], [agy chat] |
 | I.5 | Ctrl+C closes the listener and leaves no process | W | W | W | W | W | W | new | [December chat] |
 | I.6 | Connect adds Mukade to its MCP settings, and disconnect puts them back | new | new | new | new | n/a | n/a | W\* | [agy chat] |
-| I.7 | Agent state, ordinary exit, forced termination and recovery | new | new | new | new | new | new | new | See the status round below |
-| I.8 | No reply, late answer, retirement and a draft with a departed recipient | new | new | new | new | new | new | new | See the status round below |
+| I.7 | Agent state, ordinary exit, forced termination and recovery | W\* | W\* | W\* | W\* | W\* | W\* | CI | [Agent status results](#agent-status-results) |
+| I.8 | No reply, late answer, retirement and a draft with a departed recipient | W\* | W\* | W\* | W\* | W\* | W\* | CI | [Agent status results](#agent-status-results) |
 
 #### Chat round
 
@@ -386,6 +386,45 @@ in 0.4–1.8 seconds and stayed quiet before its first direct message. No remote
 A separate Codex probe used the exact desktop arguments without a custom prompt. The immediate member
 joined in 1.56 seconds, the first model request included the automatic prompt and the next mention reached
 the same member. The deferred member joined in 2.58 seconds, with zero model calls before cancellation.
+
+#### Agent status results
+
+On 20 December 2026 the [Windows pre-release dev-2561896](https://github.com/acaprino/mukade/releases/tag/dev-2561896)
+reported commit `256189653e48d8821548c440c683e0cc98f6d97a`. The portable ZIP matched the release digest
+`9d5f35ea0b929e71f763b58a9ec233d23f2acd798b99c65b0a27baefc950ca62`. The harness versions were the same as
+in the baseline. The runs used fresh homes, the desktop's JSON-line requests and the local mock.
+
+Times are seconds. **Join** is the deferred launch to `waiting`. **Wake** is the second directed message
+to the reply from that same agent. **Interrupted** runs from terminating the waiting launcher's isolated
+Windows job until the desktop reports both `interrupted` and `left_at`. **Delayed** is a second run with
+the reply held for at least 61 seconds. The first reply event is the immediate agent's `chat_send` to `pm`.
+
+| Harness | First reply event | Join | Wake | Interrupted | Delayed |
+|---|---|---:|---:|---:|---:|
+| Codex | 6 | 0.6 | 0.5 | 0.6 | 65.0 |
+| Claude Code | 5 | 0.6 | 0.4 | 1.7 | 63.8 |
+| Pi | 5 | 0.7 | 0.3 | 0.9 | 62.5 |
+| OpenCode | 6 | 0.7 | 0.8 | 1.1 | 61.7 |
+| Hermes | 6 | 0.3 | 1.3 | 0.1 | 62.9 |
+| DeepSeek Harness | 6 | 1.2 | 1.6 | 0.6 | 63.9 |
+| Antigravity adapter, simulated CLI | 5 | 0.9 | 1.5 | 2.2 | 66.7 |
+
+1. The first member exited normally. The second stayed quiet until addressed, replied twice, returned
+   to `listening` and left on Ctrl+C. OpenCode needed two presses. A third member was forcibly terminated.
+   The host retired a fourth through `chat_write` without starting a turn. In all cases `pm` stayed active.
+2. The standard runner replayed the actual events at 59,999 and 60,000 milliseconds. For the delayed run,
+   start `mock-model.mjs` with `--hold <file>`, create the file just before the second mention and remove it
+   after 61 seconds. Pause the Antigravity substitute before its second send instead. While held, the member
+   was `active` and the desktop's `unansweredMentions` returned the pending event. Each reply cleared the warning.
+3. Codex with the window's exact arguments joined in 0.58 seconds on immediate start and 1.71 seconds
+   on deferred start. The latter was cancelled before a model request. A two-second listen expired to `idle`.
+   A separate simulated process was terminated with the service offline. Restart recovered the missed leave.
+   Rejoining and leaving again did not inherit the previous interruption.
+
+**Coverage limits.** [Verify](https://github.com/acaprino/mukade/actions/runs/50617142587) covered exit code 42,
+SIGKILL, rejoin, polling, draft preservation and confirmation. The Windows tests exercised the desktop protocol
+and view logic. The actual window controls, the default prompt on the other six harnesses and the real
+Antigravity CLI remain unchecked on this build. The Antigravity timings measure only its adapter and substitute.
 
 ### J. Work and handoff
 
