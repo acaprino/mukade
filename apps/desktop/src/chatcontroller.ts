@@ -49,6 +49,8 @@ function save(key: string, value: unknown): void {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window: kept until it closes */ }
 }
 
+type ChatApp = Pick<Controller, 'report' | 'summary' | 'switchView' | 'confirm'>;
+
 export class ChatController extends Store {
   status: ChatStatus | null = null;
   rooms: Room[] = [];
@@ -96,8 +98,8 @@ export class ChatController extends Store {
   private again = false;
   private signature = '';
 
-  private readonly app: Controller;
-  constructor(app: Controller) { super(); this.app = app; }
+  private readonly app: ChatApp;
+  constructor(app: ChatApp) { super(); this.app = app; }
 
   // --- the view is shown or not -------------------------------------------------------------------
 

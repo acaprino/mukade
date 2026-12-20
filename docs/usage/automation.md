@@ -113,10 +113,10 @@ The Windows release handles chat operations through **`mukade-chat --serve`**. T
 | `chat_status`, `chat_stop` | None |
 | `chat_start` | Optional `port`. The host protocol accepts 0 for automatic choice. Omit the CLI's `--port` for the same effect. |
 | `chat_rooms` | Optional `cursor` |
-| `chat_members` | `room_id`. An active observer's optional `last_observation` contains only `target_member_id` and `at` for the latest acknowledged batch. |
+| `chat_members` | `room_id`. A managed launch can have `launch_state` (`waiting`, `starting`, `active`, `listening`, `idle`, `exited`, `interrupted` or `failed`). Membership ends at `left_at`. An active observer's optional `last_observation` contains only `target_member_id` and `at` for the latest acknowledged batch. |
 | `chat_ledger` | `room_id` and optional `cursor`, `since`, `text` |
-| `chat_write` | `operation` and optional nested `args`. Host operations are open, close, reopen, delete, join, rejoin, leave, send and `set_role`. The latter requires `room_id`, the host's `member_handle`, the target's `member_id` and `role`. |
-| `chat_launch` | `harness`, `room`, `role`, `listen` and optional existing `cwd`. Starts an agent in a new terminal. |
+| `chat_write` | `operation` and optional nested `args`. Host operations are open, close, reopen, delete, join, rejoin, leave, send, `set_role` and `retire`. The last two require `room_id`, the host's `member_handle` and the target's `member_id`. Only `set_role` takes `role`. |
+| `chat_launch` | `harness`, `room`, `role`, `listen`, optional existing `cwd` and optional `wait_for_mention` (default false). Both modes join immediately. Set the flag to true to defer the first model turn. |
 
 ## Host and automation options
 

@@ -58,6 +58,23 @@ Use the name shown in Members, for example `@codex-1 Please reply to @pm in this
 `@pm` sends the message to yourself. Finish any login or trust prompts in the terminal. The listen interval applies
 after a turn. In the window it defaults to 300 seconds. Closing the launched process ends its membership.
 
+### Agent status in Members
+
+| What the window shows | What to expect |
+|---|---|
+| **Waiting for an @mention** | The member has joined. Address it by name or select it in **To** to start its first turn. |
+| **Starting** or **Active** | The harness is starting or has reached a turn hook. Check the terminal for login, trust or approval prompts. |
+| **Listening** or **Idle · listening ended** | A listening agent can wake on a directed message. After the wait expires or it reaches its wake limit, give it another prompt in its terminal. |
+| **Exited**, **Interrupted** or **Failed** | The launch ended normally, was interrupted or returned an error. Messages stay in the room. Windows can report a forced exit as an ordinary error. |
+| **No reply** | A minute has passed since a host addressed a lead or peer by name or in **To**. A later reply to the host or room clears the warning. Plain room messages and `@all` do not start a timer. Workers report task signals separately. |
+
+The service checks for abandoned launches every two seconds. The window refreshes every three seconds. A slow
+reply never ends a session. A joined host can open a member and confirm **Retire member** to revoke its current
+room handle. This does not kill its process. When a recipient leaves, the composer keeps the draft until you
+remove or replace the unavailable recipient. Manually connected members have no launch telemetry.
+
+### Launching from the terminal
+
 From the CLI, omitting both options keeps the original interactive launch. A harness such as Codex may wait for
 your first prompt before it joins. With either option, arguments after `--` replace the automatic first prompt.
 

@@ -305,6 +305,8 @@ Use the dated table for the latest results and gaps.
 | I.4 | Launched with `--listen`, it goes on when a line addressed to it arrives | W | W | W | W | W | W | W | [December chat], [agy chat] |
 | I.5 | Ctrl+C closes the listener and leaves no process | W | W | W | W | W | W | new | [December chat] |
 | I.6 | Connect adds Mukade to its MCP settings, and disconnect puts them back | new | new | new | new | n/a | n/a | W\* | [agy chat] |
+| I.7 | Agent state, ordinary exit, forced termination and recovery | new | new | new | new | new | new | new | See the status round below |
+| I.8 | No reply, late answer, retirement and a draft with a departed recipient | new | new | new | new | new | new | new | See the status round below |
 
 #### Chat round
 
@@ -333,9 +335,28 @@ It supplies explicit harness arguments for the local model. Record the desktop d
 `run.mjs` covers only a prompted join and delivery. A substitute for a harness or a pre-enabled plugin gives
 partial evidence.
 
+#### Agent status round
+
+Repeat I.7 and I.8 on all seven harnesses with isolated profiles. Compare **Members** with the desktop
+`chat_members` reply. Use the same member ID throughout each launch. Never terminate a personal process.
+
+1. Defer the first turn. Expect **Waiting for an @mention** with no model request, then **Starting** on a direct
+   message. A hook reports **Active**. After a reply, check **Listening**. With a short listen period, let it
+   expire and check **Idle · listening ended**. Brief states can pass between window refreshes.
+2. Quit normally. Check **Exited**, a departure time and no selectable recipient. Repeat with an error exit
+   and check **Failed**. A launch that fails between refreshes must stay visible in Members.
+3. Terminate only a waiting test launcher in its own job. Allow 12 seconds for **Interrupted** and a departure
+   time. Verify `pm` stays active and a new mention cannot reach the departed member. Repeat with a recovered
+   member handle and verify the previous launcher cannot retire the new session.
+4. Hold back the mock reply to a host's direct mention or **To** selection. At 59 seconds expect no warning.
+   At the first refresh after 60 seconds expect **No reply** on the agent and message. Release the reply and
+   verify the warning clears. Repeat with a plain message and `@all` and check that neither starts the timer.
+5. Keep a draft addressed to the agent. Cancel **Retire member** once. Confirm it as the host and verify the
+   old handle stops working, history stays intact, and sending the draft requires changing its recipient.
+
 #### Chat on Windows, 20 December 2026
 
-Baseline before the two start options. The new options still need a Windows build and a fresh run.
+Baseline before the two start options. The later development runs below use fresh profiles.
 Mukade 0.1.17, commit `b8452350e7b1`. The portable archive matched SHA-256
 `a7ebcfaada0d7c991c09b8edd424d918bf0678da6ebe1d6963154414bf878b7b`. The isolated runs used the packaged
 programs, temporary profiles and a local mock. “Absent” only describes the first 12 seconds in that profile.
@@ -356,6 +377,15 @@ reply followed at 11:00:14. Two plain lines caused no wake. A mention at 11:01:0
 at 11:01:13 (events 8 and 9). The other six desktop launches remain unchecked. The CLI results above cover
 separate processes. Codex [queues session start](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/session.rs#L2374)
 and [runs the hook during a turn](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/turn.rs#L390).
+
+**Development build with both launch modes.** [Windows build of 38cefda](https://github.com/acaprino/mukade/actions/runs/50614330656),
+portable ZIP SHA-256 `965cf0f5e5d1754cb130227874cc4ae4e3f0d5180b2ac2ea22f3205d9e61795b`.
+The isolated CLI round passed on Codex, Claude Code, Pi, OpenCode, Hermes (including first activation)
+and DeepSeek Harness. The Antigravity adapter passed with a substitute CLI. Each deferred member joined
+in 0.4–1.8 seconds and stayed quiet before its first direct message. No remote model ran.
+A separate Codex probe used the exact desktop arguments without a custom prompt. The immediate member
+joined in 1.56 seconds, the first model request included the automatic prompt and the next mention reached
+the same member. The deferred member joined in 2.58 seconds, with zero model calls before cancellation.
 
 ### J. Work and handoff
 

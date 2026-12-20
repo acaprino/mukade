@@ -114,7 +114,7 @@ test('the checks before a write: text, names, mentions, ids', () => {
 
 import { activeTask, canManage, canReceive, memberState, recipientRefusal, rolesThrough, swarmLinks, unansweredMentions } from '../src/chatmodel.ts';
 
-test('a stopped launcher cannot receive or block a new draft silently, but the host can still retire it', () => {
+test('a stopped agent is unavailable to recipients but its host can still retire it', () => {
   const host = { ...member('h', 'desk', 'peer'), host: true };
   const open = { room_id: 'r', closed_at: null } as Room;
   assert.equal(memberState(lead), undefined);
@@ -135,7 +135,7 @@ test('a stopped launcher cannot receive or block a new draft silently, but the h
     assert.match(recipientRefusal('@claude-a hello', [], joined)!, /claude-a/);
     assert.equal(recipientRefusal('see @claude-a/file', [], joined), null);
     assert.equal(swarmLinks(ledger, joined, []).length, 0);
-    assert.ok(memberState({ ...stopped, left_at: 'today' })?.includes(memberState(stopped)!));
+    assert.equal(memberState({ ...stopped, left_at: 'today' }), memberState(stopped));
   }
   assert.ok(recipientRefusal('hello', ['gone'], room));
   assert.equal(memberState({ ...lead, launch_state: 'active', left_at: 'today' }), 'Left');
@@ -187,11 +187,11 @@ test('polling redraws for launch changes and elapsed reply time even when the le
   const host = { ...member('h', 'desk', 'peer'), host: true };
   const ask = by(host, '1', 'message', { mentions: [lead.name] }, [lead.member_id]);
   const reports: string[] = [];
-  let confirm: (() => Promise<void>) | undefined;
+  let confirm: (() => void | Promise<void>) | undefined;
   const chat = new ChatController({
-    report: (text: string) => reports.push(text),
-    confirm: (_title: string, _message: string, _label: string, run: () => Promise<void>) => { confirm = run; },
-  } as unknown as import('../src/controller.ts').Controller);
+    report: text => { reports.push(text); }, summary() {}, switchView() {},
+    confirm: (_title, _message, _label, run) => { confirm = run; },
+  });
   let now = Date.parse(ask.timestamp);
   let agent: Member = { ...lead, launch_state: 'waiting' };
   let roster = [host, agent];

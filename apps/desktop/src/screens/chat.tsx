@@ -156,6 +156,11 @@ function Composer({ chat, room }: { chat: ChatController; room: Room }) {
             <DropdownMenuContent align="start">
               <DropdownMenuCheckboxItem checked={to.length === 0} closeOnSelect={false} onCheckedChange={() => chat.setRecipients([])}>From the message (@name)</DropdownMenuCheckboxItem>
               <DropdownMenuSeparator />
+              {to.filter(name => !others.some(m => m.name === name)).map(name => (
+                <DropdownMenuCheckboxItem key={name} checked closeOnSelect={false} onCheckedChange={() => chat.setRecipients(to.filter(n => n !== name))}>
+                  {name} · unavailable
+                </DropdownMenuCheckboxItem>
+              ))}
               {others.map((member) => (
                 <DropdownMenuCheckboxItem
                   key={member.member_id}

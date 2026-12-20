@@ -234,6 +234,12 @@ If first activation fails, record the failure before diagnosing Hermes separatel
 
 The first launch starts a turn against the mock. The second must join within 12 seconds without calling the
 model, start on the first direct mention and wake on a second one. Both use explicit CLI arguments for the mock.
+On Windows the runner checks the desktop's `chat_members` response after a normal exit, while waiting, after
+each reply and after Ctrl+C. A third launch in a separate process job is terminated while waiting. Within 12 seconds
+its member must show `interrupted` and a departure time, and the same host must still be active.
+A fourth waiting member is retired through the host's desktop command. The model must stay quiet. With Node 24,
+`chat_reply.mjs` replays each real ledger up to the second mention and past its reply using the desktop code
+and a simulated clock at 59,999 and 60,000 milliseconds.
 Check the window's automatic prompt separately. On Windows the Antigravity case substitutes Python for `agy`
 because a temporary home cannot isolate its conversations. Supply Python's directory as `--bin`. This checks
 the hooks and room service only. Run the real CLI in a disposable OS account. Partial runs are marked

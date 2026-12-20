@@ -112,7 +112,7 @@ export function activeTask(task: Instruction): boolean {
 
 const LAUNCH_STATES: Record<NonNullable<Member['launch_state']>, string> = {
   waiting: 'Waiting for an @mention', starting: 'Starting', active: 'Active', listening: 'Listening',
-  idle: 'Idle · listening ended', exited: 'Exited', interrupted: 'Interrupted', failed: 'Launch failed',
+  idle: 'Idle · listening ended', exited: 'Exited', interrupted: 'Interrupted', failed: 'Failed',
 };
 
 function ended(member: Member): boolean {
@@ -145,11 +145,13 @@ export function unansweredMentions(room: Room | undefined, events: ChatEvent[], 
       for (const [id, request] of pending) if (actorOf(request) === from) pending.delete(id);
     }
     if (event.kind !== 'message') continue;
+    const request = pending.get(from);
+    const host = byId.get(from)?.host || (event.actor.type === 'member' && event.actor.host);
+    if (!host && !request) continue;
     const to = recipientsOf(event, members);
     const all = [event.payload.mentions, event.payload.recipients].some(names => Array.isArray(names) && names.includes('all'));
-    const request = pending.get(from);
-    if (request && (all || !to.length || to.includes(actorOf(request)!))) pending.delete(from);
-    if (all || !(byId.get(from)?.host || (event.actor.type === 'member' && event.actor.host))) continue;
+    if (request && (all || !to.length || to.some(id => id === actorOf(request)))) pending.delete(from);
+    if (all || !host) continue;
     for (const id of to) {
       const target = byId.get(id);
       if (!target || target.host || id === from || !canReceive(target)) continue;
@@ -157,8 +159,7 @@ export function unansweredMentions(room: Room | undefined, events: ChatEvent[], 
       if ((role === 'lead' || role === 'peer') && (target.role === 'lead' || target.role === 'peer')) pending.set(id, event);
     }
   }
-  for (const [id, event] of pending) if (!(now - Date.parse(event.timestamp) >= 60_000)) pending.delete(id);
-  return pending;
+  return new Map([...pending].filter(([, event]) => now - Date.parse(event.timestamp) >= 60_000));
 }
 
 export function canManage(room: Room | undefined, members: Member[], mine: string | undefined, target: Member): boolean {

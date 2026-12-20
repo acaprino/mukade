@@ -160,17 +160,20 @@ def main():
     def mk(*argv, timeout=120, **kw):
         return call([mukade, "chat", *argv], env, homes["work dir"], timeout, **kw)[0]
 
-    def desktop_members(timeout):
+    def desktop(op, params, timeout=12):
         # Releases put the desktop chat operations in a separate executable.
         command = [chat, "--serve"] if chat.exists() else [mukade, "serve"]
-        request = {"id": 1, "op": "chat_members", "args": {"room_id": room}}
+        request = {"id": 1, "op": op, "args": params}
         with tempfile.TemporaryFile() as stream:
             stream.write((json.dumps(request) + "\n").encode())
             stream.seek(0)
             text, _ = call(command, env, homes["work dir"], timeout, stdin=stream)
         reply = last_json(text)
-        require(reply.get("id") == 1 and reply.get("ok") is True, f"chat_members failed: {reply.get('error')}")
-        return reply["result"]["items"]
+        require(reply.get("id") == 1 and reply.get("ok") is True, f"{op} failed: {reply.get('error')}")
+        return reply["result"]
+
+    def desktop_members(timeout):
+        return desktop("chat_members", {"room_id": room}, timeout)["items"]
 
     def desktop_state(expected, member=None, *, before=(), process=None, started=None):
         """Find the one new launch, or follow its exact member ID to a subsequent state."""
@@ -393,6 +396,13 @@ def main():
             require(console.poll() is None, "the instance ended after the woken turn instead of listening again")
             listening = desktop_state({"listening"}, second, process=console)
             step("wake: pending messages delivered and one reply to @pm", seconds=elapsed, state=listening["launch_state"])
+            replay = {"events": last_json(mk("ledger", "--room-id", room, "--limit", "100"))["items"],
+                      "members": desktop_members(12), "target": second["member_id"], "request": directed["event_id"]}
+            with tempfile.TemporaryFile() as stream:
+                stream.write(json.dumps(replay).encode())
+                stream.seek(0)
+                call(["node", str(HERE / "chat_reply.mjs")], env, root, 12, stdin=stream)
+            step("reply status: replay shows the warning at 60 seconds and clears it on the reply")
             control.touch()
             out = console.communicate(timeout=60)[0].decode(errors="replace")
             result = last_json(out)
@@ -431,6 +441,28 @@ def main():
                     "the service still lists the interrupted launcher as active")
             step("forced termination: the waiting member left and the host stayed", member=third["name"],
                  state=interrupted["launch_state"], seconds=elapsed)
+
+            # 4. Retiring a waiting agent revokes only its handle and never starts a model turn.
+            retire_token = uuid.uuid4().hex
+            offset = len(log.read_text(encoding="utf-8").splitlines())
+            launcher = popen(spec["argv"], retire_token, env, cwd=homes["work dir"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+            try:
+                fourth = desktop_state({"waiting"}, before={m["member_id"] for m in final}, process=launcher)
+                retired = desktop("chat_write", {"operation": "retire", "args": {
+                    "request_id": str(uuid.uuid4()), "room_id": room, "member_id": fourth["member_id"],
+                    "member_handle": owner["member_handle"]}})
+                require(retired["member_id"] == fourth["member_id"], "retired the wrong member")
+                launcher.wait(timeout=12)
+            finally:
+                if launcher.poll() is None:
+                    kill(launcher, retire_token)
+                cleanup(retire_token)
+            roster = {m["member_id"]: m for m in desktop_members(12)}
+            require(roster[fourth["member_id"]]["left_at"] and not roster[owner["member_id"]]["left_at"],
+                    "retire did not leave the host alone")
+            require(not requests_since(offset, is_model_request), "retiring a waiting launch started the model")
+            step("retire: only the selected waiting member left and no turn started")
         report["status"] = "partial" if adapter_only or report.get("skipped") else "passed"
     except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         report["error"] = str(error)

@@ -1364,9 +1364,16 @@ async fn run_joined(
     let mut stops = Stops::listen();
     let state = adapter::join(client, harness, room_id, &launch.role).await?;
     let run = async {
+        let deferred = launch.start == StartTurn::OnMention;
+        presence::update(
+            bus,
+            harness,
+            launch_id,
+            &state,
+            if deferred { "waiting" } else { "starting" },
+        )?;
         adapter::save_launch(&folder, &state)?;
-        if launch.start == StartTurn::OnMention {
-            presence::update(bus, harness, launch_id, &state, "waiting")?;
+        if deferred {
             tell(format_args!(
                 "@{} joined {}. Waiting for a mention. Ctrl+C to leave.",
                 state.name, launch.room
@@ -1384,7 +1391,9 @@ async fn run_joined(
         if stops.seen() > 0 {
             return Ok(None);
         }
-        presence::update(bus, harness, launch_id, &state, "starting")?;
+        if deferred {
+            presence::update(bus, harness, launch_id, &state, "starting")?;
+        }
         tell(format_args!(
             "@{} in {} is starting its first turn.",
             state.name, launch.room
@@ -1417,7 +1426,11 @@ async fn run_joined(
         bus,
         &state.member_id,
         left.ok().and_then(|r| r["binding_generation"].as_u64()),
-        presence::outcome(&run),
+        if stops.seen() > 0 && !matches!(&run, Ok(Some(status)) if status.success()) {
+            "interrupted"
+        } else {
+            presence::outcome(&run)
+        },
     ) {
         tell(format_args!("{}", error.message));
     }

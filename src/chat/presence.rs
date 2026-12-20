@@ -21,7 +21,7 @@ use uuid::Uuid;
 #[derive(Serialize, Deserialize)]
 struct Running {
     harness: HarnessId,
-    launch: Uuid,
+    launch: [u8; 16],
     handle_hash: String,
     phase: String,
 }
@@ -65,7 +65,7 @@ pub(crate) fn update(
         harness: harness
             .parse()
             .map_err(|_| ChatError::new("invalid_arguments", "Unknown harness"))?,
-        launch,
+        launch: launch.into_bytes(),
         handle_hash: sha256_hex(member.member_handle.as_bytes()),
         phase: phase.into(),
     };
@@ -134,7 +134,11 @@ pub(crate) fn annotate(bus: &Path, reply: &mut Value) {
 }
 
 fn abandoned(bus: &Path, record: &Running) -> io::Result<bool> {
-    let folder = adapter::launch_folder(bus, record.harness.as_str(), record.launch);
+    let folder = adapter::launch_folder(
+        bus,
+        record.harness.as_str(),
+        Uuid::from_bytes(record.launch),
+    );
     match security::open_lock(&folder.join("owner.lock"), false) {
         Ok(file) => match file.try_lock() {
             Ok(()) => Ok(true),
