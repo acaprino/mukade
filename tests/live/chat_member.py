@@ -1,6 +1,7 @@
 """A harness launched into a Mukade chat room against the local mock model. One launch starts immediately.
 Another joins before its first prompt, starts on a mention, wakes on the next and ends with nothing left when a
-person presses Ctrl+C while it listens. Every folder the test makes has spaces in its name, Mukade's own too.
+person presses Ctrl+C while it listens. A third is killed while waiting. The desktop's chat_members reports each
+launch's state. Every folder the test makes has spaces in its name, Mukade's own too.
 
     uv run --no-project --with pywinpty python tests/live/chat_member.py --harness <id> \
         --mukade <mukade.exe> --bin <folder of the harness's executable> --report <file.json>
@@ -29,13 +30,14 @@ from processes import WINDOWS, cleanup, kill, popen, survivors
 
 HERE = Path(__file__).resolve().parent
 PROMPT = "LIVE-CHAT-PROMPT say hello to the room"
+TERMINAL_STATES = {"exited", "interrupted", "failed"}
 
 
-def call(argv, env, cwd, timeout=120, left_ok=False, settle=8):
+def call(argv, env, cwd, timeout=120, left_ok=False, settle=8, stdin=subprocess.DEVNULL):
     """Run argv in a job of its own; its output, and an error if it fails or leaves processes it should not."""
     token = uuid.uuid4().hex
     with tempfile.TemporaryFile() as output:
-        p = popen([str(a) for a in argv], token, env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
+        p = popen([str(a) for a in argv], token, env, cwd=cwd, stdin=stdin, stdout=output, stderr=subprocess.STDOUT)
         try:
             p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -99,6 +101,14 @@ def is_turn(request):
     return is_model_request(request) and bool(request["body"].get("tools"))
 
 
+def in_launch_state(member, expected):
+    """A terminal state must have a departure time, and an active member must have none."""
+    state = member.get("launch_state")
+    if state not in expected:
+        return False
+    return bool(member["left_at"]) if state in TERMINAL_STATES else member["left_at"] is None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--harness", required=True, choices=HARNESS)
@@ -149,6 +159,41 @@ def main():
 
     def mk(*argv, timeout=120, **kw):
         return call([mukade, "chat", *argv], env, homes["work dir"], timeout, **kw)[0]
+
+    def desktop_members(timeout):
+        # Releases put the desktop chat operations in a separate executable.
+        command = [chat, "--serve"] if chat.exists() else [mukade, "serve"]
+        request = {"id": 1, "op": "chat_members", "args": {"room_id": room}}
+        with tempfile.TemporaryFile() as stream:
+            stream.write((json.dumps(request) + "\n").encode())
+            stream.seek(0)
+            text, _ = call(command, env, homes["work dir"], timeout, stdin=stream)
+        reply = last_json(text)
+        require(reply.get("id") == 1 and reply.get("ok") is True, f"chat_members failed: {reply.get('error')}")
+        return reply["result"]["items"]
+
+    def desktop_state(expected, member=None, *, before=(), process=None, started=None):
+        """Find the one new launch, or follow its exact member ID to a subsequent state."""
+        deadline = (time.monotonic() if started is None else started) + 12
+        current = None
+        while time.monotonic() < deadline:
+            if process is not None:
+                require(process.poll() is None, "the launcher exited before reaching the expected state")
+            listed = desktop_members(max(0.1, deadline - time.monotonic()))
+            require(any(m["member_id"] == owner["member_id"] and m["left_at"] is None for m in listed),
+                    "the host disappeared from chat_members")
+            matches = [m for m in listed if m["member_id"] not in before and not m.get("host")]
+            if member is not None:
+                matches = [m for m in matches if m["member_id"] == member["member_id"]]
+            require(len(matches) <= 1, "one launch joined more than once")
+            current = matches[0] if matches else None
+            if current and in_launch_state(current, expected) and time.monotonic() <= deadline:
+                require(current["harness"] == args.harness and current["role"] == "lead" and current["name"],
+                        "wrong harness, role or name in chat_members")
+                return current
+            time.sleep(0.2)
+        state = current and (current.get("launch_state"), current.get("left_at"))
+        raise RuntimeError(f"chat_members expected {sorted(expected)} within 12 seconds, got {state}")
 
     def answers(member, after):
         events = last_json(mk("ledger", "--room-id", room, "--limit", "100"))["items"]
@@ -273,7 +318,8 @@ def main():
         require(len(agents) == 1 and agents[0]["harness"] == args.harness, "expected exactly one agent of this harness")
         first = agents[0]
         require(first.get("left_at"), "the first member stayed active after its harness exited")
-        step("start-now: one member after the first prompt", member=first["name"])
+        finished = desktop_state({"exited"}, first)
+        step("start-now: one member after the first prompt", member=first["name"], state=finished["launch_state"])
         said = answers(first, first_event["event_id"])
         require(len(said) == 1, f"expected one reply to @pm in the ledger, got {len(said)}")
         step("send: one reply to @pm in the room", member=first["name"], event=said[0])
@@ -291,30 +337,18 @@ def main():
             started = time.monotonic()
             console = popen([sys.executable, str(HERE / "chat_console.py"), json.dumps(spec)], console_token, env,
                             cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            second = None
-            deadline = started + 12
-            while time.monotonic() < deadline:
-                require(console.poll() is None, "the listener exited before joining")
-                listed = last_json(mk("members", "--room-id", room, timeout=max(0.1, deadline - time.monotonic())))
-                listed = listed if isinstance(listed, list) else listed.get("items", [])
-                fresh = [m for m in listed if m["member_id"] not in before]
-                require(len(fresh) <= 1, "one launch joined more than once")
-                if fresh:
-                    second = fresh[0]
-                    break
-                time.sleep(0.2)
+            second = desktop_state({"waiting"}, before=before, process=console, started=started)
             joined = time.monotonic() - started
-            require(second and joined <= 12, "the listener did not join within 12 seconds")
-            require(not second.get("host") and second["harness"] == args.harness and second["role"] == "lead"
-                    and second["left_at"] is None and second["name"], "wrong or inactive listener")
             require(not requests_since(offset, is_model_request), "the model ran before the listener joined")
-            step("wait-for-mention: joined before the first prompt", member=second["name"], seconds=round(joined, 1))
+            step("wait-for-mention: joined before the first prompt", member=second["name"],
+                 state=second["launch_state"], seconds=round(joined, 1))
 
             plain = send("LIVE-START-PLAIN")
             self_ping = send("@pm LIVE-START-SELF")
             require(not plain["recipient_ids"] and self_ping["recipient_ids"] == [owner["member_id"]], "wrong recipients")
             time.sleep(3)
             require(console.poll() is None and not answers(second, said[0]), "early reply or listener exited before mention")
+            desktop_state({"waiting"}, second, process=console)
             require(not requests_since(offset, is_model_request), "the model ran before the first mention")
             step("wait-for-mention: no start for a plain message or a mention of the host")
 
@@ -333,7 +367,8 @@ def main():
                         "the first mention, pending messages and explicit prompt did not reach the model together")
             step("start: first mention led to one reply to @pm from the waiting member", member=second["name"])
             require(console.poll() is None, "the instance ended its turn instead of listening")
-            step("listen: after its turn the instance stays, waiting", member=second.get("name"))
+            listening = desktop_state({"listening"}, second, process=console)
+            step("listen: after its turn the instance stays, waiting", member=second["name"], state=listening["launch_state"])
             plain = send("LIVE-PLAIN")
             self_ping = send("@pm LIVE-SELF")
             require(not plain["recipient_ids"] and self_ping["recipient_ids"] == [owner["member_id"]], "wrong recipients")
@@ -355,8 +390,9 @@ def main():
             elapsed = round(time.monotonic() - woke_at, 1)
             time.sleep(3)
             require(len(answers(second, directed["event_id"])) == 1, "expected one new reply to @pm after the wake")
-            step("wake: pending messages delivered and one reply to @pm", seconds=elapsed)
             require(console.poll() is None, "the instance ended after the woken turn instead of listening again")
+            listening = desktop_state({"listening"}, second, process=console)
+            step("wake: pending messages delivered and one reply to @pm", seconds=elapsed, state=listening["launch_state"])
             control.touch()
             out = console.communicate(timeout=60)[0].decode(errors="replace")
             result = last_json(out)
@@ -366,13 +402,35 @@ def main():
                 time.sleep(0.1)
             left = survivors(console_token)
             require(not left, f"processes left after Ctrl+C: {left}")
+            cancelled = desktop_state(TERMINAL_STATES, second)
             step("cancel: Ctrl+C while it listens ends it with nothing left", presses=result.get("presses"),
-                 seconds=result.get("seconds"), exit=result.get("exit"))
+                 seconds=result.get("seconds"), exit=result.get("exit"), state=cancelled["launch_state"])
             after = last_json(mk("members", "--room-id", room))["items"]
             require({m["member_id"] for m in after} == before | {second["member_id"]}, "unexpected change of membership")
             require(all(m.get("left_at") for m in after if not m.get("host")), "agent still active after Ctrl+C")
             require(len(answers(second, said[0])) == 2, "expected exactly two replies from the same listener")
             step("the service still answers after the cancel", members=len(after))
+
+            # 3. Only this launcher belongs to the new Windows job. The service and host must survive it.
+            crash_token = uuid.uuid4().hex
+            started = time.monotonic()
+            launcher = popen(spec["argv"], crash_token, env, cwd=homes["work dir"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+            try:
+                third = desktop_state({"waiting"}, before={m["member_id"] for m in after},
+                                      process=launcher, started=started)
+                require(launcher.poll() is None, "the launcher exited before the forced termination")
+                killed = time.monotonic()
+                kill(launcher, crash_token)
+            finally:
+                cleanup(crash_token)
+            interrupted = desktop_state({"interrupted"}, third, started=killed)
+            elapsed = round(time.monotonic() - killed, 1)
+            final = last_json(mk("members", "--room-id", room))["items"]
+            require(any(m["member_id"] == third["member_id"] and m.get("left_at") for m in final),
+                    "the service still lists the interrupted launcher as active")
+            step("forced termination: the waiting member left and the host stayed", member=third["name"],
+                 state=interrupted["launch_state"], seconds=elapsed)
         report["status"] = "partial" if adapter_only or report.get("skipped") else "passed"
     except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         report["error"] = str(error)

@@ -41,7 +41,9 @@ function FeedItem({ event, chat, states }: { event: ChatEvent; chat: ChatControl
   }
   const mine = chat.room ? chat.mine[chat.room]?.member_id ?? null : null;
   const member = members.find((one) => one.member_id === actorOf(event));
-  const to = recipientsOf(event, members).map((id) => nameOf(id, members));
+  const recipients = recipientsOf(event, members);
+  const to = recipients.map((id) => nameOf(id, members));
+  const unanswered = recipients.filter(id => chat.unanswered.get(id)?.event_id === event.event_id);
   const host = event.actor.type === 'member' && (event.actor.host || member?.host);
   const own = actorOf(event) === mine || Boolean(host);
   const body = String(event.payload.text ?? '');
@@ -58,6 +60,7 @@ function FeedItem({ event, chat, states }: { event: ChatEvent; chat: ChatControl
               {state.worker.name} · {state.state}
             </Badge>
           ))}
+          {unanswered.map(id => <Badge key={id} tone="warning">{nameOf(id, members)} · no reply after 1 min</Badge>)}
           <Spacer />
           <Cluster gap="xs" wrap={false}>
             <CopyButton size="sm" value={body} />

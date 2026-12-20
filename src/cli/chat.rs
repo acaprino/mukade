@@ -1353,15 +1353,20 @@ async fn run_joined(
     client: &ChatClient,
     launch: &Launch,
     room_id: &str,
-    folder: &Path,
+    bus: &Path,
+    launch_id: uuid::Uuid,
     command: &mut std::process::Command,
 ) -> Result<Option<std::process::ExitStatus>, ChatError> {
-    use crate::chat::adapter;
+    use crate::chat::{adapter, presence};
+    let harness = launch.harness.as_str();
+    let folder = adapter::launch_folder(bus, harness, launch_id);
+    let _owner = presence::own(bus, &folder)?;
     let mut stops = Stops::listen();
-    let state = adapter::join(client, launch.harness.as_str(), room_id, &launch.role).await?;
+    let state = adapter::join(client, harness, room_id, &launch.role).await?;
     let run = async {
-        adapter::save_launch(folder, &state)?;
+        adapter::save_launch(&folder, &state)?;
         if launch.start == StartTurn::OnMention {
+            presence::update(bus, harness, launch_id, &state, "waiting")?;
             tell(format_args!(
                 "@{} joined {}. Waiting for a mention. Ctrl+C to leave.",
                 state.name, launch.room
@@ -1379,6 +1384,7 @@ async fn run_joined(
         if stops.seen() > 0 {
             return Ok(None);
         }
+        presence::update(bus, harness, launch_id, &state, "starting")?;
         tell(format_args!(
             "@{} in {} is starting its first turn.",
             state.name, launch.room
@@ -1403,10 +1409,17 @@ async fn run_joined(
             }),
         )
         .await;
-    if let Err(error) = left
+    if let Err(ref error) = left
         && !matches!(error.code.as_str(), "stale_member" | "resource_deleted")
     {
         tell(format_args!("could not leave the room: {}", error.message));
+    } else if let Err(error) = presence::finish(
+        bus,
+        &state.member_id,
+        left.ok().and_then(|r| r["binding_generation"].as_u64()),
+        presence::outcome(&run),
+    ) {
+        tell(format_args!("{}", error.message));
     }
     run
 }
@@ -1491,7 +1504,15 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
         run_harness(&mut command, launch.harness).map(Some)
     } else {
         command.env(adapter::ENV_LAUNCH_ID, launch_id.to_string());
-        let result = run_joined(&client, launch, &room_id, &kit.folder, &mut command).await;
+        let result = run_joined(
+            &client,
+            launch,
+            &room_id,
+            &paths.bus_dir,
+            launch_id,
+            &mut command,
+        )
+        .await;
         client.close().await;
         result
     };

@@ -281,6 +281,14 @@ impl ChatService {
     pub fn stopping_token(&self) -> CancellationToken {
         self.0.stopping.clone()
     }
+
+    pub(crate) async fn reap_launches(&self) {
+        match self.blocking(super::presence::reap).await {
+            Ok(true) => self.0.changed.notify_waiters(),
+            Ok(false) => {}
+            Err(error) => eprintln!("chat launch cleanup: {}", error.message),
+        }
+    }
     pub fn transport_token(&self) -> CancellationToken {
         self.0.transport.clone()
     }

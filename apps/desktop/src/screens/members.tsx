@@ -4,7 +4,7 @@
 import { DescriptionList, ItemList, ItemRow } from '@acaprino/sigrid/components';
 import { Inspector, useAppShell } from '@acaprino/sigrid/layout';
 import { Badge, Button, Cluster, Column, Section, Text } from '@acaprino/sigrid/primitives';
-import { harnessKey, instructions } from '../chatmodel.ts';
+import { canManage, canReceive, harnessKey, instructions, memberState } from '../chatmodel.ts';
 import type { ChatController } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
 import { longTime, shortTime } from '../time.ts';
@@ -14,12 +14,16 @@ import { HarnessMark } from './mark.tsx';
 
 function MemberDetails({ c, chat, member, mine }: { c: Controller; chat: ChatController; member: Member; mine: boolean }) {
   const session = member.session;
+  const room = chat.current();
+  const unanswered = chat.unanswered.get(member.member_id);
   return (
     <Column gap="sm">
       <DescriptionList
         aria-label={`Details of ${member.name}`}
         items={[
           { name: 'Harness', value: member.harness },
+          member.launch_state ? { name: 'Status', value: memberState(member) } : null,
+          unanswered ? { name: 'No reply since', value: longTime(unanswered.timestamp) } : null,
           { name: 'Session', value: session ? session.id : 'not bound', code: Boolean(session) },
           session?.cwd ? { name: 'Folder', value: session.cwd, code: true } : null,
           { name: 'Joined', value: longTime(member.joined_at) },
@@ -28,7 +32,7 @@ function MemberDetails({ c, chat, member, mine }: { c: Controller; chat: ChatCon
         ]}
       />
       <Cluster gap="sm">
-        {!mine && !member.left_at ? <Button variant="outline" size="sm" title="Address it in the message" onClick={() => { chat.setView('feed'); chat.mention(member); if (!c.docked) chat.setMembersOpen(false); }}>Mention</Button> : null}
+        {!mine && !room?.closed_at && canReceive(member) ? <Button variant="outline" size="sm" title="Address it in the message" onClick={() => { chat.setView('feed'); chat.mention(member); if (!c.docked) chat.setMembersOpen(false); }}>Mention</Button> : null}
         {session ? (
           <Button
             variant="outline"
@@ -39,6 +43,9 @@ function MemberDetails({ c, chat, member, mine }: { c: Controller; chat: ChatCon
               void c.revealSession(installation.key, session.id, false);
             }}
           >Show session</Button>
+        ) : null}
+        {room && canManage(room, chat.members, chat.mine[room.room_id]?.member_id, member) ? (
+          <Button variant="outline" size="sm" disabled={!!chat.busy} onClick={() => chat.confirmRetire(member)}>Retire member…</Button>
         ) : null}
       </Cluster>
     </Column>
@@ -64,15 +71,17 @@ export function MembersInspector() {
           <ItemList aria-label="Members">
             {chat.members.map((member) => {
               const isMine = mine?.member_id === member.member_id;
-              const state = member.left_at ? 'left' : member.last_command_at ? `last command ${shortTime(member.last_command_at)}` : 'joined';
+              const state = memberState(member) ?? (member.last_command_at ? `Last command ${shortTime(member.last_command_at)}` : 'Joined');
               return (
                 <ItemRow
                   key={member.member_id}
                   title={member.name}
                   description={state}
+                  wrapDescription
                   leading={<HarnessMark harness={member.harness} />}
                   meta={member.role}
-                  end={isMine ? <Badge tone="info">you</Badge> : member.host ? <Badge variant="secondary">user</Badge> : undefined}
+                  end={isMine ? <Badge tone="info">you</Badge> : member.host ? <Badge variant="secondary">user</Badge>
+                    : chat.unanswered.has(member.member_id) ? <Badge tone="warning">No reply</Badge> : undefined}
                   current={chat.openMember === member.member_id}
                   onClick={() => chat.toggleMember(member.member_id)}
                 />

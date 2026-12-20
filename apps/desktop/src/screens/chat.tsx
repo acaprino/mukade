@@ -6,7 +6,7 @@ import { PromptInput } from '@acaprino/sigrid/assemblies';
 import { Badge, Button, Cell, Cluster, Column, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { GROUPS, activeMentions, activeTask, eventLine, instructions, memberNameRefusal, type Group } from '../chatmodel.ts';
+import { GROUPS, activeMentions, activeTask, canReceive, eventLine, instructions, memberNameRefusal, recipientRefusal, type Group } from '../chatmodel.ts';
 import { CHAT_VIEWS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
 import type { Controller } from '../controller.ts';
 import { plural } from '../tree.ts';
@@ -119,8 +119,9 @@ function Composer({ chat, room }: { chat: ChatController; room: Room }) {
   const feedback = useId();
   const mine = chat.mine[room.room_id]!;
   const draft = chat.draft();
-  const others = chat.members.filter((member) => member.left_at === null && member.member_id !== mine.member_id);
-  const to = draft.to.filter((name) => others.some((member) => member.name === name));
+  const others = chat.members.filter((member) => canReceive(member) && member.member_id !== mine.member_id);
+  const to = draft.to;
+  const unavailable = recipientRefusal(draft.text, to, chat.members);
   const marks = activeMentions(draft.text, chat.members);
   const mentions = marks.map(({ name }) => name);
   const everyone = mentions.includes('all');
@@ -172,6 +173,7 @@ function Composer({ chat, room }: { chat: ChatController; room: Room }) {
       <Cluster gap="sm">
         {sending ? <Text id={feedback} variant="muted" role="status">Sending message…</Text> : chat.writeText
           ? <Text id={feedback} tone="danger" role="alert">{stale ? `The window’s handle in ${room.name} no longer writes.` : chat.writeText}</Text>
+          : unavailable ? <Text id={feedback} tone="warning" role="status">{unavailable}</Text>
           : mine.role === 'lead' && workers.length
             ? <Text id={feedback} tone="warning">An instruction to {workers.join(', ')}: {workers.length === 1 ? 'it answers' : 'each answers'} with done or blocked.</Text>
             : <Text id={feedback} variant="muted">to {everyone || !named.length ? 'everyone' : named.join(', ')}</Text>}

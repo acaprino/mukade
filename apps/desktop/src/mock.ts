@@ -260,12 +260,20 @@ function chatWrite(operation: string, a: Record<string, unknown>): unknown {
       reply = { status: 'ok', room_id: target.room_id, member_id: joined.member_id, member_handle: handle, name, harness: joined.harness, role: joined.role, host: joined.host };
       break;
     }
-    case 'set_role': {
+    case 'retire': case 'set_role': {
       const current = needRoom();
       const host = writer();
       if (!host.host || host.room_id !== current.room_id || current.closed_at) fail('not_host', 'Join the open room as host');
       const target = chatMembers.find(m => m.room_id === current.room_id && m.member_id === a.member_id && !m.left_at);
-      if (!target || target.host || !['peer', 'lead', 'worker', 'observer'].includes(String(a.role))) return fail('refused', 'Cannot change this role');
+      if (!target || target.host) return fail('refused', 'Cannot manage this member');
+      if (operation === 'retire') {
+        target.left_at = stamp();
+        target.session = null;
+        push(current.room_id, target, 'leave');
+        reply = { status: 'ok', room_id: current.room_id, member_id: target.member_id };
+        break;
+      }
+      if (!['peer', 'lead', 'worker', 'observer'].includes(String(a.role))) return fail('refused', 'Cannot change this role');
       target.role = String(a.role);
       push(current.room_id, host, 'role', { member_id: target.member_id, role: target.role });
       reply = { status: 'ok', room_id: current.room_id, member_id: target.member_id, role: target.role };
@@ -475,7 +483,10 @@ export async function answer(command: string, args: Record<string, unknown> = {}
       const room = chatRooms.find((one) => one.name === args.room);
       if (room) {
         window.setTimeout(() => {
-          const joined: Member = { ...member(room.room_id, `m${uuid().slice(0, 6)}`, `${String(args.harness).replace('_code', '')}-${chatMembers.length}`, String(args.harness), String(args.role), 0), joined_at: stamp() };
+          const joined: Member = {
+            ...member(room.room_id, `m${uuid().slice(0, 6)}`, `${String(args.harness).replace('_code', '')}-${chatMembers.length}`, String(args.harness), String(args.role), 0),
+            joined_at: stamp(), launch_state: args.waitForMention ? 'waiting' : 'active',
+          };
           chatMembers.push(joined);
           chatEvents.push({ room_id: room.room_id, event_id: String(++lastEvent), timestamp: stamp(), actor: actor(joined), kind: 'join', payload: { harness: joined.harness, role: joined.role }, recipient_ids: [] });
         }, 1500);

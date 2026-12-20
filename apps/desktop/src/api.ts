@@ -67,7 +67,7 @@ export const api = {
   chatMembers: (roomId: string) => invoke<Page<Member>>('chat_members', { roomId }),
   chatLedger: (roomId: string, opts: { cursor?: string; since?: string; text?: string } = {}) =>
     invoke<Page<ChatEvent>>('chat_ledger', { roomId, ...opts }),
-  /** One write as the room's host: open, close, reopen, delete, join, rejoin, leave, send, set_role. `args`
+  /** One write as the room's host: open, close, reopen, delete, join, rejoin, leave, send, set_role, retire. `args`
    *  are the service's own, `request_id` included. */
   chatWrite: <T = Record<string, unknown>>(operation: string, args: Record<string, unknown>) => invoke<T>('chat_write', { operation, args }),
   /** Start the chat service; `port` 0: on a free port, for a service whose port another program took. */

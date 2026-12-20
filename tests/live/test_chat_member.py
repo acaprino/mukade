@@ -1,8 +1,18 @@
-"""A reply is evidence only for the listener, recipient and turn under test."""
+"""Evidence for a listener's replies and the launch state shown by the desktop."""
 
 import pytest
 
-from chat_member import is_turn, replies
+from chat_member import in_launch_state, is_turn, replies
+
+
+@pytest.mark.parametrize("state", ["waiting", "listening", "exited", "failed", "interrupted"])
+def test_desktop_state_requires_the_matching_membership(state):
+    left = "2026-12-20T12:00:00Z"
+    member = {"launch_state": state, "left_at": None if state in {"waiting", "listening"} else left}
+    assert in_launch_state(member, {state})
+    assert not in_launch_state(member | {"left_at": None if member["left_at"] else left}, {state})
+    assert not in_launch_state({"left_at": member["left_at"]}, {state})
+    assert not in_launch_state(member | {"launch_state": "idle"}, {state})
 
 
 @pytest.mark.parametrize("change", [

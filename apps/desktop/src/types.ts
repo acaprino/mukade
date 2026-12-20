@@ -93,6 +93,8 @@ export interface Binding { harness: string; id: string; cwd: string | null; sour
 export interface Member {
   room_id: string; member_id: string; name: string; harness: string; role: string; joined_at: string;
   left_at: string | null; last_command_at: string | null; session: Binding | null;
+  /** Only the desktop can report the state of a local launch. */
+  launch_state?: 'waiting' | 'starting' | 'active' | 'listening' | 'idle' | 'exited' | 'interrupted' | 'failed';
   last_observation?: { target_member_id: string; at: string };
   /** A member the host (this window) created: what it sends is the user's. */
   host?: boolean;

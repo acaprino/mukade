@@ -107,7 +107,58 @@ export function instructions(events: ChatEvent[], members: Member[]): Instructio
 }
 
 export function activeTask(task: Instruction): boolean {
-  return task.state !== 'done' && !task.worker.left_at && task.worker.role === 'worker';
+  return task.state !== 'done' && canReceive(task.worker) && task.worker.role === 'worker';
+}
+
+const LAUNCH_STATES: Record<NonNullable<Member['launch_state']>, string> = {
+  waiting: 'Waiting for an @mention', starting: 'Starting', active: 'Active', listening: 'Listening',
+  idle: 'Idle · listening ended', exited: 'Exited', interrupted: 'Interrupted', failed: 'Launch failed',
+};
+
+function ended(member: Member): boolean {
+  return member.launch_state === 'exited' || member.launch_state === 'interrupted' || member.launch_state === 'failed';
+}
+
+/** A closed terminal can leave a handle behind. It can still be retired by the host. */
+export function canReceive(member: Member): boolean {
+  return !member.left_at && !ended(member);
+}
+
+export function memberState(member: Member): string | undefined {
+  if (member.left_at && !ended(member)) return 'Left';
+  return member.launch_state ? LAUNCH_STATES[member.launch_state] : undefined;
+}
+
+/** The last direct host message to each speaking agent that has gone a minute without a reply. */
+export function unansweredMentions(room: Room | undefined, events: ChatEvent[], members: Member[], now: number): Map<string, ChatEvent> {
+  const pending = new Map<string, ChatEvent>();
+  if (!room || room.closed_at) return pending;
+  const byId = new Map(members.map(m => [m.member_id, m]));
+  const roles = new Map<string, string>();
+  for (const event of events) {
+    if (event.kind === 'close' || event.kind === 'reopen') pending.clear();
+    recordRole(roles, event);
+    const from = actorOf(event);
+    if (!from) continue;
+    if (event.kind === 'leave' || event.kind === 'rejoin') {
+      pending.delete(from);
+      for (const [id, request] of pending) if (actorOf(request) === from) pending.delete(id);
+    }
+    if (event.kind !== 'message') continue;
+    const to = recipientsOf(event, members);
+    const all = [event.payload.mentions, event.payload.recipients].some(names => Array.isArray(names) && names.includes('all'));
+    const request = pending.get(from);
+    if (request && (all || !to.length || to.includes(actorOf(request)!))) pending.delete(from);
+    if (all || !(byId.get(from)?.host || (event.actor.type === 'member' && event.actor.host))) continue;
+    for (const id of to) {
+      const target = byId.get(id);
+      if (!target || target.host || id === from || !canReceive(target)) continue;
+      const role = roles.get(id) ?? target.role;
+      if ((role === 'lead' || role === 'peer') && (target.role === 'lead' || target.role === 'peer')) pending.set(id, event);
+    }
+  }
+  for (const [id, event] of pending) if (!(now - Date.parse(event.timestamp) >= 60_000)) pending.delete(id);
+  return pending;
 }
 
 export function canManage(room: Room | undefined, members: Member[], mine: string | undefined, target: Member): boolean {
@@ -123,7 +174,7 @@ export const relationTime = (link: Relation) => link.event ? link.event.timestam
 
 /** One link per direction. Open assignments take priority over the last direct exchange. */
 export function swarmLinks(events: ChatEvent[], members: Member[], tasks: Instruction[]): Relation[] {
-  const active = new Set(members.filter(m => !m.left_at).map(m => m.member_id));
+  const active = new Set(members.filter(canReceive).map(m => m.member_id));
   const links = new Map<string, Relation>();
   const add = (event: ChatEvent, to: string, kind: Relation['kind'], state?: Instruction['state']) => {
     const from = actorOf(event);
@@ -137,7 +188,7 @@ export function swarmLinks(events: ChatEvent[], members: Member[], tasks: Instru
   }
   for (const observer of members) {
     const receipt = observer.last_observation;
-    if (!receipt || observer.role !== 'observer' || observer.left_at || !active.has(receipt.target_member_id)) continue;
+    if (!receipt || observer.role !== 'observer' || !canReceive(observer) || !active.has(receipt.target_member_id)) continue;
     const from = observer.member_id, to = receipt.target_member_id;
     const previous = links.get(from + '/' + to);
     if (!previous || relationTime(previous) < receipt.at) {
@@ -205,8 +256,16 @@ export function mentionRanges(text: string): { start: number; end: number; name:
 
 /** The mentions that address active members, including `@all` for the whole room. */
 export function activeMentions(text: string, members: Member[]): ReturnType<typeof mentionRanges> {
-  const active = new Set(members.filter((member) => member.left_at === null).map((member) => member.name));
+  const active = new Set(members.filter(canReceive).map((member) => member.name));
   return mentionRanges(text).filter(({ name }) => name === 'all' || active.has(name));
+}
+
+/** Preserve the draft when an intended recipient goes away. Dropping the name could address everyone. */
+export function recipientRefusal(text: string, to: string[], members: Member[]): string | null {
+  const missing = to.find(name => !members.some(m => m.name === name && canReceive(m)));
+  if (missing) return `${missing} is unavailable. Change the To selection.`;
+  const gone = mentionRanges(text).find(({ name }) => members.some(m => m.name === name && !canReceive(m)));
+  return gone ? `@${gone.name} is unavailable. Remove or replace the mention.` : null;
 }
 
 /** The longest message the service takes, in UTF-8 bytes. */

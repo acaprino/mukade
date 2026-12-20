@@ -112,7 +112,59 @@ test('the checks before a write: text, names, mentions, ids', () => {
   assert.equal(roomNamed(rooms.slice(0, 1), 'x')?.room_id, 'a');
 });
 
-import { activeTask, canManage, rolesThrough, swarmLinks } from '../src/chatmodel.ts';
+import { activeTask, canManage, canReceive, memberState, recipientRefusal, rolesThrough, swarmLinks, unansweredMentions } from '../src/chatmodel.ts';
+
+test('a stopped launcher cannot receive or block a new draft silently, but the host can still retire it', () => {
+  const host = { ...member('h', 'desk', 'peer'), host: true };
+  const open = { room_id: 'r', closed_at: null } as Room;
+  assert.equal(memberState(lead), undefined);
+  for (const launch_state of ['waiting', 'starting', 'active', 'listening', 'idle'] as const) {
+    const agent = { ...lead, launch_state };
+    assert.ok(canReceive(agent));
+    assert.ok(memberState(agent));
+    assert.equal(recipientRefusal('@claude-a', [agent.name], [agent]), null);
+    assert.ok(!canReceive({ ...agent, left_at: 'today' }));
+  }
+  for (const launch_state of ['exited', 'interrupted', 'failed'] as const) {
+    const stopped = { ...lead, launch_state };
+    const joined = [host, stopped, worker];
+    assert.ok(!canReceive(stopped));
+    assert.ok(canManage(open, joined, host.member_id, stopped));
+    assert.deepEqual(activeMentions('@claude-a @codex-b @all', joined).map(m => m.name), ['codex-b', 'all']);
+    assert.match(recipientRefusal('hello', [lead.name], joined)!, /claude-a/);
+    assert.match(recipientRefusal('@claude-a hello', [], joined)!, /claude-a/);
+    assert.equal(recipientRefusal('see @claude-a/file', [], joined), null);
+    assert.equal(swarmLinks(ledger, joined, []).length, 0);
+    assert.ok(memberState({ ...stopped, left_at: 'today' })?.includes(memberState(stopped)!));
+  }
+  assert.ok(recipientRefusal('hello', ['gone'], room));
+  assert.equal(memberState({ ...lead, launch_state: 'active', left_at: 'today' }), 'Left');
+});
+
+test('only direct host messages to peers or leads can go unanswered after one minute', () => {
+  const host = { ...member('h', 'desk', 'lead'), host: true };
+  const observer = member('o', 'watch', 'observer');
+  const joined = [host, lead, worker, peer, observer];
+  const open = { room_id: 'r', closed_at: null } as Room;
+  const ask = by(host, '8', 'message', { mentions: [lead.name] }, [lead.member_id]);
+  const due = Date.parse(ask.timestamp) + 60_000;
+  const pending = (events: ChatEvent[], members = joined) => unansweredMentions(open, events, members, due);
+  assert.equal(unansweredMentions(open, [ask], joined, due - 1).size, 0);
+  assert.equal(pending([ask]).get(lead.member_id), ask);
+  const explicit = by(host, '9', 'message', { recipients: [peer.name] });
+  assert.equal(pending([explicit]).get(peer.member_id), explicit);
+  assert.equal(pending([by(host, '9', 'message', {}, ['h', 'm2', 'o'])]).size, 0);
+  assert.equal(pending([by(worker, '9', 'message', {}, ['m1'])]).size, 0);
+  assert.equal(pending([by(host, '9', 'message', { mentions: ['all'] }, ['m1', 'm3'])]).size, 0);
+  assert.equal(pending([by(host, '9', 'message', { recipients: ['all'] }, ['m1', 'm3'])]).size, 0);
+  assert.equal(unansweredMentions({ ...open, closed_at: 'today' }, [ask], joined, due).size, 0);
+  assert.equal(pending([ask], [host, { ...lead, launch_state: 'interrupted' }]).size, 0);
+  assert.equal(pending([ask], [host, { ...lead, left_at: 'today' }]).size, 0);
+  assert.equal(pending([ask, by(lead, '9', 'message', {}, ['m3'])]).size, 1);
+  assert.equal(pending([ask, by(lead, '9', 'message', {}, ['h'])]).size, 0);
+  assert.equal(pending([ask, by(lead, '9', 'message')]).size, 0);
+  for (const kind of ['leave', 'rejoin', 'close', 'reopen']) assert.equal(pending([ask, by(lead, '9', kind)]).size, 0);
+});
 
 test('only an active host of this open room can reassign an active non-host member', () => {
   const host = { ...member('h', 'desk', 'peer'), host: true };
@@ -126,6 +178,61 @@ test('only an active host of this open room can reassign an active non-host memb
   assert.ok(!canManage(open, joined, 'h', { ...worker, room_id: 'elsewhere' }));
   assert.ok(!canManage({ ...open, closed_at: 'today' }, joined, 'h', worker));
   assert.ok(!canManage(open, [{ ...host, left_at: 'today' }, worker], 'h', worker));
+});
+
+test('polling redraws for launch changes and elapsed reply time even when the ledger stays still', async t => {
+  (globalThis as { window?: unknown }).window ??= globalThis;
+  const { api } = await import('../src/api.ts');
+  const { ChatController } = await import('../src/chatcontroller.ts');
+  const host = { ...member('h', 'desk', 'peer'), host: true };
+  const ask = by(host, '1', 'message', { mentions: [lead.name] }, [lead.member_id]);
+  const reports: string[] = [];
+  let confirm: (() => Promise<void>) | undefined;
+  const chat = new ChatController({
+    report: (text: string) => reports.push(text),
+    confirm: (_title: string, _message: string, _label: string, run: () => Promise<void>) => { confirm = run; },
+  } as unknown as import('../src/controller.ts').Controller);
+  let now = Date.parse(ask.timestamp);
+  let agent: Member = { ...lead, launch_state: 'waiting' };
+  let roster = [host, agent];
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(api, 'chatStatus', async () => ({ state: 'running' }));
+  t.mock.method(api, 'chatRooms', async () => ({ items: [{ room_id: 'r', name: 'team', members: 2, closed_at: null }] }));
+  t.mock.method(api, 'chatMembers', async () => ({ items: roster }));
+  t.mock.method(api, 'chatLedger', async () => ({ items: [ask] }));
+  t.mock.method(api, 'chatLaunch', async () => ['mukade', 'chat', 'launch', 'codex']);
+  const write = t.mock.method(api, 'chatWrite', async () => ({ status: 'ok' }));
+  await chat.poll();
+  chat.mine.r = { member_id: host.member_id, handle: 'own', name: host.name, role: host.role };
+  const joined = chat.snapshot();
+  await chat.poll();
+  assert.equal(chat.snapshot(), joined);
+  agent = { ...agent, launch_state: 'active' };
+  roster = [host, agent];
+  await chat.poll();
+  assert.equal(chat.snapshot(), joined + 1);
+  now += 60_000;
+  await chat.poll();
+  assert.equal(chat.snapshot(), joined + 2);
+  assert.ok(chat.unanswered.has(agent.member_id));
+  await chat.launch('codex', 'peer', 300);
+  const stopped: Member = { ...member('x', 'codex-2', 'peer'), launch_state: 'failed', left_at: 'today' };
+  roster = [...roster, stopped];
+  await chat.poll();
+  assert.match(reports.at(-1)!, /codex-2.*failed/i);
+  chat.setRecipients([stopped.name]);
+  await chat.send('private draft');
+  assert.equal(chat.draft().text, 'private draft');
+  chat.confirmRetire(agent);
+  assert.equal(write.mock.callCount(), 0);
+  assert.ok(confirm);
+  await confirm();
+  assert.equal(write.mock.callCount(), 1);
+  const [operation, args] = write.mock.calls[0].arguments;
+  assert.equal(operation, 'retire');
+  assert.equal(args.member_id, agent.member_id);
+  assert.equal(args.member_handle, 'own');
+  assert.ok(!('role' in args));
 });
 
 test('role changes leave historical assignments intact and the replay shows the role at the time', () => {

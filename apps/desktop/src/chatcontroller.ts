@@ -6,7 +6,8 @@
 
 import { api, errorKind, errorText } from './api.ts';
 import {
-  GROUPS, ROOM_ROLES, canManage, commandLine, memberNameRefusal, mergeEvents, passes, requestId, roomNameRefusal, roomNamed, sendRefusal, serviceError,
+  GROUPS, ROOM_ROLES, canManage, canReceive, commandLine, memberNameRefusal, memberState, mergeEvents, passes, recipientRefusal, requestId,
+  roomNameRefusal, roomNamed, sendRefusal, serviceError, unansweredMentions,
   type Filter, type Group,
 } from './chatmodel.ts';
 import type { Controller } from './controller.ts';
@@ -54,6 +55,7 @@ export class ChatController extends Store {
   room: string | null = null;
   members: Member[] = [];
   events: ChatEvent[] = [];
+  unanswered = new Map<string, ChatEvent>();
   private search = new SearchScope();
   private documents?: ReturnType<typeof eventDocument>[];
   private hits?: Set<string>;
@@ -86,7 +88,7 @@ export class ChatController extends Store {
   private membersAsked = 0;
   /** A send whose answer was lost keeps its request id, so sending the same again writes once. */
   private pending = new Map<string, { id: string; key: string }>();
-  private launched: { room: string; at: number; count: number; command: string[] } | null = null;
+  private launched: { room: string; harness: string; known: Set<string>; at: number; count: number; command: string[] } | null = null;
   private timer = 0;
   private player = 0;
   private debounce = 0;
@@ -94,7 +96,8 @@ export class ChatController extends Store {
   private again = false;
   private signature = '';
 
-  constructor(private readonly app: Controller) { super(); }
+  private readonly app: Controller;
+  constructor(app: Controller) { super(); this.app = app; }
 
   // --- the view is shown or not -------------------------------------------------------------------
 
@@ -138,7 +141,8 @@ export class ChatController extends Store {
     // A poll that changed nothing does not redraw: a click is never lost to a redraw under it.
     const signature = JSON.stringify([this.status, this.error, this.room,
       this.rooms.map((room) => [room.room_id, room.revision, room.closed_at, room.members]),
-      this.members.map((member) => [member.member_id, member.left_at, member.role, member.last_command_at]), this.events.length, this.events.at(-1)?.event_id]);
+      this.members.map(m => [m.member_id, m.left_at, m.role, m.last_command_at, m.launch_state, this.unanswered.get(m.member_id)?.event_id]),
+      this.events.length, this.events.at(-1)?.event_id]);
     if (force || signature !== this.signature) { this.signature = signature; this.changed(); }
     if (this.again) { this.again = false; void this.poll(true); }
   }
@@ -178,6 +182,7 @@ export class ChatController extends Store {
       this.documents = undefined;
       if (this.textInput.trim()) this.searchEvents();
     }
+    this.unanswered = unansweredMentions(this.current(), this.events, members, Date.now());
   }
 
   /** The window's member of the shown room, forgotten once it has left (or was retired). */
@@ -196,12 +201,18 @@ export class ChatController extends Store {
     const launch = this.launched;
     if (!launch) return;
     const room = this.rooms.find((one) => one.room_id === launch.room);
-    if (room && room.members > launch.count) {
+    // A failed launch can join and leave between two polls, without changing the member count.
+    const agent = this.members.find(m => m.room_id === launch.room && m.harness === launch.harness && !m.host && !launch.known.has(m.member_id));
+    if (room && agent) {
       this.launched = null;
-      this.app.report(`A launched agent joined ${room.name}`);
+      if (canReceive(agent)) this.app.report(`${agent.name} joined ${room.name}`);
+      else this.app.report(`${agent.name} · ${memberState(agent)}. Check the launch terminal.`, true);
+    } else if (room && room.room_id !== this.room && room.members > launch.count) {
+      this.launched = null;
+      this.app.report(`A member joined ${room.name}`);
     } else if (Date.now() - launch.at > 60_000) {
       this.launched = null;
-      this.app.report(`No member joined ${room?.name ?? 'the room'} within a minute; the command was: ${commandLine(launch.command)}`, true);
+      this.app.report(`No new ${launch.harness} member appeared in ${room?.name ?? 'the room'} within a minute. Check the terminal running ${commandLine(launch.command)}`, true);
     }
   }
 
@@ -215,6 +226,7 @@ export class ChatController extends Store {
     this.resetText();
     this.events = [];
     this.members = [];
+    this.unanswered.clear();
     this.openMember = null;
     this.writeError = null;
     this.stopPlay();
@@ -440,6 +452,7 @@ export class ChatController extends Store {
   /** Who a message is for: nobody picked is everyone. */
   setRecipients(to: string[]): void {
     this.draft().to = to;
+    this.writeError = null;
     this.saveDrafts();
     this.changed();
   }
@@ -483,23 +496,35 @@ export class ChatController extends Store {
     return done !== null;
   }
 
-  /** Only the member created by this window can request a role change. The service rechecks it. */
-  async setRole(target: Member, role: string): Promise<void> {
+  setRole(target: Member, role: string): Promise<void> {
+    return this.manageMember(target, role);
+  }
+
+  confirmRetire(target: Member): void {
+    const room = this.current();
+    if (!room || !canManage(room, this.members, this.mine[room.room_id]?.member_id, target)) return;
+    this.app.confirm(`Retire ${target.name} from ${room.name}?`,
+      'This revokes the agent’s room access and keeps its messages. Mukade won’t close its terminal.',
+      'Retire member', () => this.manageMember(target, null));
+  }
+
+  /** Recheck the host and the target after confirmation. A null role retires the member. */
+  private async manageMember(target: Member, role: string | null): Promise<void> {
     const room = this.current();
     const mine = room && this.mine[room.room_id];
     const current = this.members.find(m => m.member_id === target.member_id);
-    if (this.busy || !room || !mine || !current || current.role !== target.role || current.role === role ||
-        !ROLES.some(([allowed]) => allowed === role) || !canManage(room, this.members, mine.member_id, current)) {
+    if (this.busy || !room || !mine || !current || current.role !== target.role || !canManage(room, this.members, mine.member_id, current) ||
+        (role !== null && (!canReceive(current) || current.role === role || !ROLES.some(([allowed]) => allowed === role)))) {
       this.app.report('The room or member changed. Review permissions again.', true);
       return;
     }
-    const result = await this.write('changing role', 'set_role', {
-      room_id: room.room_id, member_handle: mine.handle, member_id: current.member_id, role,
-    });
+    const args = { room_id: room.room_id, member_handle: mine.handle, member_id: current.member_id };
+    const result = role === null ? await this.write('retiring member', 'retire', args)
+      : await this.write('changing role', 'set_role', { ...args, role });
     if (result === null) {
-      this.app.report('Role change failed: ' + this.writeText, true);
+      this.app.report((role === null ? 'Could not retire member: ' : 'Role change failed: ') + this.writeText, true);
       this.writeError = null;
-    } else this.app.report(current.name + ' is now ' + role);
+    } else this.app.report(role === null ? `Retired ${current.name} from ${room.name}` : current.name + ' is now ' + role);
     await this.poll(true);
   }
 
@@ -549,7 +574,7 @@ export class ChatController extends Store {
     const room = this.current();
     const mine = room ? this.mine[room.room_id] : undefined;
     if (!room || !mine || this.busy) return;
-    const refusal = sendRefusal(text);
+    const refusal = sendRefusal(text) ?? recipientRefusal(text, this.draft().to, this.members);
     if (refusal) { this.writeError = refusal; this.draft().text = text; this.saveDrafts(); this.changed(); return; }
     const draft = this.draft();
     const key = JSON.stringify([text, draft.to]);
@@ -661,8 +686,9 @@ export class ChatController extends Store {
   async launch(harness: string, role: string, listen: number, cwd?: string, waitForMention = false): Promise<string[]> {
     const room = this.current();
     if (!room) throw new Error('Pick a room first');
+    const known = new Set(this.members.map(m => m.member_id));
     const command = await api.chatLaunch(harness, room.name, role, listen, cwd, waitForMention);
-    this.launched = { room: room.room_id, at: Date.now(), count: room.members, command };
+    this.launched = { room: room.room_id, harness, known, at: Date.now(), count: room.members, command };
     const name = HARNESSES.find(([key]) => key === harness)?.[1] ?? harness;
     this.app.report(`Launching ${name} in ${room.name}. ${waitForMention ? 'Mention the agent to start its first turn.' : 'The first turn starts immediately.'}`);
     return command;

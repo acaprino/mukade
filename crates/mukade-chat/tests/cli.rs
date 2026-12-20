@@ -266,16 +266,18 @@ fn a_launch_writes_hooks_that_run_mukade_chat_and_join_the_room() {
 }
 
 /// The desktop launch is addressable before Claude starts. Its first hook takes over the
-/// original member and the messages staged by the launcher.
+/// original member and the messages staged by the launcher. Read launch states the way
+/// the desktop does, through the JSON-lines service.
 #[cfg(unix)]
 #[test]
 fn a_launch_joins_before_the_first_mention_and_hands_it_to_the_same_member() {
     use std::os::unix::fs::PermissionsExt;
+    use std::process::Child;
     use std::time::{Duration, Instant};
 
     struct Run<'a> {
         folder: &'a Path,
-        child: Option<std::process::Child>,
+        child: Option<Child>,
     }
     impl Drop for Run<'_> {
         fn drop(&mut self) {
@@ -302,11 +304,20 @@ set -eu
 echo started >> "$HOME/starts"
 test "$1" = --plugin-dir
 test -n "$3"
-"$CHAT_CLI" members --room-id "$MUKADE_CHAT_ROOM_ID" > "$HOME/before-hook"
+snapshot() {
+    printf '{"id":1,"op":"chat_members","args":{"room_id":"%s"}}\n' "$MUKADE_CHAT_ROOM_ID" |
+        "$CHAT_CLI" --serve > "$HOME/$1"
+}
+snapshot before-hook
 case "$*" in *direct-ping*) exit 42 ;; esac
-exec "$CHAT_CLI" chat hook claude_code session-start > "$HOME/hook" <<'EOF'
+"$CHAT_CLI" chat hook claude_code session-start > "$HOME/hook" <<'EOF'
 {"session_id":"fresh"}
 EOF
+snapshot after-hook
+case "$FAKE_EXIT" in
+    fail) exit 42 ;;
+    signal) kill -KILL "$$" ;;
+esac
 "#,
     )
     .unwrap();
@@ -331,7 +342,29 @@ EOF
         "--host",
     ]);
     let handle = host["member_handle"].as_str().unwrap();
-    let members = || call(&["members", "--room-id", id]);
+    let desktop_members = |response: &str| {
+        let line = response.lines().nth(1).expect("reply after serve header");
+        let mut reply: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_eq!(reply["ok"], true, "{reply}");
+        reply["result"].take()
+    };
+    let members = || {
+        let ask = serde_json::json!({"id":1, "op":"chat_members", "args":{"room_id":id}});
+        let response = lines(&mukade_chat(&folder, &["--serve"], &format!("{ask}\n")));
+        desktop_members(&response.join("\n"))
+    };
+    let wait_for = |index: usize, state: &str| {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        loop {
+            let list = members();
+            let member = &list["items"][index];
+            if member["launch_state"] == state {
+                break member.clone();
+            }
+            assert!(Instant::now() < deadline, "expected {state}, got {member}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
     let send = |text: &str| {
         call(&[
             "send",
@@ -344,7 +377,7 @@ EOF
         ])
     };
     let cli = env!("CARGO_BIN_EXE_mukade-chat");
-    let launch = |mode: &str| {
+    let launch = |mode: &str, outcome: &str| {
         Command::new(cli)
             .args(["launch", "claude_code", "--room", "r", "--role", "lead"])
             .args(["--listen", "300", mode])
@@ -352,28 +385,26 @@ EOF
             .env("HOME", &home)
             .env("MUKADE_CLAUDE_EXE", &claude)
             .env("CHAT_CLI", cli)
+            .env("FAKE_EXIT", outcome)
             .current_dir(&home)
             .stdin(Stdio::null())
             .spawn()
             .unwrap()
     };
+    let wait_exit = |child: &mut Child| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "launcher did not exit");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
     // History longer than a delivery page must not hide the first mention.
     send(&"old history ".repeat(800));
-    run.child = Some(launch("--wait-for-mention"));
-    let child = run.child.as_mut().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let agent = loop {
-        let list = members();
-        if let Some(agent) = list["items"].get(1) {
-            break agent.clone();
-        }
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "launch exited before joining"
-        );
-        assert!(Instant::now() < deadline, "no agent joined");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let child = run.child.insert(launch("--wait-for-mention", "ok"));
+    let agent = wait_for(1, "waiting");
     assert_eq!(agent["harness"], "claude_code");
     assert!(agent["left_at"].is_null());
     let name = agent["name"].as_str().unwrap();
@@ -386,14 +417,7 @@ EOF
         directed["event"]["recipient_ids"],
         serde_json::json!([agent["member_id"]])
     );
-    while child.try_wait().unwrap().is_none() {
-        assert!(
-            Instant::now() < deadline,
-            "the mention did not start Claude"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(child.wait().unwrap().success());
+    assert!(wait_exit(child).success());
     let starts = std::fs::read_to_string(home.join("starts")).unwrap();
     assert_eq!(starts, "started\n");
     let hook: serde_json::Value =
@@ -408,6 +432,7 @@ EOF
     assert_eq!(after["items"].as_array().unwrap().len(), 2);
     assert_eq!(after["items"][1]["member_id"], agent["member_id"]);
     assert!(after["items"][1]["left_at"].is_string());
+    assert_eq!(after["items"][1]["launch_state"], "exited");
     assert!(
         !folder
             .join("data/bus/adapters/claude_code/fresh.json")
@@ -416,20 +441,18 @@ EOF
     );
 
     // The default starts without any new message. Its membership precedes even SessionStart.
-    run.child = Some(launch("--start-now"));
-    let now = run.child.as_mut().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while now.try_wait().unwrap().is_none() {
-        assert!(
-            Instant::now() < deadline,
-            "immediate launch waited for a mention"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(now.wait().unwrap().success());
-    let before: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(home.join("before-hook")).unwrap()).unwrap();
+    let now = run.child.insert(launch("--start-now", "ok"));
+    assert!(wait_exit(now).success());
+    let snapshot = |file: &str| desktop_members(&std::fs::read_to_string(home.join(file)).unwrap());
+    let before = snapshot("before-hook");
     assert_eq!(before["items"].as_array().unwrap().len(), 3);
+    assert_eq!(before["items"][2]["launch_state"], "starting");
+    let active = snapshot("after-hook");
+    assert_eq!(active["items"][2]["launch_state"], "active");
+    assert_eq!(
+        active["items"][2]["member_id"],
+        before["items"][2]["member_id"]
+    );
     let name = before["items"][2]["name"].as_str().unwrap();
     assert!(
         std::fs::read_to_string(home.join("hook"))
@@ -437,6 +460,45 @@ EOF
             .contains(&format!("You are {name},"))
     );
     assert_eq!(members()["items"].as_array().unwrap().len(), 3);
+
+    // The launcher cannot leave for itself after SIGKILL. The service must retire it.
+    let waiting = run.child.insert(launch("--wait-for-mention", "ok"));
+    let lost = wait_for(3, "waiting");
+    waiting.kill().unwrap();
+    assert!(!waiting.wait().unwrap().success());
+    let retired = wait_for(3, "interrupted");
+    assert_eq!(retired["member_id"], lost["member_id"]);
+    assert!(retired["left_at"].is_string());
+    let message = send(&format!("@{} still here?", lost["name"].as_str().unwrap()));
+    assert_eq!(message["event"]["recipient_ids"], serde_json::json!([]));
+
+    // An error exit is distinct from a signal that kills the harness.
+    for (outcome, state) in [("fail", "failed"), ("signal", "interrupted")] {
+        let index = members()["items"].as_array().unwrap().len();
+        let status = wait_exit(run.child.insert(launch("--start-now", outcome)));
+        assert!(!status.success());
+        if outcome == "fail" {
+            assert_eq!(status.code(), Some(42));
+        }
+        assert!(wait_for(index, state)["left_at"].is_string());
+    }
+
+    // Rejoining rotates the handle. The departing old launcher must leave the new one alone.
+    let index = members()["items"].as_array().unwrap().len();
+    let old = run.child.insert(launch("--wait-for-mention", "ok"));
+    let original = wait_for(index, "waiting");
+    let member_id = original["member_id"].as_str().unwrap();
+    call(&["rejoin", "--room-id", id, "--member-id", member_id]);
+    let _ = wait_exit(old);
+    let current = members();
+    assert_eq!(current["items"][index]["member_id"], member_id);
+    assert!(current["items"][index]["left_at"].is_null());
+    let name = original["name"].as_str().unwrap();
+    let message = send(&format!("@{name} rejoined"));
+    assert_eq!(
+        message["event"]["recipient_ids"],
+        serde_json::json!([member_id])
+    );
 }
 
 /// The vault's passphrase reaches nothing `mukade-chat` starts: a harness it asks finds no

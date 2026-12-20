@@ -80,12 +80,16 @@ pub async fn call(operation: &str, args: Value) -> CmdResult<Value> {
     let paths = paths()?;
     let config = lifecycle::client_config(&paths)
         .map_err(|error| CmdError::unreachable(error.to_string()))?;
-    request(&config, operation, args).await
+    let mut reply = request(&config, operation, args).await?;
+    if operation == "members" {
+        crate::chat::presence::annotate(&paths.bus_dir, &mut reply);
+    }
+    Ok(reply)
 }
 
 /// The service checks the host handle, room and non-host target again for every role change.
-pub const WRITES: [&str; 9] = [
-    "open", "close", "reopen", "delete", "join", "rejoin", "leave", "send", "set_role",
+pub const WRITES: [&str; 10] = [
+    "open", "close", "reopen", "delete", "join", "rejoin", "leave", "send", "set_role", "retire",
 ];
 
 /// One write on a fresh connection, with the host's credential: the member the window joins

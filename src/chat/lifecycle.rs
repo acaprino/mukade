@@ -716,7 +716,17 @@ async fn serve_owned(
         let s = service.clone();
         async move { s.serve(listener).await }
     });
-    tokio::select! {_ = service.stopping_token().cancelled_owned()=>{},_ = tokio::signal::ctrl_c()=>{service.begin_shutdown();}}
+    let mut launches = tokio::time::interval(Duration::from_secs(2));
+    let stop = service.stopping_token();
+    let interrupt = tokio::signal::ctrl_c();
+    tokio::pin!(interrupt);
+    loop {
+        tokio::select! {
+            _ = stop.cancelled() => break,
+            _ = &mut interrupt => { service.begin_shutdown(); break; }
+            _ = launches.tick() => service.reap_launches().await,
+        }
+    }
     if tokio::time::timeout(DEADLINE, async {
         service.finish_shutdown().await;
         let _ = serving.await;

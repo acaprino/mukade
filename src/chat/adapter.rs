@@ -759,6 +759,16 @@ pub async fn handle(
             }
         };
     save(&path, &state)?;
+    let phase = |member: &State, phase: &str| {
+        if let Some(launch) = settings.launch_id
+            && let Err(error) = super::presence::update(bus_dir, harness, launch, member, phase)
+        {
+            eprintln!("mukade chat hook: {}", error.message);
+        }
+    };
+    if event != Event::Stop {
+        phase(&state, "active");
+    }
     if event != Event::SessionStart {
         try_bind(client, harness, &mut state, input).await;
     }
@@ -789,6 +799,7 @@ pub async fn handle(
         Event::Stop => {
             acknowledge(client, &mut state).await?;
             save(&path, &state)?;
+            phase(&state, "listening");
             let news = match listen(client, &state, Some(settings.listen)).await? {
                 Some(staged) => take(&mut state, &staged, true),
                 None => None,
@@ -799,6 +810,9 @@ pub async fn handle(
             })
         }
     };
+    if event == Event::Stop {
+        phase(&state, if delivery.is_some() { "active" } else { "idle" });
+    }
     save(&path, &state)?;
     Ok(delivery)
 }

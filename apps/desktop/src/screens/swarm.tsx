@@ -6,7 +6,7 @@ import { GraphCanvas, GraphLegend, type GraphCanvasHandle, type GraphEdge, type 
 import { Panel, SplitPane } from '@acaprino/sigrid/layout';
 import { Badge, Button, Cluster, Column, Icon, Section, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { HARNESSES, type ChatController } from '../chatcontroller.ts';
-import { ROOM_ROLES as roles, canManage, eventLine, instructions, relationTime, swarmLinks, type Relation } from '../chatmodel.ts';
+import { ROOM_ROLES as roles, canManage, canReceive, eventLine, instructions, memberState, relationTime, swarmLinks, type Relation } from '../chatmodel.ts';
 import { shortTime } from '../time.ts';
 import type { Member, Room } from '../types.ts';
 import { HarnessMark, logoOf } from './mark.tsx';
@@ -41,6 +41,9 @@ function AgentPermissions({ member, chat, room, links, narrow }: {
   );
   const note = room.closed_at ? 'Closed room · read only' : member.host ? 'Host members cannot be reassigned.' :
     editable ? 'Select a role to review the change.' : 'Join the conversation as host to change roles.';
+  const status = memberState(member);
+  const unanswered = chat.unanswered.get(member.member_id);
+  const reply = unanswered ? <Text tone="warning">No reply to #{unanswered.event_id} after 1 min</Text> : null;
   const approval = editable && proposed && proposed !== member.role ? (
     <Dialog open title="Review permissions" onOpenChange={open => { if (!open) propose(null); }}>
       <PermissionRequest
@@ -60,15 +63,18 @@ function AgentPermissions({ member, chat, room, links, narrow }: {
         {roles.map(([id, label]) => <ToggleGroupItem key={id} value={id} disabled={!editable || !!chat.busy}>{label}</ToggleGroupItem>)}
       </ToggleGroup>
       <Text variant="soft">{details}</Text>
+      {status ? <Text variant="note">{status}</Text> : null}
+      {reply}
       {link ? <Text variant="note">{caption(link)} · {direction}</Text> : null}
       {!editable || !link ? <Text variant="note">{note}</Text> : null}
       {approval}
     </Column>
   );
   return (
-    <Panel title={member.name} subtitle={HARNESSES.find(([id]) => id === member.harness)?.[1] ?? member.harness}
+    <Panel title={member.name} subtitle={[HARNESSES.find(([id]) => id === member.harness)?.[1] ?? member.harness, status].filter(Boolean).join(' · ')}
       actions={<Badge tone="info">{title(member.role)}</Badge>}>
       <Column gap="lg" pad="md">
+        {reply}
         <Section title="Role and permissions" level={3} end={<Badge variant="secondary">{editable ? 'Host only' : 'Read only'}</Badge>}>
           <ItemList aria-label="Agent role">
             {roles.map(([id, label, description]) => (
@@ -103,7 +109,7 @@ export function Swarm({ chat, room }: { chat: ChatController; room: Room }) {
     const links = swarmLinks(events, members, instructions(events, members));
     const connected = new Set(links.flatMap(link => [link.from, link.to]));
     const order = ['lead', 'peer', 'worker', 'observer'];
-    const agents = members.filter(m => !m.left_at && (!m.host || connected.has(m.member_id)))
+    const agents = members.filter(m => canReceive(m) && (!m.host || connected.has(m.member_id)))
       .sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
     // Give small teams two readable columns. Let GraphCanvas rank a larger graph.
     const small = agents.length <= 4;
