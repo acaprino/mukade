@@ -16,6 +16,7 @@ Use `mukade --version` to identify the release. On Windows, open PowerShell in t
 | `mukade scan "./profiles" --depth 3` | Installations below a folder and search limits |
 | `mukade list codex --children --archived true` | Full IDs, projects and child sessions, one JSON record per session |
 | `mukade overview codex ID` | Session metadata |
+| `mukade resume codex ID` | Continue that thread in Codex in the current terminal |
 | `mukade dump codex ID --clip 4096` | A preview with shortened strings |
 | `mukade dump codex ID --stream` | A JSON line per entry followed by metadata |
 | `mukade dump codex ID --output copy.json` | Writes a sensitive, importable document |

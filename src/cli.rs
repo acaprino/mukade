@@ -5,6 +5,7 @@
 //! mukade list  <harness>
 //! mukade dump  <harness> <session-id>            → the document on stdout
 //! mukade overview <harness> <session-id>         → one session's listing row, from its file's two ends
+//! mukade resume <harness> <session-id>           → continue in the harness in this terminal
 //! mukade write <harness> <document.json>         → {"id","location","resume"} on stdout
 //! mukade detect <dir>                            → which harness stores the directory holds
 //! ```
@@ -46,6 +47,7 @@ mukade dump  <harness> <session-id> [options]
 mukade dump  <harness> <session-id> --clip <bytes>      (a session of any size, long strings cut)
 mukade dump  <harness> <session-id> --stream            (every entry in full, one JSON line each)
 mukade overview <harness> <session-id>
+mukade resume <harness> <session-id> [--root <dir>]
 mukade work  <harness> <session-id> [--json]
 mukade handoff <harness> <session-id> <dest-harness> [--run]
 mukade document opencode <src-harness> <session-id> [options]
@@ -76,6 +78,12 @@ their own `--help`.
 `overview` prints the listing's row for one session (the keys of a `list` row) read from the two
 ends of its file, never its conversation: its cost does not grow with the session. The id is the
 whole id a listing shows. A session that is not there, or an id that names several, is refused.
+
+`resume` opens that exact session in the harness's interactive interface in this terminal.
+It uses the recorded project folder when available, otherwise the current folder. It exits with
+the harness's status. As in the desktop app, the store defaults to the harness's standard location
+when neither --root nor its store variable is set. If --root finds a bundled executable, it
+takes precedence over MUKADE_*_EXE and PATH. Use --<harness>-exe to override it.
 
 `work` prints what git knows about the folder of a session, read-only: the repositories in it, and
 for each branch and worktree what exists nowhere else (commits on no remote, uncommitted paths).
@@ -117,10 +125,10 @@ harnesses: claude_code | codex | opencode | pi | hermes | deepseek_harness | ant
 A `hop` reads the source and writes the destination in one process: set **both** harnesses' store
 variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DB` with its `XDG_*`, `PI_CODING_AGENT_DIR`,
 `HERMES_HOME`, `DSH_HOME`, `MUKADE_AGY_HOME`, `MUKADE_AGY_IDE_HOME`, `MUKADE_VSCODE_COPILOT_HOME`),
-or name the source's store with --root and the destination's with --dest-root. Every harness needs
-its store named, but OpenCode: with `OPENCODE_DB` unset, a session is read (dump, hop, document)
-and written in the store OpenCode's own configuration names; list, overview, work and handoff
-still need it.
+or name the source's store with --root and the destination's with --dest-root. Except for `resume`,
+name the store for each harness. OpenCode can also read (dump, hop, document) and write in the
+store its own configuration names when `OPENCODE_DB` is unset. Its list, overview, work and
+handoff commands still need the store named.
 `MUKADE_AGY_HOME` (`~/.gemini/antigravity-cli`), `MUKADE_AGY_IDE_HOME` (`~/.gemini/antigravity`)
 and `MUKADE_VSCODE_COPILOT_HOME` (`%APPDATA%/Code/User` on Windows) are mukade's own. Tool calls
 travel into Antigravity CLI as text; Antigravity IDE and VS Code Copilot are source-only.
@@ -132,7 +140,7 @@ passed directly; other SQLite files, e.g. Codex's state_*.sqlite, are not OpenCo
 directory tree infers nothing. Antigravity IDE keeps Antigravity CLI's layout and nothing in its
 store tells the two apart: its store is reported as `antigravity`, so name `antigravity_ide`
 yourself. With `--root <dir>` (non-empty) the harness may be omitted from
-`list`, `overview`, `work`, `handoff`, `dump` and a `hop`'s source: it is inferred from the
+`list`, `overview`, `resume`, `work`, `handoff`, `dump` and a `hop`'s source: it is inferred from the
 directory's own layout when exactly one harness is recognized. `--root` names the store of the
 session a command reads (a hop's or a document's source), and `write`'s destination; for OpenCode a
 directory means its `opencode.db`.
@@ -211,16 +219,17 @@ the others:
   --stream                 dump: one JSON line per entry, in full, then the meta; reads a session of
                            any size
   --timing                 print where the time went, phase by phase, on stderr
-  --root <dir>             list, overview, work, handoff, dump, hop, write, document: the store
-                           directory to use, and to infer the harness from
+  --root <dir>             list, overview, resume, work, handoff, dump, hop, write, document:
+                           the store directory to use, and to infer the harness from
   --dest-root <dir>        hop: the destination's store or installation folder
   --depth <n>              scan: how many folder levels to descend (default 8)
   --json                   work: print the work as one JSON object
                            harnesses: print the harnesses as one JSON object
   --run                    handoff: run the command in the session's folder
   --<harness>-exe <path>   the binary of a harness the command starts, and of no other: the
-                           destination of hop, write, document (OpenCode) and handoff, and the
-                           source of dump and hop for --compaction summary or --intent
+                           harness of resume, the destination of hop, write, document (OpenCode)
+                           and handoff, and the source of dump and hop for --compaction summary
+                           or --intent
   --claude-exe <path>      the claude binary to spawn
   --codex-exe <path>       the codex binary to spawn
   --opencode-exe <path>    the opencode binary to spawn
@@ -327,11 +336,17 @@ fn forward(program: &str, args: &[String]) -> Result<()> {
         // The factory's help and errors name the command the person typed, `mukade factory`.
         command.env("MUKADE_FACTORY_CLI", "1");
     }
+    foreground(command)
+}
+
+/// Give the program this terminal, its signals and the final exit status.
+fn foreground(mut command: std::process::Command) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         // It takes this process's place: signals and the exit code are its own.
-        Err(command.exec()).with_context(|| format!("could not run {}", sibling.display()))
+        Err(command.exec())
+            .with_context(|| format!("could not run {}", command.get_program().to_string_lossy()))
     }
     #[cfg(not(unix))]
     {
@@ -340,9 +355,9 @@ fn forward(program: &str, args: &[String]) -> Result<()> {
         #[cfg(windows)]
         ignore_console_breaks();
         // No job object: `chat start` leaves a service that must outlive this process.
-        let status = command
-            .status()
-            .with_context(|| format!("could not run {}", sibling.display()))?;
+        let status = command.status().with_context(|| {
+            format!("could not run {}", command.get_program().to_string_lossy())
+        })?;
         std::process::exit(status.code().unwrap_or(1))
     }
 }
@@ -693,7 +708,7 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
     }
 
     // The harness is explicit when the first positional names one. With --root it may be omitted
-    // from list, overview, work, handoff, dump and a hop's source: the store's own layout says
+    // from list, overview, resume, work, handoff, dump and a hop's source: the store's layout says
     // which harness it is, when exactly one does. `write` always needs it: a destination store can
     // legitimately be empty. `document` names its destination first, always OpenCode.
     let inferred_allowed =
@@ -712,7 +727,11 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
     } else {
         &positional
     };
-    let mut roots = StoreRoots::from_env();
+    let mut roots = if command == "resume" {
+        StoreRoots::standard()
+    } else {
+        StoreRoots::from_env()
+    };
     // A hop's --root selects only the source, including when both ends use the same harness.
     let destination_roots = roots.clone();
     // The harness whose store --root names: the one the command reads, which `document` names
@@ -745,8 +764,8 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
         );
         roots.set_root(rooted_harness.unwrap_or(harness), &store);
     }
-    // `write`'s root is its destination: the engine kept beside that store imports into it.
-    let write_engine = rooted
+    // An installation's own engine imports into its store and resumes its sessions.
+    let root_engine = rooted
         .and_then(|found| found.exe)
         .map(|exe| exe.to_string_lossy().into_owned());
     if command == "dump" {
@@ -783,6 +802,26 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
                         .map_err(crate::hop::classify_read)?
                 )
             )?;
+        }
+        "resume" => {
+            no_more(operands, 1)?;
+            let id = operands.first().context("resume needs a session id")?;
+            crate::ask::check_value("the session", id)?;
+            flags.check_exes("resume", &[harness], None)?;
+            let engine = flags
+                .exe_flag(harness)
+                .filter(|v| !v.is_empty())
+                .or(root_engine.as_deref());
+            if roots
+                .root(harness)
+                .is_some_and(|path| crate::harnesses::get(harness).store_is_in_memory(path))
+            {
+                return Err(HopError::Unsupported(
+                    "an in-memory store has no saved sessions".into(),
+                )
+                .into());
+            }
+            return resume(harness, id, &roots.absolute(), engine);
         }
         "work" => {
             no_more(operands, 1)?;
@@ -1006,7 +1045,7 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
                 harness,
                 &session,
                 &roots,
-                write_engine.as_deref(),
+                root_engine.as_deref(),
             )?;
             let result = if flags.children {
                 crate::children::import_document_with_children(harness, &doc, &session, &opts)
@@ -1836,6 +1875,30 @@ fn session_folder(info: &crate::reader::SessionInfo) -> Result<std::path::PathBu
     }
 }
 
+/// Resume by whole id, keeping the installation's store even when the working directory changes.
+fn resume(harness: HarnessId, id: &str, roots: &StoreRoots, engine: Option<&str>) -> Result<()> {
+    let info = crate::reader::for_harness(harness)?
+        .overview(id, roots)
+        .map_err(crate::hop::classify_read)?;
+    let exe = crate::exe::resolve(harness, engine);
+    let plan = crate::serve::actions::Resumed::plan(harness, roots, info, &exe)
+        .map_err(|error| HopError::Unsupported(error.message))?;
+    if let Some(reason) = plan.refusal {
+        return Err(HopError::Unsupported(reason).into());
+    }
+    let (program, args) = plan
+        .command
+        .split_first()
+        .context("no interactive resume command")?;
+    let mut command = std::process::Command::new(crate::exe::absolute_program(program));
+    command.args(args);
+    roots.apply_to(harness, &mut command);
+    if let Some(folder) = plan.folder() {
+        command.current_dir(folder);
+    }
+    foreground(command)
+}
+
 /// Run `command` in `folder` with this process's own input and output, and exit with its status.
 fn run_in(folder: &std::path::Path, command: &[String]) -> Result<()> {
     let (program, args) = command.split_first().context("the command is empty")?;
@@ -1919,7 +1982,7 @@ const OPTIONS: &[Taken] = &[
     Taken::by(
         &["--root"],
         &[
-            "list", "overview", "work", "handoff", "dump", "hop", "write", "document",
+            "list", "overview", "resume", "work", "handoff", "dump", "hop", "write", "document",
         ],
     ),
     Taken {
@@ -1934,7 +1997,7 @@ const OPTIONS: &[Taken] = &[
     // ([`Flags::check_exes`]).
     Taken {
         options: &[EXE_OPTION],
-        by: &["hop", "write", "document", "handoff", "dump"],
+        by: &["hop", "write", "document", "handoff", "resume", "dump"],
         note: ", where they start that harness (dump only to summarize)",
     },
 ];
@@ -1943,6 +2006,7 @@ const OPTIONS: &[Taken] = &[
 const COMMANDS: &[(&str, &str)] = &[
     ("list", ""),
     ("overview", ""),
+    ("resume", ""),
     ("work", ""),
     ("handoff", ""),
     ("dump", ""),

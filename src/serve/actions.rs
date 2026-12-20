@@ -12,10 +12,11 @@ use crate::hop::{
     Compaction, HopError, HopRequest, ImportOpts, KeepFrom, ResumePrompt, SessionRef, SourceFacts,
     SummarySource, WriteDetails,
 };
-use crate::model::ParentKind;
+use crate::model::{HarnessId, ParentKind};
 use crate::native_compaction::NativeBudget;
 use crate::policy::ReasoningPolicy;
 use crate::reader::SessionInfo;
+use crate::roots::StoreRoots;
 use crate::serve::error::{CmdError, CmdResult};
 use crate::serve::locations::{self, Location};
 use crate::serve::receipt::{self, ReceiptView};
@@ -602,7 +603,7 @@ pub struct Resumed {
     pub launched: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
-    /// The interactive command launched, or with a refusal the headless one that continues it.
+    /// The interactive command, or a suggested alternative that must not be launched on refusal.
     pub command: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
@@ -619,52 +620,54 @@ pub fn resume_plan(state: &AppState, key: &str, id: &str) -> CmdResult<(Resumed,
             .overview(id, &location.roots)
             .map_err(crate::hop::classify_read)?,
     };
-    check_readable(&info, id)?;
-    // A store the harness's own program cannot be pointed at: no command of it reaches the session.
-    if let Some(refusal) = crate::harnesses::get(location.harness).foreign_store(&location.roots) {
-        return Ok((
-            Resumed {
-                launched: false,
-                refusal: Some(refusal),
-                command: Vec::new(),
-                cwd: info.cwd.clone(),
-            },
-            location,
-        ));
-    }
-    let harness = crate::harnesses::get(location.harness);
-    if let Some(refusal) = harness.resume_refusal(&info) {
-        let command = harness.refused_resume_command(&info, &location.engine());
-        return Ok((
-            Resumed {
-                launched: false,
-                refusal: Some(refusal),
-                command,
-                cwd: info.cwd.clone(),
-            },
-            location,
-        ));
-    }
-    let command = crate::catalog::interactive_resume(
-        location.harness,
-        &location.engine(),
-        &info.id,
-        Some(Path::new(&info.path)),
-    );
-    let cwd = info.cwd.clone().or_else(|| {
-        crate::serve::sessions::read(&location, &info.id)
-            .ok()
-            .and_then(|session| session.meta.cwd)
-    });
-    Ok((
-        Resumed {
+    let plan = Resumed::plan(location.harness, &location.roots, info, &location.engine())?;
+    Ok((plan, location))
+}
+
+impl Resumed {
+    /// The CLI and the window open the same native session, in different terminals.
+    pub(crate) fn plan(
+        harness: HarnessId,
+        roots: &StoreRoots,
+        info: SessionInfo,
+        exe: &str,
+    ) -> CmdResult<Self> {
+        check_readable(&info, &info.id)?;
+        let adapter = crate::harnesses::get(harness);
+        let (refusal, command) = if let Some(why) = adapter.foreign_store(roots) {
+            (Some(why), Vec::new())
+        } else if let Some(why) = adapter.resume_refusal(&info) {
+            (Some(why), adapter.refused_resume_command(&info, exe))
+        } else {
+            let argv = crate::catalog::interactive_resume(
+                harness,
+                exe,
+                &info.id,
+                Some(Path::new(&info.path)),
+            );
+            (None, argv)
+        };
+        let mut cwd = info.cwd;
+        // A folder lookup must not start a separate export with a different installation.
+        if refusal.is_none() && cwd.is_none() && adapter.store_read_starts().is_none() {
+            cwd = crate::export(&SessionRef::id(harness, &info.id), roots)
+                .ok()
+                .and_then(|session| session.meta.cwd);
+        }
+        Ok(Self {
             launched: false,
-            refusal: None,
+            refusal,
             command,
             cwd,
-        },
-        location,
-    ))
+        })
+    }
+
+    pub(crate) fn folder(&self) -> Option<&Path> {
+        self.cwd
+            .as_deref()
+            .map(Path::new)
+            .filter(|cwd| cwd.is_dir())
+    }
 }
 
 /// F9: open a new terminal window running the interactive resume.
@@ -676,12 +679,7 @@ pub fn resume(state: &AppState, key: &str, id: &str) -> CmdResult<Resumed> {
     let env = crate::serve::terminal::store_env(|command| {
         location.roots.apply_to(location.harness, command)
     });
-    let cwd = plan
-        .cwd
-        .as_deref()
-        .map(Path::new)
-        .filter(|cwd| cwd.is_dir());
-    crate::serve::terminal::launch(&plan.command, cwd, &env).map_err(CmdError::failed)?;
+    crate::serve::terminal::launch(&plan.command, plan.folder(), &env).map_err(CmdError::failed)?;
     plan.launched = true;
     Ok(plan)
 }
@@ -846,7 +844,6 @@ pub fn handoff(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::roots::StoreRoots;
     use crate::scratch::Scratch;
     use crate::serve::testing::{CLAUDE_FIXTURE, claude_store};
 

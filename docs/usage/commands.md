@@ -16,6 +16,7 @@ Use `mukade` and `vago` on PATH, or `.\mukade.exe` and `.\vago.exe` in the Windo
 | Search below a folder | `scan DIRECTORY [--depth N]` | Installations and truncation status. Default depth 8. |
 | Find IDs | `list HARNESS [--root PATH] [--archived true\|false] [--children]` | One JSON object per session |
 | Inspect one | `overview HARNESS ID [--root PATH]` | One listing row |
+| [Resume a session](finding-sessions.md#mukade-resume) | `resume HARNESS ID [--root PATH]` | Opens the original conversation in this terminal |
 | [Inspect Git](work-and-handoff.md) | `work HARNESS ID [--root PATH] [--json]` | Project, worktrees, branches, uncommitted paths and notes |
 | Start from files | `handoff HARNESS ID DEST [--root PATH] [--run]` | Saves a note. `--run` starts a new session. |
 | [Export](moving-sessions.md) | `dump HARNESS ID [--output FILE]` | Importable JSON unless clipped or streamed |
@@ -29,7 +30,7 @@ Use `mukade` and `vago` on PATH, or `.\mukade.exe` and `.\vago.exe` in the Windo
 
 ### Session options
 
-- `--root PATH` selects the source on reads and the destination on `write`. With an unambiguous layout, omit the source harness on `list`, `overview`, `work`, `handoff`, `dump` and `hop`. Use `--dest-root PATH` only on `hop`. Set [profile variables](configuration.md) when omitting paths.
+- `--root PATH` selects the source on reads and the destination on `write`. With an unambiguous layout, omit the source harness on `list`, `overview`, `resume`, `work`, `handoff`, `dump` and `hop`. Use `--dest-root PATH` only on `hop`. Set [profile variables](configuration.md) when omitting paths. For `resume`, the harness's standard profile is the fallback.
 - `--from-file PATH` reads a supported native source on `dump`, `hop` or `document`. Keep the ID argument. `--all-branches` requests full trees on supported sources. `--children` includes subagent sessions on `list`, `dump`, `hop` and `write`.
 - `dump --clip BYTES` shortens strings (minimum 1,024). `dump --stream` emits full entries and a final metadata line. Use either with a store ID, without compaction, children, all branches or a source file. [Reading large histories](../reading-large-sessions.md).
 - `--archived false` excludes archived rows. Default `true` includes them. `--timing` reports phase timings on stderr for supported session commands.

@@ -561,7 +561,7 @@ fn preflight_command(
     what: &str,
 ) -> Result<Result<Vec<u8>, Box<AskError>>, AskError> {
     let program = program(harness, opts);
-    let mut command = Command::new(absolute_program(&program));
+    let mut command = Command::new(crate::exe::absolute_program(&program));
     command.args(args);
     roots.apply_to(harness, &mut command);
     command.envs(env.iter().map(|(key, value)| (key, value)));
@@ -623,19 +623,6 @@ fn preflight_command(
             ErrorKind::Timeout,
             format!("it did not finish within {}", deadline(limit)),
         )),
-    }
-}
-
-/// The program to start, as [`crate::exe::spawnable`] gives it, made absolute when it is a
-/// relative path: it is this process's, not the folder the harness runs in.
-fn absolute_program(program: &str) -> String {
-    let program = crate::exe::spawnable(program);
-    if Path::new(&program).components().count() > 1 {
-        std::path::absolute(&program)
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or(program)
-    } else {
-        program
     }
 }
 
@@ -782,7 +769,7 @@ fn ask_in(
             )
         })?;
     }
-    let mut process = Command::new(absolute_program(&command.program));
+    let mut process = Command::new(crate::exe::absolute_program(&command.program));
     process.args(&command.args);
     if let Some(cwd) = &opts.cwd {
         process.current_dir(cwd);

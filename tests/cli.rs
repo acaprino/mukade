@@ -3119,9 +3119,9 @@ fn every_command_refuses_an_option_it_does_not_use() {
     let by_dump = "is supported only by dump";
     let by_hop_write = "is supported only by hop and write";
     let by_readers = "is supported only by dump, hop and document";
-    let root = "--root is supported only by list, overview, work, handoff, dump, hop, \
+    let root = "--root is supported only by list, overview, resume, work, handoff, dump, hop, \
                 write and document";
-    let exe = "--claude-exe is supported only by hop, write, document, handoff and \
+    let exe = "--claude-exe is supported only by hop, write, document, handoff, resume and \
                dump, where they start that harness (dump only to summarize)";
     let from_source = "it starts its source, claude_code, only for --compaction summary \
                        or --intent";
@@ -3196,6 +3196,14 @@ fn every_command_refuses_an_option_it_does_not_use() {
         (
             vec!["overview", "claude_code", id, "--from-file", doc],
             format!("--from-file {by_readers}"),
+        ),
+        (
+            vec!["resume", "claude_code", id, "--resume-prompt", "hello"],
+            format!("--resume-prompt {by_hop_write}"),
+        ),
+        (
+            vec!["resume", "claude_code", id, "--pi-exe", "pi"],
+            "--pi-exe is not used here: this resume starts only claude_code".into(),
         ),
         (
             vec!["work", "claude_code", id, "--model", "m1"],
@@ -3990,6 +3998,154 @@ fn overview_refuses_a_missing_session_a_prefix_and_extra_arguments() {
 }
 
 #[test]
+fn resume_opens_the_exact_thread_in_this_terminal_and_returns_its_status() {
+    let scratch = support::scratch(HarnessId::Codex, "cli-resume");
+    let id = support::source_id(HarnessId::Codex);
+    let project = scratch.join("my project");
+    let home = scratch.join("isolated/.codex");
+    let sessions = home.join("sessions/2026/10/27");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&sessions).unwrap();
+    let header = serde_json::json!({"type":"session_meta","payload":{"id":id,"cwd":project}});
+    std::fs::write(
+        sessions.join(format!("rollout-2026-10-27T16-43-08-{id}.jsonl")),
+        format!("{header}\n"),
+    )
+    .unwrap();
+    let exe = support::launcher(
+        &scratch.join("bin"),
+        "fake-codex",
+        "echo %~1 %~2\r\necho %CD%\r\necho %CODEX_HOME%\r\nset /p answer=\r\necho %answer%\r\nexit /b 17",
+        "echo \"$@\"; pwd; echo \"$CODEX_HOME\"; read -r answer; echo \"$answer\"; exit 17",
+    );
+    let (code, stdout, stderr) = support::cli_input(
+        &scratch,
+        &["resume", "codex", id],
+        Some(b"hello\n"),
+        &[
+            ("CODEX_HOME", ""),
+            ("MUKADE_CODEX_EXE", exe.to_str().unwrap()),
+        ],
+    );
+    assert_eq!(code, Some(17), "{stderr}");
+    let mut lines = stdout.lines();
+    assert_eq!(lines.next(), Some(format!("resume {id}").as_str()));
+    assert_eq!(Path::new(lines.next().unwrap()), project);
+    assert_eq!(Path::new(lines.next().unwrap()), home);
+    assert_eq!(lines.collect::<Vec<_>>(), ["hello"]);
+}
+
+#[test]
+fn resume_infers_pi_and_keeps_its_session_file_and_profile_after_changing_directory() {
+    let scratch = support::scratch(HarnessId::Pi, "cli-resume-pi");
+    let project = scratch.join("project");
+    let profile = scratch.join("other profile");
+    let sessions = profile.join("sessions/--project--");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&sessions).unwrap();
+    let (source, id) = all_interrupted_pi_source(&project);
+    let file = sessions.join(format!("2026-11-10T10-00-00-000Z_{id}.jsonl"));
+    std::fs::copy(source, &file).unwrap();
+    let exe = support::launcher(
+        &scratch.join("bin"),
+        "fake-pi",
+        "echo %~1\r\necho %~2\r\necho %PI_CODING_AGENT_DIR%\r\necho %CD%",
+        "printf '%s\\n' \"$@\" \"$PI_CODING_AGENT_DIR\"; pwd",
+    );
+    let relative = exe.strip_prefix(&scratch).unwrap().to_str().unwrap();
+    let (code, stdout, stderr) = cli_code(
+        &scratch,
+        &[
+            "resume",
+            id,
+            "--root",
+            "other profile",
+            "--pi-exe",
+            relative,
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let mut lines = stdout.lines();
+    assert_eq!(lines.next(), Some("--session"));
+    assert_eq!(Path::new(lines.next().unwrap()), file);
+    assert_eq!(Path::new(lines.next().unwrap()), profile);
+    assert_eq!(Path::new(lines.next().unwrap()), project);
+    assert_eq!(lines.next(), None);
+}
+
+#[test]
+fn resume_without_a_folder_starts_only_the_selected_opencode() {
+    let scratch = support::scratch(HarnessId::OpenCode, "cli-resume-opencode");
+    let database = scratch.join("home/opencode.db");
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, title TEXT,
+                 directory TEXT, time_updated INTEGER, time_archived INTEGER);
+             INSERT INTO session_v2 VALUES ('ses_open', NULL, 'Open', NULL, 2000, NULL);",
+        )
+        .unwrap();
+    let other = support::launcher(
+        &scratch,
+        "other",
+        "echo started>unexpected",
+        "touch unexpected",
+    );
+    let chosen = support::launcher(
+        &scratch,
+        "chosen",
+        "echo %~1 %~2 %~3 %~4\r\necho %CD%",
+        "echo \"$@\"; pwd",
+    );
+    let (code, stdout, stderr) = support::cli_in(
+        &scratch,
+        &scratch,
+        &[
+            "resume",
+            "opencode",
+            "ses_open",
+            "--opencode-exe",
+            chosen.to_str().unwrap(),
+        ],
+        &[("MUKADE_OPENCODE_EXE", other.to_str().unwrap())],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let mut lines = stdout.lines();
+    assert_eq!(lines.next(), Some("mini --standalone --session ses_open"));
+    assert_eq!(Path::new(lines.next().unwrap()), scratch);
+    assert!(!scratch.join("unexpected").exists());
+}
+
+#[test]
+fn resume_never_starts_a_different_session_or_a_refused_alternative() {
+    let scratch = support::scratch(HarnessId::ClaudeCode, "cli-resume-refuse");
+    support::stage_claude_subagents(&scratch);
+    let parent = support::CLAUDE_PARENT;
+    let child = format!("{parent}.a1111111111111111");
+    let missing = format!("{parent}.a3333333333333333");
+    let exe = support::launcher(&scratch, "unexpected", "echo started", "echo started");
+    for (id, reason) in [
+        (child.as_str(), "subagent"),
+        (missing.as_str(), "its transcript is not on disk"),
+        (&parent[..8], "no claude_code session"),
+    ] {
+        let (code, stdout, stderr) = cli_code(
+            &scratch,
+            &[
+                "resume",
+                "claude_code",
+                id,
+                "--claude-exe",
+                exe.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stdout.is_empty(), "{stdout}");
+        assert!(stderr.contains(reason), "{stderr}");
+    }
+}
+
+#[test]
 fn dump_clip_prints_the_document_with_what_was_cut() {
     for (harness, id) in SOURCES {
         let scratch = support::scratch(harness, "cli-clip");
@@ -4378,6 +4534,7 @@ fn the_help_names_the_new_commands_and_options() {
     assert!(ok);
     for word in [
         "mukade overview <harness> <session-id>",
+        "mukade resume <harness> <session-id>",
         "--clip <bytes>",
         "--stream",
     ] {

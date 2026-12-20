@@ -15,6 +15,18 @@ use std::time::{Duration, Instant};
 
 pub use vago_core::exe::{Source, first_version, is_batch, spawnable};
 
+/// Resolve a relative executable path before changing to the harness's working directory.
+pub(crate) fn absolute_program(program: &str) -> String {
+    let program = spawnable(program);
+    if Path::new(&program).components().count() > 1 {
+        std::path::absolute(&program)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or(program)
+    } else {
+        program
+    }
+}
+
 /// The command name a default install puts on `PATH`, from the harness catalog.
 pub fn binary_name(harness: HarnessId) -> &'static str {
     &crate::catalog::entry(harness).binary.name

@@ -40,7 +40,7 @@ The desktop's **Scan folder** also registers portable copies through Vago. The s
 
 ## `mukade list`
 
-The desktop and inventory can find standard paths automatically. For session commands, name the store explicitly or set its [environment variable](configuration.md#stores-and-executables).
+The desktop, inventory and `resume` can find standard paths automatically. For `list`, name the store explicitly or set its [environment variable](configuration.md#stores-and-executables).
 
 ```powershell
 $store = Join-Path $HOME '.codex'
@@ -77,6 +77,24 @@ mukade overview codex $session --root $store
 ```
 
 Expect one listing row. Resolve a missing or ambiguous ID by selecting a more specific installation and copying the full ID again.
+
+## `mukade resume`
+
+Use the full ID from **Sessions** or `mukade list`. To reopen a Codex thread in the current terminal, run
+
+```powershell
+mukade resume codex $session
+```
+
+Mukade uses the harness's profile variable or, if unset, its standard location. To open a session from a different profile, use the same `--root` as for `list`. If the folder identifies one harness, you can omit its name. If the installation includes a launcher, Mukade uses it unless you specify an executable such as `--codex-exe PATH`.
+
+```powershell
+mukade resume $session --root $store
+```
+
+The harness starts in the recorded project folder if it exists, otherwise in the current folder. You continue the original conversation. Mukade sends no prompt and returns the harness's exit status. To open a separate terminal from the desktop, select the session and press **F9**.
+
+If a session cannot open interactively, Mukade explains why and exits with code 2. For a Claude Code subagent, use the parent ID shown in the message to reopen the parent.
 
 ## `mukade dump`
 

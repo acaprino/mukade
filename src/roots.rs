@@ -49,7 +49,7 @@ impl StoreRoots {
         roots
     }
 
-    /// The stores the inventory (`mukade harnesses`) and the desktop app read: each harness's own
+    /// The stores the inventory, `mukade resume` and the desktop app read: each harness's own
     /// variable when this process sets a non-empty one, else the catalog's default location for
     /// this platform, a relative path resolved as the harness resolves it (OpenCode's
     /// `OPENCODE_DB` under its data folder). The other commands keep to [`StoreRoots::from_env`].
