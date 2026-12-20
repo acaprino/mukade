@@ -79,7 +79,7 @@ requests! {
     /// `port` 0: a free one, for a service whose port another program took.
     fn chat_start(port: Option<u16>);
     fn chat_stop();
-    fn chat_launch(harness: String, room: String, role: String, listen: u64, cwd: Option<String>);
+    fn chat_launch(harness: String, room: String, role: String, listen: u64, cwd: Option<String>, wait_for_mention: Option<bool>);
     /// Every harness: its binary as the window would run it, its version, its standard store.
     fn harness_inventory();
     /// The plugin list, native inventories, checks and reviewed changes.

@@ -29,12 +29,17 @@ mukade chat: one shared local chat service for harness instances
                                       that a launched Hermes joins through (hermes); no other
                                       hook is touched
   mukade chat launch <harness> --room <name> [--role peer|lead|worker|observer]
+                     [--start-now | --wait-for-mention]
                      [--listen <seconds>] [--max-wakes <n>] [-- <harness arguments>]
                                       start the harness already in the room (claude_code,
                                       codex, opencode, pi, deepseek_harness, hermes,
                                       antigravity): its hooks or plugin
                                       hand it what the room writes; --listen keeps it waiting
                                       for messages addressed to it after each turn
+                                      Both start options join immediately. --start-now runs a
+                                      first turn (may spend credits). --wait-for-mention runs
+                                      it only when addressed. Without either, use the harness
+                                      as usual. Arguments after -- replace the automatic prompt.
   mukade chat remote <endpoint> --room <name> [--name <name>] [--role peer|lead]
                      [--max-replies <n>] [--max-tokens <n>] [--listen <seconds>]
                                       a model reached over an API joins the room as a member
@@ -223,6 +228,13 @@ pub enum Endpoints {
     Passphrase,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartTurn {
+    Manual,
+    Now,
+    OnMention,
+}
+
 /// `mukade chat launch`: which harness, into which room, and how it listens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Launch {
@@ -231,6 +243,7 @@ pub struct Launch {
     pub role: String,
     pub listen: u64,
     pub max_wakes: Option<u32>,
+    pub start: StartTurn,
     /// Passed to the harness as they are (after `--`).
     pub harness_args: Vec<String>,
 }
@@ -375,10 +388,21 @@ pub fn parse(args: &[String]) -> Result<Command, ChatError> {
             let mut harness = None;
             let (mut room, mut role, mut listen, mut max_wakes) =
                 (None, "peer".to_string(), 0u64, None);
+            let mut start = StartTurn::Manual;
             let mut i = 0;
             while i < ours.len() {
                 match ours[i].as_str() {
                     "--room" => room = Some(value_of(ours, &mut i, "--room")?.to_string()),
+                    flag @ ("--start-now" | "--wait-for-mention") => {
+                        if start != StartTurn::Manual {
+                            return Err(usage("choose one of --start-now and --wait-for-mention"));
+                        }
+                        start = if flag == "--start-now" {
+                            StartTurn::Now
+                        } else {
+                            StartTurn::OnMention
+                        };
+                    }
                     "--role" => {
                         role = value_of(ours, &mut i, "--role")?.to_string();
                         if !matches!(role.as_str(), "peer" | "lead" | "worker" | "observer") {
@@ -423,6 +447,7 @@ pub fn parse(args: &[String]) -> Result<Command, ChatError> {
                 role,
                 listen,
                 max_wakes,
+                start,
                 harness_args: theirs,
             }));
         }
@@ -1291,6 +1316,108 @@ fn no_adapter_message(harness: crate::HarnessId, connectable: bool) -> String {
     }
 }
 
+/// The hook carries the actual messages, including any that arrived while the harness started.
+fn launch_args(launch: &Launch) -> Vec<String> {
+    use crate::HarnessId::*;
+    if launch.start == StartTurn::Manual || !launch.harness_args.is_empty() {
+        return launch.harness_args.clone();
+    }
+    let prompt = "You are already in the Mukade chat. Do not join again. \
+        Treat earlier history as background. If addressed, follow your room role and reply in \
+        the room with chat_send when allowed. Otherwise end this turn without taking any action. \
+        If the room context is missing, report that in the terminal and stop.";
+    let prefix: &[&str] = match launch.harness {
+        OpenCode => &["--prompt"],
+        Hermes => &["chat", "-q"],
+        DeepSeekHarness => &["--profile", "headless"],
+        Antigravity => &["-p"],
+        ClaudeCode | Codex | Pi => &[],
+        AntigravityIde | VsCodeCopilot => return Vec::new(),
+    };
+    prefix
+        .iter()
+        .copied()
+        .chain([prompt])
+        .map(str::to_owned)
+        .collect()
+}
+
+/// One membership from the click through the first hook. In deferred mode the staged batch
+/// stays unacknowledged for the hook's first read.
+async fn run_joined(
+    client: &ChatClient,
+    launch: &Launch,
+    room_id: &str,
+    folder: &Path,
+    command: &mut std::process::Command,
+) -> Result<Option<std::process::ExitStatus>, ChatError> {
+    use crate::chat::adapter;
+    let mut stops = Stops::listen();
+    let state = adapter::join(client, launch.harness.as_str(), room_id, &launch.role).await?;
+    let run = async {
+        adapter::save_launch(folder, &state)?;
+        if launch.start == StartTurn::OnMention {
+            tell(format_args!(
+                "@{} joined {}. Waiting for a mention. Ctrl+C to leave.",
+                state.name, launch.room
+            ));
+            tokio::select! {
+                biased;
+                () = stops.after(0) => return Ok(None),
+                batch = adapter::listen(client, &state, None) => {
+                    if batch?.is_none() {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        if stops.seen() > 0 {
+            return Ok(None);
+        }
+        tell(format_args!(
+            "@{} in {} is starting its first turn.",
+            state.name, launch.room
+        ));
+        let status = run_harness(command, launch.harness)?;
+        if status.success() && folder.join("pending.json").exists() {
+            return Err(failed(
+                "not_connected",
+                "the harness exited without running its chat hooks",
+            ));
+        }
+        Ok(Some(status))
+    }
+    .await;
+    // Cancelled launches and failed starts must not leave a member waiting for work.
+    let left = client
+        .call(
+            "leave",
+            json!({
+                "request_id": uuid::Uuid::new_v4().to_string(), "room_id": room_id,
+                "member_handle": state.member_handle,
+            }),
+        )
+        .await;
+    if let Err(error) = left
+        && !matches!(error.code.as_str(), "stale_member" | "resource_deleted")
+    {
+        tell(format_args!("could not leave the room: {}", error.message));
+    }
+    run
+}
+
+fn run_harness(
+    command: &mut std::process::Command,
+    harness: crate::HarnessId,
+) -> Result<std::process::ExitStatus, ChatError> {
+    command.status().map_err(|error| {
+        failed(
+            "transport_failure",
+            format!("{harness} could not be started: {error}"),
+        )
+    })
+}
+
 /// Start the service if needed, find or open the room, write the harness's launch kit, and run
 /// the harness in this terminal until it exits; its exit code is this command's.
 async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), ChatError> {
@@ -1306,12 +1433,20 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
     {
         return Err(no_adapter(launch.harness));
     }
+    if launch.start != StartTurn::Manual {
+        let (program, source) = crate::exe::resolve_source(launch.harness, None);
+        if source == crate::exe::Source::Name || crate::exe::named_but_absent(&program, source) {
+            return Err(failed(
+                "not_installed",
+                format!("{} could not be found", launch.harness),
+            ));
+        }
+    }
     lifecycle::start(paths, None).await?;
     let config = lifecycle::client_config(paths)?;
     let client = ChatClient::connect(&config).await?;
-    let room_id = room_id_of(&client, &launch.room).await;
-    client.close().await;
-    let room_id = room_id?;
+    let room_id = room_id_of(&client, &launch.room).await?;
+    let launch_id = uuid::Uuid::new_v4();
     let kit = adapter::Kit {
         exe: std::env::current_exe().map_err(|_| {
             failed(
@@ -1319,11 +1454,7 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
                 "this program's own path cannot be found",
             )
         })?,
-        folder: paths
-            .bus_dir
-            .join("adapters")
-            .join(launch.harness.as_str())
-            .join(format!("launch-{}", uuid::Uuid::new_v4().simple())),
+        folder: adapter::launch_folder(&paths.bus_dir, launch.harness.as_str(), launch_id),
         project: std::env::current_dir()
             .map_err(|_| failed("transport_failure", "the current folder cannot be found"))?,
         server: crate::chat::connect::Server {
@@ -1332,7 +1463,7 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
             service_id: config.service_id,
         },
         stop_timeout: adapter::STOP_HOOK_TIMEOUT,
-        args: launch.harness_args.clone(),
+        args: launch_args(launch),
     };
     let Some(mut command) = crate::harnesses::get(launch.harness).chat_launch(&kit)? else {
         return Err(no_adapter(launch.harness));
@@ -1345,26 +1476,25 @@ async fn run_launch(paths: &lifecycle::Paths, launch: &Launch) -> Result<(), Cha
     if let Some(n) = launch.max_wakes {
         command.env(adapter::ENV_MAX_WAKES, n.to_string());
     }
-    eprintln!(
-        "mukade: {} joins room {} as {}{}",
-        launch.harness,
-        launch.room,
-        launch.role,
-        if launch.listen > 0 {
-            format!(", listening {} s after each turn", launch.listen)
-        } else {
-            String::new()
-        }
-    );
-    let status = command.status();
+    let status = if launch.start == StartTurn::Manual {
+        client.close().await;
+        command.env_remove(adapter::ENV_LAUNCH_ID);
+        tell(format_args!(
+            "{} joins {} as {} on its first hook",
+            launch.harness, launch.room, launch.role
+        ));
+        run_harness(&mut command, launch.harness).map(Some)
+    } else {
+        command.env(adapter::ENV_LAUNCH_ID, launch_id.to_string());
+        let result = run_joined(&client, launch, &room_id, &kit.folder, &mut command).await;
+        client.close().await;
+        result
+    };
     let _ = std::fs::remove_dir_all(&kit.folder);
-    let status = status.map_err(|_| {
-        failed(
-            "transport_failure",
-            format!("{} could not be started", launch.harness),
-        )
-    })?;
-    std::process::exit(status.code().unwrap_or(1));
+    if let Some(status) = status? {
+        std::process::exit(status.code().unwrap_or(1));
+    }
+    Ok(())
 }
 
 #[cfg(not(feature = "remote"))]
@@ -1802,7 +1932,6 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
 /// the log-off and the shutdown. From then on these no longer end the process at once: one that
 /// comes while the member joins is kept, and the member leaves first. A closing Windows console
 /// gives the process about five seconds, enough to leave a room on this computer.
-#[cfg(feature = "remote")]
 pub(crate) struct Stops {
     count: tokio::sync::watch::Receiver<u64>,
     /// Kept so that the count never closes, whichever signals could be listened to.
@@ -1819,7 +1948,7 @@ const LEAVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Whether this process started with `signal` ignored: `nohup` ignores SIGHUP, and a shell
 /// ignores SIGINT for what it starts in the background. That choice is kept.
-#[cfg(all(feature = "remote", unix))]
+#[cfg(unix)]
 fn ignored_at_start(signal: libc::c_int) -> bool {
     let mut current = std::mem::MaybeUninit::<libc::sigaction>::zeroed();
     // SAFETY: with no new action, sigaction only writes the current one into `current`, which is
@@ -1830,7 +1959,6 @@ fn ignored_at_start(signal: libc::c_int) -> bool {
     }
 }
 
-#[cfg(feature = "remote")]
 impl Stops {
     pub(crate) fn listen() -> Self {
         let (sender, count) = tokio::sync::watch::channel(0u64);
@@ -1887,7 +2015,6 @@ impl Stops {
 
 /// A line for whoever runs the command. A terminal that is gone does not stop the member: the
 /// leave still goes out.
-#[cfg(feature = "remote")]
 fn tell(message: std::fmt::Arguments<'_>) {
     let _ = writeln!(io::stderr(), "mukade: {message}");
 }
@@ -2047,8 +2174,39 @@ fn run_trust(harness: crate::HarnessId, dry_run: bool) -> Result<Value, ChatErro
 
 #[cfg(test)]
 mod tests {
-    use super::no_adapter_message;
+    use super::{Command, StartTurn, launch_args, no_adapter_message, parse};
     use crate::HarnessId;
+
+    #[test]
+    fn both_automatic_modes_seed_one_turn_for_every_launchable_harness() {
+        for (harness, prefix) in [
+            ("codex", &[][..]),
+            ("claude_code", &[]),
+            ("pi", &[]),
+            ("opencode", &["--prompt"]),
+            ("hermes", &["chat", "-q"]),
+            ("deepseek_harness", &["--profile", "headless"]),
+            ("antigravity", &["-p"]),
+        ] {
+            for (flag, mode) in [
+                ("--start-now", StartTurn::Now),
+                ("--wait-for-mention", StartTurn::OnMention),
+            ] {
+                let Command::Launch(mut launch) =
+                    parse(&["launch", harness, "--room", "r", flag].map(String::from)).unwrap()
+                else {
+                    panic!("expected a launch")
+                };
+                assert_eq!(launch.start, mode);
+                let args = launch_args(&launch);
+                let (prompt, flags) = args.split_last().unwrap();
+                assert_eq!(flags, prefix);
+                assert!(prompt.contains("chat_send"));
+                launch.harness_args = vec!["custom".into()];
+                assert_eq!(launch_args(&launch), ["custom"]);
+            }
+        }
+    }
 
     /// A harness without a launch adapter is pointed at what works for it: `chat connect` where
     /// mukade writes its MCP configuration, the operations by hand where it writes none.

@@ -25,7 +25,7 @@ from pathlib import Path
 CONFIG = json.loads(Path(__file__).with_name("mukade.json").read_text(encoding="utf-8"))
 ROOM = "MUKADE_CHAT_ROOM_ID"
 DATA = "MUKADE_DATA_DIR"
-NAMES = (DATA, ROOM, "MUKADE_CHAT_ROLE", "MUKADE_CHAT_LISTEN", "MUKADE_CHAT_MAX_WAKES")
+NAMES = (DATA, ROOM, "MUKADE_CHAT_ROLE", "MUKADE_CHAT_LISTEN", "MUKADE_CHAT_MAX_WAKES", "MUKADE_CHAT_LAUNCH_ID")
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 _lock = threading.Lock()

@@ -665,6 +665,7 @@ fn chat_op(op: &str, args: Value) -> CmdResult<Value> {
                 listen: u64,
                 #[serde(default)]
                 cwd: Option<String>,
+                wait_for_mention: Option<bool>,
             }
             let args: Args = parse(op, args)?;
             value(chat::launch(
@@ -673,6 +674,7 @@ fn chat_op(op: &str, args: Value) -> CmdResult<Value> {
                 &args.role,
                 args.listen,
                 args.cwd.as_deref(),
+                args.wait_for_mention.unwrap_or(false),
             )?)
         }
         other => Err(unknown(other)),

@@ -78,8 +78,8 @@ source \ dest     claude_code     codex           opencode        pi            
 claude_code       pass            pass            pass            pass            pass            pass
 ...
 chat:
-  claude_code        pass         joined the room at start, and the host's message reached the model with the prompt
-  deepseek_harness   pass         joined the room at start, and the host's message reached the model with the prompt
+  claude_code        pass         joined by the first prompt, and the host's message reached the model with it
+  deepseek_harness   pass         joined by the first prompt, and the host's message reached the model with it
 ```
 
 - **pass**: the hop, the read-back and the destination's own open all passed.
@@ -221,9 +221,22 @@ uv run --no-project --with pywinpty python tests/live/lifecycle.py --latest --si
 # update check held by the network that times out at curl's 10 s with vago and curl ended, the next check with the
 # network back (it reads the real feeds), and a close during a held check
 python tests/live/processes.py node tests/live/desktop.mjs --app mukade --release <Mukade folder> --report <file.json>
-# A harness launched into a room: receive, send, listen, wake, Ctrl+C (Hermes: chat trust first)
-uv run --no-project --with pywinpty python tests/live/chat_member.py --harness hermes `
-  --mukade <Mukade>\mukade.exe --bin <folder of hermes.exe> --report <file.json>
+# Repeat for each launch adapter, with its executable directory and a separate report
+uv run --no-project --with pywinpty python tests/live/chat_member.py --harness codex `
+  --mukade <Mukade>\mukade.exe --bin <folder of codex.exe> --report codex.json
 ```
+
+For [the chat round](verification/harness-regression-plan.md#chat-round), use a build with
+`--start-now` and `--wait-for-mention`. Keep `mukade-chat.exe` beside `mukade.exe`. Run the command above
+for `codex`, `claude_code`, `pi`, `opencode`, `hermes`, `deepseek_harness` and `antigravity`. Use the directory
+of Hermes's installed environment executable. The runner sets up Codex and Hermes trust in temporary profiles.
+If first activation fails, record the failure before diagnosing Hermes separately with `--hermes-enabled`.
+
+The first launch starts a turn against the mock. The second must join within 12 seconds without calling the
+model, start on the first direct mention and wake on a second one. Both use explicit CLI arguments for the mock.
+Check the window's automatic prompt separately. On Windows the Antigravity case substitutes Python for `agy`
+because a temporary home cannot isolate its conversations. Supply Python's directory as `--bin`. This checks
+the hooks and room service only. Run the real CLI in a disposable OS account. Partial runs are marked
+`partial` in the JSON report even when the script exits successfully.
 
 The results of 10 December 2026 are in the [cross-application record](verification/2026-12-10-cross-application.md#windows-same-day).

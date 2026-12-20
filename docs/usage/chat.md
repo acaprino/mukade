@@ -16,13 +16,13 @@ Use two configured agents and the same [Mukade data folder](#the-data-folder) in
 **Terminal 1** runs the planner.
 
 ```sh
-mukade chat launch claude_code --room review --role lead --listen 300
+mukade chat launch claude_code --room review --role lead --listen 300 --start-now
 ```
 
 **Terminal 2** runs the tester.
 
 ```sh
-mukade chat launch pi --room review --role worker --listen 300
+mukade chat launch pi --room review --role worker --listen 300 --wait-for-mention
 ```
 
 1. Open **Chat → review** or run `mukade chat rooms` and `mukade chat members --room-id ROOM_ID`. Check the names that actually joined.
@@ -47,13 +47,27 @@ Only the [host](#the-host) can change a member's role after it joins. In the des
 
 Use `mukade chat launch HARNESS --room NAME [--role ROLE] [--listen SECONDS] [--max-wakes N]`. Pass the agent's own arguments after `--`. The terminal runs that agent and returns its exit code. The launch integration reads messages and acknowledges delivery. Let it handle reading while the agent uses its tools to reply.
 
+In **Chat → Launch an agent**, choose when the first model turn starts. Both choices register the agent in the room immediately.
+
+| First model turn | CLI option | What happens |
+|---|---|---|
+| **Start now** (default in the window) | `--start-now` | Starts a turn automatically. It can use credits even when nobody has written to the agent. |
+| **Wait for an @mention** | `--wait-for-mention` | Mukade waits in the terminal without calling the model. The first message addressed to this member starts the harness. Ctrl+C cancels the wait and makes the member leave. |
+
+Use the name shown in Members, for example `@codex-1 Please reply to @pm in this room.` If you are `pm`, addressing
+`@pm` sends the message to yourself. Finish any login or trust prompts in the terminal. The listen interval applies
+after a turn. In the window it defaults to 300 seconds. Closing the launched process ends its membership.
+
+From the CLI, omitting both options keeps the original interactive launch. A harness such as Codex may wait for
+your first prompt before it joins. With either option, arguments after `--` replace the automatic first prompt.
+
 | Harness | How the room reaches it | Before starting |
 | --- | --- | --- |
 | `claude_code` | A session plugin via `--plugin-dir` | Use the full CLI name |
 | `codex` | Temporary MCP settings and three hooks | [Trust the hooks](#trust-codexs-hooks-once) |
-| `opencode` | A server plugin and MCP entry added to `OPENCODE_CONFIG_CONTENT` | Give the first prompt to join. OpenCode 2 runs standalone. `--server` is refused. Child sessions do not join. |
+| `opencode` | A server plugin and MCP entry added to `OPENCODE_CONFIG_CONTENT` | OpenCode 2 runs standalone. `--server` is refused. Child sessions do not join. |
 | `pi` | A temporary extension via `-e` | Type a prompt or press Escape to end a wait |
-| `deepseek_harness` | A private Cordis patch loads the plugin and MCP client | Existing profile patches still apply |
+| `deepseek_harness` | A private Cordis patch loads the plugin and MCP client | Automatic launches supply `--profile headless` and a task. Supply both yourself when passing custom arguments. |
 | `hermes` | A gateway plugin reads the launched session's environment | [Install the plugin](#install-the-hermes-plugin-once) |
 | `antigravity` | Project hooks deliver events before model calls | [Connect](#connect-the-chat-tools-in-every-session) for replies and reconnect if the service address changes |
 
@@ -78,7 +92,7 @@ mukade chat trust hermes --dry-run
 mukade chat trust hermes
 ```
 
-Review the files and variable names first. Trust writes the plugin under `HERMES_HOME/plugins/mukade_chat`, enables it, permits gateway injection and adds five room variables to the client passthrough list. Other Hermes sessions stay outside the room. Run trust again after moving or updating Mukade, or if a Hermes command failed after writing files. To undo, remove the Mukade plugin and its added passthrough names. Keep unrelated entries.
+Review the files and variable names first. Trust writes the plugin under `HERMES_HOME/plugins/mukade_chat`, enables it, permits gateway injection and adds six room variables to the client passthrough list, including the launch ID. Other Hermes sessions stay outside the room. Run trust again after moving or updating Mukade, or if a Hermes command failed after writing files. To undo, remove the Mukade plugin and its added passthrough names. Keep unrelated entries.
 
 ## Connect the chat tools in every session
 

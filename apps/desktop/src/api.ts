@@ -74,8 +74,8 @@ export const api = {
   chatStart: (port?: number) => invoke<unknown>('chat_start', { port }),
   chatStop: () => invoke<unknown>('chat_stop'),
   /** Run an agent in a room in a new terminal; answers the command it runs. */
-  chatLaunch: (harness: string, room: string, role: string, listen: number, cwd?: string) =>
-    invoke<string[]>('chat_launch', { harness, room, role, listen, cwd }),
+  chatLaunch: (harness: string, room: string, role: string, listen: number, cwd?: string, waitForMention = false) =>
+    invoke<string[]>('chat_launch', { harness, room, role, listen, cwd, waitForMention }),
   harnessInventory: () => invoke<HarnessView[]>('harness_inventory'),
   /** The folders a system scan reads, one at a time. */
   systemRoots: () => invoke<string[]>('system_roots'),

@@ -1023,7 +1023,7 @@ async function chatScenarios(ctx) {
       if (launch.code !== 0) results.push({ harness: h.id, ...step(FAIL, `chat launch exit ${launch.code}${launch.timedOut ? ' (timed out)' : ''}: ${short(launch.stderr || launch.stdout, 300)}`), joined, told });
       else if (!joined) results.push({ harness: h.id, ...step(FAIL, `the instance ran (exit 0) but is not a member of the room (${list.length} members)`), joined, told });
       else if (!told) results.push({ harness: h.id, ...step(FAIL, `joined, but the room's message never reached the model (${requests.length} requests)`), joined, told });
-      else results.push({ harness: h.id, ...step(PASS, 'joined the room at start, and the host\'s message reached the model with the prompt'), joined, told });
+      else results.push({ harness: h.id, ...step(PASS, 'joined by the first prompt, and the host\'s message reached the model with it'), joined, told });
       note(`  chat ${h.id.padEnd(31)} ${results[results.length - 1].status}\n`);
     }
   } finally {

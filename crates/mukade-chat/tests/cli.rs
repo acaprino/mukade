@@ -265,6 +265,172 @@ fn a_launch_writes_hooks_that_run_mukade_chat_and_join_the_room() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// The desktop launch is addressable before Claude starts. Its first hook takes over the
+/// original member and the messages staged by the launcher.
+#[cfg(unix)]
+#[test]
+fn a_launch_joins_before_the_first_mention_and_hands_it_to_the_same_member() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    struct Run<'a> {
+        folder: &'a Path,
+        child: Option<std::process::Child>,
+    }
+    impl Drop for Run<'_> {
+        fn drop(&mut self) {
+            if let Some(child) = &mut self.child {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            let _ = mukade_chat(self.folder, &["stop"], "");
+            let _ = std::fs::remove_dir_all(self.folder);
+        }
+    }
+
+    let folder = folder("mention");
+    let mut run = Run {
+        folder: &folder,
+        child: None,
+    };
+    let home = folder.join("home");
+    let claude = folder.join("claude");
+    std::fs::write(
+        &claude,
+        r#"#!/bin/sh
+set -eu
+echo started >> "$HOME/starts"
+test "$1" = --plugin-dir
+test -n "$3"
+"$CHAT_CLI" members --room-id "$MUKADE_CHAT_ROOM_ID" > "$HOME/before-hook"
+case "$*" in *direct-ping*) exit 42 ;; esac
+exec "$CHAT_CLI" chat hook claude_code session-start > "$HOME/hook" <<'EOF'
+{"session_id":"fresh"}
+EOF
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let call = |args: &[&str]| {
+        let reply = lines(&mukade_chat(&folder, args, "")).join("\n");
+        serde_json::from_str::<serde_json::Value>(&reply).unwrap()
+    };
+    call(&["start"]);
+    let room = call(&["open", "--name", "r"]);
+    let id = room["room_id"].as_str().unwrap();
+    let host = call(&[
+        "join",
+        "--room-id",
+        id,
+        "--harness",
+        "host",
+        "--role",
+        "lead",
+        "--name",
+        "pm",
+        "--host",
+    ]);
+    let handle = host["member_handle"].as_str().unwrap();
+    let members = || call(&["members", "--room-id", id]);
+    let send = |text: &str| {
+        call(&[
+            "send",
+            "--room-id",
+            id,
+            "--member-handle",
+            handle,
+            "--text",
+            text,
+        ])
+    };
+    let cli = env!("CARGO_BIN_EXE_mukade-chat");
+    let launch = |mode: &str| {
+        Command::new(cli)
+            .args(["launch", "claude_code", "--room", "r", "--role", "lead"])
+            .args(["--listen", "300", mode])
+            .env("MUKADE_DATA_DIR", folder.join("data"))
+            .env("HOME", &home)
+            .env("MUKADE_CLAUDE_EXE", &claude)
+            .env("CHAT_CLI", cli)
+            .current_dir(&home)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    run.child = Some(launch("--wait-for-mention"));
+    let child = run.child.as_mut().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let agent = loop {
+        let list = members();
+        if let Some(agent) = list["items"].get(1) {
+            break agent.clone();
+        }
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "launch exited before joining"
+        );
+        assert!(Instant::now() < deadline, "no agent joined");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(agent["harness"], "claude_code");
+    assert!(agent["left_at"].is_null());
+    let name = agent["name"].as_str().unwrap();
+    send("plain-line");
+    send("@pm self-ping");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!home.join("starts").exists(), "started without a mention");
+    let directed = send(&format!("@{name} direct-ping"));
+    assert_eq!(
+        directed["event"]["recipient_ids"],
+        serde_json::json!([agent["member_id"]])
+    );
+    while child.try_wait().unwrap().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "the mention did not start Claude"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(child.wait().unwrap().success());
+    let starts = std::fs::read_to_string(home.join("starts")).unwrap();
+    assert_eq!(starts, "started\n");
+    let hook: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(home.join("hook")).unwrap()).unwrap();
+    let text = hook["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(text.contains(&format!("You are {name}, a lead")));
+    assert!(text.contains("plain-line") && text.contains("@pm self-ping"));
+    assert!(text.contains(&format!("pm (to you): @{name} direct-ping")));
+    let after = members();
+    assert_eq!(after["items"].as_array().unwrap().len(), 2);
+    assert_eq!(after["items"][1]["member_id"], agent["member_id"]);
+    assert!(after["items"][1]["left_at"].is_string());
+
+    // The default starts without any new message. Its membership precedes even SessionStart.
+    run.child = Some(launch("--start-now"));
+    let now = run.child.as_mut().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while now.try_wait().unwrap().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "immediate launch waited for a mention"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(now.wait().unwrap().success());
+    let before: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(home.join("before-hook")).unwrap()).unwrap();
+    assert_eq!(before["items"].as_array().unwrap().len(), 3);
+    let name = before["items"][2]["name"].as_str().unwrap();
+    assert!(
+        std::fs::read_to_string(home.join("hook"))
+            .unwrap()
+            .contains(&format!("You are {name},"))
+    );
+    assert_eq!(members()["items"].as_array().unwrap().len(), 3);
+}
+
 /// The vault's passphrase reaches nothing `mukade-chat` starts: a harness it asks finds no
 /// `MUKADE_VAULT_PASSPHRASE` in its environment.
 #[cfg(unix)]

@@ -265,6 +265,11 @@ export function serviceError(text: string): { code: string | null; text: string 
   return said ? { code: said[1]!, text: said[2]! } : { code: null, text };
 }
 
+/** The launch preview and the browser mock follow the desktop's launch_command. */
+export function launchCommand(cli: string, harness: string, room: string, role: string, listen: number, waitForMention = false): string[] {
+  return [cli, 'chat', 'launch', harness, '--room', room, '--role', role, '--listen', String(listen), waitForMention ? '--wait-for-mention' : '--start-now'];
+}
+
 /** A command line as one shell-ish line, each part quoted when it holds a space or a quote. */
 export function commandLine(argv: string[]): string {
   return argv.map((part) => (/[\s"']/.test(part) || part === '' ? `"${part.replace(/"/g, '\\"')}"` : part)).join(' ');

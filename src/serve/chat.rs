@@ -171,6 +171,7 @@ pub fn launch_command(
     room: &str,
     role: &str,
     listen: u64,
+    wait_for_mention: bool,
 ) -> CmdResult<Vec<String>> {
     if !LAUNCHABLE.contains(&harness) {
         return Err(CmdError::refused(format!(
@@ -197,6 +198,12 @@ pub fn launch_command(
         role.into(),
         "--listen".into(),
         listen.to_string(),
+        if wait_for_mention {
+            "--wait-for-mention"
+        } else {
+            "--start-now"
+        }
+        .into(),
     ])
 }
 
@@ -213,15 +220,23 @@ fn launch_folder(cwd: Option<&str>) -> CmdResult<Option<&Path>> {
 }
 
 /// Run an agent in a room, in a new terminal in `cwd`; returns the command it runs. The window
-/// does not join for it: the agent's member appears at a poll.
+/// sees the member created by the launcher at the next poll.
 pub fn launch(
     harness: &str,
     room: &str,
     role: &str,
     listen: u64,
     cwd: Option<&str>,
+    wait_for_mention: bool,
 ) -> CmdResult<Vec<String>> {
-    let argv = launch_command(&command_line()?, harness, room, role, listen)?;
+    let argv = launch_command(
+        &command_line()?,
+        harness,
+        room,
+        role,
+        listen,
+        wait_for_mention,
+    )?;
     let cwd = launch_folder(cwd)?;
     // The launched command line must find this window's data folder, so its service.
     let env: Vec<(OsString, Option<OsString>)> = std::env::var_os("MUKADE_DATA_DIR")
@@ -275,16 +290,29 @@ mod tests {
     fn a_launch_runs_the_command_line_and_refuses_what_it_cannot_run() {
         let cli = Path::new("mukade");
         assert_eq!(
-            launch_command(cli, "codex", "design", "worker", 300).unwrap(),
+            launch_command(cli, "codex", "design", "worker", 300, false).unwrap(),
             [
-                "mukade", "chat", "launch", "codex", "--room", "design", "--role", "worker",
-                "--listen", "300"
+                "mukade",
+                "chat",
+                "launch",
+                "codex",
+                "--room",
+                "design",
+                "--role",
+                "worker",
+                "--listen",
+                "300",
+                "--start-now"
             ]
         );
-        assert!(launch_command(cli, "antigravity_ide", "design", "peer", 0).is_err());
-        assert!(launch_command(cli, "codex", "design", "host", 0).is_err());
-        assert!(launch_command(cli, "codex", "design", "peer", 3601).is_err());
-        assert!(launch_command(cli, "codex", "", "peer", 0).is_err());
+        for harness in LAUNCHABLE {
+            let argv = launch_command(cli, harness, "design", "peer", 0, true).unwrap();
+            assert_eq!(argv.last().unwrap(), "--wait-for-mention");
+        }
+        assert!(launch_command(cli, "antigravity_ide", "design", "peer", 0, false).is_err());
+        assert!(launch_command(cli, "codex", "design", "host", 0, false).is_err());
+        assert!(launch_command(cli, "codex", "design", "peer", 3601, false).is_err());
+        assert!(launch_command(cli, "codex", "", "peer", 0, false).is_err());
     }
 
     #[test]

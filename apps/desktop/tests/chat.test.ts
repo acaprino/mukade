@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { commandLine, eventLine, mergeEvents, serviceError } from '../src/chatmodel.ts';
+import { commandLine, eventLine, launchCommand, mergeEvents, serviceError } from '../src/chatmodel.ts';
 import type { ChatEvent } from '../src/types.ts';
 
 const event = (id: string, kind: string, payload: Record<string, unknown> = {}, recipients: string[] = []): ChatEvent => ({
@@ -28,6 +28,12 @@ test('a failure of the service is read without its code, which stays for the win
     { code: 'secret_refused', text: 'Text contains a recognized credential: nothing was written' });
   assert.deepEqual(serviceError('Chat service is not running'), { code: null, text: 'Chat service is not running' });
   assert.deepEqual(serviceError('C:\\work is not a folder'), { code: null, text: 'C:\\work is not a folder' });
+});
+
+test('a launch starts the first turn immediately unless the user chooses to wait for a mention', () => {
+  const command = ['mukade', 'chat', 'launch', 'codex', '--room', 'design', '--role', 'peer', '--listen', '300'];
+  assert.deepEqual(launchCommand('mukade', 'codex', 'design', 'peer', 300), [...command, '--start-now']);
+  assert.deepEqual(launchCommand('mukade', 'codex', 'design', 'peer', 300, true), [...command, '--wait-for-mention']);
 });
 
 test('a receipt command reads as one line, quoting what needs it', () => {

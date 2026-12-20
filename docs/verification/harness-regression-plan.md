@@ -7,6 +7,9 @@ plugins and the projects they are built from, sessions, `ask` and chat.
 It has 269 cases: 129 basic ones for seven harnesses, 48 on copies, profiles, moves and running sessions, 19 on the tray, the
 window and concurrency, 64 on what each harness has of its own, and 9 for the upgrade of a harness.
 
+The [chat round of 20 December](#chat-on-windows-20-december-2026) covers the seven launch adapters on 0.1.17.
+It records membership before the first prompt separately from the result of a prompted turn.
+
 The cases on maintenance and plugins ran on 17 December 2026 on native Windows, with the official 0.1.9 and the pre-release
 `dev-d3a79bc`, on Codex 0.178.0, Claude Code 2.1.351, Pi 1.10.0 and OpenCode 2.5.1 and 2.6.0. The others come from earlier
 records, named beside each case. Both zips were checked against the asset's digest and their identity: 0.1.9 is commit
@@ -29,6 +32,7 @@ to run once it is decided.
 | A case fails | The steps of [When a case fails](#when-a-case-fails) |
 | Before the pull request of a version | On its pre-release, the [tests to always run](#tests-to-always-run) on Codex, Claude Code, Pi and OpenCode, then every case of the area that changed |
 | A harness publishes a new version | Its [upgrade checks](#when-a-harness-publishes-a-new-version), which include the [tests to always run](#tests-to-always-run) and its [own cases](#cases-of-one-harness), then its [basic cases](#basic-cases) |
+| Chat launch, hooks, tools, delivery or listening change | [I.1 to I.5](#i-chat) on all seven harnesses, including a launch from the Chat window |
 | `rusqlite` changes | F.1, F.2, 4.6 and 4.7 on Codex and OpenCode, F.1 and F.2 on Hermes and Antigravity |
 | Projects, builds or cleanup change | Group L, then E.15 and E.19 |
 | The tray, the timer, the local monitor or Tauri change | The [tray and window cases](#tray-window-and-concurrency) with the real interval of 3600 seconds, then E.27 and E.28 |
@@ -61,13 +65,13 @@ The basic cases to run first on any harness. When one fails, the ones after it s
 | 2 | E.1, E.2, E.7 to E.10 | One plugin is installed, used and updated | `s1.py npm`, `s1_vuoto.py <harness>` |
 | 3 | F.1, F.2, G.1 to G.4 | Sessions are read, written and resumed | `node tests/live/run.mjs --mukade <mukade.exe>` from the repository. By hand: title, folder and date in `mukade list <harness>`, and G.4 on Pi, OpenCode and Hermes, which the runner opens without a model |
 | 4 | C.1, C.7, D.2 | Maintenance touches only what it says | `s2_reset.py <harness>`, `tolta_rimessa.py copiato <harness>` |
-| 5 | H.1, H.2, I.1, I.2, I.5 | `ask` and chat work, and Ctrl+C leaves no process | I.1 and I.2 are in `run.mjs`. I.5 with `chat_member.py` on Hermes and DeepSeek. The others by hand: `mukade ask <harness>`, then the same with `--session <id>` |
+| 5 | H.1, H.2, I.1 to I.5 | `ask` works, a mention gets one reply in the room and Ctrl+C leaves no process | Run [the chat round](#i-chat) on all seven harnesses. For H, use `mukade ask <harness>`, then the same with `--session <id>` where supported |
 
 What is by hand uses the mock model and a test profile too. For a new version of a harness `run.mjs` takes `--latest`.
 
 The kit does not know Hermes, DeepSeek and Antigravity. There [`lifecycle.py`](../live-tests.md#cross-application-lifecycle)
 runs A.1, B.1, E.2, E.9 and E.10, on the disk and with no model, and the rest of steps 1, 2 and 4 is by hand. `run.mjs` leaves
-out Antigravity, so its steps 3 and 5 are by hand as well.
+out Antigravity. Run its step 3 by hand. Step 5 uses the chat adapter test and a separate check with the real CLI.
 
 ### Minimum round
 
@@ -127,12 +131,12 @@ What is left of the basic cases, by harness:
 
 | Harness | Proved with the program | Proved in part | To confirm | Only an automatic test | Never tried | The ones never tried |
 |---|---|---|---|---|---|---|
-| Codex | 48 of 124: 35 on Windows, 11 on Linux, 2 with no system named | 10 | 0 | 32 | 34 | A.7, B.6, B.10 to B.12, C.6, C.14, D.3 to D.6, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, F.12, I.5, I.6, K.1, K.2, L.1, L.3, L.9 |
-| Claude Code | 49 of 128: 37 on Windows, 11 on Linux, 1 with no system named | 11 | 1 | 21 | 46 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.5, I.6, L.1 to L.5, L.9, L.10 |
-| Pi | 50 of 117: 37 on Windows, 11 on Linux, 2 with no system named | 8 | 0 | 20 | 39 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.9 to C.15, D.4, D.5, E.12, E.16, E.18, E.20 to E.22, E.28, F.11, G.8, H.10, I.5, I.6, J.1, K.1, L.2, L.3, L.5 |
-| OpenCode | 40 of 121: 27 on Windows, 10 on Linux, 3 with no system named | 12 | 0 | 18 | 51 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.11, C.13 to C.15, D.4 to D.7, E.3, E.5, E.6, E.15, E.16, E.18 to E.25, E.27, E.28, F.4, F.10 to F.12, H.9, H.10, I.5, I.6, J.1, K.1, K.2, L.2, L.4, L.5, L.7 |
+| Codex | 49 of 124: 37 on Windows, 10 on Linux, 2 with no system named | 10 | 0 | 32 | 33 | A.7, B.6, B.10 to B.12, C.6, C.14, D.3 to D.6, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, F.12, I.6, K.1, K.2, L.1, L.3, L.9 |
+| Claude Code | 50 of 128: 39 on Windows, 10 on Linux, 1 with no system named | 11 | 1 | 21 | 45 | A.3, A.7, B.4, B.11, B.12, C.4 to C.6, C.9 to C.14, D.3 to D.7, E.3, E.4, E.11, E.12, E.14 to E.16, E.18, E.20 to E.25, E.27, G.7, H.9, H.10, I.6, L.1 to L.5, L.9, L.10 |
+| Pi | 51 of 117: 39 on Windows, 10 on Linux, 2 with no system named | 8 | 0 | 20 | 38 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.9 to C.15, D.4, D.5, E.12, E.16, E.18, E.20 to E.22, E.28, F.11, G.8, H.10, I.6, J.1, K.1, L.2, L.3, L.5 |
+| OpenCode | 41 of 121: 29 on Windows, 9 on Linux, 3 with no system named | 12 | 0 | 18 | 50 | A.7, A.9, B.4 to B.8, B.10 to B.12, C.4 to C.6, C.11, C.13 to C.15, D.4 to D.7, E.3, E.5, E.6, E.15, E.16, E.18 to E.25, E.27, E.28, F.4, F.10 to F.12, H.9, H.10, I.6, J.1, K.1, K.2, L.2, L.4, L.5, L.7 |
 | Hermes | 21 of 111: 13 on Windows, 8 on Linux | 9 | 0 | 17 | 64 | A.7, A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.6, C.9, C.12, C.14, C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.10 to F.12, G.4, G.8, G.11, G.12, H.10, J.1, K.1, K.2, L.1 to L.3, L.5, L.7 |
-| DeepSeek | 17 of 112: 10 on Windows, 7 on Linux | 10 | 0 | 14 | 71 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, K.4, L.1 to L.5 |
+| DeepSeek | 18 of 112: 11 on Windows, 7 on Linux | 9 | 0 | 14 | 71 | A.7, A.9, B.4 to B.12, C.1 to C.7, C.9 to C.12, C.14, C.15, D.2 to D.7, E.1 to E.12, E.14 to E.18, E.20 to E.28, F.12, G.8, G.11, G.12, H.9, H.10, J.1, K.1, K.2, K.4, L.1 to L.5 |
 | Antigravity | 11 of 111: 11 on Windows | 8 | 0 | 24 | 68 | A.5, A.7 to A.9, B.4 to B.6, B.8, B.11, B.12, C.1, C.4 to C.9, C.12 to C.15, D.2 to D.7, E.1, E.3 to E.8, E.10 to E.28, F.4, F.5, F.12, G.11, G.12, H.2, H.9, H.10, I.2, I.5, J.1, K.1, K.2, K.4, L.2 |
 
 ## Basic cases
@@ -287,14 +291,71 @@ What is left of the basic cases, by harness:
 
 ### I. Chat
 
+Run the same sequence on Codex, Claude Code, Pi, OpenCode, Hermes, DeepSeek Harness and Antigravity CLI.
+Use [chat_member.py on Windows](../live-tests.md#on-windows) with a fresh profile and a loopback model for each.
+Record the build, harness version, trust or setup required, room members, event IDs, sender, recipients and elapsed
+time. Keep member handles and credentials out of the record. The marks below include earlier runs of individual cases.
+Use the dated table for the latest results and gaps.
+
 | ID | Case | Codex | Claude Code | Pi | OpenCode | Hermes | DeepSeek | Antigravity | Proved by |
 |---|---|---|---|---|---|---|---|---|---|
-| I.1 | Launched into a room, it joins at start. OpenCode joins at its first prompt | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
-| I.2 | A line written before it started reaches the model | L | L | L | L | W | W | new | [live runner], [cross-application] |
-| I.3 | It sends a line to the room | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
-| I.4 | Launched with `--listen`, it goes on when a line addressed to it arrives | W | W | W | W | W | W | W | [chat], [cross-application], [agy chat] |
-| I.5 | Ctrl+C closes it and leaves no process | new | new | new | new | W | W\* | new | [cross-application] |
+| I.1 | One agent has joined by its first prompt. Record the unprompted launch separately | W | W | W | W | W | W | W | [December chat], [agy chat] |
+| I.2 | A line written before it started reaches the model with the prompt | W | W | W | W | W | W | new | [December chat] |
+| I.3 | The agent sends a reply to the host in the room | W | W | W | W | W | W | W | [December chat], [agy chat] |
+| I.4 | Launched with `--listen`, it goes on when a line addressed to it arrives | W | W | W | W | W | W | W | [December chat], [agy chat] |
+| I.5 | Ctrl+C closes the listener and leaves no process | W | W | W | W | W | W | new | [December chat] |
 | I.6 | Connect adds Mukade to its MCP settings, and disconnect puts them back | new | new | new | new | n/a | n/a | W\* | [agy chat] |
+
+#### Chat round
+
+1. **I.1, before typing.** Join a fresh room as host `pm`. Send a unique line. Launch a lead from Chat with
+   `--listen 300`. Repeat in a clean room for each setting. Leave the terminal untouched. Require exactly one
+   active member of the selected harness within 12 seconds in both cases. Record its ID and assigned name.
+   A setup screen, an open terminal or an MCP connection alone cannot prove membership.
+2. **I.1 and I.2, first turn.** Verify that **Start now** is selected by default and warns about credits.
+   Its first turn must start automatically. With **Wait for an @mention**, verify zero model requests on launch,
+   after a plain line and after `@pm`. Mention the assigned agent. Check the first model request for the earlier
+   line and, in deferred mode, the mention. Both paths must reuse the original member ID without a second join.
+3. **I.3, agent to host.** Ask `@<assigned-name> use chat_send to reply @pm READY` in the room, using this as
+   the first mention in deferred mode. Look for exactly one new message from that member addressed to `pm` in the room
+   ledger and in Conversation. Text printed only in the terminal fails this check.
+4. **I.4, host to agent.** Once the turn ends, send a plain line and a line addressed to `@pm`. Allow three
+   seconds and check for no wake or reply. Within the listen interval send `@<assigned-name> reply to @pm`.
+   Check its recipient ID, delivery of both pending lines with the mention and exactly one later reply to `pm`
+   from the same member. The agent must resume listening. A reply from an earlier turn cannot count.
+5. **I.5, cancel.** Press Ctrl+C while it listens. Record the number of presses and elapsed time. Check that
+   its process tree ends after the harness's shutdown grace period, the member leaves and the service still answers
+   for the host. Repeat before the first mention. No model request may result from cancellation.
+
+Keep the desktop check in the same terminal from launch through the first reply. The automated test uses
+`--start-now` for one turn and `--wait-for-mention` for a second member through two mentions and cancellation.
+It supplies explicit harness arguments for the local model. Record the desktop defaults independently.
+`run.mjs` covers only a prompted join and delivery. A substitute for a harness or a pre-enabled plugin gives
+partial evidence.
+
+#### Chat on Windows, 20 December 2026
+
+Baseline before the two start options. The new options still need a Windows build and a fresh run.
+Mukade 0.1.17, commit `b8452350e7b1`. The portable archive matched SHA-256
+`a7ebcfaada0d7c991c09b8edd424d918bf0678da6ebe1d6963154414bf878b7b`. The isolated runs used the packaged
+programs, temporary profiles and a local mock. “Absent” only describes the first 12 seconds in that profile.
+
+| Harness | Without a prompt | Prompt, join and reply | Quiet, mention, reply and Ctrl+C | Limits |
+|---|---|---|---|---|
+| Codex 0.179.0 | Absent | Passed | Passed | Three trusted hooks. Desktop also observed below |
+| Claude Code 2.1.353 | Absent | Passed | Passed | Direct tools enabled for the mock |
+| Pi 1.4.0 | Absent | Passed | Passed | Mock provider selected on the command line |
+| OpenCode 2.2.5 | Absent | Passed | Passed | MCP tools can appear after the first model request. The mock allows one extra step |
+| Hermes Agent, reported `vunknown (2026.9.24)` | Absent with plugin enabled | Passed with plugin enabled | Passed with plugin enabled | **Open** on first activation |
+| DeepSeek Harness 0.2.2-rc.1 | **Open**, exits | Passed with `--profile headless` | Passed with that profile | Launch without a profile fails |
+| Antigravity CLI | Unchecked | Adapter only | Adapter only | Real hooks and service, simulated CLI. No Google account or model |
+
+**Desktop observation, Codex.** The terminal opened at 10:54:35 local time. MCP connected at 10:54:41.
+At 10:55:01 the host was still alone. The first terminal prompt at 11:00:04 brought in `codex-1` and a room
+reply followed at 11:00:14. Two plain lines caused no wake. A mention at 11:01:06 received a reply to `@pm`
+at 11:01:13 (events 8 and 9). The other six desktop launches remain unchecked. The CLI results above cover
+separate processes. Codex [queues session start](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/session.rs#L2374)
+and [runs the hook during a turn](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/turn.rs#L390).
 
 ### J. Work and handoff
 
@@ -368,7 +429,6 @@ What is left of the basic cases, by harness:
 | G.11 | OpenCode | The file came from Pi, no OpenCode session was exported |
 | H.6 | Codex | None with the mock model, other models still get `apply_patch` |
 | H.9 | Hermes | Stopped at the deadline, child processes not mentioned |
-| I.5 | DeepSeek | Ctrl+C closed it, the record does not say whether a process was left |
 | I.6 | Antigravity | Connect worked, disconnect left an empty `mcpServers` in a file that was empty |
 | J.2 | Claude Code | Command and note printed, `--run` was not run |
 
@@ -1019,6 +1079,11 @@ The tests of the other cases:
 8. **A sync at start of 782 s (to find out).** On the same data folder, the other checks took 101 to 158 s. In that run
    `inventory.json` was written after 5 minutes and the check ended 8 minutes later. Eleven minutes in, `mukade.exe` had
    no child process and no connection, and used little processor. The cause of the wait is not known.
+9. **I.1, DeepSeek.** The launch command from Chat has no profile. The CLI exits with `--profile <name> is required`.
+   Retest without adding arguments before trying the headless profile.
+10. **I.1, Hermes.** On a fresh profile, a dependency warning from stderr was appended to the enabled plugin list
+    on stdout. Mukade refused the combined text. Retest first activation and repeat trust separately from chat with
+    the plugin already enabled.
 
 Not run: the vendors' native installers, which change the user's `PATH`; a test folder without spaces; the move between two
 drives (4.14); a second hour in 3.Dc.
@@ -1077,6 +1142,7 @@ or `opencode`. `PROGRAMMA` is the folder of the build under test. Windows open o
 [agy writer]: 2026-11-29-agy-writer-live.md
 [ask]: ask-and-models-live.md
 [chat]: 2026-11-12-chat-live.md
+[December chat]: #chat-on-windows-20-december-2026
 [cross-application]: 2026-12-10-cross-application.md
 [dsh writer]: 2026-11-12-dsh-writer-live.md
 [forks]: 2026-11-12-fork-link-live.md

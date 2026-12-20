@@ -30,6 +30,8 @@ pub const ENV_ROLE: &str = "MUKADE_CHAT_ROLE";
 pub const ENV_LISTEN: &str = "MUKADE_CHAT_LISTEN";
 /// How many times listening may restart the instance in one session.
 pub const ENV_MAX_WAKES: &str = "MUKADE_CHAT_MAX_WAKES";
+/// A launch folder, never a room credential. Only its first session takes the waiting member.
+pub const ENV_LAUNCH_ID: &str = "MUKADE_CHAT_LAUNCH_ID";
 
 const DEFAULT_MAX_WAKES: u32 = 10;
 /// The longest listening the hooks are given time for.
@@ -75,6 +77,7 @@ pub struct Settings {
     pub role: String,
     pub listen: Duration,
     pub max_wakes: u32,
+    pub launch_id: Option<uuid::Uuid>,
 }
 
 impl Settings {
@@ -116,6 +119,12 @@ impl Settings {
             role,
             listen,
             max_wakes,
+            launch_id: get(ENV_LAUNCH_ID)
+                .map(|id| {
+                    uuid::Uuid::parse_str(&id)
+                        .map_err(|_| refused("invalid_arguments", "invalid chat launch ID"))
+                })
+                .transpose()?,
         }))
     }
 }
@@ -375,26 +384,67 @@ fn render(items: &[Value], state: &State, wake: bool) -> Option<String> {
     Some(parts.join("\n"))
 }
 
-async fn join(client: &ChatClient, harness: &str, settings: &Settings) -> Result<State, ChatError> {
+pub(crate) async fn join(
+    client: &ChatClient,
+    harness: &str,
+    room_id: &str,
+    role: &str,
+) -> Result<State, ChatError> {
     let joined = client
         .call(
             "join",
-            json!({"request_id": new_request_id(), "room_id": settings.room_id,
-                   "harness": harness, "role": settings.role}),
+            json!({"request_id": new_request_id(), "room_id": room_id,
+                   "harness": harness, "role": role}),
         )
         .await?;
     let text = |key: &str| joined[key].as_str().unwrap_or_default().to_string();
     Ok(State {
-        room_id: settings.room_id.clone(),
+        room_id: room_id.into(),
         member_id: text("member_id"),
         member_handle: text("member_handle"),
         name: text("name"),
-        role: settings.role.clone(),
+        role: role.into(),
         delivered: None,
         wakes: 0,
         bound: false,
         new_role: None,
     })
+}
+
+pub(crate) fn launch_folder(bus_dir: &Path, harness: &str, id: uuid::Uuid) -> PathBuf {
+    bus_dir
+        .join("adapters")
+        .join(harness)
+        .join(format!("launch-{}", id.simple()))
+}
+
+pub(crate) fn save_launch(folder: &Path, state: &State) -> Result<(), ChatError> {
+    save(&folder.join("pending.json"), state)
+}
+
+/// Transfer the launcher's private state once. A later /new in the same terminal joins separately.
+fn claim_launch(
+    bus_dir: &Path,
+    harness: &str,
+    settings: &Settings,
+    path: &Path,
+) -> Result<Option<State>, ChatError> {
+    let Some(id) = settings.launch_id else {
+        return Ok(None);
+    };
+    let pending = launch_folder(bus_dir, harness, id).join("pending.json");
+    let Some(state) = load(&pending)? else {
+        return Ok(None);
+    };
+    if state.room_id != settings.room_id {
+        return Err(refused(
+            "invalid_arguments",
+            "the launch belongs to another room",
+        ));
+    }
+    std::fs::rename(pending, path)
+        .map_err(|_| refused("storage_failure", "cannot claim the chat launch"))?;
+    Ok(Some(state))
 }
 
 /// Stage what is unread, acknowledging the batch handed over at the previous hook call.
@@ -585,15 +635,17 @@ pub fn state_of(
     load(&state_path(bus_dir, harness, session_id))
 }
 
-/// Wait for a message addressed to this member, for at most `listen`.
-async fn listen(
+/// The first mention can arrive at any time. Only waits after a turn have a deadline.
+pub(crate) async fn listen(
     client: &ChatClient,
     state: &State,
-    listen: Duration,
+    listen: Option<Duration>,
 ) -> Result<Option<Value>, ChatError> {
-    let deadline = Instant::now() + listen;
+    let deadline = listen.map(|duration| Instant::now() + duration);
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = deadline.map_or(Duration::from_secs(WAIT_SLICE), |end| {
+            end.saturating_duration_since(Instant::now())
+        });
         if left.is_zero() {
             return Ok(None);
         }
@@ -649,11 +701,19 @@ pub async fn handle(
     input: &HookInput,
 ) -> Result<Option<Delivery>, ChatError> {
     let path = state_path(bus_dir, harness, &input.session_id);
-    let (mut state, introduce) = match load(&path)? {
-        Some(state) if state.room_id == settings.room_id => (state, false),
-        // A new session, or one resumed into another room.
-        _ => (join(client, harness, settings).await?, true),
-    };
+    let (mut state, introduce) =
+        if let Some(state) = claim_launch(bus_dir, harness, settings, &path)? {
+            (state, true)
+        } else {
+            match load(&path)? {
+                Some(state) if state.room_id == settings.room_id => (state, false),
+                // A new session, or one resumed into another room.
+                _ => (
+                    join(client, harness, &settings.room_id, &settings.role).await?,
+                    true,
+                ),
+            }
+        };
     save(&path, &state)?;
     if event != Event::SessionStart {
         try_bind(client, harness, &mut state, input).await;
@@ -682,7 +742,7 @@ pub async fn handle(
         Event::Stop => {
             acknowledge(client, &mut state).await?;
             save(&path, &state)?;
-            let news = match listen(client, &state, settings.listen).await? {
+            let news = match listen(client, &state, Some(settings.listen)).await? {
                 Some(staged) => take(&mut state, &staged, true),
                 None => None,
             };

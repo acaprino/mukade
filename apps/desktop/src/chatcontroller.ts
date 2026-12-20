@@ -191,7 +191,7 @@ export class ChatController extends Store {
     if (gone) { delete this.mine[room]; save('mukade.chat.members', this.mine); }
   }
 
-  /** A launched agent joins at a poll; one that has not within a minute is said so. */
+  /** Poll for the new member and report if none appears within a minute. */
   private watchLaunch(): void {
     const launch = this.launched;
     if (!launch) return;
@@ -658,12 +658,13 @@ export class ChatController extends Store {
   }
 
   /** Runs an agent in the shown room, in a new terminal; answers the command it runs. */
-  async launch(harness: string, role: string, listen: number, cwd?: string): Promise<string[]> {
+  async launch(harness: string, role: string, listen: number, cwd?: string, waitForMention = false): Promise<string[]> {
     const room = this.current();
     if (!room) throw new Error('Pick a room first');
-    const command = await api.chatLaunch(harness, room.name, role, listen, cwd);
+    const command = await api.chatLaunch(harness, room.name, role, listen, cwd, waitForMention);
     this.launched = { room: room.room_id, at: Date.now(), count: room.members, command };
-    this.app.report(`Launched ${HARNESSES.find(([key]) => key === harness)?.[1]} into ${room.name}; it appears when it joins`);
+    const name = HARNESSES.find(([key]) => key === harness)?.[1] ?? harness;
+    this.app.report(`Launching ${name} in ${room.name}. ${waitForMention ? 'Mention the agent to start its first turn.' : 'The first turn starts immediately.'}`);
     return command;
   }
 }

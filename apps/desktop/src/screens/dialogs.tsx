@@ -10,7 +10,7 @@ import { ConfirmDialog, CopyButton, Dialog, DescriptionList, FormField, Note, Se
 import { Button, Cell, Cluster, Column, Icon, Input, Progress, Section, Select, Spacer, Switch, Text, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { api, errorText } from '../api.ts';
 import { HARNESSES, ROLES } from '../chatcontroller.ts';
-import { ROOM_ROLES, commandLine, roomNameRefusal, roomNamed, serviceError } from '../chatmodel.ts';
+import { ROOM_ROLES, commandLine, launchCommand, roomNameRefusal, roomNamed, serviceError } from '../chatmodel.ts';
 import type { Controller, Dialog as DialogState } from '../controller.ts';
 import { plural } from '../tree.ts';
 import type { HandoffOptions, Resumed, SessionRow } from '../types.ts';
@@ -254,8 +254,8 @@ function NewRoom({ c }: { c: Controller }) {
 
 /** What a harness needs once before a launch works. */
 const TRUST: Record<string, string> = {
-  codex: 'Codex runs the launch hooks only once they are trusted: mukade chat trust codex, once.',
-  hermes: 'Hermes joins through mukade’s plugin, installed once with mukade chat trust hermes.',
+  codex: 'Before the first launch, trust Mukade’s hooks in Codex.',
+  hermes: 'Before the first launch, install Mukade’s plugin in Hermes.',
 };
 
 /** Run an agent in the shown room, in a new terminal in the folder chosen, with the command shown first. */
@@ -264,6 +264,7 @@ function Launch({ c }: { c: Controller }) {
   const room = chat.current();
   const [harness, setHarness] = useState<string>('claude_code');
   const [role, setRole] = useState<string>('peer');
+  const [waitForMention, setWaitForMention] = useState(false);
   const [listen, setListen] = useState('300');
   const [folder, setFolder] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -272,12 +273,12 @@ function Launch({ c }: { c: Controller }) {
   const seconds = Number(listen);
   const valid = Number.isInteger(seconds) && seconds >= 0 && seconds <= 3600;
   const where = folder.trim();
-  const preview = commandLine(['mukade', 'chat', 'launch', harness, '--room', room.name, '--role', role, '--listen', String(valid ? seconds : 300)]);
+  const preview = commandLine(launchCommand('mukade', harness, room.name, role, valid ? seconds : 300, waitForMention));
   const run = async (): Promise<void> => {
     if (!valid || !where || running) return;
     setRunning(true);
     try {
-      await chat.launch(harness, role, seconds, where);
+      await chat.launch(harness, role, seconds, where, waitForMention);
       c.close();
     } catch (error) {
       setRunning(false);
@@ -305,8 +306,21 @@ function Launch({ c }: { c: Controller }) {
             </ToggleGroup>
             <Text variant="note">{ROOM_ROLES.find(([id]) => id === role)?.[2]} Room permissions do not restrict the agent’s local tools.</Text>
           </Column>
+          <Column gap="xs">
+            <Text variant="strong">First model turn</Text>
+            <ToggleGroup
+              aria-label="First model turn"
+              aria-describedby="launch-turn-help"
+              value={waitForMention ? 'mention' : 'now'}
+              onValueChange={(value) => setWaitForMention(value === 'mention')}
+            >
+              <ToggleGroupItem value="now">Start now</ToggleGroupItem>
+              <ToggleGroupItem value="mention">Wait for an @mention</ToggleGroupItem>
+            </ToggleGroup>
+            <Text id="launch-turn-help" variant="note">The agent joins immediately either way. The first turn may use credits.</Text>
+          </Column>
           <Cluster gap="md" align="start">
-            <FormField label="Listens · seconds between turns" error={valid ? undefined : 'From 0 to 3600 seconds.'}>
+            <FormField label="Listen after each turn · seconds" error={valid ? undefined : 'From 0 to 3600 seconds.'}>
               <Input short="xs" type="number" min={0} max={3600} step={30} value={listen} onChange={(e) => setListen(e.target.value)} />
             </FormField>
             <Cell grow>
@@ -316,8 +330,8 @@ function Launch({ c }: { c: Controller }) {
             </Cell>
             <Cell align="end"><Button variant="outline" onClick={() => { void api.pick('folder').then((picked) => { if (picked) setFolder(picked); }, () => {}); }}>Choose…</Button></Cell>
           </Cluster>
-          <Column gap="xs"><Text variant="strong">In a new terminal, it runs the same as</Text><Text as="div" mono pre>{preview}</Text></Column>
-          <Note tone="info" title={TRUST[harness] ?? 'The window does not join for the agent: its member appears when it joins.'} />
+          <Column gap="xs"><Text variant="strong">Command in a new terminal</Text><Text as="div" mono pre>{preview}</Text></Column>
+          {TRUST[harness] ? <Note tone="info" title={TRUST[harness]}><Text mono>{`mukade chat trust ${harness}`}</Text></Note> : null}
           {problem ? <Note tone="error" title={problem} /> : null}
         </Column>
       </form>

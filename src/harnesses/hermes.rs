@@ -1003,12 +1003,13 @@ const CHAT_PLUGIN: &str = "mukade_chat";
 
 /// The variables of a launch that Hermes hands the plugin from a session's own environment.
 #[cfg(feature = "chat")]
-const CHAT_ENV: [&str; 5] = [
+const CHAT_ENV: [&str; 6] = [
     "MUKADE_DATA_DIR",
     crate::chat::adapter::ENV_ROOM,
     crate::chat::adapter::ENV_ROLE,
     crate::chat::adapter::ENV_LISTEN,
     crate::chat::adapter::ENV_MAX_WAKES,
+    crate::chat::adapter::ENV_LAUNCH_ID,
 ];
 
 /// The room tools the plugin offers the model, as `mukade_<tool>`.
@@ -1077,8 +1078,8 @@ fn chat_plugin(
     ]
 }
 
-/// Run one `hermes` command against `home`, with stdin closed: whether it succeeded, and what it
-/// printed (standard output, then standard error).
+/// Return stdout on success so startup warnings cannot enter a configuration list.
+/// On failure Hermes may report the reason on either stream.
 #[cfg(feature = "chat")]
 fn hermes_command(
     exe: &str,
@@ -1107,7 +1108,9 @@ fn hermes_command(
         ));
     };
     let mut out = String::from_utf8_lossy(&done.stdout).into_owned();
-    out.push_str(&String::from_utf8_lossy(&done.stderr));
+    if !status.success() {
+        out.push_str(&String::from_utf8_lossy(&done.stderr));
+    }
     Ok((status.success(), out))
 }
 

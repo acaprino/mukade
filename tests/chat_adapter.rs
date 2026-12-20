@@ -85,6 +85,7 @@ impl Fixture {
             role: role.into(),
             listen: Duration::from_secs(listen),
             max_wakes: 10,
+            launch_id: None,
         }
     }
 
@@ -221,6 +222,13 @@ fn settings_come_from_the_environment_the_launcher_set() {
     assert_eq!(s.role, "worker");
     assert_eq!(s.listen, adapter::MAX_LISTEN, "listening is capped");
     assert_eq!(s.max_wakes, 3);
+    assert!(
+        Settings::from_vars(vars(&[
+            ("MUKADE_CHAT_ROOM_ID", "r1"),
+            ("MUKADE_CHAT_LAUNCH_ID", "../other"),
+        ]))
+        .is_err()
+    );
     assert!(
         Settings::from_vars(vars(&[
             ("MUKADE_CHAT_ROOM_ID", "r1"),

@@ -82,32 +82,44 @@ function chat(res, body, text) {
 }
 
 /**
- * With `answerInRoom`, a Messages or Chat Completions request that offers Mukade's `send` tool, names the member's room_id and
- * member_handle and holds no tool result since its last prompt is answered by one call of that tool, with the text
- * `MOCK-ANSWER <n messages>`: the
- * room then shows what the model said. Any other request gets the usual text.
+ * With `answerInRoom`, use the chat tool offered by the harness once per turn.
+ * Only address @pm when the room identifies that member as the host.
  */
-function sendCall(body) {
-  if (!Array.isArray(body?.tools) || !Array.isArray(body?.messages)) return null;
-  // Once per turn: a tool result after the turn's last prompt means the call was made already.
-  for (const m of [...body.messages].reverse()) {
-    if (m.role === 'tool' || (Array.isArray(m.content) && m.content.some((c) => c?.type === 'tool_result'))) return null;
-    if (m.role === 'user') break;
-  }
-  const tool = body.tools.map((t) => t?.function?.name ?? t?.name).find((n) => typeof n === 'string' && /(^|[_.:-])send$/.test(n) && /mukade/i.test(n));
-  const text = JSON.stringify([body.system, body.messages]);
+function sendCall(body, answered) {
+  const text = JSON.stringify([body?.system, body?.instructions, body?.messages, body?.input]);
   const room = /room_id:\s*([0-9a-f-]{32,36})/i.exec(text)?.[1];
   const handle = /member_handle:\s*([0-9a-f-]{32,36})/i.exec(text)?.[1];
-  const args = { request_id: crypto.randomUUID(), room_id: room, member_handle: handle, text: `MOCK-ANSWER ${body.messages.length}` };
   if (!room || !handle) return null;
-  if (tool) return { name: tool, arguments: JSON.stringify(args) };
+  const to = text.includes('[mukade chat] From the user, through pm:') ? '@pm ' : '';
+  // Claude repeats Stop feedback after tool results. Answer each host delivery once per member.
+  const delivery = [...text.matchAll(/#(\d+) pm(?: \(to you\))?: /g)].at(-1)?.[1];
+  const key = delivery && `${handle}/${delivery}`;
+  if (key ? answered.has(key) : toolResultSincePrompt(body)) return null;
+  const args = { request_id: crypto.randomUUID(), room_id: room, member_handle: handle, text: `${to}MOCK-ANSWER ${messageCount(body)}` };
+  const tools = Array.isArray(body.tools) ? [...body.tools] : [];
+  for (const item of Array.isArray(body.input) ? body.input : []) {
+    if (item?.type === 'additional_tools' && Array.isArray(item.tools)) tools.push(...item.tools);
+  }
+  // Codex exposes MCP functions under the server namespace on the Responses API.
+  const space = tools.find((t) => t?.type === 'namespace' && t.name === 'mcp__mukade'
+    && t.tools?.some((fn) => fn.name === 'chat_send'));
+  const names = tools.map((t) => t?.function?.name ?? t?.name);
+  const tool = names.find((n) => n === 'chat_send' || /mukade[_.:-]+(?:chat[_.:-]+)?send$/i.test(n));
   // Hermes lists MCP tools in a deferred catalog (`- mcp__mukade__chat_send: ...` in tool_search's description) and
   // runs them through its `tool_call` tool.
-  const names = body.tools.map((t) => t?.function?.name ?? t?.name);
-  const catalog = body.tools.map((t) => t?.function?.description ?? t?.description ?? '').join('\n');
+  const catalog = tools.map((t) => t?.function?.description ?? t?.description ?? '').join('\n');
   const deferred = /^- (\S*mukade\S*[_.:-]send):/im.exec(catalog)?.[1];
-  if (deferred && names.includes('tool_call')) return { name: 'tool_call', arguments: JSON.stringify({ calls: [{ name: deferred, arguments: args }] }) };
-  return null;
+  if (!space && !tool && !(deferred && names.includes('tool_call'))) {
+    // OpenCode 2 can publish MCP tools one step after its first request.
+    if (text.includes('[mukade chat] You are opencode-') && names.includes('execute') && !toolResultSincePrompt(body)) {
+      return { name: 'execute', arguments: JSON.stringify({ code: 'return 1' }) };
+    }
+    return null;
+  }
+  if (key) answered.add(key);
+  if (space) return { namespace: space.name, name: 'chat_send', arguments: JSON.stringify(args) };
+  if (tool) return { name: tool, arguments: JSON.stringify(args) };
+  return { name: 'tool_call', arguments: JSON.stringify({ calls: [{ name: deferred, arguments: args }] }) };
 }
 
 /**
@@ -141,7 +153,7 @@ function shellCall(body, command) {
 }
 
 function responsesToolCall(res, body, call) {
-  const item = { type: 'function_call', id: 'fc_mock', call_id: 'call_mock_shell', name: call.name, arguments: call.arguments, status: 'completed' };
+  const item = { type: 'function_call', id: 'fc_mock', call_id: `call_${crypto.randomUUID()}`, ...call, status: 'completed' };
   const usage = { input_tokens: 10, input_tokens_details: { cached_tokens: 0 }, output_tokens: 5, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 15 };
   const response = { id: 'resp_mock', object: 'response', status: 'completed', model: body.model ?? 'mock-model', output: [item], usage };
   if (body.stream !== true) return json(res, 200, response);
@@ -158,7 +170,7 @@ function responsesToolCall(res, body, call) {
 function chatToolCall(res, body, call) {
   const base = { id: 'chatcmpl_mock', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model ?? 'mock-model' };
   const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
-  const toolCall = { index: 0, id: 'call_mock_send', type: 'function', function: call };
+  const toolCall = { index: 0, id: 'call_' + crypto.randomUUID(), type: 'function', function: call };
   if (body.stream !== true) {
     return json(res, 200, { ...base, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [toolCall] }, finish_reason: 'tool_calls' }], usage });
   }
@@ -170,7 +182,7 @@ function chatToolCall(res, body, call) {
 }
 
 function anthropicToolCall(res, body, call) {
-  const block = { type: 'tool_use', id: 'toolu_mock_send', name: call.name, input: JSON.parse(call.arguments) };
+  const block = { type: 'tool_use', id: 'toolu_' + crypto.randomUUID(), name: call.name, input: JSON.parse(call.arguments) };
   const message = {
     id: 'msg_mock', type: 'message', role: 'assistant', model: body.model ?? 'mock-model',
     content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 },
@@ -188,6 +200,7 @@ function anthropicToolCall(res, body, call) {
 
 /** Start the mock on a free port; resolves to { port, url, close() }. */
 export function startMock(logFile, { answerInRoom = false, runShell = null, hold = null } = {}) {
+  const answered = new Set();
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
@@ -217,19 +230,11 @@ export function startMock(logFile, { answerInRoom = false, runShell = null, hold
   });
   function answer(res, path, body) {
       const text = `MOCK-REPLY ${messageCount(body)} messages`;
-      if (path.endsWith('/messages')) {
-        const call = (answerInRoom ? sendCall(body) : null) ?? shellCall(body, runShell);
-        return call ? anthropicToolCall(res, body, call) : anthropic(res, body, text);
-      }
-      if (path.endsWith('/responses')) {
-        const call = shellCall(body, runShell);
-        return call ? responsesToolCall(res, body, call) : responses(res, body, text);
-      }
-      if (path.endsWith('/chat/completions')) {
-        const call = (answerInRoom ? sendCall(body) : null) ?? shellCall(body, runShell);
-        return call ? chatToolCall(res, body, call) : chat(res, body, text);
-      }
       if (path.endsWith('/count_tokens')) return json(res, 200, { input_tokens: 10 });
+      const call = (answerInRoom ? sendCall(body, answered) : null) ?? shellCall(body, runShell);
+      if (path.endsWith('/messages')) return call ? anthropicToolCall(res, body, call) : anthropic(res, body, text);
+      if (path.endsWith('/responses')) return call ? responsesToolCall(res, body, call) : responses(res, body, text);
+      if (path.endsWith('/chat/completions')) return call ? chatToolCall(res, body, call) : chat(res, body, text);
       return json(res, 404, { error: { type: 'not_found', message: `mock has no ${path}` } });
   }
   return new Promise((resolve, reject) => {

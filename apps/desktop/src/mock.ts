@@ -1,5 +1,6 @@
 // What the commands answer outside Tauri: `npm run dev` in a browser. Made-up sessions shaped like real listings; nothing here touches a store.
 
+import { launchCommand } from './chatmodel.ts';
 import { previewPlugins } from './plugins/mock.ts';
 import type { InstallationRecord } from './finder.ts';
 import type { ChatEvent, HandedOff, HandoffOptions, HopArgs, Installation, Member, Receipt, Room, RowView, SessionRow, TranscriptView, Work, WriteOperation } from './types.ts';
@@ -479,7 +480,7 @@ export async function answer(command: string, args: Record<string, unknown> = {}
           chatEvents.push({ room_id: room.room_id, event_id: String(++lastEvent), timestamp: stamp(), actor: actor(joined), kind: 'join', payload: { harness: joined.harness, role: joined.role }, recipient_ids: [] });
         }, 1500);
       }
-      return delay(['mukade.exe', 'chat', 'launch', String(args.harness), '--room', String(args.room), '--role', String(args.role), '--listen', String(args.listen)]);
+      return delay(launchCommand('mukade.exe', String(args.harness), String(args.room), String(args.role), Number(args.listen), args.waitForMention === true));
     }
     case 'harness_inventory': return delay(installations.filter((item) => !item.scanned).map((item, i) => ({
       ask_session: i !== 4 && ['claude_code', 'pi', 'opencode'].includes(item.harness),

@@ -303,12 +303,21 @@ fn launch_takes_the_room_and_passes_the_rest_to_the_harness() {
     assert_eq!(launch.room, "design");
     assert_eq!(launch.role, "lead");
     assert_eq!(launch.listen, 120);
+    assert_eq!(launch.start, chat::StartTurn::Manual);
     assert_eq!(launch.harness_args, ["-p", "--model", "haiku"]);
     for bad in [
         &["launch", "claude_code"][..],
         &["launch", "claude_code", "--room", "r", "--role", "boss"],
         &["launch", "claude_code", "--room", "r", "--listen", "99999"],
         &["launch", "claude_code", "--room", "r", "stray"],
+        &[
+            "launch",
+            "codex",
+            "--room",
+            "r",
+            "--start-now",
+            "--wait-for-mention",
+        ],
         &["hook", "claude_code", "lunch"],
     ] {
         let bad: Vec<String> = bad.iter().map(|a| a.to_string()).collect();
@@ -733,13 +742,15 @@ fn the_host_command_line_uses_its_own_credential() {
 
 /// A `hermes` that answers the four commands `chat trust hermes` runs as Hermes 1.0.0 does, and
 /// writes down every call: `config get` prints a list as `- name` lines, or that the key is not set.
+/// A Python startup warning on stderr must not become part of a successful list.
 #[cfg(unix)]
 const FAKE_HERMES: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$HERMES_HOME/calls.log"
+echo "RequestsDependencyWarning: unsupported dependency version" >&2
 case "$1 $2 $3" in
   "config get plugins.enabled")
     if [ -f "$HERMES_HOME/enabled" ]; then printf '  - other\n  - mukade_chat\n'
-    else echo "Config key not set: plugins.enabled"; exit 1; fi ;;
+    else echo "Config key not set: plugins.enabled" >&2; exit 1; fi ;;
   "config get terminal.client_env_passthrough")
     if [ -f "$HERMES_HOME/passed" ]; then cat "$HERMES_HOME/passed"; else printf '  - MY_TOOL\n'; fi ;;
   "plugins enable mukade_chat") : > "$HERMES_HOME/enabled" ;;
@@ -787,6 +798,7 @@ fn trust_installs_the_hermes_plugin_with_hermes_own_commands() {
         "MUKADE_CHAT_ROLE",
         "MUKADE_CHAT_LISTEN",
         "MUKADE_CHAT_MAX_WAKES",
+        "MUKADE_CHAT_LAUNCH_ID",
     ];
 
     let planned = trust(&["--dry-run"]);
