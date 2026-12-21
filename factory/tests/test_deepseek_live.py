@@ -1,9 +1,9 @@
 """Model-free installation tests live in Mukade. This test observes the request of a real dsh turn."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
-import selectors
 import subprocess
 
 import pytest
@@ -24,6 +24,7 @@ def test_generated_bundle_reaches_model_and_registers_coordinator(portable_proje
         k: os.environ[k]
         for k in (
             "PATH",
+            "SystemRoot",
             "LANG",
             "HTTPS_PROXY",
             "HTTP_PROXY",
@@ -57,11 +58,10 @@ def test_generated_bundle_reaches_model_and_registers_coordinator(portable_proje
     cli("plugin", "--profile", "headless", "add", f"file:{adapter}")
     log = tmp_path / "requests.jsonl"
     server = subprocess.Popen(["node", mock, log], cwd=tmp_path, env=env, stdout=subprocess.PIPE, text=True)
+    # Windows selectors cannot wait on a subprocess pipe.
+    reader = ThreadPoolExecutor(max_workers=1)
     try:
-        with selectors.DefaultSelector() as selector:
-            selector.register(server.stdout, selectors.EVENT_READ)
-            assert selector.select(10), "local model did not start"
-        port = int(server.stdout.readline())
+        port = int(reader.submit(server.stdout.readline).result(timeout=10))
         patch = tmp_path / "model.yml"
         patch.write_text(
             json.dumps(
@@ -93,6 +93,7 @@ def test_generated_bundle_reaches_model_and_registers_coordinator(portable_proje
     finally:
         server.terminate()
         server.wait(timeout=10)
+        reader.shutdown()
         server.stdout.close()
     cli("plugin", "--profile", "headless", "remove", "mukade")
     assert "mukade-mukade" not in cli("--profile", "headless", "--dump-config")

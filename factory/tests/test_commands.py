@@ -141,7 +141,6 @@ def test_command_decision_names_the_shortcut_that_carries_it():
 @pytest.mark.parametrize("name, entries, message", [
     ("Mukade-Check", None, "kebab-case"),
     ("check", None, "start with 'mukade-'"),
-    ("mukade-" + "x" * 60, None, "64 characters"),
     ("mukade-stories", {"entries": [{"name": "mukade-stories", "description": "Use when x.", "capabilities": ["x"]}]},
      "entry"),
 ])
@@ -164,7 +163,13 @@ def test_command_name_cannot_shadow_a_native_command(prefix, name):
     plugin = {**PLUGIN, "command": prefix}
     assert command_name_errors(doc(command(name=name)), plugin, None) == [
         f"command name {name} is a reserved host command"]
-    assert command_name_errors(doc(command(name="mukade-" + "x" * 59)), PLUGIN, None) == []
+
+
+def test_command_name_limit_includes_the_plugin_prefix():
+    name = (PLUGIN["command"] + "-").ljust(64, "x")
+    assert command_name_errors(doc(command(name=name)), PLUGIN, None) == []
+    assert command_name_errors(doc(command(name=name + "x")), PLUGIN, None) == [
+        f"command name {name}x exceeds 64 characters"]
 
 
 def test_name_checks_leave_a_malformed_declaration_to_the_shape_checks():

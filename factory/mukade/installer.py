@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
 from .adapters import MARKETPLACE_FILES
+from .argv_template import is_batch_program
+from .mcp_client import resolve_program
 
 HARNESSES = ("claude-code", "codex", "opencode", "pi", "antigravity", "deepseek", "hermes")
 
@@ -41,9 +42,14 @@ def _run_host(command: list[str], harness: str, home: Path, tolerate_existing: b
     env = os.environ.copy()
     for name in _HOME_ENV[harness]:
         env[name] = str(home)
-    if shutil.which(command[0]) is None:
+    program = resolve_program(command[0])
+    if program is None:
         raise ValueError(f"{command[0]} is not on PATH; install the {harness} CLI or run the adapter's INSTALL.md yourself")
-    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=300)
+    argv = [program, *command[1:]]
+    # Windows resolves npm launchers to .cmd and reparses their arguments in cmd.exe.
+    if is_batch_program(program) and any(set('&|<>^()%!"\r\n').intersection(arg) for arg in argv):
+        raise ValueError(f"Unsafe characters for the {harness} batch launcher")
+    result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=300)
     if result.returncode:
         detail = (result.stderr or result.stdout).strip()
         # Re-running an install must not fail on its own earlier work ("design for

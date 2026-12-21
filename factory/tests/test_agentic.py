@@ -361,15 +361,35 @@ def test_marketplace_already_added_is_tolerated(tmp_path, monkeypatch):
 
     def fake_run(command, **_kwargs):
         calls.append(command)
-        if command[:4] == ["claude", "plugin", "marketplace", "add"]:
+        if command[:4] == ["/bin/claude", "plugin", "marketplace", "add"]:
             return Result(1, "Error: marketplace 'demo' already exists")
         return Result(0)
 
-    monkeypatch.setattr(installer_mod.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(installer_mod, "resolve_program", lambda name: f"/bin/{name}")
     monkeypatch.setattr(installer_mod.subprocess, "run", fake_run)
     done = install_adapter(adapter, "claude-code", tmp_path / "home")
     assert any("already present, kept" in line for line in done)
-    assert calls[-1][:3] == ["claude", "plugin", "install"]  # install still ran
+    assert calls[-1][:3] == ["/bin/claude", "plugin", "install"]  # install still ran
+
+
+def test_installer_uses_resolved_windows_shim_and_rejects_shell_syntax(tmp_path, monkeypatch):
+    import mukade.installer as installer_mod
+
+    shim = str(tmp_path / "host tools" / "dsh.CMD")
+    calls = []
+    monkeypatch.setattr(installer_mod, "resolve_program", lambda name: shim)
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        return installer_mod.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(installer_mod.subprocess, "run", fake_run)
+    adapter = built_adapter(tmp_path, "deepseek")
+    install_adapter(adapter, "deepseek", tmp_path / "home")
+    assert calls == [[shim, "plugin", "--profile", "tui", "add", f"file:{adapter.resolve()}"]]
+    with pytest.raises(ValueError, match="batch"):
+        installer_mod._run_host(["dsh", "plugin", "add", "file:a&b"], "deepseek", tmp_path)
+    assert len(calls) == 1
 
 
 def test_other_marketplace_failures_still_raise(tmp_path, monkeypatch):
@@ -380,7 +400,7 @@ def test_other_marketplace_failures_still_raise(tmp_path, monkeypatch):
     class Result:
         returncode, stderr, stdout = 1, "Error: network unreachable", ""
 
-    monkeypatch.setattr(installer_mod.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(installer_mod, "resolve_program", lambda name: f"/bin/{name}")
     monkeypatch.setattr(installer_mod.subprocess, "run", lambda *a, **k: Result())
     with pytest.raises(ValueError, match="network unreachable"):
         install_adapter(adapter, "claude-code", tmp_path / "home")
@@ -404,13 +424,13 @@ def test_installer_antigravity_sets_userprofile_and_home(tmp_path, monkeypatch):
         (landed / "plugin.json").write_text("{}", encoding="utf-8")
         return Result()
 
-    monkeypatch.setattr(installer_mod.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(installer_mod, "resolve_program", lambda name: f"/bin/{name}")
     monkeypatch.setattr(installer_mod.subprocess, "run", fake_run)
     for _ in range(2):   # a second install replaces the first
         done = install_adapter(adapter, "antigravity", home)
         assert done == [f"agy plugin install {adapter.resolve()} (USERPROFILE and HOME={home.resolve()})"]
     for command, env in calls:
-        assert command == ["agy", "plugin", "install", str(adapter.resolve())]
+        assert command == ["/bin/agy", "plugin", "install", str(adapter.resolve())]
         assert env["USERPROFILE"] == env["HOME"] == str(home.resolve())
     assert len(calls) == 2
 
@@ -424,7 +444,7 @@ def test_installer_antigravity_refuses_a_home_where_agy_loads_nothing(tmp_path, 
     class Result:
         returncode, stderr, stdout = 0, "", "Installed"
 
-    monkeypatch.setattr(installer_mod.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(installer_mod, "resolve_program", lambda name: f"/bin/{name}")
     monkeypatch.setattr(installer_mod.subprocess, "run", lambda *a, **k: Result())
     with pytest.raises(ValueError, match="user home"):
         install_adapter(adapter, "antigravity", tmp_path / "home" / ".gemini")
