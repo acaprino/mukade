@@ -106,13 +106,18 @@ export function Read({ children }: { children: (transcript: Transcript) => React
   const reader = c.state.reader;
   const waiting = useAfter(reader !== null && reader.reading);
   if (reader === null) return null;
-  if (reader.error !== null) {
-    return <Empty fill title="The conversation could not be read" description={<Note tone="error" title={reader.error} actions={<Button variant="outline" onClick={() => void c.openReader(reader.turns)}>Read it again</Button>} />} />;
-  }
+  const again = reader.error === null ? null : <Button variant="outline" onClick={() => void c.openReader(reader.turns)}>Read it again</Button>;
   if (reader.transcript === null) {
+    if (again) return <Empty fill title="The conversation could not be read" description={<Note tone="error" title={reader.error!} actions={again} />} />;
     return waiting ? <Empty fill title="Reading the conversation" action={<Progress inline aria-label="Reading the conversation" value={null} />} /> : null;
   }
-  return children(reader.transcript);
+  // What was read before stays under the error of a later read.
+  return (
+    <Column fill>
+      {again ? <Column pad="lg"><Note tone="error" title="The conversation could not be read again" actions={again}>{reader.error}</Note></Column> : null}
+      {children(reader.transcript)}
+    </Column>
+  );
 }
 
 /** Drawn anew for each session (its `key`), so that a search belongs to the session it was typed for. */
@@ -143,7 +148,7 @@ export function Conversation({ transcript }: { transcript: Transcript }) {
   useEffect(() => {
     const text = query.trim();
     if (!text) searched.current = '';
-    if (!ranked || searched.current === text) return;
+    if (!ranked?.hits.length || searched.current === text) return;
     if (ranked.mode !== 'loading') searched.current = text;
     show(ranked.hits[0]);
   }, [ranked, query]);
@@ -155,8 +160,9 @@ export function Conversation({ transcript }: { transcript: Transcript }) {
     if (index >= 0) handle.current?.scrollToIndex(index, 'center');
   }, [reader, reader.jumpTo, entries]);
   const move = (step: number) => {
+    if (!count) return;
     searched.current = query.trim();
-    if (count) show(ranked!.hits[(position + step + count) % count]);
+    show(ranked!.hits[(position + step + count) % count]);
   };
 
   // What the keys do to the conversation, and where the focus goes when it is read.

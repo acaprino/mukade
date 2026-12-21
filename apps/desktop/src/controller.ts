@@ -43,6 +43,8 @@ export type WorkRead = { key: string; id: string } & ({ kind: 'loading' } | { ki
 
 /** How long the pane waits on a selection before it reads its folder or its conversation: moving down the list reads nothing it does not stop on. */
 const WORK_DELAY = 200;
+/** How long a palette takes to close and give the focus back. */
+const FOCUS_BACK = 150;
 /** A live session open in the reader is read again when its file changes, looked at this often. */
 const LIVE_MS = 3000;
 const SCAN_KEY = 'mukade.scan';
@@ -543,7 +545,11 @@ export class Controller extends Store {
     // The same session read again keeps what was read until the new answer comes.
     const mine: ReaderState = { key, id: row.id, transcript: last?.transcript ?? null, turns, reading: true, questions: this.thread(key, row.id), rawEntry: last?.rawEntry ?? null, raw: last?.raw ?? null, error: null };
     state.reader = mine;
-    const from = typeof document === 'undefined' ? null : document.activeElement;
+    const at = () => typeof document === 'undefined' ? null : document.activeElement;
+    let from = at();
+    let settled = false;
+    // The palette that gave the command closes and gives the focus back first: only what takes it afterwards is the person's.
+    if (focus) setTimeout(() => { settled = true; if (!from?.checkVisibility()) from = at(); }, FOCUS_BACK);
     if (focus && state.sessionTab === 'overview') state.sessionTab = 'conversation';
     this.changed();
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
@@ -569,9 +575,9 @@ export class Controller extends Store {
     this.changed();
     // Once it is drawn, unless the person has moved to something else while it was read (the filter of the list, a dialog).
     if (focus) setTimeout(() => {
-      const at = typeof document === 'undefined' ? null : document.activeElement;
-      const waited = at === from || at === null || at === document.body || !at.checkVisibility()
-        || (!from?.checkVisibility() && !at.matches('input, textarea, [contenteditable]'));
+      const now = at();
+      const waited = !settled || now === from || now === null || now === document.body || !now.checkVisibility()
+        || (!from?.checkVisibility() && !now.matches('input, textarea, [contenteditable]'));
       if (waited && this.dialog === null) this.focusReader();
     });
     this.watchLive(mine, stamp);

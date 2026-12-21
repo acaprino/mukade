@@ -178,7 +178,9 @@ test('a conversation read for the person takes the focus only from where it was 
   await c.openReader();
   await rest(10);
   assert.equal(focused, 1);
+  t.mock.method(api, 'transcript', async (_key: string, id: string, turns: number) => { await rest(300); return view(id, 80, turns); });
   const reading = c.openReader();
+  await rest(200);
   page.activeElement = field;
   await reading;
   await rest(10);
