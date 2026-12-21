@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center"><strong>Mukade is a desktop app and CLI for working with AI coding agents across harnesses: read their sessions in nine of them and continue them in another, query local and API models, run multi-agent chat rooms, keep track of every installation, and build and sync plugins and skills.</strong></p>
-<p align="center">Start in Claude Code. Continue in Codex. Ask a local model. Run an agent swarm.<br>Combine plugins and skills into one plugin. Sync it across harnesses.</p>
+<p align="center">Start in Claude Code. Continue in Codex. Ask a local model. Run an agent swarm.<br>Describe the result and let your harness choose the installed skills.</p>
 
 <p align="center">
   <a href="https://github.com/acaprino/mukade/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/acaprino/mukade?sort=date&amp;style=flat-square"></a>
@@ -46,8 +46,8 @@
   </tr>
   <tr>
     <td valign="top">
-      <strong><a href="docs/usage/projects.md">Plugin Synthesis</a></strong><br>
-      Combine multiple plugins and skills in one project. Have an AI agent resolve overlaps, review its decisions and build one plugin for several harnesses.
+      <strong><a href="docs/usage/projects.md">Plugin workflows</a></strong><br>
+      Choose session rules, describe goals and order native skills across plugins. Preview what reaches each harness.
     </td>
     <td valign="top">
       <strong><a href="docs/usage/plugins.md">Plugin sync</a></strong><br>
@@ -95,9 +95,9 @@ Press **F1** to search the offline manual. Try the same [local search](docs/desk
 </details>
 
 <details>
-<summary><strong>Plugins</strong> · Turn several inputs into one plugin and distribute it across profiles</summary>
+<summary><strong>Plugins</strong> · Organize native workflows and sync plugins across profiles</summary>
 
-| [Plugin Synthesis](docs/usage/projects.md) | [Plugin sync](docs/usage/plugins.md) |
+| [Plugin workflows](docs/usage/projects.md) | [Plugin sync](docs/usage/plugins.md) |
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/synthesis-dark.png"><img src="docs/assets/screenshots/synthesis-light.png" alt="New project form with one source per line."></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/plugins-dark.png"><img src="docs/assets/screenshots/plugins-light.png" alt="Add a plugin from a repository, directory or project file."></picture> |
 
@@ -168,7 +168,7 @@ Ask the lead to address a specific task to the worker by name. A worker signals 
 
 ### Build once and sync across harnesses
 
-In **Plugin Synthesis → New project**, enter one plugin or skill source per line. Review the generated project, simulate a request and choose **Install via Plugins**. Select the destination profiles, then **Check now** and review the plan. For an existing plugin, start at **Plugins → Add plugin**.
+Open **Plugin workflows**, select the harness and choose **Configure**. Review the suggested goals or add your own. Choose **Preview instructions** and **Approve and save**. For Codex, run **Check now**, review and apply the plan, then start a new session. See [native workflows](docs/usage/projects.md) for other hosts and existing `.mp` projects.
 
 Use [Mukade’s plugin commands](docs/usage/plugin-cli.md) to work with the same plugins, profiles and projects as the desktop. Keep `mukade-plugin-cli` beside `mukade`.
 

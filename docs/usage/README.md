@@ -44,7 +44,7 @@ A **harness** is the program you use to run an agent. Its **store** holds conver
 
 - [Inventory with Vago](vago.md) and [preview an install, update, repair or reset](managing-harnesses.md).
 - [Install existing plugins](plugins.md) on selected profiles. Review changes and decide whether to automate updates.
-- [Create or change a plugin](projects.md) in Plugin Synthesis. The same guide covers older plugin archives, registries and store workflows. [Factory CLI](factory.md) lists package commands and their arguments.
+- [Organize native plugins](projects.md) in Plugin workflows. The same guide covers older plugin archives, registries and store workflows. [Factory CLI](factory.md) lists package commands and their arguments.
 
 ## Run agents and models
 

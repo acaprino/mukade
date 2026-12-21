@@ -15,6 +15,10 @@ pub const ACTIONS: &[&str] = &[
     "watch_status",
     "scan",
     "save_target",
+    "orchestration",
+    "save_orchestration",
+    "dispatch",
+    "session_start",
     "remove_target",
     "save_plugin",
     "remove_plugin",
@@ -69,6 +73,10 @@ pub fn request(action: &str, payload: Value) -> Result<Value> {
     let _guard = if matches!(
         action,
         "scan"
+            | "orchestration"
+            | "save_orchestration"
+            | "dispatch"
+            | "session_start"
             | "check"
             | "plan"
             | "apply"

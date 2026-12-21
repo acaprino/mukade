@@ -1,6 +1,6 @@
 # Sync plugins across harnesses
 
-[Make one plugin from several sources](projects.md) · [Manage installations](managing-harnesses.md) · [Command line](#command-line) · [Standalone CLI and payloads](plugin-cli.md#plugin-management)
+[Set up native workflows](projects.md) · [Manage installations](managing-harnesses.md) · [Command line](#command-line) · [Standalone CLI and payloads](plugin-cli.md#plugin-management)
 
 The **Plugins** grid answers two questions. Each row says **which plugin** to follow. Each column says **which profile** should receive it. A selected cell connects the two. For example, one plugin can follow a pinned version on both a Codex work profile and a portable Pi profile while leaving a personal profile alone.
 
@@ -12,7 +12,7 @@ The **Plugins** grid answers two questions. Each row says **which plugin** to fo
 ## Install an existing plugin
 
 1. **Add harness.** Pick a detected installation or enter its configuration folder and executable. Supported targets are Claude Code, Codex, OpenCode, Pi, Hermes Agent, Antigravity CLI and DeepSeek Harness. Check which copies [share the profile](vago.md).
-2. **Add plugin.** Enter one source from the table below. If you made a project in [Plugin Synthesis](projects.md), **Install via Plugins** brings you here with that source.
+2. **Add plugin.** Enter one source from the table below. If you made a project in [Package projects](projects.md), **Install via Plugins** brings you here with that source.
 3. **Check source.** Verify the plugin identity and available builds. For a store, select one plugin by name. Other store entries stay unselected. If multiple folders supply builds, select the exact folder to follow.
 4. **Install on.** Select the intended profiles. To keep the plugin on file without installing it, leave the profile list empty.
 5. **Updates and builds.** Choose the latest stable release, latest commit or a specific Git reference. A local pin must match the plugin version. Tags alone do not guarantee a stable GitHub release. Select the tag or latest commit explicitly if needed.

@@ -30,6 +30,35 @@ printf '%s\n' '{"name":"MODEL_API_KEY"}' | mukade plugins env_present --input -
 
 Expect `{"set":true}` or `{"set":false}`. Never put a secret in the payload. Replace all example paths, IDs and revisions. Each row is an independent example.
 
+## Native workflows
+
+Use `mukade plugins orchestration --input target.json` with `{"target_id":"work"}`. Replace `work` with the target id returned by `list`. The response includes installed skill keys, manual commands, hook events, suggested goals, current routes and warnings. An assistant can use `authoring` to group the suggestions by outcome. The optional `"suggest":true` previews all eligible descriptions as individual goals. For a large inventory select a subset from `suggestions`.
+
+Preview a draft with the same command using your actual catalog keys.
+
+```json
+{
+  "target_id": "work",
+  "routes": {
+    "policies": ["voice@local/skills/brief"],
+    "intents": [{
+      "id": "checkout",
+      "goal": "Make checkout easier to follow",
+      "exclude": "Only explain an existing receipt",
+      "command": "checkout",
+      "steps": ["layout@local/skills/review", "journey@local/skills/flow"]
+    }]
+  }
+}
+```
+
+Read `active.prompt` and `active.warnings`. To approve, send `target_id` and the reviewed `routes` to `mukade plugins save_orchestration --input approval.json` with `revision` from the preview and `confirm` equal to its `review` string. This replaces the complete profile selection. Review again if the registry or a referenced file changed.
+
+- **Codex** uses the normal `check` and `apply` procedure. Start a fresh session after applying. Avoid adding a second hook for the same instructions.
+- **Other hosts** can call `mukade plugins session_start --input /absolute/path/to/target.json` from a compatible SessionStart hook. Its JSON result supplies `hookSpecificOutput.additionalContext`. Register the command only where the host accepts this response. Mukade leaves host settings alone.
+- **Explicit shortcut** uses `mukade plugins dispatch --input choice.json` with `{"target_id":"work","command":"checkout"}`. The response gives the ordered native steps to the host. A shortcut runs no shell code.
+- **Semantic choice** uses the same command with `{"target_id":"work","task":"I keep getting lost before I can pay"}`. The host model reads the returned context. Submit the same request with the returned `digest` and `"decision":{"status":"selected","ids":["checkout"]}`. Use `no_match` or `needs_clarification` instead when appropriate. The harness must enforce permissions, invoke the selected native skills and check the result.
+
 ## Plugin Management
 
 Run `mukade plugins` to get the same snapshot as `list`. Start with discovery and review the plan before changing profiles.

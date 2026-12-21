@@ -256,7 +256,7 @@ fails.
 
 With `--trigger`, evaluates Jump-1 outer-turn skill selection against
 `trigger-eval-cases.json` (`--runs N` prepares `N` independent session runs).
-Adding `--fleet <pkg_or_mp ...>` ([ADR-0045](adr/ADR-0045-fleet-surface-sync-and-symptom-triggers.md))
+Adding `--fleet <pkg_or_mp ...>` ([package compatibility](../../docs/adr/ADR-0010-native-plugin-orchestration.md#compatibility))
 compiles the deterministic multi-plugin **Fleet Surface** (deduplicated
 **Fleet System Block** plus uniform **Umbrella Folding** when total unfolded
 skills plus `--unmanaged-skills` exceed `--budget`, default `15`), projecting

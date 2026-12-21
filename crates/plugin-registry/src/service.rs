@@ -1,4 +1,5 @@
 mod migration;
+mod orchestration;
 use crate::fleet;
 use crate::watch::Fingerprint;
 use crate::{ai, holds, instructions, native, projects, sources, storage::*, sync_status};
@@ -112,6 +113,9 @@ pub fn request_with_projects(
     let mut receipts = load_receipts(data_dir, &registry)?;
     match action {
         "registry" => Ok(registry),
+        "orchestration" | "dispatch" | "session_start" => {
+            orchestration::read(action, &registry, &receipts, &payload)
+        }
         "import_registry" | "import_muro" => migration::import(data_dir, &registry, &payload),
         "scan" => {
             sync_status::invalidate_plan(data_dir, true)?;
@@ -138,6 +142,7 @@ pub fn request_with_projects(
             sources::inspect(data_dir, &input, true, &registry["settings"], reader)
         }
         "save_plugin"
+        | "save_orchestration"
         | "select_plugin_target"
         | "remove_plugin"
         | "save_target"
@@ -285,11 +290,13 @@ pub fn request_with_projects(
                         .context("plugin targets")?
                         .push(json!(tid));
                 }
+                "save_orchestration" => orchestration::save(&mut registry, &receipts, &payload)?,
                 "save_target" => {
                     let mut t = payload["target"].clone();
                     if let Some(fields) = t.as_object_mut() {
                         // A new or moved profile never inherits a cleanup policy.
                         fields.remove("exclusive");
+                        fields.remove("orchestration");
                         if registry["targets"]
                             .as_array()
                             .into_iter()
@@ -342,6 +349,8 @@ pub fn request_with_projects(
                                         && old["portable_id"] != t["portable_id"])
                                 {
                                     retired_target = Some(tid);
+                                } else if let Some(routes) = old.get("orchestration") {
+                                    t["orchestration"] = routes.clone();
                                 }
                             }
                         }
@@ -3047,6 +3056,30 @@ fn plan(
             }
         }
 
+        let mut catalog = orchestration::Catalog::default();
+        if h == "codex" && target.get("orchestration").is_some() {
+            let mut live: Vec<_> = installed
+                .iter()
+                .filter(|entry| {
+                    !entry["id"]
+                        .as_str()
+                        .is_some_and(|id| prelim_removed_native.contains(id))
+                })
+                .cloned()
+                .collect();
+            for cand in candidates.iter().filter(|c| {
+                is_active_updatable_candidate(c) && selected_plugin.is_none_or(|sel| sel == c.pid)
+            }) {
+                for artifact in cand.artifacts.iter().filter(|a| a["component"].is_null()) {
+                    live.retain(|entry| {
+                        entry["registry_id"] != cand.pid && entry["id"] != artifact["native_id"]
+                    });
+                    live.push(json!({"id":artifact["native_id"],"path":artifact["path"]}));
+                }
+            }
+            catalog = orchestration::Catalog::installed(h, &live);
+        }
+
         let mut updatable_mukade: Vec<fleet::MukadePackageMeta> = candidates
             .iter()
             .filter(|cand| is_active_updatable_candidate(cand))
@@ -3295,7 +3328,8 @@ fn plan(
         }
 
         if h == "codex" {
-            let desired_codex_prompt = fleet::codex_system_prompt(&effective_mukade, false);
+            let desired_codex_prompt =
+                orchestration::codex_prompt(target, &catalog, effective_mukade, &mut warnings)?;
             match fleet::plan_codex_agents(
                 Path::new(str_field(target, "root")?),
                 &desired_codex_prompt,
@@ -3312,7 +3346,7 @@ fn plan(
                                 "kind": "update",
                                 "from_version": "",
                                 "to_version": "",
-                                "reason": "Remove Mukade system block from Codex AGENTS.md",
+                                "reason": if desired_codex_prompt.is_empty() {"Remove Mukade system block from Codex AGENTS.md"} else {"Update Mukade session instructions in Codex AGENTS.md"},
                                 "codex_agents_cleanup": true,
                             }));
                         }
@@ -4124,7 +4158,12 @@ fn reconcile_codex_agents_from_installed(
         }
     }
     active_mukade.sort_by(|a, b| a.slug.cmp(&b.slug));
-    let prompt = fleet::codex_system_prompt(&active_mukade, false);
+    let catalog = if target.get("orchestration").is_some() {
+        orchestration::Catalog::installed("codex", installed)
+    } else {
+        orchestration::Catalog::default()
+    };
+    let prompt = orchestration::codex_prompt(target, &catalog, active_mukade, &mut Vec::new())?;
     let codex_plan = fleet::plan_codex_agents(codex_root, &prompt)?;
     if codex_plan.needs_change {
         fleet::write_codex_agents_atomic(codex_root, codex_plan.desired_content.as_deref())?;

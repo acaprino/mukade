@@ -42,12 +42,12 @@ const VIEWS: AppView<ViewId>[] = [
   { id: 'sessions', label: 'Sessions', icon: 'history', command: 'Go to Sessions' },
   { id: 'chat', label: 'Chat', icon: 'threads', command: 'Go to Chat' },
   { id: 'harnesses', label: 'Harnesses', icon: 'package', command: 'Go to Harnesses' },
-  { id: 'projects', label: 'Plugin Synthesis', icon: 'structure', command: 'Go to Plugin Synthesis' },
+  { id: 'projects', label: 'Plugin workflows', icon: 'structure', command: 'Go to Plugin workflows' },
   { id: 'plugins', label: 'Plugins', icon: 'refresh', command: 'Go to Plugins' },
   { id: 'help', label: 'Help', icon: 'help', command: 'Open documentation and CLI reference' },
 ];
 // In Sigrid's stacked tabs, “Plugin…” would be hard to distinguish from the adjacent “Plugins”.
-const STACKED_VIEWS = VIEWS.map(view => view.id === 'projects' ? { ...view, label: 'Synthesis' } : view);
+const STACKED_VIEWS = VIEWS.map(view => view.id === 'projects' ? { ...view, label: 'Workflows' } : view);
 
 /** The four actions of every view. On a narrow frame they fold into one menu, so that the view keeps its height. */
 function Actions({ c }: { c: Controller }) {

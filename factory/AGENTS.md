@@ -1,3 +1,7 @@
+## Scope
+
+These rules cover package projects and their existing `.mp` format. Native plugin workflows live in the registry and use installed identities. Keep them independent of intake and harmonization. See [Mukade ADR-0010](../docs/adr/ADR-0010-native-plugin-orchestration.md).
+
 ## Product contract
 
 The Mukade factory absorbs curated pinned skills/plugins into one multi-host

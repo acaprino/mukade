@@ -1,5 +1,7 @@
 # Architecture decision records
 
+[Mukade ADR-0010](../../../docs/adr/ADR-0010-native-plugin-orchestration.md) replaces factory records 0019, 0037, 0042 and 0045. It lists the compatibility requirements for existing `.mp` files.
+
 The plugin factory is part of Mukade. Earlier decisions retain their original wording.
 For current paths, commands and aliases, use the [factory reference](../cli.md).
 
@@ -173,18 +175,6 @@ only under a declared condition, and the runtime rejects a check recorded on
 the wrong step. Proposed: the wording is not separately approved. This manual
 note is outside the historical generated index.
 
-## Absorbed names amendment
-
-[ADR-0019 — A package names the originals it absorbs where the host chooses a skill](ADR-0019-absorbed-originals-named-at-discovery.md)
-records the discovery half of the same session: the umbrella told the host
-"Never invoke original absorbed skills" without naming one, and the factory cut
-the umbrella's AI-authored description to fit 1024 characters. An entry now
-declares `absorbs` (names from `plugin.replaces`); the build appends a sentence
-naming them after the AI text, and the umbrella points to its entries. The
-project rule and the originals still installed in the user scope are recorded
-as configuration outside the factory. Proposed: the wording is not separately
-approved. This manual note is outside the historical generated index.
-
 ## Official documentation design
 
 [ADR-0020 — Every package ships official documentation in a standard form, started from its sources' own documentation](ADR-0020-official-package-documentation.md)
@@ -329,14 +319,6 @@ Manual note outside the generated index: [ADR-0036: Harmonization studies how th
 sources relate before it builds the graph](ADR-0036-relations-study.md) records the
 relations report of intake and the study of every pair of sources in harmonization.
 
-Manual note outside the generated index: [ADR-0037: A package is used for the whole
-result, on every turn, without talk of its mechanics](ADR-0037-natural-use.md) records
-the owner's correction of 2026-11-27 ("non stai usando marionette al massimo", "l'uso
-non è naturale e soddisfacente"): classification sized to the result, the first call
-naming every area, follow-ups classified again, approval in the classification call,
-the boundary between session text and the capabilities it reaches, and the Mukade system
-section every plugin with a skill injects (amending ADR-0016).
-
 Manual note outside the generated index: [ADR-0040: Runs of a project that spend
 nothing, and AI runs that say what they do](ADR-0040-runs-that-spend-nothing.md)
 records the owner's request of 2026-11-29 ("fixa tutto", after a project built before
@@ -356,17 +338,6 @@ shapes, explicit `when <condition> →` branches in merged capabilities, and
 non-blocking `warnings`/`overlaps` in Mukade Sync `plan` for `plugin.replaces`
 collisions and enabled competing originals. Proposed: implemented at the owner's
 request; the text is not separately approved.
-
-Manual note outside the generated index: [ADR-0042: Jump-1 semantic activation,
-anti-black-hole discovery, turn-local reminders, and harness skill-surface budget](ADR-0042-semantic-activation-and-triggering.md)
-records the four Jump-1 activation interventions derived from the 20-paper survey
-under `docs/papers/2026-12-01-semantic-skill-activation-and-triggering.md` and
-confirmed by the owner on 2026-12-01: optional multi-run `trigger-eval-cases.json`
-(`mukade factory eval --trigger --runs N`), anti-black-hole umbrella narrowing and prompt
-rules, concise turn-local reminders (always-on in-process for Pi/OpenCode/Hermes,
-opt-in `plugin.turn_reminder` for Claude Code/Antigravity) with `state_anchor`,
-and non-blocking Sync `surface_warnings` above 15 exposed skills per harness.
-Proposed: decisions are the owner's; the text is not separately approved.
 
 [ADR-0043](ADR-0043-coordinator-transport-and-state.md) records how generated plugins pass structured requests and keep resumable state in the user profile. Its amendment of 2026-12-04 records what whole jobs in live host sessions found and what the runtime and the
 generated skill answer since: the arguments of the next call in every answer, tools by name in an area, the
@@ -392,17 +363,6 @@ of `delivery.json`, each host's native form of a command the model is not offere
 Copilot, Pi and OpenCode; none on Hermes and Antigravity, with the reason), and its amendment of ADR-0001
 INV-003, ADR-0002 RA-004 and ADR-0016 decision 1. Proposed: decisions are the owner's; the text is not
 separately approved.
-
-Manual note outside the generated index: [ADR-0045: Fleet Surface synchronization, uniform Umbrella Folding,
-managed Codex AGENTS, and symptom-trigger harmonization](ADR-0045-fleet-surface-sync-and-symptom-triggers.md)
-records the owner decisions of 2026-12-09: deterministic zero-LLM **Fleet Surface** compilation in Mukade Sync
-with one deduplicated **Fleet System Block** and cross-domain co-invocation rule per harness (delivered via a
-managed `<!-- mukade:system:begin --> ... <!-- mukade:system:end -->` section in `<CODEX_HOME>/AGENTS.md` on Codex
-without redundant `session-context` hooks, and on the alphabetically first active Mukade plugin on Claude Code,
-Antigravity, Pi, OpenCode and Hermes), uniform **Umbrella Folding** into derived staged artifacts above 15
-model-visible skills without mutating `.mp` archives or `project-cache`, multi-plugin `mukade factory eval --trigger --fleet`
-evaluation, and user-symptom trigger harmonization/review rules. Proposed: decisions are the owner's; the text
-is not separately approved.
 
 Manual note outside the generated index: [ADR-0046: Project runs on Hermes Agent and OpenCode, with no dollar budget
 said before they start](ADR-0046-project-runs-on-hermes-and-opencode.md) records the owner request of 2026-12-10:

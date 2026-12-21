@@ -147,6 +147,7 @@ function InstalledHere({ snapshot, target, adding, error, note, noteRef, onAdd }
   );
 }
 
+import { NativeWorkflows } from './pages/sync/NativeWorkflows.tsx';
 import { McpServer } from './pages/sync/McpServer.tsx';
 
 export function HarnessInspector({ targetId, open, onOpenChange }: HarnessInspectorProps) {
@@ -318,6 +319,7 @@ export function HarnessInspector({ targetId, open, onOpenChange }: HarnessInspec
             <HarnessFields values={form} problems={shown} refs={refs} onChange={values => edit(values)} />
             <CheckRow id={`${formId}-enabled`} label="Keep this harness in sync" help="Switch off to pause: Mukade leaves it alone." checked={form.enabled} onChange={enabled => edit({ enabled })} />
             {['claude-code', 'codex'].includes(target.harness) ? <McpServer target={target} dirty={dirty} /> : null}
+            <NativeWorkflows key={target.id} target={target} dirty={dirty} />
             <InstalledHere snapshot={snapshot} target={target} adding={adding} error={session.listError} note={session.listNote} noteRef={note} onAdd={installed => void addToList(installed)} />
             {session.saveError ? <NotSaved text={session.saveError} /> : null}
           </Column></form>

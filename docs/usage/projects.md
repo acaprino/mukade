@@ -1,6 +1,20 @@
-# Plugin Synthesis · Make one plugin from several sources
+# Plugin workflows
 
 [Desktop](../desktop.md#plugin-synthesis) · [Install and sync](plugins.md) · [Synthesis CLI](plugin-cli.md#plugin-synthesis) · [Factory commands](factory.md) · [Registry import](#import-an-older-registry)
+
+## Start with an outcome
+
+1. Open **Plugin workflows** and select an enabled harness profile. Choose **Configure**. The same control is available in the harness inspector in **Plugins**.
+2. Use the suggested goals to start from installed skill descriptions. Edit them to describe real requests, or choose **New goal**. For example, “People get lost before they can pay” can lead to a screen review and a checkout redesign, in that order. Use **Skip when** for “They only want to read a receipt.” A shortcut such as `checkout` is optional.
+3. Use **Add step** to choose installed skills from any plugin. **Move up** changes the order. Under **Session rules**, select trusted, self-contained instructions that apply to every message. For example, add `i-have-adhd` there alone. Remove any suggested goal for that skill first. Manual commands and native hook events are listed separately.
+4. Choose **Preview instructions**. Read the text that will guide the assistant, especially any permanent rules. Choose **Approve and save**. This stores the bindings for this profile. It creates no plugin and runs no authoring agent.
+5. For Codex, run **Check now** in **Plugins**, inspect the changes, apply them and open a fresh session. Other hosts need a compatible [SessionStart hook](plugin-cli.md#native-workflows) configured separately.
+
+Ask for the result in your own words. The model decides what fits. A workflow shortcut is a cue for the model or the `dispatch` API. It does not register a new slash command with the harness. A missing, disabled or changed skill pauses the affected workflow at the next resolution. Review the missing step or remove it. Sync Codex again after changes because its instructions are a snapshot. To clear a profile, remove its goals and rules, approve the empty preview and sync.
+
+## Package projects (.mp)
+
+Use this section to open, maintain or export a package. Native workflows need no project.
 
 Suppose two plugins both review code and a third skill writes regression tests. You want **one plugin** that reviews the change once and suggests tests only when relevant. Add all three inputs to one project. An authoring agent reconciles overlapping instructions. Mukade records the decisions and builds variants for individual harnesses.
 
@@ -13,7 +27,7 @@ Suppose two plugins both review code and a third skill writes regression tests. 
 
 ### 1. Choose the authoring agent
 
-Open **Plugin Synthesis → AI settings**. Choose an installed, signed-in Claude Code, OpenCode or Hermes Agent. [Harnesses](managing-harnesses.md) shows the active executable. Claude Code supports a maximum budget in USD. OpenCode and Hermes have no dollar cap here.
+Open **Plugin workflows → AI settings**. Choose an installed, signed-in Claude Code, OpenCode or Hermes Agent. [Harnesses](managing-harnesses.md) shows the active executable. Claude Code supports a maximum budget in USD. OpenCode and Hermes have no dollar cap here.
 
 > [!WARNING]
 > The authoring agent can read files, run commands and incur charges. Use trusted sources. Review each license and the rights you need before distributing the result. A missing license recorded as `NOASSERTION` grants no permission by itself.

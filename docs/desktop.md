@@ -1,6 +1,6 @@
 # Mukade desktop guide
 
-Open **mukade-ui.exe** on Windows. Use the title bar to switch between Sessions, Chat, Harnesses, Plugin Synthesis, Plugins and Help. Press **Ctrl+K** to find an action by name. On a narrow window, look under **Actions** for commands that no longer fit in the toolbar.
+Open **mukade-ui.exe** on Windows. Use the title bar to switch between Sessions, Chat, Harnesses, Plugin workflows, Plugins and Help. Press **Ctrl+K** to find an action by name. On a narrow window, look under **Actions** for commands that no longer fit in the toolbar.
 
 ## Run and build
 
@@ -92,9 +92,15 @@ Use **All copies** to compare versions, status and the program Mukade runs. Sele
 - **Install**, **Update** and **Repair** show a plan. Close affected sessions and read the paths before confirming. **History** lists recent maintenance events.
 - **Clean** removes the listed disposable data. **Reset** permanently erases a profile, including sessions and local logins. Uninstalling a portable copy deletes its entire folder. Back up the profile and pause plugin sync before destructive changes.
 
-## Plugin Synthesis
+<a id="plugin-synthesis"></a>
 
-Choose **Plugin Synthesis** (**Synthesis** in a narrow window) to open an existing `.mp` archive or make a plugin from skills and repositories. Set the authoring agent in **AI settings**, then use **New project** to define the inputs. The agent can read files, run commands and incur charges.
+## Plugin workflows
+
+Select an enabled profile and choose **Configure**. Choose goals and session rules from the [installed plugins](usage/projects.md). Review and approve the instructions. For Codex, use **Check now** and apply the plan in **Plugins**. Other hosts need a compatible SessionStart hook.
+
+### Package projects
+
+Use **Package projects (.mp)** to open an existing `.mp` archive or make a plugin from skills and repositories. Set the authoring agent in **AI settings**, then use **New project** to define the inputs. The agent can read files, run commands and incur charges.
 
 Review the sources, decisions and runs. **Harmonize again** asks the agent to reconcile changed inputs. **Rebuild (no AI)** uses existing decisions and advances the plugin version. Test a representative request, then **Export to folder** for one variant or **Install via Plugins** to choose profiles.
 

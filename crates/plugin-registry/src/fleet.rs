@@ -345,6 +345,10 @@ pub(crate) fn read_mukade_package(adapter_dir: &Path) -> Result<Option<MukadePac
 
 /// Compile one shared `# Mukade system` block across canonically ordered Mukade packages.
 pub(crate) fn fleet_system_block(packages: &[MukadePackageMeta], folded: bool) -> String {
+    system_block(packages, folded, false)
+}
+
+fn system_block(packages: &[MukadePackageMeta], folded: bool, prefer_native: bool) -> String {
     let with_skills: Vec<&MukadePackageMeta> = packages
         .iter()
         .filter(|p| !p.capabilities.is_empty())
@@ -411,7 +415,12 @@ pub(crate) fn fleet_system_block(packages: &[MukadePackageMeta], folded: bool) -
         }
     }
 
-    let rules = fleet_system_rules(&with_skills, folded, !with_replaces.is_empty());
+    let rules = fleet_system_rules(
+        &with_skills,
+        folded,
+        !with_replaces.is_empty(),
+        prefer_native,
+    );
     lines.push(String::new());
     for (index, rule) in rules.iter().enumerate() {
         lines.push(format!("{}. {rule}", index + 1));
@@ -425,11 +434,16 @@ fn fleet_system_rules(
     with_skills: &[&MukadePackageMeta],
     folded: bool,
     has_replaces: bool,
+    prefer_native: bool,
 ) -> Vec<String> {
-    let mut rules = vec![
+    let mut rules = if prefer_native {
+        vec!["Use these packaged methods only for work the selected native workflows do not cover. Never repeat a native step through a package.".to_owned()]
+    } else {
+        vec![
         "Before you do work one of these skills covers, invoke that skill: when the work is the request, when it comes up inside a larger task, and for each later change to it. Do not do it by hand first. Skip invocation only for a trivial, self-contained edit whose exact change the user already specified and that needs none of a skill's method, craft or coordination.".to_owned(),
         "When a request or reported symptom touches more than one domain in this catalog, invoke every matching skill across plugins together before starting, not only the first domain that matches.".to_owned(),
-    ];
+    ]
+    };
     if !folded && with_skills.iter().any(|pkg| !pkg.entries.is_empty()) {
         rules.push(
             "Within a multi-skill plugin, name every one of its skills the result needs in the first call; for an independent request, follow the selected skill's own procedure.".to_owned(),
@@ -447,8 +461,8 @@ fn fleet_system_rules(
 }
 
 /// Combined Codex system prompt (`Fleet System Block` + each active Mukade plugin's `always_on` in slug order).
-pub(crate) fn codex_system_prompt(packages: &[MukadePackageMeta], folded: bool) -> String {
-    let block = fleet_system_block(packages, folded);
+pub(crate) fn codex_system_prompt(packages: &[MukadePackageMeta], prefer_native: bool) -> String {
+    let block = system_block(packages, false, prefer_native);
     let mut sections: Vec<&str> = Vec::new();
     if !block.trim().is_empty() {
         sections.push(block.trim());
@@ -1580,7 +1594,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn read_codex_agents_file(codex_root: &Path) -> Result<Option<(String, String)>> {
+pub(crate) fn read_codex_agents_file(codex_root: &Path) -> Result<Option<(String, String)>> {
     let path = codex_root.join("AGENTS.md");
     match fs::symlink_metadata(&path) {
         Ok(meta) => {

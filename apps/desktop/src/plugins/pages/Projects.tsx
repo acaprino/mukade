@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { Badge, Button, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Heading, Icon, Page, Split, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text } from '@acaprino/sigrid/primitives';
-import { Dialog, Empty } from '@acaprino/sigrid/components';
+import { Badge, Button, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Heading, Icon, Page, Select, Split, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text } from '@acaprino/sigrid/primitives';
+import { NativeWorkflows } from './sync/NativeWorkflows.tsx';
+import { Dialog, Empty, FormField } from '@acaprino/sigrid/components';
 import type { ProjectFile, ProjectInfo, ProjectSummary, Snapshot } from '../types.ts';
 import { useRegistry } from '../registry.tsx';
 import { useProject } from '../state/useProject.tsx';
@@ -94,6 +95,9 @@ function ProjectList({ list, error, loadList, showOpened }: {
   showOpened(project: ProjectSummary): Promise<void>;
 }) {
   const { request, snapshot, adopt, reload } = useRegistry();
+  const [profile, choose] = React.useState('');
+  const profiles = snapshot?.registry.targets.filter(t => t.enabled) ?? [];
+  const target = profiles.find(t => t.id === profile) ?? profiles[0];
   const project = useProject();
   const notify = useNotify();
   const { blocked, running } = useJobs();
@@ -150,16 +154,14 @@ function ProjectList({ list, error, loadList, showOpened }: {
     } finally { setRemoving(false); }
   }
 
-  // The one solid button of the page is New project; opening a file is the other way in, so it is an outline. With no project yet New project is the step of the empty
-  // state, and the head keeps only the other way in: each button once on the page.
   const empty = list !== null && !list.length;
-  const newProject = <Button ref={newButton} disabled={busy !== null} disabledReason={busy ?? undefined} onClick={() => setMaking(true)}><Icon name="plus" />New project…</Button>;
+  const newProject = <Button variant="outline" ref={newButton} disabled={busy !== null} disabledReason={busy ?? undefined} onClick={() => setMaking(true)}><Icon name="plus" />New project…</Button>;
   const openButton = noPicker ? null : <Button variant="outline" loading={opening !== null && !opening.projectId}
     disabled={!!opening?.projectId} loadingText="Opening the project file…" onClick={() => void openFile()}>Open project file…</Button>;
   let body: React.ReactNode;
   if (list === null && error) body = <Empty title="Could not read plugin projects" description={error} action={<Button variant="outline" onClick={() => void loadList()}>Try again</Button>} />;
   else if (list === null) body = <Text as="p" variant="muted" role="status">Reading the projects…</Text>;
-  else if (!list.length) body = <Empty title="No plugin projects yet" description="Create a project from skills and plugins or open an existing .mp file." action={newProject} />;
+  else if (!list.length) body = <Empty title="No plugin projects yet" description="Open a .mp file to maintain an existing package. Native workflows work without a project." action={newProject} />;
   else body = (
     <Table aria-label="Plugin projects">
       <TableHeader>
@@ -194,11 +196,15 @@ function ProjectList({ list, error, loadList, showOpened }: {
   const rebuildTarget = rebuilding.target;
   return (
     <Page>
+      <Heading ref={heading} tabIndex={-1} level={1}>Plugin workflows</Heading>
+      {target ? <Column gap="md">
+        <FormField label="Harness profile">
+          <Select options={profiles.map(t => ({ label: t.name, value: t.id }))} value={target.id} onValueChange={choose} />
+        </FormField>
+        <NativeWorkflows key={target.id} target={target} />
+      </Column> : <Text variant="muted">Add or enable a harness in Sync to organize installed plugins.</Text>}
       <Split>
-        <Column gap="xs">
-          <Heading ref={heading} tabIndex={-1} level={1}>Plugin Synthesis</Heading>
-          <Text as="p" variant="muted">Use AI to combine skills and plugins, resolve overlaps and build one plugin for your harnesses.</Text>
-        </Column>
+        <Heading level={2}>Package projects (.mp)</Heading>
         <Cluster>
           {openButton}
           {empty ? null : newProject}
@@ -219,7 +225,7 @@ function ProjectList({ list, error, loadList, showOpened }: {
         open={removal.open}
         onOpenChange={open => { if (!open && !removing) setRemoval(r => ({ ...r, open: false })); }}
         title={asked ? `Remove ${nameOf(asked)} from your list?` : 'Remove from your list?'}
-        description={asked?.missing ? 'Remove the saved path from Plugin Synthesis. Sync manages the installed plugin separately.'
+        description={asked?.missing ? 'Remove the saved path from package projects. Sync manages the installed plugin separately.'
           : asked ? `Only the entry goes: the file stays where it is (${asked.path}) and you can open it again.${installed ? ' Its installed plugin stays as it is; Sync shows it as changed until the project is in your list again.' : ''}` : undefined}
         footer={asked ? (
           <>

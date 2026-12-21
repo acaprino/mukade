@@ -49,7 +49,7 @@ export function AiEngineSettings() {
       </FormField>
       <FormField
         label="Coding agent"
-        help="Plugin Synthesis uses Claude Code, Hermes Agent or OpenCode. Only Claude Code supports a spending limit and plugin adaptation. Simulations use Claude Code, Codex or the API."
+        help="Package synthesis uses Claude Code, Hermes Agent or OpenCode. Only Claude Code supports a spending limit and plugin adaptation. Simulations use Claude Code, Codex or the API."
       >
         <Select aria-label="Coding agent" options={options} groups={groups} value={ai.harness} disabled={saving} onValueChange={value => {
           const unsupported = syncOnly.find(o => o.value === value);

@@ -19,6 +19,8 @@ mukade-plugin-cli --serve
 Use --input - for JSON on stdin. One-shot jobs wait for completion. The default is list.
 list returns the saved list and last observed installations.
 discover lists profile folders. scan refreshes installed plugins.
+orchestration previews native skills and session policies. save_orchestration accepts the reviewed plan.
+dispatch resolves a command or host decision. session_start emits the approved session context.
 check proposes changes. apply requires the reviewed plan_id.
 sync_now checks the whole list and applies safe changes on selected profiles.
 watch_status reports local file observations only when monitoring is enabled.
