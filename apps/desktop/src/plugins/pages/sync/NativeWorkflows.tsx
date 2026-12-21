@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { Button, Cluster, Column, Heading, Input, Select, Text, Textarea } from '@acaprino/sigrid/primitives';
-import { Dialog, FormField, Note, SettingRow } from '@acaprino/sigrid/components';
+import { api } from '../../../api.ts';
+import type { HarnessView } from '../../../types.ts';
+import { Dialog, Disclosure, FormField, Note, PermissionRequest, SettingRow } from '@acaprino/sigrid/components';
 import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from '../../registry.tsx';
 import { registryWrite } from '../../registryWrite.ts';
@@ -8,7 +10,7 @@ import { useSync } from '../../useSync.tsx';
 import { message } from '../../format.ts';
 import { RefusalLine } from '../../errors.tsx';
 import type { Target } from '../../types.ts';
-import { availableSuggestions, choices, moveEarlier, type Goal, type Preview, type Routes } from './workflows.ts';
+import { authoringPrompt, availableSuggestions, choices, moveEarlier, proposedRoutes, type Goal, type Preview, type Routes } from './workflows.ts';
 
 function Steps({ data, draft, intent, change }: {
   data: Preview; draft: Routes; intent?: Goal; change(steps: string[]): void;
@@ -98,23 +100,62 @@ function delivery(data: Preview): string {
     : `Connect a compatible SessionStart hook to mukade plugins session_start --input <file> with target_id “${data.target_id}” in the JSON file. Hook setup is manual.`;
 }
 
+function Author({ data, draft, send, back }: { data: Preview; draft: Routes; send(harness: string, prompt: string): void; back(): void }) {
+  const [inventory, setInventory] = React.useState<HarnessView[]>([]);
+  const [name, select] = React.useState('');
+  const [outcome, change] = React.useState('');
+  const [error, fail] = React.useState('');
+  const [reading, read] = React.useState(true);
+  React.useEffect(() => {
+    let live = true;
+    api.harnessInventory().then(rows => { if (live) setInventory(rows.filter(row => row.ask_session)); },
+      e => { if (live) fail(message(e)); }).finally(() => { if (live) read(false); });
+    return () => { live = false; };
+  }, []);
+  const selected = inventory.find(row => row.id === name) ?? inventory[0];
+  const prompt = authoringPrompt(data, draft, outcome.trim());
+  if (reading) return <Text role="status">Finding installed assistants…</Text>;
+  if (error || !selected) return <RefusalLine>{error || 'No installed assistant supports a temporary request with tools disabled. Go back to use local suggestions.'}</RefusalLine>;
+  return (
+    <Column gap="md">
+      <FormField label="Draft with">
+        <Select options={inventory.map(row => ({ value: row.id, label: row.display }))} value={selected.id} onValueChange={select} />
+      </FormField>
+      <FormField label="What would you like the assistant to handle?" help="Leave blank to organize all available skills.">
+        <Textarea rows={3} value={outcome} placeholder="People get lost during checkout. Review the flow and propose changes before editing." onChange={e => change(e.currentTarget.value)} />
+      </FormField>
+      <Disclosure label="Exact text to send" summary={`${prompt.length.toLocaleString()} characters`}>
+        <Text as="p" variant="soft" pre selectable>{prompt}</Text>
+      </Disclosure>
+      {new TextEncoder().encode(prompt).length > 96 * 1024 ? <RefusalLine>This catalog exceeds the 96 KiB request limit. Go back to use local suggestions.</RefusalLine> : (
+        <PermissionRequest title={`Ask ${selected.display} once?`} target="Draft workflows"
+          reason="One temporary request with tools disabled. You can edit the proposal before saving."
+          caution={{ title: 'The provider may receive and retain this text. Charges may apply.', text: 'Check the request, current goals, skill identifiers and descriptions for private data.' }}
+          allowLabel="Send once" denyLabel="Back to editor" onAllow={() => send(selected.id, prompt)} onDeny={back} />
+      )}
+    </Column>
+  );
+}
+
 export function NativeWorkflows({ target, dirty = false }: { target: Target; dirty?: boolean }) {
   const { request } = useRegistry();
   const { adopt } = useSync();
   const notify = useNotify();
   const [data, setData] = React.useState<Preview | null>(null);
   const [draft, edit] = React.useState<Routes | null>(null);
+  const [author, setAuthor] = React.useState(false);
   const [review, setReview] = React.useState<Preview | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, fail] = React.useState('');
   const disabled = dirty || !target.enabled;
   function close(): void {
+    setAuthor(false);
     setData(null);
     edit(null);
     setReview(null);
     fail('');
   }
-  async function run(): Promise<void> {
+  async function run(ask?: { harness: string; prompt: string }): Promise<void> {
     setBusy(true);
     fail('');
     try {
@@ -126,9 +167,15 @@ export function NativeWorkflows({ target, dirty = false }: { target: Target; dir
         notify(`Workflows saved for ${target.name}. ${delivery(review)}`);
         close();
       } else {
-        const result = await request<Preview>('orchestration', { target_id: target.id, ...(draft ? { routes: draft } : {}) });
+        let routes: unknown = draft;
+        if (ask && draft) {
+          const answer = await api.askSession(ask.harness, ask.prompt);
+          if (answer.leftover) notify(`The assistant left temporary session data. ${answer.leftover}`, { kind: 'error' });
+          routes = proposedRoutes(answer.text, draft);
+        }
+        const result = await request<Preview>('orchestration', { target_id: target.id, ...(routes ? { routes } : {}) });
         if (data && result.revision !== data.revision) throw new Error('The saved profile changed. Reopen workflows to review the latest version.');
-        if (draft) setReview(result);
+        if (draft) { edit(result.routes); setReview(result); setAuthor(false); }
         else { setData(result); edit(result.routes); }
       }
     } catch (e) { fail(message(e)); }
@@ -143,19 +190,32 @@ export function NativeWorkflows({ target, dirty = false }: { target: Target; dir
       {!data ? problem : null}
       {data && draft ? (
         <Dialog drawer open onOpenChange={open => { if (!open && !busy) close(); }}
-          title={`${review ? 'Review instructions' : 'Native workflows'} · ${target.name}`}
+          title={`${review ? 'Review instructions' : author ? 'Draft with AI' : 'Native workflows'} · ${target.name}`}
           description={review ? delivery(review) : 'The harness keeps the original plugin names, commands and hooks.'}
           footer={<>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => { if (review) { setReview(null); fail(''); } else close(); }}>{review ? 'Back' : 'Cancel'}</Button>
-            <Button type="button" loading={busy} disabled={disabled} onClick={() => void run()}>{review ? 'Approve and save' : 'Preview instructions'}</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => { if (review || author) { setReview(null); setAuthor(false); fail(''); } else close(); }}>{review || author ? 'Back' : 'Cancel'}</Button>
+            {!author && !review && choices(data, draft, { steps: [] }).length > 0 ? <Button type="button" variant="outline" disabled={busy} onClick={() => { fail(''); setAuthor(true); }}>Draft with AI…</Button> : null}
+            {!author ? <Button type="button" loading={busy} disabled={disabled} onClick={() => void run()}>{review ? 'Approve and save' : 'Preview instructions'}</Button> : null}
           </>}>
           <Column gap="md">
             {review ? <>
               {review.active.warnings.map(w => <Note key={w} tone="warning" title={w} />)}
+              {Object.entries(review.changed_steps).map(([name, body]) => (
+                <FormField key={name} label={`Changed · ${name}`}>
+                  <Textarea readOnly mono rows={6} value={body} />
+                </FormField>
+              ))}
+              {Object.entries(review.active.covered_policies).map(([name, body]) => (
+                <FormField key={name} label={name} help="Already supplied. By approving, you allow Mukade to add these instructions if the original copy disappears.">
+                  <Textarea readOnly mono rows={6} value={body} />
+                </FormField>
+              ))}
               <FormField label="Native session instructions" help="Read the entire text before approving it.">
-                <Textarea readOnly mono rows={14} value={review.active.prompt || 'No new session instructions. Existing native workflow instructions will be cleared.'} />
+                <Textarea readOnly mono rows={14} value={review.active.prompt || 'No additional native text is needed for this selection.'} />
               </FormField>
-            </> : busy ? <Text role="status">Reading the current skills…</Text> : <Editor data={data} draft={draft} edit={edit} />}
+            </> : busy ? <Text role="status">{author ? 'Drafting workflows…' : 'Reading the current skills…'}</Text>
+              : author ? <Author data={data} draft={draft} send={(harness, prompt) => void run({ harness, prompt })} back={() => { setAuthor(false); fail(''); }} />
+              : <Editor data={data} draft={draft} edit={edit} />}
             {problem}
           </Column>
         </Dialog>

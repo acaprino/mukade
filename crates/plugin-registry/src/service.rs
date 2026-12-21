@@ -2202,12 +2202,23 @@ fn skill_frontmatter(dir: &Path) -> Option<serde_yaml::Value> {
 /// A skill the selected harness keeps out of the model's choices is outside its skill budget (ADR-0044).
 fn user_only_skill(harness: &str, dir: &Path) -> bool {
     match harness {
-        "codex" => fs::read(dir.join("agents").join("openai.yaml"))
-            .ok()
-            .and_then(|yaml| serde_yaml::from_slice::<serde_yaml::Value>(&yaml).ok())
-            .is_some_and(|policy| {
-                policy["policy"]["allow_implicit_invocation"].as_bool() == Some(false)
-            }),
+        "codex" => {
+            let agents = dir.join("agents");
+            let policy = agents.join("openai.yaml");
+            if agents.is_symlink() || policy.is_symlink() {
+                return true;
+            }
+            if matches!(policy.try_exists(), Ok(false)) {
+                return false;
+            }
+            // A present, unreadable invocation policy is never an implicit opt-in.
+            orchestration::read_text(&policy)
+                .and_then(|yaml| serde_yaml::from_str::<serde_yaml::Value>(&yaml).ok())
+                .is_none_or(|doc| {
+                    let flag = &doc["policy"]["allow_implicit_invocation"];
+                    !flag.is_null() && flag.as_bool() != Some(true)
+                })
+        }
         "claude-code" | "vscode-copilot" | "pi" | "antigravity" => skill_frontmatter(dir)
             .is_some_and(|front| {
                 let flag = &front["disable-model-invocation"];
@@ -3056,30 +3067,6 @@ fn plan(
             }
         }
 
-        let mut catalog = orchestration::Catalog::default();
-        if h == "codex" && target.get("orchestration").is_some() {
-            let mut live: Vec<_> = installed
-                .iter()
-                .filter(|entry| {
-                    !entry["id"]
-                        .as_str()
-                        .is_some_and(|id| prelim_removed_native.contains(id))
-                })
-                .cloned()
-                .collect();
-            for cand in candidates.iter().filter(|c| {
-                is_active_updatable_candidate(c) && selected_plugin.is_none_or(|sel| sel == c.pid)
-            }) {
-                for artifact in cand.artifacts.iter().filter(|a| a["component"].is_null()) {
-                    live.retain(|entry| {
-                        entry["registry_id"] != cand.pid && entry["id"] != artifact["native_id"]
-                    });
-                    live.push(json!({"id":artifact["native_id"],"path":artifact["path"]}));
-                }
-            }
-            catalog = orchestration::Catalog::installed(h, &live);
-        }
-
         let mut updatable_mukade: Vec<fleet::MukadePackageMeta> = candidates
             .iter()
             .filter(|cand| is_active_updatable_candidate(cand))
@@ -3328,13 +3315,21 @@ fn plan(
         }
 
         if h == "codex" {
-            let desired_codex_prompt =
-                orchestration::codex_prompt(target, &catalog, effective_mukade, &mut warnings)?;
-            match fleet::plan_codex_agents(
-                Path::new(str_field(target, "root")?),
-                &desired_codex_prompt,
-            ) {
-                Ok(codex_plan) => {
+            let planned = orchestration::planned_codex(target, installed, &ops).and_then(
+                |(catalog, native_inputs)| {
+                    let prompt = orchestration::codex_prompt(
+                        target,
+                        &catalog,
+                        effective_mukade,
+                        &mut warnings,
+                    )?;
+                    let plan =
+                        fleet::plan_codex_agents(Path::new(str_field(target, "root")?), &prompt)?;
+                    Ok((plan, prompt.is_empty(), native_inputs))
+                },
+            );
+            match planned {
+                Ok((codex_plan, remove_block, native_inputs)) => {
                     if codex_plan.needs_change && !ops.iter().any(|op| op["target_id"] == tid) {
                         if let Some(carrier) = codex_carrier_op {
                             ops.push(carrier);
@@ -3346,7 +3341,7 @@ fn plan(
                                 "kind": "update",
                                 "from_version": "",
                                 "to_version": "",
-                                "reason": if desired_codex_prompt.is_empty() {"Remove Mukade system block from Codex AGENTS.md"} else {"Update Mukade session instructions in Codex AGENTS.md"},
+                                "reason": if remove_block {"Remove Mukade system block from Codex AGENTS.md"} else {"Update Mukade session instructions in Codex AGENTS.md"},
                                 "codex_agents_cleanup": true,
                             }));
                         }
@@ -3355,6 +3350,7 @@ fn plan(
                         tid.to_owned(),
                         json!({
                             "expected_sha256": codex_plan.before_sha256,
+                            "native_inputs": native_inputs,
                             "desired_content": codex_plan.desired_content,
                             "needs_change": codex_plan.needs_change,
                         }),
@@ -4435,6 +4431,16 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
                 && let Some(codex_state) = plan["codex_agents"].get(target_id)
                 && codex_state.is_object()
             {
+                if target.get("orchestration").is_some() {
+                    let installed = inventory["plugins"]
+                        .as_array()
+                        .context("Inventory plugins")?;
+                    let (_, inputs) = orchestration::planned_codex(target, installed, ops)?;
+                    ensure!(
+                        codex_state["native_inputs"].as_str() == inputs.as_deref(),
+                        "Native skills changed. Check the profile again before applying"
+                    );
+                }
                 fleet::verify_codex_agents_unchanged(
                     Path::new(str_field(target, "root")?),
                     codex_state["expected_sha256"].as_str(),

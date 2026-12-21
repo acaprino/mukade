@@ -642,7 +642,30 @@ fn scan(target: &Value) -> Result<(Vec<Value>, String, Vec<Value>)> {
             }
             let value = optional(&cfg)?;
             let key = if h == "pi" { "packages" } else { "plugins" };
-            let entries=match value.get(key){None=>vec![],Some(v)=>v.as_array().context("Plugin list must be an array")?.iter().map(|v|{let s=v.as_str().or_else(||v["source"].as_str()).context("Plugin entry must be a string or an object with source")?;let local=local_path(s,root);let version=local.as_deref().and_then(|p|optional(&p.join("package.json")).ok()).and_then(|v|v["version"].as_str().map(String::from)).unwrap_or_default();Ok(json!({"id":s,"name":s,"version":version,"path":local.map(|p|p.to_string_lossy().to_string()).unwrap_or_default(),"managed":false}))}).collect::<Result<Vec<_>>>()?};
+            let mut entries = Vec::new();
+            if let Some(packages) = value.get(key) {
+                for v in packages
+                    .as_array()
+                    .context("Plugin list must be an array")?
+                {
+                    let s = v
+                        .as_str()
+                        .or_else(|| v["source"].as_str())
+                        .context("Plugin entry must be a string or an object with source")?;
+                    let local = local_path(s, root);
+                    let version = local
+                        .as_deref()
+                        .and_then(|p| optional(&p.join("package.json")).ok())
+                        .and_then(|v| v["version"].as_str().map(String::from))
+                        .unwrap_or_default();
+                    let mut entry = json!({"id":s,"name":s,"version":version,"path":local.map(|p|p.to_string_lossy().to_string()).unwrap_or_default(),"managed":false});
+                    // Only Pi can interpret a package's skill filters. Do not expose its entire directory.
+                    if h == "pi" && v.get("skills").is_some() {
+                        entry["filtered_skills"] = json!(true);
+                    }
+                    entries.push(entry);
+                }
+            }
             Ok((entries, hash(&value), vec![]))
         }
         "claude-code" => {
@@ -1863,6 +1886,10 @@ mod tests {
             json!(new.to_string_lossy())
         );
         assert_eq!(actual["packages"][0]["skills"], json!([]));
+        assert_eq!(
+            inventory(&target, &json!({}))["plugins"][0]["filtered_skills"],
+            true
+        );
         assert_eq!(actual["packages"][0]["extensions"], json!(["allowed.js"]));
     }
 

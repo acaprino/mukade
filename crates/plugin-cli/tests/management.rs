@@ -61,3 +61,58 @@ fn management_refuses_project_writes_and_private_actions() {
         assert!(error.to_string().contains("Unsupported plugin action"));
     }
 }
+
+#[test]
+fn cli_routes_installed_skills_without_a_package_or_an_authoring_service() {
+    let home = tempfile::tempdir().unwrap();
+    let profile = home.path().join("pi");
+    let skill = profile.join("local/skills/review");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: review\ndescription: Check a screen\n---\nReview it.",
+    )
+    .unwrap();
+    std::fs::write(profile.join("settings.json"), r#"{"packages":["./local"]}"#).unwrap();
+    let call = |action: &str, request: Value| {
+        let file = home.path().join("payload.json");
+        std::fs::write(&file, request.to_string()).unwrap();
+        let out = cli(home.path())
+            .args([action, "--input"])
+            .arg(file)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{action}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    call(
+        "save_target",
+        json!({"revision":0,"target":{"id":"pi","name":"Pi","harness":"pi","enabled":true,"executable":"pi","root":profile}}),
+    );
+    let preview = call("orchestration", json!({"target_id":"pi","suggest":true}));
+    let intent = &preview["routes"]["intents"][0];
+    assert_eq!(
+        intent["steps"],
+        json!(["./local/skills/review"]),
+        "{preview}"
+    );
+    call(
+        "save_orchestration",
+        json!({"target_id":"pi","revision":preview["revision"],"routes":preview["routes"],"confirm":preview["review"]}),
+    );
+    let hook = call("session_start", json!({"target_id":"pi"}));
+    assert_eq!(
+        hook["hookSpecificOutput"]["additionalContext"],
+        preview["active"]["prompt"]
+    );
+    let choice = call(
+        "dispatch",
+        json!({"target_id":"pi","task":"The form feels confusing"}),
+    );
+    assert_eq!(choice["status"], "selection_required");
+    assert_eq!(choice["context"]["intents"][0]["id"], intent["id"]);
+}

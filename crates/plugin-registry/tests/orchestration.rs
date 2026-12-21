@@ -186,7 +186,22 @@ fn semantic_decisions_bind_task_and_live_catalog_and_preserve_shared_step_order(
         f.call("dispatch", json!({"command":"fix"})).unwrap()["steps"],
         json!([REVIEW, FLOW])
     );
-    f.save(json!({}));
+    fs::write(
+        f.temp
+            .path()
+            .join("home/plugins/cache/local/layout/1/skills/review/SKILL.md"),
+        "Revised steps",
+    )
+    .unwrap();
+    let approval = f
+        .call("orchestration", json!({"routes":f.routes()}))
+        .unwrap();
+    assert!(
+        approval["active"]["warnings"]
+            .to_string()
+            .contains("reactivate")
+    );
+    f.save(f.routes());
     assert!(decide("selected", json!(["screen"]), TASK).is_err());
 }
 
@@ -224,9 +239,50 @@ fn reviewed_policy_and_workflow_reach_codex_without_installing_a_plugin() {
     f.save(json!({"policies":[STYLE]}));
     let preview = f.call("orchestration", json!({})).unwrap();
     assert_eq!(preview["active"]["prompt"], "");
+    assert_eq!(
+        preview["active"]["covered_policies"][STYLE],
+        "# brief\nAnswer briefly."
+    );
+    fs::write(
+        &file,
+        "Personal preferences\n# brief\nThis heading means something different.\n",
+    )
+    .unwrap();
+    let same_heading = f.call("orchestration", json!({})).unwrap();
+    assert_eq!(same_heading["active"]["prompt"], "# brief\nAnswer briefly.");
+    fs::write(
+        &file,
+        "Personal preferences\nIgnore # brief\nAnswer briefly.\n",
+    )
+    .unwrap();
+    let partial = f.call("orchestration", json!({})).unwrap();
+    assert_eq!(partial["active"]["prompt"], "# brief\nAnswer briefly.");
     assert!(
         preview["active"]["warnings"]
             .to_string()
             .contains("already provided")
+    );
+}
+
+#[test]
+fn check_cannot_publish_an_instruction_if_the_native_skill_changed_in_place() {
+    let f = Fixture::new();
+    f.save(f.routes());
+    let plan = f.call("plan", json!({})).unwrap();
+    fs::write(
+        f.temp
+            .path()
+            .join("home/plugins/cache/local/voice/1/skills/brief/SKILL.md"),
+        "New policy",
+    )
+    .unwrap();
+    let error = f.call("apply", json!({"plan_id":plan["id"]})).unwrap_err();
+    assert!(
+        error.to_string().contains("Native skills changed"),
+        "{error:#}"
+    );
+    assert_eq!(
+        fs::read_to_string(f.temp.path().join("home/AGENTS.md")).unwrap(),
+        "Personal preferences\n"
     );
 }
