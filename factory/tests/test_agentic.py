@@ -11,11 +11,21 @@ import pytest
 
 from mukade.agent import _parse_files, _post_chat, _write_files, read_api_key, run_step
 from mukade.installer import _marketplace_names, install_adapter
-from mukade.scaffold import scaffold_package
+from mukade.scaffold import _source_id, scaffold_package
 from test_cli import git, make_repo, manifest_for, review_package
 from test_regressions import MIT
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.parametrize("remote", [
+    "https://example.org/team/My_Plugin.git/",
+    "/work/team/My_Plugin",
+    "D:\\work\\team\\My_Plugin.git\\",
+    r"\\server\share\My_Plugin",
+])
+def test_source_id_uses_only_the_repository_name(remote):
+    assert _source_id(remote) == "my-plugin"
 
 
 def licensed_repo(tmp_path, tags=("v1.0.0",)):

@@ -52,7 +52,7 @@ def resolve_pin(base_dir: Path, remote: str, release: str | None, head: bool, st
 
 
 def _source_id(remote: str) -> str:
-    tail = remote.rstrip("/").rsplit("/", 1)[-1]
+    tail = remote.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
     tail = re.sub(r"\.git$", "", tail).lower()
     tail = re.sub(r"[^a-z0-9]+", "-", tail).strip("-")
     return tail or "source"

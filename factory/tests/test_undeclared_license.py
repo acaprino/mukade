@@ -1,5 +1,6 @@
 """Absence of license terms is recorded throughout intake, packaging and offline reuse."""
 import json
+import subprocess
 
 import pytest
 
@@ -96,7 +97,8 @@ def test_project_round_trip_keeps_notice_without_inventing_a_license(tmp_path, u
     unpacked = project.unpack(mp, tmp_path / "out")
     inputs = unpacked / "inputs" / "demo"
     assert not (inputs / "LICENSE").exists()
-    assert (inputs / "NOTICE").read_bytes() == (root / "NOTICE").read_bytes()
+    pinned = subprocess.check_output(["git", "-C", str(root), "show", f"{source['commit']}:NOTICE"])
+    assert (inputs / "NOTICE").read_bytes() == pinned
     root.rename(tmp_path / "unavailable")
     offline = build_release(unpacked / "sources.json", unpacked, tmp_path / "offline", packaged_inputs={"demo": inputs})
     for folder in (built, offline):

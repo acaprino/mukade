@@ -616,7 +616,8 @@ def test_rebuild_keeps_the_projects_own_runtime_without_importing_it(tmp_path, u
     shutil.rmtree(work / "release")
     project_work.commit(work, mp, expect_digest=digest, operation="Rebuild", packaged_inputs=True)
     unpacked = project.unpack(mp, tmp_path / "result")
-    custom = (own / "custom_audit.py").read_bytes()
+    # Release copies normalize text to LF, including a project's own runtime.
+    custom = (own / "custom_audit.py").read_bytes().replace(b"\r\n", b"\n")
     assert (unpacked / "release" / SLUG / runtime_dir / "custom_audit.py").read_bytes() == custom
     manifest = json.loads((unpacked / "sources.json").read_text(encoding="utf-8"))
     rebuilt = build_release(unpacked / "sources.json", unpacked, tmp_path / "store",
