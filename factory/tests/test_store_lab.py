@@ -84,6 +84,29 @@ def test_carried_release_with_old_server_and_description_still_replays(built, tm
     assert check(tmp_path, root)["status"] == "passed"
 
 
+def test_old_launcher_and_generated_policy_are_replayed_without_weakening_publication(built, tmp_path):
+    root = tmp_path / "previous"
+    shutil.copytree(built, root)
+    dist = root / "release" / SLUG
+    for path in dist.rglob("mukade.py"):
+        path.unlink()  # Only the old launcher name existed.
+    hosts = dist / "adapters"
+    config = hosts / "codex/mcp.json"
+    config.write_text(config.read_text(encoding="utf-8").replace("/mukade.py", "/muro.py"), encoding="utf-8")
+    for host in lab.HOSTS:
+        for path in (hosts / host / "policy.md", hosts / host / "rules/AGENTS.md"):
+            if path.exists():
+                policy = path.read_text(encoding="utf-8").replace("# Mukade system:", "# Muro system:", 1)
+                path.write_text(policy.replace("built with Mukade.", "built with Muro.", 1), encoding="utf-8", newline="
+")
+    command = hosts / "claude-code/skills/tester-check/SKILL.md"
+    command.write_text(command.read_text(encoding="utf-8").replace("/mukade.py", "/muro.py"), encoding="utf-8")
+    assert check(tmp_path, root)["status"] == "passed"
+    assert "before publishing" in check(tmp_path, root, build=built / "release", code=1)["error"]
+    (hosts / "codex/policy.md").write_text("unexpected", encoding="utf-8")
+    assert "Wrong system prompt" in check(tmp_path, root, code=1)["error"]
+
+
 @pytest.mark.parametrize("target, stage", [
     ("trigger-eval-cases.json", "case validation"),
     ("eval-cases.json", "case validation"),

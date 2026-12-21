@@ -6,6 +6,9 @@ the quality of what an AI writes.
 import json
 import os
 import shutil
+import subprocess
+import sys
+from pathlib import Path
 import time
 
 import pytest
@@ -228,7 +231,6 @@ def test_a_rebuild_without_ai_says_which_harness_builds_it_adds_and_records_what
 def test_packaged_inputs_rebuilds_offline_when_head_upstream_moved_or_is_gone(tmp_path, capsys):
     """Rebuild uses the project file's own `inputs/<id>/` copies: an upstream `head` pin that moved (even with
     new unread files outside the selection) or a vanished upstream repo never blocks rebuilding the same package."""
-    import subprocess
     from mukade.release import build_release
     from test_project_file import make_upstream
     repo, pinned = make_upstream(tmp_path / "head-repo")
@@ -602,6 +604,12 @@ def test_rebuild_keeps_the_projects_own_runtime_without_importing_it(tmp_path, u
         info = project.info(mp, tmp_path / "cache")
         assert info["built_with_mukade"] == "0.0.14"
         assert project_work.check_records(info["records"]) == [legacy]
+        for alias in (["-m", "muro"], ["muro_build.py"]):
+            result = subprocess.run([sys.executable, *alias, "project", "info", str(mp), "--summary",
+                                     "--cache", str(tmp_path / "cache")], cwd=Path(__file__).resolve().parents[1],
+                                    check=True, capture_output=True, encoding="utf-8")
+            old = json.loads(result.stdout)
+            assert old["muro_version"] == __version__ and old["built_with_muro"] == "0.0.14"
     work, digest = checkout(mp, tmp_path)
     assert not (work / runtime_dir).exists()
     # Drafts may omit the last build. Use the verified archive as the source.

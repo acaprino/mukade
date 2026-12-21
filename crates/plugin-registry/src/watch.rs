@@ -172,7 +172,6 @@ fn name_starts_with(name: &str, prefix: &str) -> bool {
 
 fn should_skip(name: &str) -> bool {
     name_eq(name, ".mukade-plugin-writer.lock")
-        || name_eq(name, ".mukade-plugin-writer.lock")
         || name_eq(name, ".muro-plugin-writer.lock")
         || name_eq(name, ".remote-plugin-install-staging")
         || name_eq(name, ".git")

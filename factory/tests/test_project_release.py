@@ -450,11 +450,12 @@ def test_an_error_of_git_is_printed_without_the_user_name_and_password(tmp_path,
         "see https://host.invalid/a and https://host.invalid/b")
 
 
-def test_migration_patch_keeps_packaged_inputs_and_does_not_touch_the_store(tmp_path):
+@pytest.mark.parametrize("repository", ["acaprino/muro", "acaprino/mukade"])
+def test_migration_patch_keeps_packaged_inputs_and_does_not_touch_the_store(tmp_path, repository):
     workflow = tmp_path / rules.CALLER_PATH
     workflow.parent.mkdir(parents=True)
     old, new = "a" * 40, "b" * 40
-    caller = rules.caller_workflow("main", old).replace("acaprino/mukade/", "acaprino/muro/")
+    caller = rules.caller_workflow("main", old).replace("acaprino/mukade", repository)
     caller = caller.replace("mukade_ref:", "muro_ref:")
     caller = caller.replace("    with:\n", "    with:\n      packaged_inputs: true\n")
     workflow.write_text(caller, encoding="utf-8")
@@ -479,9 +480,10 @@ def test_migration_patch_relocates_the_checkout_import_path(tmp_path):
     assert '+  run: export PYTHONPATH="$PWD/factory/factory"' in patch
 
 
-def test_releasing_into_a_legacy_store_warns_and_preserves_its_workflow(tmp_path, capsys, base):
+@pytest.mark.parametrize("caller", [OTHER_CALLER.replace("someone/factory", "acaprino/muro"),
+                                    rules.caller_workflow("main", "v0.1.17").replace("mukade_ref:", "muro_ref:")])
+def test_releasing_into_a_legacy_store_warns_and_preserves_its_workflow(tmp_path, capsys, base, caller):
     remote = bare(tmp_path / "store.git")
-    caller = OTHER_CALLER.replace("someone/factory", "acaprino/muro")
     commit_to(remote, tmp_path / "theirs", {rules.CALLER_PATH: caller})
     mp = variant(base, tmp_path / "t.mp", remote.as_uri())
     code, said, err = run(capsys, tmp_path, mp, "--dry-run")

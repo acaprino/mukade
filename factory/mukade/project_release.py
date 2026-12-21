@@ -135,8 +135,9 @@ def _callers(repo: Path, tip: str, entries: dict, warnings: list[str]) -> list[s
     names = sorted(path for path, (mode, _size) in entries.items()
                    if path.startswith(".github/workflows/") and mode in _FILE_MODES)
     texts = read_blobs(repo, tip, names)
-    if any(b"acaprino/muro/" in texts[name] for name in names):
-        warnings.append("This repository calls the former acaprino/muro workflow. Preview an update with "
+    if any(b"acaprino/muro/" in text or (b"acaprino/mukade/" in text and re.search(rb"^ +muro_ref:", text, re.MULTILINE))
+           for text in texts.values()):
+        warnings.append("This store may still use the old project reader. Preview an update with "
                         "`mukade factory project migrate-store <checkout>`.")
     return [name for name in names if store.calls_store(texts[name].decode("utf-8", "replace"))]
 

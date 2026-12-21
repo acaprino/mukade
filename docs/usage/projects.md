@@ -93,6 +93,6 @@ mukade factory project migrate-store . > ../store.patch
 git apply --check ../store.patch
 ```
 
-Verify that the proposed Mukade commit is available on GitHub. Use `--commit` with a full revision to select another one. Inspect the patch before applying it. Standard callers pin `uses` and `mukade_ref` together and keep `packaged_inputs`. A separate checkout in `factory/` imports Python from `factory/factory/`. Review custom builders, tests, submodules and other pins independently.
+Verify that the proposed Mukade commit is available on GitHub. Use `--commit` with a full revision to select another one. Inspect the patch before applying it. Update the workflow before pushing a new-format archive, even if the previous workflow already calls `acaprino/mukade` with `muro_ref`. The patch pins `uses` and `mukade_ref` together and keeps `packaged_inputs`. A separate checkout in `factory/` imports Python from `factory/factory/`. Review custom builders, tests, submodules and other pins independently.
 
 Work on a copy of the archive. If a rebuilt release differs, review the new version and run the [store lab](../../factory/docs/project-store.md#store-lab) with that store's fixtures and tests. A project may carry its own coordinator under `release/<slug>/mukade/` or the legacy `release/<slug>/muro/`. Rebuild preserves this source unless the working package supplies a replacement. The standard runtime ZIP is regenerated. Test custom audit rules separately from routing replay. Publish each new version under a fresh tag.

@@ -122,29 +122,31 @@ fn run(target: &Value, agent: &Agent, args: &[String]) -> Result<String> {
     Ok(done.stdout)
 }
 
-// A legacy registration belongs to the factory only if it launches its old MCP script.
-fn registration(lookup: impl Fn(&str) -> Value) -> (&'static str, Value) {
-    let current = lookup(SERVER);
-    if !current.is_null() {
-        return (SERVER, current);
-    }
-    let old = lookup("muro");
-    if let Some([_, _, launcher, action]) = old["args"].as_array().map(Vec::as_slice)
-        && action == "mcp"
-        && launcher
-            .as_str()
-            .is_some_and(|path| path.rsplit(['/', '\\']).next() == Some("muro_build.py"))
-    {
-        return ("muro", old);
-    }
-    (SERVER, Value::Null)
+#[derive(Default)]
+struct Registration {
+    current: Value,
+    legacy: bool,
 }
 
-fn claude_entry(config: &Value) -> (&'static str, Value) {
+// Check both names so a retry can finish an interrupted migration.
+fn registration(lookup: impl Fn(&str) -> Value) -> Registration {
+    let old = lookup("muro");
+    let legacy = matches!(old["args"].as_array().map(Vec::as_slice),
+        Some([flag, encoding, launcher, action])
+            if flag == "-X" && encoding == "utf8" && action == "mcp"
+                && launcher.as_str().is_some_and(|path| path.rsplit(['/', '\\']).next() == Some("muro_build.py"))
+    );
+    Registration {
+        current: lookup(SERVER),
+        legacy,
+    }
+}
+
+fn claude_entry(config: &Value) -> Registration {
     registration(|name| config["mcpServers"][name].clone())
 }
 
-fn codex_entry(listed: &Value) -> (&'static str, Value) {
+fn codex_entry(listed: &Value) -> Registration {
     registration(|name| {
         listed
             .as_array()
@@ -155,14 +157,16 @@ fn codex_entry(listed: &Value) -> (&'static str, Value) {
     })
 }
 
-fn entry(target: &Value, agent: &Agent) -> Result<(&'static str, Value)> {
+fn entry(target: &Value, agent: &Agent) -> Result<Registration> {
     match agent {
         Agent::Claude { file, .. } => match std::fs::read_to_string(file) {
             Ok(text) => Ok(claude_entry(
                 &serde_json::from_str(&text)
                     .with_context(|| format!("{} is not JSON", file.display()))?,
             )),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok((SERVER, Value::Null)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Ok(Registration::default())
+            }
             Err(error) => Err(error).with_context(|| format!("Cannot read {}", file.display())),
         },
         Agent::Codex { .. } => {
@@ -216,11 +220,17 @@ fn wanted(settings: &Value) -> Result<(String, Vec<String>)> {
     Ok(Factory::from_settings(settings)?.invocation(&["mcp".to_owned()]))
 }
 
-fn report(target: &Value, entry: &Value, wanted: Option<&(String, Vec<String>)>) -> Value {
-    let current = wanted.is_some_and(|(python, args)| {
-        entry["command"] == json!(python) && entry["args"] == json!(args)
-    });
-    json!({"target_id":target["id"],"supported":true,"registered":!entry.is_null(),"current":current})
+fn report(
+    target: &Value,
+    registration: &Registration,
+    wanted: Option<&(String, Vec<String>)>,
+) -> Value {
+    let entry = &registration.current;
+    let current = !registration.legacy
+        && wanted.is_some_and(|(python, args)| {
+            entry["command"] == json!(python) && entry["args"] == json!(args)
+        });
+    json!({"target_id":target["id"],"supported":true,"registered":registration.legacy || !entry.is_null(),"current":current})
 }
 
 /// `mcp_status {target_id}`: whether the agent has an entry by Mukade's name and whether it starts this
@@ -233,7 +243,7 @@ pub fn status(data: &Path, payload: &Value) -> Result<Value> {
         );
     };
     let wanted = wanted(&settings)?;
-    Ok(report(&target, &entry(&target, &agent)?.1, Some(&wanted)))
+    Ok(report(&target, &entry(&target, &agent)?, Some(&wanted)))
 }
 
 /// `install_mcp {target_id}`: registers the server, replacing an entry of the same name (another copy of
@@ -243,26 +253,29 @@ pub fn install(data: &Path, payload: &Value) -> Result<Value> {
     let agent = agent(data, &target)?.context(UNSUPPORTED)?;
     let wanted = wanted(&settings)?;
     // Claude Code refuses to add a name it has; Codex would overwrite it. One way for both.
-    let (name, existing) = entry(&target, &agent)?;
-    if name == SERVER && !existing.is_null() {
-        run(&target, &agent, &remove_args(&agent, name))?;
+    let existing = entry(&target, &agent)?;
+    if !existing.current.is_null() {
+        run(&target, &agent, &remove_args(&agent, SERVER))?;
     }
     run(&target, &agent, &add_args(&agent, &wanted))?;
-    if name != SERVER {
-        run(&target, &agent, &remove_args(&agent, name))?;
+    if existing.legacy {
+        run(&target, &agent, &remove_args(&agent, "muro"))?;
     }
-    Ok(report(&target, &entry(&target, &agent)?.1, Some(&wanted)))
+    Ok(report(&target, &entry(&target, &agent)?, Some(&wanted)))
 }
 
 /// `remove_mcp {target_id}`: takes the entry out, when there is one, and answers the status read again.
 pub fn remove(data: &Path, payload: &Value) -> Result<Value> {
     let (target, _) = place(data, payload)?;
     let agent = agent(data, &target)?.context(UNSUPPORTED)?;
-    let (name, existing) = entry(&target, &agent)?;
-    if !existing.is_null() {
-        run(&target, &agent, &remove_args(&agent, name))?;
+    let existing = entry(&target, &agent)?;
+    if !existing.current.is_null() {
+        run(&target, &agent, &remove_args(&agent, SERVER))?;
     }
-    Ok(report(&target, &entry(&target, &agent)?.1, None))
+    if existing.legacy {
+        run(&target, &agent, &remove_args(&agent, "muro"))?;
+    }
+    Ok(report(&target, &entry(&target, &agent)?, None))
 }
 
 #[cfg(test)]
@@ -311,30 +324,28 @@ mod tests {
     fn legacy_entry_is_distinct_from_chat_and_unrelated_servers() {
         let old = json!({"command":"python","args":["-X","utf8","C:/old/muro_build.py","mcp"]});
         let config = json!({"mcpServers":{"mukade":{"url":"chat"},"muro":old}});
-        assert_eq!(claude_entry(&config), ("muro", old.clone()));
+        assert!(claude_entry(&config).legacy);
         let listed =
             json!([{"name":"muro","transport":old}, {"name":SERVER,"transport":{"command":"new"}}]);
-        assert_eq!(codex_entry(&listed), (SERVER, json!({"command":"new"})));
-        assert!(
-            claude_entry(&json!({"mcpServers":{"muro":{"command":"other"}}}))
-                .1
-                .is_null()
-        );
+        let both = codex_entry(&listed);
+        assert!(both.legacy);
+        assert_eq!(both.current, json!({"command":"new"}));
+        assert!(!claude_entry(&json!({"mcpServers":{"muro":{"command":"other"}}})).legacy);
     }
 
     #[test]
     fn the_entry_is_read_from_each_agents_own_form() {
         let server = json!({"type":"stdio","command":"python","args":["-X","utf8","C:/m/mukade_build.py","mcp"],"env":{}});
         assert_eq!(
-            claude_entry(&json!({"mcpServers":{"other":{},"mukade-factory":server}})).1,
+            claude_entry(&json!({"mcpServers":{"other":{},"mukade-factory":server}})).current,
             server
         );
-        assert!(claude_entry(&json!({"projects":{}})).1.is_null());
+        assert!(claude_entry(&json!({"projects":{}})).current.is_null());
         // As `codex mcp list --json` printed it (0.169.0).
         let transport = json!({"type":"stdio","command":"python","args":["-X","utf8","C:/m/mukade_build.py","mcp"],"env":null,"env_vars":[],"cwd":null});
         let listed = json!([{"name":"other","transport":{"command":"node"}},{"name":"mukade-factory","enabled":true,"transport":transport}]);
-        assert_eq!(codex_entry(&listed).1, transport);
-        assert!(codex_entry(&json!([])).1.is_null());
+        assert_eq!(codex_entry(&listed).current, transport);
+        assert!(codex_entry(&json!([])).current.is_null());
     }
 
     #[test]
@@ -400,12 +411,40 @@ mod tests {
         let same = json!({"command":"py","args":["-X","utf8","/f/mukade_build.py","mcp"]});
         let other = json!({"command":"py","args":["-X","utf8","/old/mukade_build.py","mcp"]});
         assert_eq!(
-            report(&target, &same, Some(&wanted)),
+            report(
+                &target,
+                &Registration {
+                    current: same.clone(),
+                    legacy: false
+                },
+                Some(&wanted)
+            ),
             json!({"target_id":"t1","supported":true,"registered":true,"current":true})
         );
-        assert_eq!(report(&target, &other, Some(&wanted))["current"], false);
         assert_eq!(
-            report(&target, &Value::Null, Some(&wanted)),
+            report(
+                &target,
+                &Registration {
+                    current: same,
+                    legacy: true
+                },
+                Some(&wanted)
+            )["current"],
+            false
+        );
+        assert_eq!(
+            report(
+                &target,
+                &Registration {
+                    current: other,
+                    legacy: false
+                },
+                Some(&wanted)
+            )["current"],
+            false
+        );
+        assert_eq!(
+            report(&target, &Registration::default(), Some(&wanted)),
             json!({"target_id":"t1","supported":true,"registered":false,"current":false})
         );
     }

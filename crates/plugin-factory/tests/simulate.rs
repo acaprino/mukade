@@ -127,8 +127,16 @@ fn codex_gets_the_server_for_the_call_through_config_overrides_and_no_budget_it_
         args[14],
         r#"mcp_servers.mukade-factory.enabled_tools=["simulate_prepare","simulate_check"]"#
     );
-    assert_eq!(args[15], "THE PROMPT");
-    assert_eq!(args.len(), 16);
+    assert_eq!(args[15], "-c");
+    assert_eq!(
+        args[16],
+        format!(
+            "mcp_servers.muro={{command={},enabled=false}}",
+            json!(common::python())
+        )
+    );
+    assert_eq!(args[17], "THE PROMPT");
+    assert_eq!(args.len(), 18);
     assert!(
         !args
             .iter()
@@ -142,7 +150,7 @@ fn codex_gets_the_server_for_the_call_through_config_overrides_and_no_budget_it_
         "gpt-6.2-sol",
     );
     assert_eq!(
-        chosen[15..],
+        chosen[17..],
         ["--model", "gpt-6.2-sol", "THE PROMPT"],
         "before the prompt, which stays last"
     );

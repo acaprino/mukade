@@ -39,6 +39,7 @@ class FleetPackage:
     replaces: tuple[str, ...]
     always_on: str
     server: str
+    launcher: str = "mukade.py"
 
     @property
     def unfolded_skill_count(self) -> int:
@@ -167,8 +168,10 @@ def load_fleet_package(target: Path | FleetPackage, *, cache_root: Path | None =
     )
     release = package_root / "release" / plugin["slug"]
     server = plugin["slug"]
+    launcher = "mukade.py"
     if capabilities and (release / "adapters/codex/mcp.json").is_file():
-        server, _ = coordinator_registration(release, plugin)
+        server, path = coordinator_registration(release, plugin)
+        launcher = Path(path).name
     return FleetPackage(
         root=package_root,
         slug=plugin["slug"],
@@ -180,13 +183,15 @@ def load_fleet_package(target: Path | FleetPackage, *, cache_root: Path | None =
         replaces=replaces,
         always_on=session_text(delivery).strip(),
         server=server,
+        launcher=launcher,
     )
 
 
 def folded_umbrella_skill_md(target: Path | FleetPackage, *, host: str, native: bool = True) -> str:
     """Render the standalone single-skill `<command>/SKILL.md` for a folded multi-entry package."""
     pkg = load_fleet_package(target)
-    rendered = _skill(pkg.plugin, host, capabilities=list(pkg.capabilities), native=native, server=pkg.server)
+    rendered = _skill(pkg.plugin, host, capabilities=list(pkg.capabilities), native=native,
+                      server=pkg.server, filename=pkg.launcher)
     desc = folded_skill_description(pkg.plugin, pkg.capabilities)
     _, front, rest = rendered.split("---\n", 2)
     updated_front_lines = [

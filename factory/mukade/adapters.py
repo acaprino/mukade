@@ -120,11 +120,11 @@ def _yaml_scalar(text: str, *, quoted: bool = False) -> str:
     return text if plain and not quoted else json.dumps(text, ensure_ascii=False)
 
 
-def _claude_launcher(slug: str) -> str:
-    return f"${{CLAUDE_PLUGIN_ROOT}}/skills/{slug}/mukade.py"
+def _claude_launcher(slug: str, filename: str) -> str:
+    return f"${{CLAUDE_PLUGIN_ROOT}}/skills/{slug}/{filename}"
 
 
-def _claude_preapproval(slug: str) -> str:
+def _claude_preapproval(slug: str, filename: str) -> str:
     """Claude Code's `allowed-tools` line of a skill that drives the runtime of the umbrella folder `slug`.
 
     It pre-approves the runtime's one-line calls and its packaged resources for the turn that invokes the
@@ -134,7 +134,7 @@ def _claude_preapproval(slug: str) -> str:
     fills in the root differently per system: both are written. Live run of 2026-11-27 on Windows: Claude
     Code can also call the launcher via `PowerShell`.
     """
-    launcher, root = _claude_launcher(slug), "${CLAUDE_PLUGIN_ROOT}"
+    launcher, root = _claude_launcher(slug, filename), "${CLAUDE_PLUGIN_ROOT}"
     return (f'allowed-tools: Bash(python {launcher} *) Bash(python "{launcher}" *) '
             f'PowerShell(python {launcher} *) PowerShell(python "{launcher}" *) '
             f'Read({root}/**) Read(/{root}/**)\n')
@@ -146,7 +146,7 @@ COMMAND_SKILL_HOSTS = ("claude-code", "codex", "vscode-copilot", "deepseek")
 _CODEX_EXPLICIT_ONLY = "policy:\n  allow_implicit_invocation: false\n"
 
 
-def command_file(plugin: dict, command: dict, host: str) -> str:
+def command_file(plugin: dict, command: dict, host: str, *, filename: str = "mukade.py") -> str:
     """A command as its host reads it: the frontmatter that host knows, then the handoff body.
 
     A skill carries its name; Pi names a template after its file. Claude Code and VS Code keep a skill from the
@@ -159,7 +159,7 @@ def command_file(plugin: dict, command: dict, host: str) -> str:
     if host != "codex" and "argument_hint" in command:
         lines.append(f"argument-hint: {_yaml_scalar(command['argument_hint'], quoted=True)}")
     # The same pre-approval as the umbrella skill the command hands over to.
-    allowed = _claude_preapproval(plugin["command"]) if host == "claude-code" else ""
+    allowed = _claude_preapproval(plugin["command"], filename) if host == "claude-code" else ""
     return "---\n" + "\n".join(lines) + "\n" + allowed + "---\n\n" + command_body(plugin, command, host)
 
 
@@ -229,19 +229,19 @@ Use it also for a proposal, a continuation of mapped work or a request to resume
 
 def _skill(plugin: dict, host: str, capabilities: list | None = None,
            entry: dict | None = None, entries: list | None = None, *, native: bool = True,
-           server: str | None = None) -> str:
+           server: str | None = None, filename: str = "mukade.py") -> str:
     server = server or plugin["slug"]
     slug, name = plugin["command"], plugin["name"]
     skill_name = entry["name"] if entry else slug
     if host == "claude-code":
-        launcher = _claude_launcher(slug)
-        allowed = _claude_preapproval(slug)
+        launcher = _claude_launcher(slug, filename)
+        allowed = _claude_preapproval(slug, filename)
         if entry:
             # Discovery only: the model can invoke the entry; the user types /<command> and the declared commands.
             allowed = "user-invocable: false\n" + allowed
     else:
         # An entry folder holds only SKILL.md and drives the runtime of the umbrella folder beside it.
-        launcher = f"<skill-directory>/../{slug}/mukade.py" if entry else "<skill-directory>/mukade.py"
+        launcher = f"<skill-directory>/../{slug}/{filename}" if entry else f"<skill-directory>/{filename}"
         allowed = ""
     desc = entry_description(entry) if entry else _skill_description(plugin, capabilities, entries)
     # With discovery entries the host names, in the first call, every area the result needs: an entry's name

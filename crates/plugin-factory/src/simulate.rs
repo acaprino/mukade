@@ -284,6 +284,12 @@ pub fn codex_args(
         format!("mcp_servers.{SERVER}.args={}", toml(&json!(args))),
         "-c".into(),
         format!("mcp_servers.{SERVER}.enabled_tools={}", toml(&json!(TOOLS))),
+        // Disable the old unrestricted registration for this process, even on a mixed profile.
+        "-c".into(),
+        format!(
+            "mcp_servers.muro={{command={},enabled=false}}",
+            toml(&json!(python))
+        ),
     ];
     all.extend(models::model_args(model));
     all.push(prompt.into());

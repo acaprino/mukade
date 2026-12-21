@@ -1832,16 +1832,18 @@ mod tests {
     #[test]
     fn folding_keeps_the_server_of_new_and_existing_plugins() {
         let pkg = sample_pkg("beta", "Beta", vec![]);
-        for server in ["beta", "beta-coordinator"] {
+        for (server, filename) in [("beta", "mukade.py"), ("beta-coordinator", "muro.py")] {
             let root = tempfile::tempdir().unwrap();
             let folder = root.path().join("skills/beta");
             fs::create_dir_all(&folder).unwrap();
             let skill = folder.join("SKILL.md");
+            fs::write(folder.join(filename), "# launcher\n").unwrap();
             let action = format!("Use the `coordinate` tool of the `{server}` server");
             fs::write(&skill, &action).unwrap();
             fold_skills_in_place(root.path(), "codex", &pkg, |_, _| false).unwrap();
             let text = fs::read_to_string(skill).unwrap();
             assert!(text.contains(&action));
+            assert!(text.contains(&format!("<skill-directory>/{filename}")));
             assert!(text.contains(&format!("call `coordinate` on `{server}`")));
             assert!(text.contains("Use Beta also when this work comes up inside a larger task."));
         }

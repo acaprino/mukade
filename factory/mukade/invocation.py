@@ -11,5 +11,7 @@ _NAMES = {"1": "mukade factory", "synthesis": "mukade-synthesis factory",
 
 def command() -> str:
     invoked = Path(sys.argv[0]).stem if sys.argv else ""
-    default = invoked if invoked in ("mukade-factory", "muro") else "mukade factory"
+    if __package__ == "muro" or invoked in ("muro", "muro_build"):
+        return "muro"
+    default = invoked if invoked == "mukade-factory" else "mukade factory"
     return _NAMES.get(os.environ.get("MUKADE_FACTORY_CLI", ""), default)

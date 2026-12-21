@@ -232,15 +232,17 @@ def test_compile_fleet_surface_uniform_umbrella_folding_preserves_semantic_descr
 
 
 @pytest.mark.parametrize("server", ["beta", "beta-coordinator"])
-def test_folding_preserves_the_packaged_server_even_with_an_imported_namesake(tmp_path, server):
+@pytest.mark.parametrize("filename", ["mukade.py", "muro.py"])
+def test_folding_preserves_the_packaged_server_even_with_an_imported_namesake(tmp_path, server, filename):
     beta = _make_fleet_package(tmp_path, slug="beta", name="Beta", description="Use when checking files.",
                                entries=[("files", "Use when checking files.", ["check-files"])], replaces=[])
     config = beta / "release/beta/adapters/codex/mcp.json"
     config.parent.mkdir(parents=True)
     servers = {"beta": {"command": "other", "args": []}}
-    servers[server] = {"command": "python", "args": ["${PLUGIN_ROOT}/skills/beta/mukade.py", "coordinator-server"]}
+    servers[server] = {"command": "python", "args": ["${PLUGIN_ROOT}/skills/beta/" + filename, "coordinator-server"]}
     config.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
     folded = folded_umbrella_skill_md(beta, host="claude-code")
+    assert f"/skills/beta/{filename}" in folded
     assert f"call `coordinate` on `{server}`" in folded
     assert f"tool of the `{server}` server" in folded
     umbrella = compile_fleet_surface([beta]).skills[-1]

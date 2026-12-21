@@ -256,7 +256,7 @@ variables say where things are:
 - `MUKADE_PROJECT`: the unpacked project (`sources.json`, `capabilities/`, `inputs/`, `release/<slug>/`, ...).
 - `MUKADE_BUILD` points to the freshly built plugin directory (`build/<slug>/`). Tests can reuse this build.
 
-Existing store callers can pass `muro_ref`. For new workflows use `mukade_ref`.
+Existing store callers can pass `muro_ref`. For new workflows use `mukade_ref`. Before uploading a new-format archive to a store pinned to an earlier reader, [preview the migration](../../docs/usage/projects.md#move-an-existing-store).
 Older test scripts can still read `MURO_ROOT`, `MURO_PROJECT` and `MURO_BUILD`.
 
 Only `pytest` is installed for them.

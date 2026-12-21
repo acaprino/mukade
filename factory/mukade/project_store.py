@@ -235,8 +235,11 @@ def migration_patch(repository: Path, commit: str) -> str:
         raise Refused("The workflow must be a regular file inside the store")
     original = path.read_text(encoding="utf-8")
     old = "acaprino/muro"
-    if original.count(old) != 1:
-        raise Refused("Expected one legacy acaprino/muro workflow or checkout in the release workflow")
+    # The last generation already called Mukade, but still pinned the old project reader.
+    if MUKADE_REPOSITORY in original and re.search(r"^ +muro_ref:", original, re.MULTILINE):
+        old = MUKADE_REPOSITORY
+    if original.count("acaprino/muro") + original.count(MUKADE_REPOSITORY) != 1:
+        raise Refused("Expected one legacy store workflow or checkout in the release workflow")
     # Match the entire pair. Keep other inputs, including packaged_inputs, unchanged.
     caller = rf"^( +uses: ){old}/{re.escape(STORE_WORKFLOW)}@([\w.-]+)$"
     matches = re.findall(caller, original, re.MULTILINE)
@@ -250,7 +253,7 @@ def migration_patch(repository: Path, commit: str) -> str:
     else:
         checkout = rf"^( +)repository: {old}\n\1ref: [\w.-]+\n\1path: factory$"
         python = 'PYTHONPATH="$PWD/factory"'
-        if not re.search(checkout, original, re.MULTILINE) or original.count(python) != 1:
+        if old == MUKADE_REPOSITORY or not re.search(checkout, original, re.MULTILINE) or original.count(python) != 1:
             raise Refused("Custom workflow. Review the factory checkout, Python path and revision by hand")
         updated = re.sub(checkout, rf"\g<1>repository: {MUKADE_REPOSITORY}\n\g<1>ref: {commit}\n\g<1>path: factory",
                          original, flags=re.MULTILINE)

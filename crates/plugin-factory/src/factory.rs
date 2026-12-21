@@ -60,6 +60,12 @@ impl Factory {
         let (python, all) = self.invocation(args);
         let mut command = Command::new(python);
         command.args(all).current_dir(&self.root);
+        // Keep the JSON keys used by project and projects clients of the compatibility binary.
+        if std::env::current_exe()
+            .is_ok_and(|exe| exe.file_stem().is_some_and(|stem| stem == "muro"))
+        {
+            command.env("MUKADE_FACTORY_CLI", "muro");
+        }
         command
     }
 

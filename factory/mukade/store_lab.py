@@ -79,7 +79,7 @@ def _ids(response):
             for name in (row["capabilities"] if "capabilities" in row else [row["id"]])}
 
 
-def _discovery(base, host, surface, declared):
+def _discovery(base, host, surface, declared, filename="mukade.py"):
     """Compare the exported inputs a host actually sees with the trigger suite's surface."""
     if surface.system_prompt:
         _check((base / "policy.md").read_text(encoding="utf-8") == surface.system_prompt, "Wrong system prompt")
@@ -111,22 +111,24 @@ def _discovery(base, host, surface, declared):
     for cmd in declared:
         folder = base / "skills" / cmd["name"]
         path = base / "prompts" / (cmd["name"] + ".md") if host == "pi" else folder / "SKILL.md"
-        _check(path.read_text(encoding="utf-8") == adapters.command_file(surface.plugin, cmd, host),
+        _check(path.read_text(encoding="utf-8") == adapters.command_file(surface.plugin, cmd, host, filename=filename),
                "Wrong command handoff")
         if host == "codex":
             policy = (folder / "agents" / "openai.yaml").read_text(encoding="utf-8")
             _check(policy == adapters._CODEX_EXPLICIT_ONLY, "Command is no longer explicit-only")
 
 
-def _adapters(root, release, build, surface, material, work, report):
+def _adapters(root, release, build, surface, material, work, report, filename):
     plugin = surface.plugin
     declared = commands.declared(material.delivery)
     entries = (load_entries(root) or {}).get("entries", [])
     expected = _contents(release)
     if build:
-        _compare(expected, _contents(build / plugin["slug"]), "Rebuild")
+        # Publication still requires byte-for-byte agreement with the build.
+        hint = "Rebuild the older project in Mukade before publishing. " if filename == "muro.py" else ""
+        _compare(expected, _contents(build / plugin["slug"]), hint + "Rebuild")
         _compare(_contents(release, runtime=True), _contents(build / plugin["slug"], runtime=True),
-                 "Rebuilt coordinator")
+                 hint + "Rebuilt coordinator")
     report.update(rebuild_compared=bool(build), files_per_adapter=len(expected), launchers=[], commands=len(declared))
     digest = None
     runtime = None
@@ -146,15 +148,14 @@ def _adapters(root, release, build, surface, material, work, report):
         else:
             _compare(runtime, packaged, "Packaged runtime")
         if host != "hermes-mcp":
-            _discovery(base, host, surface, declared)
+            _discovery(base, host, surface, declared, filename)
         if not material.by_id:  # A delivery-only project exposes no coordinator.
             continue
         for entry in (entries if host == "codex" else entries[:1]) or [None]:
             args = ["plan", "--compact", "--task", "Store verification"]
             if entry:
                 args.extend(["--focus", entry["name"]])
-            launcher = "mukade.py" if (skill / "mukade.py").is_file() else "muro.py"
-            proc = subprocess.run([sys.executable, "-I", str(skill / launcher), *args], cwd=consumer,
+            proc = subprocess.run([sys.executable, "-I", str(skill / filename), *args], cwd=consumer,
                                   env={**os.environ, "MUKADE_STATE_HOME": str(work / "state"), "MURO_STATE_HOME": str(work / "state")},
                                   capture_output=True, timeout=TIMEOUT)
             _check(proc.returncode == 0, "Packaged launcher failed")
@@ -403,6 +404,12 @@ def run(root, store, build, report):
     release = root / "release" / plugin["slug"]
     report["stage"] = "release"
     server, launcher = adapters.coordinator_registration(release, plugin) if material.by_id else (None, None)
+    filename = Path(launcher).name if launcher else "mukade.py"
+    if filename == "muro.py":
+        # Reconstruct only the two generated lines. The owner's policy must still match exactly.
+        prompt = surface.system_prompt.replace("# Mukade system:", "# Muro system:", 1)
+        prompt = prompt.replace(" is a plugin built with Mukade.", " is a plugin built with Muro.", 1)
+        surface = evals.trigger_surface(plugin, prompt, surface.skills)
     if server and server != plugin["slug"]:
         # Replay the discovery text carried by an older project, including its original truncation.
         entries = (load_entries(root) or {}).get("entries", [])
@@ -425,7 +432,7 @@ def run(root, store, build, report):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         report["stage"] = "release"
-        report["catalog_digest"] = _adapters(root, release, build, surface, material, work, report)
+        report["catalog_digest"] = _adapters(root, release, build, surface, material, work, report, filename)
         if launcher:
             report["stage"] = "coordinator"
             with _coordinator(release, launcher, work) as call:

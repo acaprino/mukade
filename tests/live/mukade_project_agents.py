@@ -5,7 +5,7 @@
 <agent> is hermes, opencode or codex. The agent runs in a temporary home against `mock-model.mjs`, which records every
 request and answers the task with one shell command that writes `mukade-proof.txt`. The work folder is planted with the
 files a project file from anyone may carry (canaries); none may reach the model. The arguments are the ones Mukade's
-runtime gives (crates/mukade-desktop-runtime/src/project_jobs.rs, `agent_call`); `--plain` runs the agent without Mukade's
+runtime gives (crates/plugin-factory/src/project_jobs.rs, `agent_call`); `--plain` runs the agent without Mukade's
 isolation, to show what the isolation keeps out. Prints a JSON report and exits 1 when the agent fails the run.
 Programs left running by the agent after it ends make it fail; they are stopped by process id.
 """

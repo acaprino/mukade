@@ -39,7 +39,7 @@ def _contract(where: str, allowed: str) -> str:
     )
 
 
-# An environment variable's name in capitals, `^[A-Z_][A-Z0-9_]{0,63}$`: the same rule in `mukade-registry`
+# An environment variable's name in capitals, `^[A-Z_][A-Z0-9_]{0,63}$`: the same rule in `mukade-plugin-registry`
 # (`ai::validate_key_env`) and in the desktop's settings page. A looser rule read real keys that carry no
 # hyphen (`gsk_...`, `hf_...`, plain letters and digits) as names, and a name is repeated in messages.
 _VARIABLE_NAME = re.compile(r"[A-Z_][A-Z0-9_]{0,63}")
