@@ -1,80 +1,94 @@
 ---
 adr_id: ADR-0010
 version: 1
-title: Mukade routes user goals to installed native plugins per profile
+title: "Configure native workflows by profile, goal and ordered skills"
 status: Proposed
 author: Alfio Caprino
-scope:
-  paths:
-    - crates/plugin-registry/src/service/orchestration.rs
-    - crates/plugin-registry/src/service.rs
-    - crates/plugin-registry/src/fleet.rs
-    - crates/plugin-core/src/management.rs
-    - apps/desktop/src/plugins/pages/sync/NativeWorkflows.tsx
-    - apps/desktop/src/plugins/pages/Projects.tsx
-  modules:
-    - "mukade_plugin_registry::service"
-  domains:
-    - plugin-orchestration
-    - session-instructions
-governs_symbols:
-depends_on:
 created_from_task: native-plugin-orchestration
 proposed_on: 2026-12-21
 proposed_at_sha: 2c2afb00684129de26d8edd5f836e1b85540c5a6
 accepted_on: null
 accepted_at_sha: null
-last_verified_sha: null
-retired_on: null
-retired_reason: null
-supersedes:
-superseded_by: null
-changes:
+scope:
+  paths:
+    - crates/plugin-registry/src/service/orchestration.rs
+    - crates/plugin-core/src/management.rs
+    - apps/desktop/src/plugins/pages/sync/NativeWorkflows.tsx
+    - apps/desktop/src/plugins/pages/sync/WorkflowList.tsx
+    - apps/desktop/src/plugins/pages/sync/workflows.ts
+    - apps/desktop/src/plugins/pages/Projects.tsx
+  domains: [plugin-orchestration, session-instructions]
+depends_on: []
 ---
 
-# ADR-0010 — Mukade routes user goals to installed native plugins per profile
+# ADR-0010 — Configure native workflows by profile, goal and ordered skills
 
-<!-- adr-header:start -->
-Version 1 · Proposed 2026-12-21 by Alfio Caprino · awaiting acceptance
-<!-- adr-header:end -->
+[Proposed](README.md)
 
 ## Context
 
-A person who asks for a clearer checkout should not have to know which design skills exist, which overlap or which one runs first. Packaging several plugins together can hide a native command or turn a permanent instruction into an action that nobody calls. Requiring every related plugin on every turn also repeats work.
+“Customers get lost before they can pay” may require a review followed by a redesign. “Explain this
+receipt” should skip both. The useful questions are which goal fits, which skills are available on
+this profile, and in what order the harness should invoke them.
 
 ## Decision
 
-Use the enabled harness profile as the unit of configuration. Read the installed inventory and refer to a skill by the host's plugin identity and its relative skill name. The user keeps the original installation, name, permissions and update channel. Configuring a workflow requires no intake, generated plugin, adapter, marketplace, new server or archive.
+Use an enabled harness profile as the unit of configuration. The [list](../../apps/desktop/src/plugins/pages/sync/WorkflowList.tsx)
+keeps saved goals in order and identifies active goals by the IDs the registry resolves.
+Keep paused goals visible with a reason. Filter by status and search across goals, exclusions,
+shortcuts and skills. List session rules separately. Reading the list requires no AI call or write.
 
-| What the plugin contributes | Who decides when it applies |
+Selecting a row opens the [editor](../../apps/desktop/src/plugins/pages/sync/NativeWorkflows.tsx)
+on that goal. Each goal has an exclusion, an optional shortcut and 1–25 distinct ordered
+steps. Reference each skill by the host's plugin identity and relative skill name. A profile can
+use installed skills without a project, intake, generated plugin or new server. Prefer a single
+goal for a single-purpose skill. For a broad plugin, 3–15 distinct outcomes are a starting point.
+The user keeps the original installation, permissions and update channel.
+
+| Contribution | Authority |
 | --- | --- |
-| Session instructions, for example `i-have-adhd` | The user approves the text once. The harness receives it at session start, even with zero goals. |
-| Event hooks | The host runs its registered events. Mukade can display declared events. It never replays their commands. |
-| Native commands or skills reserved for explicit use | The user invokes the original command. These entries cannot become automatic steps or permanent instructions. |
-| Skills available to the model | The harness chooses by the meaning of the request and its context. One goal may call several skills in order across plugins. |
+| Goal and steps | The host model judges meaning, context, exclusions and follow-ups. A shortcut selects a goal without registering a slash command. |
+| Session rule | The user reviews the complete, self-contained body. It can apply with zero goals. A rule cannot double as a step. |
+| Explicit-only skill or command | The user invokes it through the original host. Exclude it from both steps and rules. |
+| Event hook | The host owns execution. The inventory may describe events without replaying commands. |
 
-A goal describes an outcome or symptom in the user's language. It can name an exclusion and an optional shortcut. For a broad plugin, aim for three to fifteen distinct outcomes supported by its capabilities. A single-purpose skill can have one. No quota forces a policy or hook into a workflow. Descriptions provide editable starting points. The optional desktop draft uses the existing ephemeral Ask operation, with tools disabled and one explicit consent for the exact text. It sends eligible skill keys and descriptions, the current routes and the user's request. It excludes policy bodies, manual commands and hook implementations. The registry validates the returned additions. Approving a provider call does not approve any binding.
+**Review.** Only active, discoverable entries qualify. Treat descriptions as data for editable
+suggestions. Optional AI drafting sends the reviewed request, existing routes and eligible keys
+and descriptions in one temporary Ask with tools disabled. Exclude policy bodies, manual commands
+and hook implementations. Consent to send covers only that call. Validate the draft and show
+changed steps and already supplied policies. Bind approval to the revision, target, routes,
+skill digests and effective preview. Recompute before saving. Store references and digests.
+A missing, disabled or changed skill pauses the affected goal at resolution. Explain the affected
+step and require review before reactivation. Leave other goals usable.
 
-For example, “I keep getting lost before I can pay” can select a checkout review followed by a flow redesign. A request to explain an existing receipt is excluded. Ask for clarification if the difference matters. Reassess follow-ups, carry verified results forward, respect approval boundaries and stop if a prerequisite fails. A request for advice alone grants no permission to edit.
+**Delivery.** For personal bindings, Sync reconciles one managed Codex `AGENTS.md` section while
+preserving personal text. Recheck inputs before Apply and start a fresh session after syncing.
+Other hosts may call `session_start` from a compatible hook. An optional `post_tool_use` after skill
+loading returns only revalidated policies. Compact unambiguous skill names if necessary and reject
+instructions that still exceed the 24 KiB limit. [Collection-owned goals](ADR-0011-native-project-sync.md)
+travel in the project's plugin.
 
-## Execution and trust
+## Why the profile editor uses a sequence
 
-1. Read the live catalog for the chosen profile. Only active, discoverable native entries are eligible. Plugin descriptions are data. Promoting a skill's body to session instructions requires explicit review.
-2. Preview the actual native instructions. Bind approval to the registry revision, target, routes and digests of referenced skills. Re-read before saving and verify the referenced files again between Check and Apply. Show changed instructions and the full text of policies already supplied by this profile. Keep the references and digests in the profile. Never persist an imported plugin or a second copy of its body in the registry.
-3. For Codex, Check and Apply reconcile one managed section of `AGENTS.md` and preserve personal text. Other hosts can consume `session_start` through a compatible SessionStart hook configured by the operator. When loading a skill can displace session rules, the operator can also connect `post_tool_use` to a compatible PostToolUse hook scoped to skill loading. It checks the approved policies against the current inventory again and returns only their unchanged text. The model remains responsible for following it. Do not register an unsupported hook or promise that a static prompt observes disk changes in real time.
-4. The host model selects the smallest suitable set by meaning, including negative examples and follow-ups. A caller using `dispatch` submits its selection bound to the task and current catalog, asks for clarification or returns no match. A known shortcut selects one workflow directly. Shared steps run once in dependency order. Reject conflicts, unknown ids and stale decisions.
-5. The harness owns invocation and consent. The registry returns instructions or ordered references and never executes arbitrary command text. A missing, disabled or changed skill pauses its whole workflow at the next resolution. Unaffected goals remain available. Review changed bindings before reactivation.
+The [registry](../../crates/plugin-registry/src/service/orchestration.rs) builds ordering constraints
+only for the goals selected together. Given `Review → Redesign` and `Review → Test`, `dispatch`
+returns Review once, before both dependent steps. Selecting `A → B` together with `B → A` fails.
+A permanent graph of all goals could suggest that even unrelated or excluded goals run together.
+Use the goal, its exclusion, ordered skills and any reason for suspension as the primary view.
+
+A request without a shortcut first returns `selection_required`. Bind the model's decision to the
+task and current context digest. Accept available IDs, `no_match` or `needs_clarification`. Return
+full skill keys in a stable topological order. The harness checks permissions, invokes skills and
+stops on failure. A request for advice alone grants no permission to edit. A [package graph](../../factory/docs/adr/ADR-0028-desktop-projects-and-sync.md)
+describes the combined build. It cannot establish the active steps of a profile.
 
 ## Compatibility
 
-This decision retires factory records 0019, 0037, 0042 and 0045. Their historical texts remain in Git. These are the constraints for existing packages.
+This decision replaces factory records 0019, 0037, 0042 and 0045 for native workflows. Keep existing
+package coordinators, discovery names, command restrictions, replacement metadata, old markers and
+session policies readable. Reviewed native routes take precedence for overlapping work. Exclude their
+originals from packaged replacement bans in the managed prompt. Clearing bindings removes the
+corresponding instructions on sync and leaves installations in place.
 
-- Continue reading existing `.mp` archives, pinned inputs, discovery names, replacement metadata, command restrictions and session policies. Preserve the package tools and old CLI entry points. Opening or syncing an archive must not rewrite its sources.
-- A legacy package keeps its coordinator and existing delivery behavior. Keep the old instruction markers readable, preserve personal text and retain the legacy host adapters for existing distributions. A reviewed native workflow takes precedence for its own steps. Exclude its selected originals from packaged replacement bans in the managed Codex prompt.
-- Existing profiles without a workflow retain their behavior. Removing all bindings removes only the native instructions at the next sync. Never remove an installed plugin as a side effect of editing a workflow.
-
-## Consequences
-
-The UI can offer an outcome without asking for twenty plugin names. Accuracy still depends on the host model and the specificity of each goal. Prompt space is finite. An oversized set is refused for editing, never silently truncated at delivery. Native policy bodies must be self-contained. A static Codex session needs a new sync and a new session to see changes. A host without a compatible hook can still ask for a decision through the CLI.
-
-See the [desktop guide](../usage/projects.md) and [request examples](../usage/plugin-cli.md#native-workflows).
+[Desktop guide](../usage/projects.md) · [API examples](../usage/plugin-cli.md#native-workflows) ·
+[Registry cases](../../crates/plugin-registry/tests/orchestration.rs)

@@ -21,6 +21,7 @@ import type { ProjectData } from './data.ts';
 import { aboutLine } from './lines.ts';
 import { Details, TITLES, resolve } from './Details.tsx';
 import { ExamplesPanel, PromptSimulatorBar } from './ExamplesPanel.tsx';
+import { CapabilityList } from './CapabilityList.tsx';
 import { InputsPanel } from './InputsPanel.tsx';
 import { RecordsPanel } from './RecordsPanel.tsx';
 import { RunsPanel } from './RunsPanel.tsx';
@@ -36,9 +37,9 @@ import { ReleaseDialog } from './write/ReleaseDialog.tsx';
 import { ExtractDialog } from './write/ExtractDialog.tsx';
 import { RebuildDialog } from './write/RebuildDialog.tsx';
 
-/** The workspace of an open project, in the frame of the window: the panel at the left (inputs, examples, records, runs), the decision graph at the centre, the details
- * of what is selected in the window's inspector (`ProjectInspector`), and the actions of the project in the window's action bar (`ProjectActions`). The frame decides the widths (Sigrid's `AppShell`): under 1000px the inspector
- * is a panel over the end of the graph, and where the frame has no room for a sidebar (under 850px) the left panel opens as a drawer from a button.
+/** The workspace of an open project, in the frame of the window: the panel at the left (inputs, examples, records, runs), a capability list or optional decision graph at the centre, the details
+ * of what is selected in the window's inspector (`ProjectInspector`), and the actions of the project in the window's action bar (`ProjectActions`). The inspector overlays
+ * the right edge. Where the frame has no room for a sidebar, the left panel opens as a drawer from a button.
  *
  * What lights the graph is the decision shown (a documented example, or the AI's answer to a free-text request: `sim`), whose steps the canvas numbers as its path, or
  * the input selected, whose capabilities (what its decisions went to) the canvas marks as chosen together; what the inspector shows is `selected`. The two are apart, so
@@ -74,58 +75,12 @@ export function Workspace({ info, file }: { info: ProjectInfo; file: string | nu
   const view = project.view;
   const sim = view?.sim ?? null, selected = view?.selected ?? null;
 
-  // ---------- what lights the graph ----------
+  const [mode, setMode] = React.useState<'list' | 'graph'>('list');
+  const [query, search] = React.useState('');
   const shown: Outcome | null = sim ? (sim.example !== null && data.examples[sim.example] ? outcomeOfExample(data.examples[sim.example]) : sim.result) : null;
   const input = selected?.kind === 'input' ? data.inputs.find(i => i.id === selected.id) ?? null : null;
-  const pairs = input ? '[]' : JSON.stringify([...litOf(shown)]);
-  const lit = React.useMemo(() => new Map<string, number[]>(JSON.parse(pairs)), [pairs]);
   const targets = React.useMemo(() => input ? targetsOf(data.decisions, input.id) : [], [data, input]);
-  // What the canvas draws, its numbered path and which entries start closed are the scene's (graphScene.ts): every line, each kind with its dash and its words, and
-  // every entry closed that holds nothing lit and nothing the chosen input went to.
-  const scene = React.useMemo(() => graphScene(data.entries, data.caps, data.slug, lit, targets), [data, lit, targets]);
-  // The things of the capabilities the chosen input went to, which the canvas marks as chosen together (one of them is the choice screen readers hear, the others are
-  // "chosen with" it); those the graph lacks are left out.
-  const marked = React.useMemo(() => targets.map(capNodeId).filter(id => scene.nodes.some(n => n.id === id)), [targets, scene]);
-  const litKey = input ? `input:${input.id}` : pairs === '[]' ? '' : `steps:${pairs}`;
-  // The entries are closed until opened. A new light opens the entries that hold what it lights and closes the others, and asks the canvas to bring what it lights into
-  // the view (`aim`, which the effect below hands to the canvas's `focus`): Sigrid's canvas fits its first view on the path, and after that only on a change of size,
-  // its own button or its handle, so a lit step in an entry just opened would otherwise stay where the view is not. When the light goes, what is open stays open
-  // and the view stays. `aim.n` counts the requests; 0 is none, so the first view is Sigrid's own.
-  const [canvas, setCanvas] = React.useState({ key: litKey, collapsed: scene.closed, aim: { ids: [] as readonly string[], n: 0 } });
-  let collapsed = canvas.collapsed;
-  if (canvas.key !== litKey) {
-    collapsed = litKey ? scene.closed : canvas.collapsed;
-    const ids = input ? marked : [...scene.steps.keys()];
-    setCanvas({ key: litKey, collapsed, aim: litKey && ids.length ? { ids, n: canvas.aim.n + 1 } : canvas.aim });
-  }
-  // A capability chosen (on the canvas, or from the details: a step, what an input went to) is drawn with its lines, which Sigrid draws while both ends are in sight:
-  // when it or one it is joined to sits in a closed entry, that entry opens and the canvas is asked to bring them all into the view. The entries open here, in the
-  // same draw, so the view is fitted on the places they have with their second line.
-  const chosenCap = selected?.kind === 'capability' ? selected.id : null;
-  const [looked, setLooked] = React.useState<string | null>(null);
-  if (looked !== chosenCap) {
-    setLooked(chosenCap);
-    const ids = chosenCap === null ? [] : around(scene, chosenCap), opening = openingFor(scene, ids, collapsed);
-    if (opening.length) {
-      collapsed = collapsed.filter(id => !opening.includes(id));
-      setCanvas(c => ({ ...c, collapsed: c.collapsed.filter(id => !opening.includes(id)), aim: { ids, n: c.aim.n + 1 } }));
-    }
-  }
-  const graph = React.useRef<GraphCanvasHandle>(null);
-  const aim = canvas.aim;
-  React.useEffect(() => { if (aim.n > 0) graph.current?.focus(aim.ids); }, [aim]);
-  // An open entry says its "Use when" sentence under its name, a closed one only its name.
-  const nodes = React.useMemo(() => drawnNodes(scene, collapsed), [scene, collapsed]);
-  const setCollapsed = (next: string[] | ((now: readonly string[]) => string[])) => setCanvas(c => ({ ...c, collapsed: typeof next === 'function' ? next(c.collapsed) : next }));
-
   if (!view || !sim) return null;
-  /** A capability on the canvas shows its details; an entry opens or closes; a press on the empty canvas lets go of a capability. */
-  const onNode = (id: string | null) => {
-    if (id === null) { project.select(now => now?.kind === 'capability' ? null : now); return; }
-    const cap = capabilityOf(id);
-    if (cap !== null) project.select({ kind: 'capability', id: cap });
-    else setCollapsed(now => now.includes(id) ? now.filter(x => x !== id) : [...now, id]);
-  };
   const chosen = () => setDrawer(false);
   // An edit by hand waits only for a run of this project.
   const editBusy = jobs.blocked(view.id);
@@ -149,39 +104,28 @@ export function Workspace({ info, file }: { info: ProjectInfo; file: string | nu
   const name = text(info.project?.name) || text(info.plugin?.name) || view.id, version = text(info.plugin?.version), about = aboutLine(info);
   const summary = [plural(data.inputs.length, 'input'), plural(data.entries.length, 'entry', 'entries'), plural(data.caps.length, 'capability', 'capabilities'), plural(data.examples.length, 'example')].join(' · ');
   const panel = <LeftPanel data={data} panel={view.panel} onPanel={p => project.setPanel(p)} onChosen={chosen} onPin={showPin} onInstructions={() => show('instructions')} onSystemPrompt={() => show('prompt')} onDialog={show} />;
-  const litLine = input ? (marked.length ? `The capabilities ${input.id} went to are marked on the graph.` : `${input.id} went to no capability on the graph.`)
-    : shown?.kind === 'decision' && shown.steps.length ? (shown.example !== null ? `The steps of “${shown.example}” are numbered on the graph.` : 'The steps of the answer are numbered on the graph.') : '';
-
   const pane = (
-    <Column fill as="section" aria-labelledby="graph-heading" pad="md">
+    <Column fill as="section" aria-labelledby="capabilities-heading" pad="md" gap="md">
       <Cluster>
-        <Heading size="small" level={2} id="graph-heading" icon={<Icon name="structure" />}>Decision graph</Heading>
-        <Text variant="note">{plural(data.entries.length, 'entry', 'entries')} · {plural(data.caps.length, 'capability', 'capabilities')}</Text>
-        <Text variant="note" role="status">{litLine}</Text>
+        {data.caps.length ? (
+          <ToggleGroup aria-label="Package view" value={mode} onValueChange={setMode}>
+            <ToggleGroupItem value="list">List</ToggleGroupItem>
+            <ToggleGroupItem value="graph">Decision graph</ToggleGroupItem>
+          </ToggleGroup>
+        ) : null}
+        <Heading size="small" level={2} id="capabilities-heading">Capabilities</Heading>
+        <Text variant="note">{data.caps.length}</Text>
       </Cluster>
       {data.caps.length ? (
         <>
           {!narrow && view.panel !== 'examples' ? <PromptSimulatorBar data={data} /> : null}
-          {data.entries.length ? null : <Text as="p" variant="note">No entry groups these capabilities: each stands on its own.</Text>}
-          {/* The first view, a change of size and the fit button keep names readable (Sigrid's `minFitZoom`, 0.8 by default: a 14px name at about 11px);
-              a graph too large for that starts at its first entry, and the rest is a pan, the map or the find field away. */}
-          <GraphCanvas
-            ref={graph}
-            fill
-            aria-label={`Decision graph of ${name}`}
-            nodes={nodes}
-            edges={scene.edges}
-            steps={scene.steps}
-            selected={input ? marked : chosenCap !== null ? capNodeId(chosenCap) : null}
-            onSelect={onNode}
-            collapsed={collapsed}
-            onCollapsedChange={ids => setCollapsed(ids)}
-            search
-            minimap={!narrow}
-          />
+          {mode === 'list'
+            ? <CapabilityList data={data} input={input?.id} targets={targets} outcome={shown}
+                query={query} search={search} narrow={narrow} />
+            : <DecisionGraph data={data} name={name} narrow={narrow} input={input?.id} targets={targets} shown={shown} />}
         </>
       ) : (
-        <Empty title="No decision graph" description="This project’s plugin has no capabilities to choose between, so there is nothing to draw or to simulate." />
+        <Empty title="No capabilities" description="This package has no capabilities to choose between. You can still inspect its inputs, records and runs." />
       )}
     </Column>
   );
@@ -253,6 +197,83 @@ export function Workspace({ info, file }: { info: ProjectInfo; file: string | nu
         <Text as="p" variant="soft" mono pre>{data.systemPrompt}</Text>
       </Dialog>
     </Column>
+  );
+}
+
+/** Mount the canvas only on request. Both views use the same project selection and simulation. */
+function DecisionGraph({ data, name, narrow, input, targets, shown }: {
+  data: ProjectData; name: string; narrow: boolean; input?: string; targets: string[]; shown: Outcome | null;
+}) {
+  const project = useProject();
+  const selected = project.view?.selected;
+  const pairs = input ? '[]' : JSON.stringify([...litOf(shown)]);
+  const lit = React.useMemo(() => new Map<string, number[]>(JSON.parse(pairs)), [pairs]);
+  // What the canvas draws, its numbered path and which entries start closed are the scene's (graphScene.ts): every line, each kind with its dash and its words, and
+  // every entry closed that holds nothing lit and nothing the chosen input went to.
+  const scene = React.useMemo(() => graphScene(data.entries, data.caps, data.slug, lit, targets), [data, lit, targets]);
+  // The things of the capabilities the chosen input went to, which the canvas marks as chosen together (one of them is the choice screen readers hear, the others are
+  // "chosen with" it); those the graph lacks are left out.
+  const marked = React.useMemo(() => targets.map(capNodeId).filter(id => scene.nodes.some(n => n.id === id)), [targets, scene]);
+  const litKey = input ? `input:${input}` : pairs === '[]' ? '' : `steps:${pairs}`;
+  // The entries are closed until opened. A new light opens the entries that hold what it lights and closes the others, and asks the canvas to bring what it lights into
+  // the view (`aim`, which the effect below hands to the canvas's `focus`): Sigrid's canvas fits its first view on the path, and after that only on a change of size,
+  // its own button or its handle, so a lit step in an entry just opened would otherwise stay where the view is not. When the light goes, what is open stays open
+  // and the view stays. `aim.n` counts the requests; 0 is none, so the first view is Sigrid's own.
+  const [canvas, setCanvas] = React.useState({ key: litKey, collapsed: scene.closed, aim: { ids: [] as readonly string[], n: 0 } });
+  let collapsed = canvas.collapsed;
+  if (canvas.key !== litKey) {
+    collapsed = litKey ? scene.closed : canvas.collapsed;
+    const ids = input ? marked : [...scene.steps.keys()];
+    setCanvas({ key: litKey, collapsed, aim: litKey && ids.length ? { ids, n: canvas.aim.n + 1 } : canvas.aim });
+  }
+  // A capability chosen (on the canvas, or from the details: a step, what an input went to) is drawn with its lines, which Sigrid draws while both ends are in sight:
+  // when it or one it is joined to sits in a closed entry, that entry opens and the canvas is asked to bring them all into the view. The entries open here, in the
+  // same draw, so the view is fitted on the places they have with their second line.
+  const chosenCap = selected?.kind === 'capability' ? selected.id : null;
+  const [looked, setLooked] = React.useState<string | null>(null);
+  if (looked !== chosenCap) {
+    setLooked(chosenCap);
+    const ids = chosenCap === null ? [] : around(scene, chosenCap), opening = openingFor(scene, ids, collapsed);
+    if (opening.length) {
+      collapsed = collapsed.filter(id => !opening.includes(id));
+      setCanvas(c => ({ ...c, collapsed: c.collapsed.filter(id => !opening.includes(id)), aim: { ids, n: c.aim.n + 1 } }));
+    }
+  }
+  const graph = React.useRef<GraphCanvasHandle>(null);
+  const aim = canvas.aim;
+  React.useEffect(() => { if (aim.n > 0) graph.current?.focus(aim.ids); }, [aim]);
+  // An open entry says its "Use when" sentence under its name, a closed one only its name.
+  const nodes = React.useMemo(() => drawnNodes(scene, collapsed), [scene, collapsed]);
+  const setCollapsed = (next: string[] | ((now: readonly string[]) => string[])) => setCanvas(c => ({ ...c, collapsed: typeof next === 'function' ? next(c.collapsed) : next }));
+
+  /** A capability on the canvas shows its details; an entry opens or closes; a press on the empty canvas lets go of a capability. */
+  const onNode = (id: string | null) => {
+    if (id === null) { project.select(now => now?.kind === 'capability' ? null : now); return; }
+    const cap = capabilityOf(id);
+    if (cap !== null) project.select({ kind: 'capability', id: cap });
+    else setCollapsed(now => now.includes(id) ? now.filter(x => x !== id) : [...now, id]);
+  };
+  const highlight = input ? (marked.length ? `Showing capabilities from ${input}.` : `No capabilities from ${input}.`)
+    : shown?.kind === 'decision' && shown.steps.length ? `Numbered steps for ${shown.example ?? 'the simulation'}.` : '';
+  return (
+    <>
+      {highlight ? <Text variant="note" role="status">{highlight}</Text> : null}
+      {data.entries.length ? null : <Text as="p" variant="note">These capabilities have no discovery entries.</Text>}
+      <GraphCanvas
+        ref={graph}
+        fill
+        aria-label={`Decision graph of ${name}`}
+        nodes={nodes}
+        edges={scene.edges}
+        steps={scene.steps}
+        selected={input ? marked : chosenCap !== null ? capNodeId(chosenCap) : null}
+        onSelect={onNode}
+        collapsed={collapsed}
+        onCollapsedChange={ids => setCollapsed(ids)}
+        search
+        minimap={!narrow}
+      />
+    </>
   );
 }
 

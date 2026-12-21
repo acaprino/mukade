@@ -96,11 +96,13 @@ Use **All copies** to compare versions, status and the program Mukade runs. Sele
 
 ## Plugin workflows
 
-Select an enabled profile and choose **Configure**. Choose goals and session rules from the [installed plugins](usage/projects.md). Review and approve the instructions. For Codex, use **Check now** and apply the plan in **Plugins**. Other hosts need a compatible SessionStart hook.
+Select an enabled profile to see its goals and ordered skills. Search by goal, skill or shortcut. **Paused** shows which workflows need attention and why. Open a row to change the goal, its exclusions or the order of its steps. Use **Configure** to [add goals and session rules](usage/projects.md#configure-a-profile-manually). Preview the instructions and approve the changes. For Codex, use **Check now** and apply the plan in **Plugins**. Other hosts need a compatible SessionStart hook.
 
 ### Package projects
 
 Use **Package projects (.mp)** to open an existing `.mp` archive or make a plugin from skills and repositories. Set the authoring agent in **AI settings**, then use **New project** to define the inputs. The agent can read files, run commands and incur charges.
+
+Open only trusted collections. Opening one can install its sources on enabled profiles. Each project opens in **List**. Select an input to see what it contributes or try an example to see its steps. Switch to **Decision graph** to inspect relationships inside the combined package.
 
 Review the sources, decisions and runs. **Harmonize again** asks the agent to reconcile changed inputs. **Rebuild (no AI)** uses existing decisions and advances the plugin version. Test a representative request, then **Export to folder** for one variant or **Install via Plugins** to choose profiles.
 

@@ -5,8 +5,7 @@ you can run `python -m mukade`, or `mukade-factory` after an editable install.
 See the [desktop project guide](../../docs/usage/projects.md) for authoring, synchronization and migration.
 
 The flag interface (`python mukade_build.py --validate …`) remains available.
-New operations land as subcommands only ([ADR-0021](adr/ADR-0021-factory-cli-executable.md),
-[ADR-0022](adr/ADR-0022-agentic-cli-mcp-and-absorb.md)).
+New operations use subcommands. See [factory ADR-0021](adr/ADR-0021-factory-cli-executable.md).
 
 ## Compatibility
 
@@ -42,7 +41,7 @@ mukade-factory --help
 
 The install must be editable for now: the factory's `prompts/` and the
 packaged runtime sit next to the `mukade/` package, so a plain site-packages
-install cannot find them (ADR-0021 §5). Without installing anything,
+install cannot find them (ADR-0021). Without installing anything,
 `python -m mukade …` from the factory directory is equivalent.
 
 ## Global conventions
@@ -91,9 +90,8 @@ Verifies every pinned source against its upstream: the commit, the release
 tag, the license gate (verified MIT/Apache-2.0 or no declared license), selected paths, nested
 licenses, SPDX conflicts and that every declared `notice_paths` file is a
 selected file that ships. Two declared fields are checked against the pinned
-tree: a binary file (an image, a font, a video) is refused unless `media_paths`
-names it (ADR-0027), and an unselected file that a selected file names is
-refused unless `omissions` explains it with a reason (ADR-0026). `mukade factory build`
+tree. Declare binary files in `media_paths` and explain references to unselected
+files in `omissions`. See [factory ADR-0026](adr/ADR-0026-source-coverage-evidence-at-intake.md). `mukade factory build`
 applies the same two rules; `mukade factory intake` and `mukade factory init` do not apply the
 second, because completing the selection is the intake's work. Contacts the
 pinned Git remotes; `--offline-pins` checks manifest shape and local
@@ -321,7 +319,7 @@ clear refusal pointing at the adapter's `INSTALL.md`. Hermes has no automated
 install; follow its adapter's `INSTALL.md` by hand. The antigravity recipe was run live with agy 1.5.19 into a
 second home (docs/verification/2026-11-28-antigravity-cli-live-probe.md). Verified live on claude-code; the codex and
 pi recipes are their adapters' own commands, not yet run on real hosts
-(ADR-0022, Open).
+(ADR-0021).
 
 ```sh
 mukade factory install /tmp/stage/<slug>/adapters/claude-code \
@@ -374,7 +372,7 @@ Neither line has a prefix, so a caller can print it after its own words. This is
 a preflight: any license-named file that passes is enough, one inside a vendored
 dependency included, and it does not say which file licenses which path. The
 license gate is the one `check-sources` and `build` apply to the pinned commit
-(ADR-0005, ADR-0006).
+([factory ADR-0038](adr/ADR-0038-multi-section-license-files.md)).
 
 ```sh
 mukade factory license-check ./source
@@ -505,7 +503,7 @@ within `--rounds`.
 
 The validation of `harmonize` (and so of `mukade factory absorb`, which builds right after it) includes the build's
 checks that need no owner: a package that declares an MCP server or a package server must carry its
-`server_review`, judged on the commits now pinned (ADR-0033, amendment of 2026-11-24). A missing or stale
+`server_review`, judged on the commits now pinned (ADR-0033). A missing or stale
 record is fed back to the model within `--rounds` instead of failing the build with no round left. With no
 owner to ask, the step writes `server_review` with every server `registered` and every command `command`,
 and no `package_server`: the question stays open and `absorb` registers the servers as they are.
@@ -519,7 +517,7 @@ mukade factory agent harmonize --manifest pkg/ponytail/sources.json --model gpt-
 
 The request/response mechanics are covered by tests against a scripted
 endpoint; no claim is made about any particular model's intake or
-harmonization quality (ADR-0022, Open).
+harmonization quality (ADR-0021).
 
 ### `mukade factory absorb <repo-url> <directory> [--license L] --goal G --select P... --model M [init options] [agent options] [--harness H --home PATH] [--out DIR]`
 
@@ -539,9 +537,10 @@ mukade factory absorb https://github.com/DietrichGebert/ponytail pkg/ponytail \
 ### `mukade factory project extract FILE.mp --harness H --out DIR [--cache DIR] [--expect-digest SHA256]`
 
 Writes the plugin the file carries for one harness into `DIR/<H>/`, ready to install as its `INSTALL.md` says
-([ADR-0035](adr/ADR-0035-project-extract.md)). `H` is a harness the file's build has: `claude-code`, `codex`,
-`opencode`, `pi`, `hermes` or `antigravity`. Nothing is built and the file is only read: what comes out is `release/<slug>/adapters/<H>/`
-of the file, byte for byte. For `hermes`, a plugin with its own servers also gets `DIR/hermes-mcp/`, which its
+([factory ADR-0028](adr/ADR-0028-desktop-projects-and-sync.md#export-one-host)). Choose `H` from the
+archive's `export_harnesses`. Current builds can include `claude-code`, `codex`, `opencode`, `pi`, `hermes`,
+`antigravity`, `deepseek` and `vscode-copilot`. Extraction copies `release/<slug>/adapters/<H>/` byte for
+byte without rebuilding or changing the archive. For `hermes`, a plugin with its own servers also gets `DIR/hermes-mcp/`, which its
 `INSTALL.md` reaches as `../hermes-mcp`.
 
 `DIR` may hold other things, but a folder the command would write must not be there yet: nothing is overwritten. The
@@ -559,14 +558,13 @@ Sync passes the digest it last checked. If the file changed, check the source ag
 (Writing a project: [`mukade factory project new` / `edit` / `commit`](#mukade-factory-project-new--edit--commit) below. Releasing it:
 [`mukade factory project release`](#mukade-factory-project-release-filemp---expect-digest-sha256---init---dry-run---cache-dir).)
 
-The `.mp` project file ([ADR-0028](adr/ADR-0028-desktop-projects-and-sync.md) decision 12): one zip that carries
-everything about a unified plugin. Its first member, stored uncompressed, is `mimetype`
+A [project archive](adr/ADR-0028-desktop-projects-and-sync.md) (`.mp`) holds the combined plugin and its inputs. Its first member, stored uncompressed, is `mimetype`
 (`application/vnd.mukade.project+zip`). The other members:
 
 | Member | What it is |
 | --- | --- |
 | `project.json` | `{schema: 1, name, slug, version, author, created, changed, repository: {url, branch, tag_prefix} \| null, builtin}`; times ISO 8601 in UTC; `slug` is the plugin's slug in `sources.json`; the version lives once, in `sources.json`: `pack` writes the plugin's version there into the packed file, whatever the source `project.json` says (it is carried byte for byte when they agree) |
-| the package | `sources.json`, `delivery.json`, `ROUTER.md`, `entries.json`, `guide-examples.json`, `eval-cases.json`, `trigger-eval-cases.json`, `context-eval-cases.json` (each when present), `capabilities/`, `custom-instructions/` and `prompts/` (when the package has its own); nothing else in the folder travels |
+| the package | `sources.json`, `delivery.json`, `ROUTER.md`, `entries.json`, `guide-examples.json`, `eval-cases.json`, `trigger-eval-cases.json`, `context-eval-cases.json`, `native-sources.json`, `native-workflows.json` (each when present), `capabilities/`, `custom-instructions/` and `prompts/` (when the package has its own); nothing else in the folder travels |
 | `records.json`, `history.json`, `CHANGELOG.md` | `{records: [...]}`, `{runs: [...]}` and the release notes; a package without them gets empty ones |
 | `inputs/<source id>/…` | each source's selected paths (media and `notice_paths` files included), its license file when present and any accompanying `NOTICE` (the files the build's license gate carries with a source; Apache-2.0 asks for the NOTICE to travel), at the pinned commit |
 | `release/<slug>/…` | a built release, as `build --out` lays it out |
@@ -637,6 +635,7 @@ shows:
 | `instructions` | `[{path, text}]`: the owner's Markdown files under `custom-instructions/`, `path` relative to it, the text as written (a file that is not UTF-8 is refused) |
 | `graph` | `{entries, capabilities, examples}`: `entries` are the discovery entries `{name, description, capabilities}` (the description as a host reads it, with the sentence naming what the entry absorbs; empty without `entries.json`); `capabilities` and `examples` are the release guide's own data (`mukade.guide.guide_data`: each capability with its title, body, intents, needs, conflicts, outputs, checks and check scope, and each example resolved to its steps), computed on the package as the file holds it, not on a release it may carry |
 | `files` | `[{part, path, detail}]`: the list "What this project file holds", with the project's own counts |
+| `export_harnesses` | adapters in the carried release with an `INSTALL.md` file |
 | `digest` | the SHA-256 of the file |
 
 A file that lacks `project.json`, `sources.json`, `records.json`, `history.json` or `CHANGELOG.md`, or holds one
@@ -645,9 +644,10 @@ identity check, a catalog, delivery document or entries file that fails the buil
 the reason. `pack` and `unpack` print the path they wrote. Exit `0` on success, `1` with the reason on stderr
 otherwise.
 
-`info --summary` is what a list of projects shows: `{project, plugin: {name, slug, version}, inputs,
-capabilities, entries, examples, records, runs, digest}` (the counts) and none of the capability bodies that make the full
-`info` large (610 KB for a large real package). The counts are the full `info`'s own. A file that is missing or invalid is
+`info --summary` returns the project, plugin identity, digest and counts of inputs, capabilities,
+entries, examples, records and runs. It also reports `export_harnesses`, `built_with_mukade`, `mukade_version`
+and whether the archive carries native metadata (`native_project`). The project list needs no capability bodies.
+A file that is missing or invalid is
 `{"error": reason}` on stdout with exit `0`, so one bad file never hides the others from a list (the desktop
 runs it once per listed project and reads the full `info` only for the project it opens).
 
@@ -792,10 +792,9 @@ mukade factory project simulate-prepare <FILE.mp | --manifest PKG/sources.json> 
 mukade factory project simulate-check <FILE.mp | --manifest PKG/sources.json> --context FILE --answer FILE [--cache DIR]
 ```
 
-The simulator answers one question: which capabilities would this request activate, and in what order? The
-decision is the AI's ([ADR-0028](adr/ADR-0028-desktop-projects-and-sync.md) decision 10). Python prepares what a
-classifier reads and validates its answer with the runtime's own rules; it never matches words in the request, never
-repairs an answer and never completes one. There are two ways to reach the AI, and both end in the same check:
+The simulator shows which capabilities a request would activate in the [combined package](adr/ADR-0028-desktop-projects-and-sync.md#what-the-graph-answers)
+and in what order. The model decides. Python prepares the evidence and validates the answer using
+the runtime's rules. It never selects by keywords, repairs an answer or completes one. There are two ways to reach the AI, and both end in the same check:
 
 - a coding agent on the computer, through the MCP tools `simulate_prepare` and `simulate_check` of `mukade factory mcp`
   (the same results as the two subcommands below): it asks for the material, classifies with the prompt it got, and

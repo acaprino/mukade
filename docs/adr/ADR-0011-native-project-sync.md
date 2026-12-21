@@ -1,64 +1,75 @@
 ---
 adr_id: ADR-0011
 version: 1
-title: Opening a collection enrolls its portable inputs in Sync
+title: "Enroll a trusted collection in Sync on explicit open"
 status: Proposed
 author: Alfio Caprino
-scope:
-  paths:
-    - factory/mukade/native_projects.py
-    - crates/plugin-factory/src/projects.rs
-    - crates/plugin-registry/src/service/native_projects.rs
-    - crates/plugin-registry/src/sources.rs
-    - crates/plugin-registry/src/service/orchestration.rs
-    - apps/desktop/src/plugins/pages/Projects.tsx
-  modules:
-    - "mukade_plugin_registry::service"
-  domains:
-    - plugin-orchestration
-    - native-project-sync
-governs_symbols:
-depends_on:
-  - ADR-0010
 created_from_task: native-project-sync
 proposed_on: 2026-12-21
 proposed_at_sha: 8373ae3b52571661adc0965c176e62028b438f48
 accepted_on: null
 accepted_at_sha: null
-last_verified_sha: null
-retired_on: null
-retired_reason: null
-supersedes:
-superseded_by: null
-changes:
+scope:
+  paths:
+    - crates/plugin-factory/src/projects.rs
+    - crates/plugin-registry/src/service/native_projects.rs
+    - crates/plugin-registry/src/service/orchestration.rs
+    - factory/mukade/native_projects.py
+    - apps/desktop/src/plugins/pages/Projects.tsx
+  domains: [native-project-sync, plugin-orchestration]
+depends_on: [ADR-0010]
 ---
 
-# ADR-0011 — Opening a collection enrolls its portable inputs in Sync
+# ADR-0011 — Enroll a trusted collection in Sync on explicit open
 
-<!-- adr-header:start -->
-Version 1 · Proposed 2026-12-21 by Alfio Caprino · awaiting acceptance
-<!-- adr-header:end -->
+[Proposed](README.md)
 
 ## Context
 
-A person opening a design collection expects to ask for a better checkout on any enabled profile. The collection can contain nested skills from different marketplaces, explicit commands and event handlers. Some upstream plugins publish a manifest for just one host. The same store can also contribute different skills to two collections.
+A collection can carry portable skills from different marketplaces. Opening it should make the
+eligible skills available on enabled profiles while preserving the original package build and
+the choices each user made locally.
 
 ## Decision
 
-An explicit open of a multi-input project or a project with native metadata requests installation on enabled profiles. Reading the list, inspecting a project and background project editing do not request installation. A single-input archive without native metadata keeps the existing opening behavior.
+| Action | Effect |
+| --- | --- |
+| List projects, inspect an archive or edit a package | No installation request. |
+| Explicitly open a multi-input `.mp`, one containing native metadata or one beside `native-sources.json` | List the project, enroll eligible sources and its coordinator, then attempt scoped installation on enabled profiles. Only open trusted collections. |
+| Open a single-input archive without native metadata | Keep the package editor path without automatic enrollment. |
+| Remove a project from the list | Forget its saved path. Installed copies remain under Sync management. |
 
-1. The factory checks the archive digest, layout and embedded release. Use the pinned copies under `inputs/`. Prefer the packaged source map and workflow file. An older archive can use adjacent JSON files if the map matches the source IDs, repositories and commits. Without a map discover the skills in the selected input copies. Without workflows derive one goal per eligible description. There is no model call during installation.
-2. Keep the project's public source IDs and skill names. Use one stable registry ID per project and source. Generate ordinary host manifests and skill folders with their relative resources. For a directly selected plugin or marketplace entry, preserve its native variants and fill missing variants from the selected folder. Never borrow another store entry. Where a host uses only a package name for identity, qualify a conflicting collection package with the project slug.
-3. Save the original sources, available distributions, profile selections and managed routes in one registry revision. Check the full inventory for ownership conflicts. Apply only the project's eligible operations. A failed installation leaves the project available for repair. Removing a project from the list leaves installed files in place. Reopening respects a removed row, a deselected target and a changed or removed workflow.
-4. Bind the workflow to the actual skill keys and digests for each profile. The host chooses by meaning. Deliver the index and ordered handoff through the project's own installable coordinator. Preserve every original plugin and skill as specified in [ADR-0012](ADR-0012-immutable-plugin-sources.md). Dispatch always returns full keys.
-5. The ordinary sync cycle checks the archive, external configuration files and profile selection again. A changed input invalidates the previous plan. Rebuild the managed bindings for verified revisions. Keep personal workflow edits and reviewed session policies under the control of [ADR-0010](ADR-0010-native-plugin-orchestration.md).
+1. Verify the archive and read pinned copies under `inputs/`. Prefer embedded native configuration.
+   An external `native-workflows.json` needs an adjacent `native-sources.json` matching source IDs,
+   repositories and commits.
+   Discover skills from the selected input copies when there is no map. Without workflows, derive
+   a goal from each eligible skill description. Installation requires no model call.
+2. Keep stable registry identities per project and source. Qualify names where a host needs to
+   distinguish two collections. Bind portable keys to the actual skill keys and digests for each
+   profile. Exclude unavailable, deselected and manual-only steps along with their affected goals.
+3. Save sources, distributions, selections and managed routes in one registry revision. Check the
+   full inventory for ownership conflicts. [Scoped apply](../../crates/plugin-registry/src/service/native_projects.rs)
+   skips removals and replacements requiring confirmation. A host failure leaves the enrollment
+   available for recovery.
+4. On subsequent checks, reconsider the archive, external configuration and profile selection.
+   Update only routes still owned by the collection. Respect removed rows, deselected targets
+   and goals that the user edited or deleted. Keep [session rules](ADR-0010-native-plugin-orchestration.md)
+   subject to separate review.
 
-## Boundaries
+## Trust boundary
 
-Opening a collection authorizes its portable skills and goal descriptions to enter the enabled profiles. Only open collections from trusted publishers. The conversion does not execute upstream hooks, install arbitrary servers, elevate a command into an implicit step or approve a permanent prompt. A host that cannot enforce manual invocation omits that item. Report unsupported contributions and keep the original archive intact.
+Enrollment can make portable skills and goal descriptions available to enabled profiles.
+Conversion cannot approve permanent instructions, run upstream hooks or register arbitrary
+servers. Omit manual-only items where the host cannot enforce explicit invocation. Explain
+unsupported contributions. Leave the existing package build and prior installations intact.
+See the [export and Sync targets](../../factory/docs/adr/ADR-0028-desktop-projects-and-sync.md#export-one-host).
 
-The seven Sync targets are Claude Code, Codex, Pi, OpenCode, Hermes, Antigravity and DeepSeek. VS Code Copilot is an export target. An adapter makes a skill discoverable. Host capabilities, third-party tools, credentials and model behavior still determine whether the requested work can run.
+## Consequences
 
-## Compatibility
+The [project coordinator](ADR-0012-immutable-plugin-sources.md) can differ across profiles.
+A profile without the redesign skill cannot receive a checkout goal that requires it.
+Changing that selection leaves the combined build's capability graph intact. A published adapter
+alone gives no guarantee that a host has the tools or permission needed to complete the task.
 
-Keep the existing package installer, archive formats, compatibility aliases and profile markers. The new path never repacks the project, alters its source repository or uninstalls a previous coordinator. An active native workflow takes precedence for its own steps. The existing session-policy approval path remains available separately.
+[Open a collection](../usage/projects.md#open-a-collection) · [Project actions](../../crates/plugin-factory/src/projects.rs) ·
+[Sync policy](ADR-0014-plugin-sync-and-recovery.md)

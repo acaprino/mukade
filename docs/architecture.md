@@ -18,7 +18,17 @@ Mukade exposes one set of session operations through a Rust library, a command l
 
 The Windows desktop speaks [JSON Lines](usage/automation.md#mukade-serve) to sibling processes. Release `mukade` delegates chat and remote commands to `mukade-chat`. The default development build enables these features in the main binary too. Vago has its own versioned JSON interfaces. [Storage](usage/configuration.md#where-its-files-go) distinguishes native profiles from application data.
 
-The standalone commands and [compatibility dispatcher](../src/plugins.rs) use the same Rust entry points as the desktop JSON host. Plugin Management owns discovery, settings validation, maintenance locks and sync. Plugin Synthesis owns project actions and the factory CLI. The two commands share job status, cancellation, project verification and the registry under `MUKADE_DATA_DIR/plugins`. A project-backed installation still needs a verified build. [CLI examples](usage/plugin-cli.md).
+The [CLI dispatcher](../src/cli.rs) forwards `mukade plugins` and `mukade factory` to the same sibling that serves desktop plugin requests. Plugin Management owns discovery, settings validation, maintenance locks and Sync. Plugin Synthesis owns project actions and the factory CLI. Both share job status, cancellation, project verification and the registry under `MUKADE_DATA_DIR/plugins`. See [program boundaries](adr/ADR-0013-desktop-and-command-boundaries.md) and [CLI examples](usage/plugin-cli.md).
+
+## Plugin workflows and package projects
+
+| Question | Authority |
+| --- | --- |
+| What can this harness do for a goal? | The [profile](adr/ADR-0010-native-plugin-orchestration.md) binds ordered steps to installed skills. Dispatch combines only the selected goals, lists each shared step once and rejects incompatible ordering. The host executes the plan. |
+| What is in this project? | The [archive](../factory/docs/adr/ADR-0028-desktop-projects-and-sync.md#inspect-a-project) supplies the capability list. Its optional decision graph traces inputs and constraints. Both views show the steps of an example or simulation. |
+| What changes on disk? | [Opening a trusted collection](adr/ADR-0011-native-project-sync.md) can install eligible skills on enabled profiles. Sync keeps [originals intact](adr/ADR-0012-immutable-plugin-sources.md) and checks [ownership, confirmation and recovery](adr/ADR-0014-plugin-sync-and-recovery.md) per target. |
+
+A profile can use native workflows without a project. Two profiles can share an archive while exposing different goals. Inspect a file with `mukade factory project info FILE.mp` before deciding to enroll it.
 
 ## Follow a session transfer
 

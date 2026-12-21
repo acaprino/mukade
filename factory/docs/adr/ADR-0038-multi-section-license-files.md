@@ -1,43 +1,53 @@
 ---
 adr_id: ADR-0038
 version: 1
-title: Multi-section LICENSE files (license_section)
+title: "Check license scope and carry upstream notices"
 status: Proposed
 author: JanuraCode
-scope:
-  paths: [muro/sources.py, muro/release.py, muro/project.py, tests/test_license_section_gate.py, AGENTS.md]
-  modules: [muro.sources, muro.release, muro.project]
-  domains: [sources, licensing, release]
-governs_symbols: [license_section, _extract_license_section, copyright_notices, inspect_source, _STAMPED]
-depends_on: [ADR-0002, ADR-0005, ADR-0006]
 created_from_task: multi-section-license-files
 proposed_on: 2026-11-28
 accepted_on: null
+scope:
+  paths:
+    - mukade/sources.py
+    - mukade/release.py
+    - mukade/project.py
+  domains: [licensing, sources, release]
+depends_on: [ADR-0009]
 ---
 
-# ADR-0038: Multi-section LICENSE files (`license_section`)
+# Factory ADR-0038 — Check license scope and carry upstream notices
 
-- **Status:** Implemented (2026-11-28)
-- **Context:** Some upstream repositories carry a single `LICENSE` file with multiple sections — for example, an exact MIT section covering the skill, patterns and scripts, followed by a proprietary "All rights reserved" section covering a non-redistributable subfolder — and no separate `LICENSE` file inside the MIT-licensed folder for `license_path` (ADR-0006).
-- **Problem:** `_license_matches()` hashes the entire `LICENSE` file from the license marker to EOF against the approved MIT or Apache-2.0 template. It therefore rejects multi-section files even when only the MIT-licensed paths are selected and the proprietary paths are excluded.
+[Proposed](README.md)
+
+## Context
+
+A repository can license individual folders, combine several licenses in one file or distribute
+third-party code in a bundle. A root license label cannot establish which terms cover a selection.
 
 ## Decision
 
-Add an optional `license_section` object on a source entry in `sources.json`:
+Read the pinned tree, package metadata and terms covering the selected files. Distinguish a
+verified declaration from absence of a declaration.
 
-```json
-"license_section": {
-  "start": "MIT License",
-  "end": "SOFTWARE.",
-  "reason": "<human/AI-reviewed reason why this section covers selected_paths>"
-}
-```
+- **Declared terms.** Verify the complete approved MIT or Apache-2.0 text. Use root `LICENSE`
+  unless a plain `license_path` names a file covering its own folder. Refuse paths outside that
+  scope, deeper licenses requiring review and conflicting SPDX headers. The Apache appendix can
+  carry a filled copyright line without changing the terms.
+- **Several sections.** `license_section` requires nonempty `start`, `end` and `reason`. Require a
+  unique start and a unique following end. Check the inclusive section against the same template.
+  Record why it covers the selected paths. Preserve the full original license in `LICENSES/`.
+- **Undeclared terms.** Record `NOASSERTION` only after checking for license evidence. Absence grants
+  no redistribution rights. A declared, unreadable or unsupported license requires review and
+  cannot use this path.
+- **Notices.** Carry the adjacent `NOTICE` and extract applicable copyright notices from the MIT
+  header or Apache appendix. Each `notice_paths` entry names a distinct selected file that ships.
+  Point to it in `NOTICE.md`. Do not infer third-party attribution from a filename.
 
-### Rules (fail-closed)
-1. Without `license_section`, whole-file verification is unchanged.
-2. When declared, `license_section` must have exact keys `{"start", "end", "reason"}`, all non-empty strings.
-3. `start` must appear uniquely in `LICENSE`, and `end` must appear uniquely after `start`. Any missing or ambiguous marker fails closed.
-4. The extracted slice `[start..end]` is verified with the exact same `_license_matches()` header check and SHA-256 template hash (`_MIT_BODY_SHA` or `_APACHE_SHA`). No modified or partial license text is accepted.
-5. `copyright_notices()` extracts notices from the verified section so notices from other sections are not mixed into `NOTICE.md`, while `LICENSES/<id>.txt` preserves the full verbatim upstream `LICENSE` file.
-6. `license_section` is included in the project cache stamp (`muro/project.py`, `_STAMPED`).
-7. Python verifies the exact approved license text of the declared slice; the intake AI and owner remain responsible for verifying that `selected_paths` fall under that section and that any non-redistributable paths are excluded.
+## Consequences
+
+A template match establishes the text. The author still has to verify applicability, redistribution
+rights, media credits and the contents of bundled dependencies. A new pin can change any of these.
+
+[License sections](../../tests/test_license_section_gate.py) · [Undeclared terms](../../tests/test_undeclared_license.py) ·
+[Third-party notices](../../tests/test_notice_paths_gate.py)

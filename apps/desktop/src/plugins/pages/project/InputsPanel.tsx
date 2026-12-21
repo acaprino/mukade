@@ -8,8 +8,8 @@ import { busyReason } from './write/jobs.ts';
 import { useJobs } from './write/useJobs.tsx';
 import { GatedButton } from './write/JobCard.tsx';
 
-/** The inputs panel: what goes in (each input with its pin, its license and what it became) and the custom instructions the file holds. Choosing an input shows it in the
- * inspector and opens, on the graph, the entries that hold the capabilities its decisions target (`decisions` whose `source` is the input: their `targets`), never by name.
+/** The inputs panel shows each source, its pin, license and contribution. A selection filters the list or opens matching entries in the graph.
+ * The recorded decisions supply the capability IDs for both views.
  * Each input can have its pin moved (a frozen commit moves only to a commit named in the dialog) or be removed (not the only one: the
  * runtime refuses it), and the instructions can be edited: each is an AI run,
  * whose dialog the workspace holds (`onPin`, `onInstructions`), so it stays open when a drawer that holds this panel closes. While a run goes, none of them is offered,
@@ -38,7 +38,7 @@ export function InputsPanel({ data, onChosen, onPin, onInstructions, onSystemPro
   return (
     <Column gap="xl">
       <Section level={3} title="What goes in" icon={<Icon name="importExport" />} end={<Count value={data.inputs.length} label={data.inputs.length === 1 ? 'input' : 'inputs'} />}>
-        <Text as="p" variant="note">The plugins and skills this project absorbs, each pinned to a release or a commit. Choose one to see on the graph what it became.</Text>
+        <Text as="p" variant="note">The plugins and skills this project absorbs, each pinned to a release or a commit. Choose one to see the capabilities it contributes.</Text>
         {data.inputs.length ? (
           <ItemList aria-label="Inputs">
             {data.inputs.map((input, i) => {
