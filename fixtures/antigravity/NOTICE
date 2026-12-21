@@ -1,0 +1,11 @@
+The files under source/antigravity-cli/ are conversation databases captured from Google's
+Antigravity CLI (agy 1.2.0) by the pond project:
+
+  https://github.com/tenequm/pond
+  commit 568ecf62a0b6c92a6af0806b5dd56e25d9026c62
+  packages/pond/tests/fixtures/adapter/agy/antigravity-cli/
+
+Copied unchanged: conversation_summaries.db and six conversations of conversations/ (tools and a
+failed step 3f72cf51, a fork 3abd71a7 of 07439cf3, a subagent 11b9a01c of 6479151c, a headless run
+109948f1). pond is licensed under the Apache License, Version 2.0; its licence text is in
+LICENSE-pond beside this file.

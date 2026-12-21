@@ -1,0 +1,241 @@
+{
+  "schema": "vago.installations/1",
+  "installations": [
+    {
+      "target": "claude_code",
+      "harness": "claude_code",
+      "display": "Claude Code",
+      "kind": "system",
+      "bundled": false,
+      "method": "unknown",
+      "name": "Claude Code",
+      "folder": null,
+      "executable": {
+        "path": "/scratch/bin/claude"
+      },
+      "version": "2.1.300",
+      "home": {
+        "path": "/scratch/home/.claude",
+        "source": "default",
+        "conflicts": [],
+        "exists": true,
+        "size_bytes": 3,
+        "login_present": false
+      },
+      "config": {
+        "path": "/scratch/home/.claude",
+        "source": "default",
+        "default": true
+      },
+      "active": true,
+      "status": "ok",
+      "origin": "system",
+      "moved": false
+    },
+    {
+      "target": "codex",
+      "harness": "codex",
+      "display": "Codex CLI",
+      "kind": "system",
+      "bundled": false,
+      "method": "none",
+      "name": "Codex CLI",
+      "folder": null,
+      "executable": null,
+      "version": null,
+      "home": {
+        "path": "/scratch/home/.codex",
+        "source": "default",
+        "conflicts": [],
+        "exists": false,
+        "size_bytes": 0,
+        "login_present": false,
+        "login_note": "may also be stored in the OS credential store"
+      },
+      "config": {
+        "path": "/scratch/home/.codex",
+        "source": "default",
+        "default": true
+      },
+      "active": false,
+      "status": "not_found",
+      "origin": "system",
+      "moved": false
+    },
+    {
+      "target": "opencode",
+      "harness": "opencode",
+      "display": "OpenCode",
+      "kind": "system",
+      "bundled": false,
+      "method": "none",
+      "name": "OpenCode",
+      "folder": null,
+      "executable": null,
+      "version": null,
+      "home": {
+        "path": "/scratch/home/.local/share/opencode",
+        "source": "default",
+        "conflicts": [],
+        "exists": false,
+        "size_bytes": 0,
+        "login_present": false
+      },
+      "config": {
+        "path": "/scratch/home/.config/opencode",
+        "source": "default",
+        "default": true
+      },
+      "active": false,
+      "status": "not_found",
+      "origin": "system",
+      "moved": false
+    },
+    {
+      "target": "pi",
+      "harness": "pi",
+      "display": "Pi",
+      "kind": "system",
+      "bundled": false,
+      "method": "none",
+      "name": "Pi",
+      "folder": null,
+      "executable": null,
+      "version": null,
+      "home": {
+        "path": "/scratch/home/.pi/agent",
+        "source": "default",
+        "conflicts": [],
+        "exists": false,
+        "size_bytes": 0,
+        "login_present": false
+      },
+      "config": {
+        "path": "/scratch/home/.pi/agent",
+        "source": "default",
+        "default": true
+      },
+      "active": false,
+      "status": "not_found",
+      "origin": "system",
+      "moved": false
+    },
+    {
+      "target": "hermes",
+      "harness": "hermes",
+      "display": "Hermes Agent",
+      "kind": "system",
+      "bundled": false,
+      "method": "none",
+      "name": "Hermes Agent",
+      "folder": null,
+      "executable": null,
+      "version": null,
+      "home": {
+        "path": "/scratch/home/.hermes",
+        "source": "default",
+        "conflicts": [],
+        "exists": false,
+        "size_bytes": 0,
+        "login_present": false
+      },
+      "config": {
+        "path": "/scratch/home/.hermes",
+        "source": "default",
+        "default": true
+      },
+      "active": false,
+      "status": "not_found",
+      "origin": "system",
+      "moved": false
+    },
+    {
+      "target": "deepseek_harness",
+      "harness": "deepseek_harness",
+      "display": "DeepSeek Harness",
+      "kind": "system",
+      "bundled": false,
+      "method": "none",
+      "name": "DeepSeek Harness",
+      "folder": null,
+      "executable": null,
+      "version": null,
+      "home": {
+        "path": "/scratch/home/.dsh",
+        "source": "default",
+        "conflicts": [],
+        "exists": false,
+        "size_bytes": 0,
+        "login_present": false
+      },
+      "config": {
+        "path": "/scratch/home/.dsh",
+        "source": "default",
+        "default": true
+      },
+      "active": false,
+      "status": "not_found",
+      "origin": "system",
+      "moved": false
+    },
+    {
+      "target": "antigravity",
+      "harness": "antigravity",
+      "display": "Antigravity CLI",
+      "kind": "system",
+      "bundled": false,
+      "method": "none",
+      "name": "Antigravity CLI",
+      "folder": null,
+      "executable": null,
+      "version": null,
+      "home": {
+        "path": "/scratch/home/.gemini/antigravity-cli",
+        "source": "default",
+        "conflicts": [],
+        "exists": false,
+        "size_bytes": 0,
+        "login_present": false,
+        "login_note": "stored in the OS keyring, shared by every copy (not read by Vago)"
+      },
+      "config": {
+        "path": "/scratch/home/.gemini/config",
+        "source": "default",
+        "default": true
+      },
+      "active": false,
+      "status": "not_found",
+      "origin": "system",
+      "moved": false
+    },
+    {
+      "target": "/scratch/box/lab",
+      "harness": "claude_code",
+      "display": "Claude Code",
+      "kind": "portable",
+      "bundled": false,
+      "method": "portable",
+      "name": "Claude Code (lab)",
+      "folder": "/scratch/box/lab",
+      "executable": null,
+      "version": "2.1.200",
+      "home": {
+        "path": "/scratch/box/lab/home",
+        "source": "portable_marker",
+        "conflicts": [],
+        "exists": true,
+        "size_bytes": 0,
+        "login_present": false
+      },
+      "config": {
+        "path": "/scratch/box/lab/home",
+        "source": "portable_marker",
+        "default": false
+      },
+      "active": false,
+      "status": "broken",
+      "origin": "vago_portable",
+      "moved": false
+    }
+  ]
+}

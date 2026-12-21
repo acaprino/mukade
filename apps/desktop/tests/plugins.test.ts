@@ -1,0 +1,129 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
+import { plainPath, samePath } from '../src/plugins/format.ts';
+import type { Plan, Plugin, Snapshot, Target } from '../src/plugins/types.ts';
+
+const pi: Target = { id: 'pi', name: 'Pi', root: '/pi', harness: 'pi', executable: 'pi', enabled: true };
+const codex: Target = { ...pi, id: 'codex', name: 'Codex', harness: 'codex', root: '/codex', executable: 'codex' };
+const plugin: Plugin = {
+  id: 'alpha',
+  name: 'Alpha',
+  source: 'company/store',
+  store_plugin: 'formatter',
+  policy: 'head',
+  pinned_version: '',
+  targets: [pi.id],
+  distributions: [pi, codex].map(t => ({ harness: t.harness, path: '/release/' + t.id, version: '2' })),
+};
+const snapshot: Snapshot = {
+  registry: { schema: 1, revision: 3, plugins: [plugin], targets: [pi, codex], settings: { auto_sync: false } },
+  inventory: [
+    {
+      target_id: pi.id,
+      complete: true,
+      supported: true,
+      error: null,
+      plugins: [
+        { id: 'copy', registry_id: plugin.id, managed: true, name: 'Alpha', path: '/copy', version: '1' },
+        { id: 'existing', managed: false, name: 'Other', path: '/other', version: '1' },
+      ],
+    },
+  ],
+  activity: [],
+  sync: { revision: 3, last_check: null, last_sync: null, pending: 1, blockers: 0, errors: 0, targets: {} },
+};
+const plan: Plan = {
+  revision: 3,
+  id: 'review',
+  blockers: [],
+  operations: [
+    {
+      target_id: pi.id,
+      plugin_id: plugin.id,
+      name: plugin.name,
+      kind: 'update',
+      from_version: '1',
+      to_version: '2',
+      reason: '',
+      artifact: { digest: 'first' },
+    },
+  ],
+};
+
+test('one multi-harness entry only requests changes on selected harnesses', () => {
+  assert.equal(cellState(plugin, pi, snapshot, plan).kind, 'update');
+  assert.equal(cellState(plugin, codex, snapshot, plan).kind, 'none');
+  assert.equal(cellState({ ...plugin, source_error: 'Missing source' }, pi, snapshot, plan).kind, 'source-error');
+  assert.deepEqual(
+    unlisted(snapshot, plan).map(item => item.plugin.name),
+    ['Other'],
+  );
+  for (const search of ['ALPHA', 'company', 'formatter']) {
+    assert.deepEqual(filterPlugins([plugin], search, 'all', snapshot, plan), [plugin]);
+  }
+});
+
+test('outdated plans are hidden and a change to reviewed files or ownership needs review', () => {
+  assert.equal(displayedPlan(snapshot, { plan: { ...plan, revision: 2 }, observation: null }), null);
+  assert.equal(mustReview(plan, plan), false);
+  assert.equal(mustReview(plan, { ...plan, operations: [{ ...plan.operations[0], artifact: { digest: 'changed' } }] }), true);
+  const replace = { ...plan, operations: [{ ...plan.operations[0], replaces_existing: true }] };
+  assert.equal(mustReview(plan, replace), true);
+  assert.deepEqual(applyPayload(replace, 'skip'), { plan_id: 'review', skip_replacements: true });
+  assert.deepEqual(applyPayload(replace, 'confirm'), { plan_id: 'review', confirm_replacements: 1 });
+});
+
+test('both quick actions require review after a profile or revision changes', () => {
+  const before = { ...plan, profiles: { pi } };
+  const cell = cellState(plugin, pi, snapshot, before);
+  assert.equal(mustReview(before, before, cell), false);
+  for (const after of [
+    { ...before, revision: before.revision + 1 },
+    { ...before, profiles: { pi: { ...pi, root: '/elsewhere' } } },
+    { ...before, profiles: { pi: { ...pi, harness: 'opencode' } } },
+  ]) {
+    assert.equal(mustReview(before, after), true);
+    assert.equal(mustReview(before, after, cell), true);
+  }
+  assert.equal(mustReview(null, before, cell), true);
+});
+
+test('a deselected copy remains visible until its files are gone', () => {
+  const off = { ...plugin, targets: [] };
+  assert.deepEqual(cellState(off, pi, snapshot, null), { kind: 'none', from: '1' });
+  assert.deepEqual(cellState(off, codex, snapshot, null), { kind: 'none' });
+});
+test('adoption on a second profile keeps one row and its original source and policy', () => {
+  const installed = { ...snapshot.inventory[0].plugins[1], id: 'alpha@mukade-alpha' };
+  const existing = adoptionRow(snapshot, codex, installed);
+  const request = listing(installed, codex, 3, existing);
+  assert.deepEqual(request.plugin, { ...plugin, targets: ['pi', 'codex'] });
+  assert.deepEqual(request.adopt, { target_id: 'codex', native_id: installed.id });
+  assert.equal(adoptionRow(snapshot, codex, { ...installed, id: 'different', name: plugin.name }), undefined);
+});
+
+test('an older copy turned off in the harness waits for no update once the plan leaves it alone', () => {
+  const copy = { ...snapshot.inventory[0].plugins[0], enabled: false };
+  const off = { ...snapshot, inventory: [{ ...snapshot.inventory[0], plugins: [copy] }] };
+  assert.equal(cellState(plugin, pi, off, null).kind, 'update');
+  assert.deepEqual(cellState(plugin, pi, off, { ...plan, operations: [] }), { kind: 'disabled', from: '1', to: '2' });
+});
+
+test('a copy that holds a plugin back is offered to its row, whatever its id', () => {
+  const left = { ...snapshot.inventory[0].plugins[1], id: '/data/plugins/installed/a/b/plugin' };
+  const held = { ...plan, operations: [], blocked: [{ target_id: pi.id, plugin_id: plugin.id, reason: 'Adopt it', native_id: left.id }] };
+  assert.equal(adoptionRow(snapshot, pi, left), undefined);
+  assert.equal(adoptionRow(snapshot, pi, left, held), plugin);
+  assert.equal(adoptionRow(snapshot, codex, left, held), undefined);
+  assert.equal(adoptionRow(snapshot, pi, left, { ...held, revision: 2 }), undefined);
+});
+
+test('a saved Windows profile is the one found again, and is shown without its prefix', () => {
+  const saved = '\\\\?\\D:\\Profiles\\Box (1)\\home';
+  assert.equal(plainPath(saved), 'D:\\Profiles\\Box (1)\\home');
+  assert.equal(plainPath('\\\\?\\UNC\\server\\share'), '\\\\server\\share');
+  assert.equal(plainPath('/home/me/.pi'), '/home/me/.pi');
+  assert.ok(samePath(saved, 'd:/profiles/box (1)/home/'));
+  assert.ok(!samePath(saved, 'D:\\Profiles\\Box (1)\\home-2'));
+});

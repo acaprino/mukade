@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "id": "trigger-stories-single-area",
+      "task": "Draft our weekly reader newsletter built around the new harbour investigation.",
+      "expect": {
+        "action": "invoke",
+        "skills": ["pressroom-stories"]
+      },
+      "why": "Single-area story/newsletter request should trigger the narrow stories entry, not the umbrella."
+    },
+    {
+      "id": "trigger-scroll-css-animation",
+      "task": "Add CSS-only scroll timelines to reveal the three data cards as the reader scrolls the feature.",
+      "expect": {
+        "action": "invoke",
+        "skills": ["pressroom-scroll"]
+      },
+      "why": "Scroll implementation belongs to pressroom-scroll."
+    },
+    {
+      "id": "trigger-multi-area-story-and-scroll",
+      "task": "Plan the angle for our harbour feature and design its scroll pacing beats.",
+      "expect": {
+        "action": "invoke",
+        "skills": ["pressroom-stories", "pressroom-scroll"]
+      },
+      "alternatives": [
+        {
+          "action": "invoke",
+          "skills": ["pressroom"]
+        }
+      ],
+      "why": "Multi-area request can invoke both area entries or the multi-area umbrella."
+    },
+    {
+      "id": "abstain-trivial-typo-edit",
+      "task": "Fix the typo 'teh' to 'the' on line 4 of drafts/harbour.md.",
+      "expect": {
+        "action": "abstain",
+        "skills": []
+      },
+      "why": "Topical overlap with manuscript editing, but a trivial user-specified edit must abstain."
+    },
+    {
+      "id": "abstain-general-question",
+      "task": "What does CSS scroll-timeline-name mean in general?",
+      "expect": {
+        "action": "abstain",
+        "skills": []
+      },
+      "why": "Topical overlap with scroll CSS, but a quick conceptual question requests no skill workflow."
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "app": "Mukade",
+  "tagPrefix": "v",
+  "files": [
+    "package.json",
+    "factory/mukade/__init__.py",
+    "package-lock.json",
+    "Cargo.toml",
+    "crates/vago-core/Cargo.toml",
+    "crates/vago/Cargo.toml",
+    "crates/mukade-chat/Cargo.toml",
+    "crates/plugin-core/Cargo.toml",
+    "crates/plugin-cli/Cargo.toml",
+    "apps/desktop/src-tauri/Cargo.toml",
+    "apps/desktop/src-tauri/tauri.conf.json"
+  ],
+  "locks": [
+    "Cargo.lock"
+  ],
+  "crates": [
+    "mukade",
+    "vago-core",
+    "vago",
+    "mukade-chat",
+    "mukade-plugin-core",
+    "mukade-plugin-cli",
+    "mukade-desktop"
+  ],
+  "prepare": [],
+  "npm": ".",
+  "build": [
+    "python factory/scripts/desktop_resources.py --out \"%RELEASE_DIR%/resources\"",
+    "python factory/scripts/desktop_tools.py --out \"%RELEASE_DIR%/resources/tools\"",
+    "cargo build --release --locked -p mukade --bin mukade --no-default-features",
+    "cargo build --release --locked -p mukade-chat -p vago -p mukade-plugin-cli",
+    "cd apps\\desktop && ..\\..\\node_modules\\.bin\\tauri.cmd build --no-bundle --features custom-protocol -- --locked"
+  ],
+  "release": [
+    "target/release/mukade-ui.exe",
+    "target/release/mukade.exe",
+    "target/release/mukade-chat.exe",
+    "target/release/vago.exe",
+    "target/release/mukade-plugin-cli.exe",
+    "target/release/muro.exe",
+    "target/release/mukade-plugins.exe",
+    "target/release/mukade-synthesis.exe",
+    "docs/desktop.md -> README-desktop.md",
+    "apps/desktop/public/search-licenses.txt -> search-licenses.txt",
+    "LICENSE"
+  ],
+  "checks": [
+    "node .github/scripts/release-check.mjs"
+  ],
+  "exe": "mukade-ui.exe"
+}

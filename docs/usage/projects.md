@@ -1,0 +1,124 @@
+# Plugin workflows
+
+[Desktop](../desktop.md#plugin-synthesis) · [Install and sync](plugins.md) · [Synthesis CLI](plugin-cli.md#plugin-synthesis) · [Factory commands](factory.md) · [Registry import](#import-an-older-registry)
+
+## Open a collection
+
+1. In **Plugin workflows**, choose **Open project file…** or select the name of a listed collection. Only open collections you trust. Opening a multi-input `.mp` or one with a native source map installs eligible skills on enabled profiles.
+2. Read the result. **Plugins in Sync** counts enrolled sources and the project's coordinator. **Changes applied** counts verified changes across profiles. An unchanged collection can show zero changes. The project list shows installation errors and contributions that need attention.
+3. Start a new harness session and ask for the result in your own words. For example, “People get lost before they can pay.” The project's plugin supplies a short index of goals and the skill that coordinates the steps. If the harness asks for permission, review the plugin's hook. The skill is also discoverable by description. Use **Configure** to review or edit the goals for one profile.
+
+The coordinator uses the plugin name and command declared by the project. Its activation travels with the plugin. Project workflows need no global `AGENTS.md` entry. Sync preserves the original files byte for byte and creates host adapters separately. If a profile excludes a required source, the next project sync omits the affected goal from that profile's coordinator.
+
+The archive supplies the pinned inputs. A collection can include `native-sources.json` and `native-workflows.json`. Older projects can keep the pair beside the archive. Without a map, Mukade discovers skills in the input copies. Without a workflow file, it uses eligible skill descriptions. **Check now** and automatic sync pick up changes. The full command and configuration examples are in the [CLI guide](plugin-cli.md#native-collections).
+
+For a single skill folder or a plugin selected from a marketplace, use **Plugins**. Mukade keeps the available native formats and prepares missing ones from portable skills. An upstream executable hook, an external server or an always-on instruction can require separate setup. Manual-only items stay out of automatic workflows. OpenCode and Hermes omit them from generated adapters.
+
+## Configure a profile manually
+
+1. Open **Plugin workflows** and select an enabled harness profile. Choose **Configure**. The same control is available in the harness inspector in **Plugins**.
+2. Choose **Draft with AI** and describe your goal in your own words, or leave it blank to organize available skills. Check the exact text before choosing **Send once**. This optional request uses an installed assistant with tools disabled. The provider may retain the text and charge for the request. Use **Back** from the preview to edit. For local suggestions from descriptions, choose **Use suggested goals** or **New goal** instead. For example, “People get lost before they can pay” can lead to a screen review and a checkout redesign, in that order. Use **Skip when** for “They only want to read a receipt.” A shortcut such as `checkout` is optional.
+3. Use **Add step** to choose installed skills from any plugin. **Move up** changes the order. Under **Session rules**, select trusted, self-contained instructions that apply to every message. For example, add `i-have-adhd` there alone. Remove any suggested goal for that skill first. Manual commands and native hook events are listed separately.
+4. Choose **Preview instructions**. Read the text that will guide the assistant, especially any permanent rules. Choose **Approve and save**. This stores the bindings for this profile and creates no plugin.
+5. For Codex, run **Check now** in **Plugins**, inspect the changes, apply them and open a fresh session. Other hosts need a compatible [SessionStart hook](plugin-cli.md#native-workflows) configured separately.
+
+Ask for the result in your own words. The model decides what fits. A workflow shortcut is a cue for the model or the `dispatch` API. It does not register a new slash command with the harness. A missing, disabled or changed skill pauses the affected workflow at the next resolution. Review the missing step or remove it. Sync Codex again after changes because its instructions are a snapshot. To clear a profile, remove its goals and rules, approve the empty preview and sync.
+
+## Package projects (.mp)
+
+Use this section to open, maintain or export a package. Native workflows need no project.
+
+The package editor and its original build remain available for projects that need a single combined distribution. Opening a collection leaves that build and any existing installation intact.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/synthesis-dark.png">
+  <img src="../assets/screenshots/synthesis-light.png" alt="New project in Plugin Synthesis, with the plugin ID, author, destination and Inputs field.">
+</picture>
+
+## From inputs to an installed build
+
+### 1. Choose the authoring agent
+
+Open **Plugin workflows → AI settings**. Choose an installed, signed-in Claude Code, OpenCode or Hermes Agent. [Harnesses](managing-harnesses.md) shows the active executable. Claude Code supports a maximum budget in USD. OpenCode and Hermes have no dollar cap here.
+
+> [!WARNING]
+> The authoring agent can read files, run commands and incur charges. Use trusted sources. Review each license and the rights you need before distributing the result. A missing license recorded as `NOASSERTION` grants no permission by itself.
+
+### 2. Bring the inputs together
+
+Choose **New project**. Enter a name, author and destination folder. Pick a permanent **Plugin id** such as `review-kit`, using lowercase letters and digits joined by dashes. This creates a project named `review-kit.mp`. Leave **Repository** empty for local work.
+
+In **Inputs**, enter **one source per line**. Use full paths or HTTPS repository addresses with an optional `#subdirectory`. Replace these examples with your own plugin and skill folders.
+
+```text
+C:\Sources\review-plugin
+C:\Sources\style-review
+C:\Sources\skills\regression-tests
+```
+
+In **Your request**, describe the intended behavior. For example, “Give one review per change. Merge duplicate style checks. When a bug fix changes behavior, suggest a regression test. Keep test generation available as a separate explicit request.”
+
+Start the run. The agent analyzes each input and proposes how its capabilities should fit together. The factory checks pinned sources, licensing information, delivery choices and the build. Follow the job card for progress. Only one authoring run can work at a time.
+
+### 3. Inspect the result
+
+An `.mp` archive keeps the pinned inputs, package, instructions, records, history, tests and built variants. Back it up before changing it. Open an existing archive with **Open project file…**. Removing a project from the list leaves the file on disk. **Delete** removes the file.
+
+| Panel | What to inspect |
+| --- | --- |
+| **Inputs** | Select each source to highlight the capabilities that came from it. Check its pin and owner instructions. Look for sources whose contribution is missing or unexpectedly broad. |
+| **Examples** | Select a recorded request. Follow the numbered path on the graph. Expand an entry or select a capability to inspect details without losing the path. |
+| **Records** | Review decisions and their rationale. Mark a decision binding only when later revisions must obey it. |
+| **Runs** | Compare prior runs and outcomes. Use the job card and **Activity** for a failure or cancellation. |
+
+Try two prompts, one that should activate both features and one that should only review style. Simulate a new request with Claude Code, Codex or a configured OpenAI-compatible API. API settings store the key's environment variable name. A recorded example can be replayed offline. To assess a live model's routing, run an [evaluation](factory.md#evaluate-routing).
+
+### 4. Revise the plugin
+
+| Goal | Action |
+| --- | --- |
+| Add another plugin or skill | **Add input**, then inspect what changed in the graph |
+| Follow a different upstream revision | Select the input and **Move pin**. Use **Remove** to drop a source. |
+| Change how overlaps are handled | Edit the instructions or records and use **Harmonize again** with the revised requirements |
+| Update metadata or release destination | **Edit details**. The plugin ID remains fixed. |
+| Generate missing variants with the installed exporter | **Rebuild (no AI)** uses existing decisions and advances the version. Compare the output before distributing it. |
+
+### 5. Choose where it goes
+
+- **Install via Plugins** opens the [sync workflow](plugins.md). Check the source, choose profiles and review the plan. Try one profile first and confirm the expected commands in a new agent session.
+- **Export to folder** writes one available harness variant into a new location. VS Code Copilot can appear here even though sync does not manage it. Hermes can also require a separate `hermes-mcp` folder. Existing destinations are protected.
+- **Release** sends the archive to the configured project repository using Git. Verify the branch, version, tag prefix and [store workflow](../../factory/docs/project-store.md) first. Leave this action alone for a local project.
+
+## Command line
+
+Start with `mukade factory project info review-kit.mp` to inspect an archive. See [Factory](factory.md) for checking a package offline, preparing inputs for an authoring agent and verifying builds. Use [plugin actions](plugins.md#command-line) to register an archive, manage jobs or install a build on selected profiles.
+
+<a id="move-a-muro-registry"></a>
+
+## Import an older registry
+
+Mukade opens existing `.mp` projects directly. Use `import_registry` to copy a separate registry. Scripts can still call `import_muro`.
+
+1. Stop unattended sync in the old installation. Keep the original data directory, manual sources and project archives. Rehearse with an empty absolute `MUKADE_DATA_DIR`. The registry lives under `plugins`.
+2. Save this example as `migration.json` using the previous data directory. Set `include_ai` to true only to replace current AI choices with validated settings from that registry.
+
+   ```json
+   {"directory":"C:/Backup/plugins","include_ai":false}
+   ```
+
+3. Run `mukade plugins import_registry --input migration.json`. Inspect paths, lists, instruction digests and warnings. Resolve conflicting IDs. To approve, add the returned numeric `revision` and set `confirm` to the returned `review` string. Repeat the command with that file. A changed review requires a fresh preview.
+4. The importer copies Markdown instructions. Projects and manual sources remain at their original paths. Relocate them before removing any old folder. Regenerate flagged adaptations. New profiles start disabled. Executable overrides, ownership receipts, scheduled tasks and removal permissions do not transfer.
+5. Check every program and configuration folder. Adopt existing copies, run a reviewed sync and check again. Update MCP registrations, shortcuts, sign-in tasks and store callers on each computer. Retain the old data while any installed plugin still loads files from it.
+
+## Move an existing store
+
+From a store checkout, generate a workflow patch. The preview reads the workflow without contacting GitHub or editing the store.
+
+```sh
+mukade factory project migrate-store . > ../store.patch
+git apply --check ../store.patch
+```
+
+Verify that the proposed Mukade commit is available on GitHub. Use `--commit` with a full revision to select another one. Inspect the patch before applying it. Update the workflow before pushing a new-format archive, even if the previous workflow already calls `acaprino/mukade` with `muro_ref`. The patch pins `uses` and `mukade_ref` together and keeps `packaged_inputs`. A separate checkout in `factory/` imports Python from `factory/factory/`. Review custom builders, tests, submodules and other pins independently.
+
+Work on a copy of the archive. If a rebuilt release differs, review the new version and run the [store lab](../../factory/docs/project-store.md#store-lab) with that store's fixtures and tests. A project may carry its own coordinator under `release/<slug>/mukade/` or the legacy `release/<slug>/muro/`. Rebuild preserves this source unless the working package supplies a replacement. The standard runtime ZIP is regenerated. Test custom audit rules separately from routing replay. Publish each new version under a fresh tag.

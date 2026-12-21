@@ -1,0 +1,209 @@
+{
+  "schema": "mukade.harness-catalog/1",
+  "description": "The harnesses mukade reads and writes: per-harness overrides, store locations and layouts, recorded lineage, and resume commands. For the seven harnesses Vago manages, display names, binary names, well-known install locations, beside-store launchers, configuration folders and path expansions come from vago-core.",
+  "harnesses": [
+    {
+      "id": "claude_code",
+      "binary": {
+        "flag": "--claude-exe",
+        "env": "MUKADE_CLAUDE_EXE"
+      },
+      "store": {
+        "env": "CLAUDE_CONFIG_DIR",
+        "default": "{home}/.claude",
+        "root_is_a_file": false,
+        "layout": ["projects/<project>/<session-id>.jsonl"]
+      },
+      "lineage": {
+        "recorded": true,
+        "fields": ["forkedFrom"],
+        "note": "a fork (/branch) names its origin session and row in forkedFrom on every row it copies; a subagent's transcript names its parent in sessionId and meta.json"
+      },
+      "resume": ["{exe}", "-p", "--resume", "{id}"],
+      "interactive_resume": ["{exe}", "--resume", "{id}"],
+      "interactive_start": ["{exe}", "{prompt}"]
+    },
+    {
+      "id": "codex",
+      "binary": {
+        "flag": "--codex-exe",
+        "env": "MUKADE_CODEX_EXE"
+      },
+      "store": {
+        "env": "CODEX_HOME",
+        "default": "{home}/.codex",
+        "root_is_a_file": false,
+        "layout": ["sessions/<yyyy>/<mm>/<dd>/rollout-<stamp>-<thread-id>.jsonl", "session_index.jsonl"]
+      },
+      "lineage": {
+        "recorded": true,
+        "fields": ["forked_from_id", "parent_thread_id"],
+        "note": "a fork names its origin thread in session_meta.forked_from_id; a subagent thread names the thread that spawned it (session_meta.parent_thread_id)"
+      },
+      "resume": ["{exe}", "exec", "resume", "{id}"],
+      "interactive_resume": ["{exe}", "resume", "{id}"],
+      "interactive_start": ["{exe}", "{prompt}"]
+    },
+    {
+      "id": "opencode",
+      "binary": {
+        "flag": "--opencode-exe",
+        "env": "MUKADE_OPENCODE_EXE"
+      },
+      "store": {
+        "env": "OPENCODE_DB",
+        "default": "{xdg_data_home}/opencode/opencode.db",
+        "root_is_a_file": true,
+        "layout": ["opencode.db (SQLite; session_v2, session_message)"]
+      },
+      "lineage": {
+        "recorded": true,
+        "fields": ["parent_id", "fork_session_id", "fork_boundary"],
+        "note": "a fork names its source session and the boundary it forked at"
+      },
+      "resume": ["{exe}", "run", "--standalone", "--session", "{id}"],
+      "interactive_resume": ["{exe}", "mini", "--standalone", "--session", "{id}"]
+    },
+    {
+      "id": "pi",
+      "binary": {
+        "flag": "--pi-exe",
+        "env": "MUKADE_PI_EXE"
+      },
+      "store": {
+        "env": "PI_CODING_AGENT_DIR",
+        "default": "{home}/.pi/agent",
+        "root_is_a_file": false,
+        "layout": ["sessions/--<project>--/<stamp>_<session-id>.jsonl", "models.json"]
+      },
+      "lineage": {
+        "recorded": true,
+        "fields": ["parentSession"],
+        "note": "the fork's session header names the session it came from"
+      },
+      "resume": ["{exe}", "-p", "--session", "{file}"],
+      "interactive_resume": ["{exe}", "--session", "{file}"]
+    },
+    {
+      "id": "hermes",
+      "binary": {
+        "flag": "--hermes-exe",
+        "env": "MUKADE_HERMES_EXE"
+      },
+      "store": {
+        "env": "HERMES_HOME",
+        "default": "{home}/.hermes",
+        "default_on": { "windows": "{local_app_data}/hermes" },
+        "root_is_a_file": false,
+        "layout": ["state.db (SQLite; sessions, messages)"]
+      },
+      "lineage": {
+        "recorded": true,
+        "fields": ["parent_session_id", "model_config._delegate_from", "model_config._branched_from"],
+        "note": "a subagent names its parent in _delegate_from, a /branch copy in _branched_from"
+      },
+      "resume": ["{exe}", "chat", "-Q", "--resume", "{id}", "-q"],
+      "interactive_resume": ["{exe}", "--resume", "{id}"]
+    },
+    {
+      "id": "deepseek_harness",
+      "binary": {
+        "flag": "--dsh-exe",
+        "env": "MUKADE_DSH_EXE"
+      },
+      "store": {
+        "env": "DSH_HOME",
+        "default": "{home}/.dsh",
+        "root_is_a_file": false,
+        "layout": ["sessions/--<project>--/<session-id>/session.v4.jsonl.zstd", "sessions/_no-cwd/<session-id>/session.v4.jsonl.zstd"]
+      },
+      "lineage": {
+        "recorded": true,
+        "fields": ["parentSession", "origin", "isSeeded"],
+        "note": "a subagent or fork log names its parent in its header"
+      },
+      "resume": ["{exe}", "--profile", "headless", "--session-id", "{id}"]
+    },
+    {
+      "id": "antigravity",
+      "binary": {
+        "flag": "--agy-exe",
+        "env": "MUKADE_AGY_EXE"
+      },
+      "store": {
+        "env": "MUKADE_AGY_HOME",
+        "env_is_mukades_own": true,
+        "default": "{home}/.gemini/antigravity-cli",
+        "root_is_a_file": false,
+        "layout": ["conversations/<conversation-id>.db (SQLite; trajectory_meta, steps)", "conversation_summaries.db"]
+      },
+      "lineage": {
+        "recorded": true,
+        "fields": ["parent_references", "trajectory_metadata.parent_conversation_id"],
+        "note": "a fork names the conversation and step it was forked at in parent_references; a subagent names its parent in its trajectory metadata"
+      },
+      "resume": ["{exe}", "--conversation", "{id}", "--output-format", "json", "-p"],
+      "interactive_resume": ["{exe}", "--conversation", "{id}"],
+      "interactive_start": ["{exe}", "-i", "{prompt}"]
+    },
+    {
+      "id": "antigravity_ide",
+      "display": "Antigravity IDE",
+      "binary": {
+        "name": "antigravity-ide",
+        "flag": "--antigravity-ide-exe",
+        "env": "MUKADE_AGY_IDE_EXE",
+        "locations": {
+          "windows": ["{local_app_data}/Programs/Antigravity IDE/bin/antigravity-ide.cmd"],
+          "macos": [],
+          "linux": []
+        }
+      },
+      "store": {
+        "env": "MUKADE_AGY_IDE_HOME",
+        "env_is_mukades_own": true,
+        "default": "{home}/.gemini/antigravity",
+        "root_is_a_file": false,
+        "layout": ["conversations/<conversation-id>.db (SQLite; trajectory_meta, steps)", "conversation_summaries.db"]
+      },
+      "config": { "default": "{home}/.gemini/config" },
+      "lineage": {
+        "recorded": true,
+        "fields": ["parent_references", "trajectory_metadata.parent_conversation_id"],
+        "note": "a fork names the conversation and step it was forked at in parent_references; a subagent names its parent in its trajectory metadata"
+      },
+      "resume": []
+    },
+    {
+      "id": "vscode_copilot",
+      "display": "VS Code Copilot",
+      "binary": {
+        "name": "code",
+        "flag": "--vscode-exe",
+        "env": "MUKADE_VSCODE_EXE",
+        "locations": {
+          "windows": ["{local_app_data}/Programs/Microsoft VS Code/bin/code.cmd"],
+          "macos": ["/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"],
+          "linux": []
+        }
+      },
+      "store": {
+        "env": "MUKADE_VSCODE_COPILOT_HOME",
+        "env_is_mukades_own": true,
+        "default": "{xdg_config_home}/Code/User",
+        "default_on": {
+          "windows": "{app_data}/Code/User",
+          "macos": "{home}/Library/Application Support/Code/User"
+        },
+        "root_is_a_file": false,
+        "layout": ["workspaceStorage/<hash>/chatSessions/<session-id>.jsonl", "globalStorage/emptyWindowChatSessions/<session-id>.jsonl"]
+      },
+      "lineage": {
+        "recorded": false,
+        "fields": [],
+        "note": "VS Code Copilot Chat does not record fork or subagent lineage in chatSessions"
+      },
+      "resume": []
+    }
+  ]
+}

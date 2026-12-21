@@ -1,0 +1,22 @@
+/target
+/.jcode
+/.daodan
+/.codebase-map
+/effectiveness-metrics.json*
+/.superpowers
+/node_modules
+/apps/desktop/dist
+/apps/desktop/src-tauri/gen
+/release
+/.live
+/tests/live/__pycache__/
+/docs/verification/.harness-support.lock
+__pycache__/
+.pytest_cache/
+*.egg-info/
+
+/apps/desktop/public/search/
+
+# SQLite side files a test leaves beside a fixture it opens in place.
+/fixtures/**/*.db-shm
+/fixtures/**/*.db-wal

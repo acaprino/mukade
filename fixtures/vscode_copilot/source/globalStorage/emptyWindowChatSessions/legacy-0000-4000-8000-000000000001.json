@@ -1,0 +1,15 @@
+{
+  "version": 3,
+  "sessionId": "legacy-0000-4000-8000-000000000001",
+  "creationDate": 1786274000000,
+  "customTitle": "Empty window legacy chat",
+  "requests": [
+    {
+      "requestId": "req-legacy-1",
+      "timestamp": 1786274001000,
+      "modelId": "gpt-4.1",
+      "message": { "text": "What is 2 + 2?" },
+      "response": [{ "value": "4" }]
+    }
+  ]
+}

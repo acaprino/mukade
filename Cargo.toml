@@ -1,0 +1,108 @@
+[package]
+name = "mukade"
+description = "Harness sessions manager for coding agents: move a session between Claude Code, Codex CLI, OpenCode and Pi, as one of the destination's own."
+version = "0.1.19"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/acaprino/mukade"
+readme = "README.md"
+keywords = ["session", "claude-code", "codex", "opencode", "harness"]
+categories = ["development-tools"]
+build = "build.rs"
+
+# Session interchange keeps its small dependency set. ADR-0003 permits the maintained
+# MCP SDK and its HTTP/runtime dependencies for the shared local chat service. ADR-0007 permits
+# genai, pinned exactly, for the remote members of a room, and reqwest's native TLS with it.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+uuid = { version = "1", features = ["v4", "v7"] }
+rusqlite = { version = "=0.41.1", features = ["bundled"] }
+rmcp = { version = "=3.15.0", optional = true, default-features = false, features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }
+tokio = { version = "=1.54.1", optional = true, features = ["rt-multi-thread", "macros", "signal", "process", "sync", "time", "net"] }
+tokio-util = { version = "=0.7.20", optional = true }
+axum = { version = "=0.8.9", optional = true }
+reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["json", "stream"] }
+toml_edit = "=0.25.19"
+subtle = { version = "=2.6.1", optional = true }
+futures-util = { version = "=0.3.34", optional = true }
+# The remote members of a room (ADR-0007): one non-streaming call per answer, named only in
+# src/chat/remote/provider.rs. Its own TLS (aws-lc, which needs NASM on Windows) stays off: the
+# `remote` feature turns on reqwest's native TLS instead.
+genai = { version = "=0.7.7", optional = true, default-features = false }
+# Scope the SDKs' payload tracing to a disabled dispatcher without changing host log levels.
+tracing = { version = "=0.1.44", optional = true, default-features = false, features = ["std"] }
+# Validate untrusted inline MCP images before handing them to the provider.
+base64 = { version = "=0.23.1", optional = true }
+png = { version = "=0.18.1", optional = true }
+zune-jpeg = { version = "=0.5.17", optional = true, default-features = false, features = ["std"] }
+# The encrypted, portable profile file `endpoints.vault` (ADR-0009): a passphrase stretched with
+# Argon2id seals the profiles and their keys with XChaCha20-Poly1305; getrandom draws salt and nonce.
+# Keys, the passphrase and the opened profiles are wiped from memory when dropped (zeroize), and the
+# passphrase is read in Unicode's composed form (NFC), so that it opens the vault typed on any system.
+argon2 = { version = "=0.6.0", optional = true, default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "=0.11.0", optional = true, default-features = false, features = ["alloc", "zeroize"] }
+getrandom = { version = "=0.4.3", optional = true }
+zeroize = { version = "=1.9.2", optional = true }
+unicode-normalization = { version = "=0.1.26", optional = true }
+# Decodes the frames of a DeepSeek Harness session log. Without its `hash` feature: the content
+# checksum is compared by `reader::zstd_frames`, which carries its own XXH64.
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
+# Harness program catalog, executable discovery, and portable markers (Vago's, now in this workspace).
+vago-core = { path = "crates/vago-core" }
+
+mukade-model-registry = { path = "crates/model-registry", optional = true }
+
+[features]
+# The local chat service (MCP server and client, HTTP, async runtime). The session readers and
+# writers need none of it: `default-features = false` keeps their small dependency set.
+# Plugins and plugin projects are Mukade's (`crates/plugin-cli`, `crates/plugin-core`): `mukade plugins …` and
+# `mukade factory …` are handed to the `mukade-plugin-cli` beside this program.
+default = ["chat", "remote"]
+chat = ["dep:rmcp", "dep:tokio", "dep:tokio-util", "dep:axum", "dep:reqwest", "dep:subtle", "dep:futures-util"]
+# A room member that is a remote model (`mukade chat remote`). It needs the chat service.
+remote = ["chat", "dep:mukade-model-registry", "dep:genai", "dep:tracing", "dep:base64", "dep:png", "dep:zune-jpeg", "dep:argon2", "dep:chacha20poly1305", "dep:getrandom", "dep:zeroize", "dep:unicode-normalization", "reqwest/native-tls"]
+
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "11.1", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tower = { version = "=0.5.3", features = ["util"] }
+http-body-util = "=0.1.5"
+sse-stream = "=0.2.6"
+
+[build-dependencies]
+embed-resource = "3"
+
+[[bin]]
+name = "mukade"
+path = "src/bin/mukade.rs"
+
+[workspace]
+members = ["crates/model-registry", "crates/plugin-factory", "crates/plugin-registry", "crates/plugin-core", "crates/plugin-cli", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
+default-members = [".", "crates/vago-core", "crates/vago", "crates/plugin-core", "crates/plugin-cli"]
+resolver = "3"
+
+# The CLI stays the default build: `cargo build` and `cargo test` never pull the desktop app's
+# dependencies. `mukade-plugin-cli` is built with it: `mukade plugins` and `mukade factory` run the `mukade-plugin-cli` beside it. The desktop app builds with npm (docs/desktop.md).
+
+# The programs are files that are copied around (the release's four stay in one folder): small and
+# fast matter more than build time.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"
+
+# The vault's key stretching (64 MiB of Argon2id) takes seconds unoptimized: tests and debug builds
+# open a vault each time a command reads profiles.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

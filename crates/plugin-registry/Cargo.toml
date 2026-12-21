@@ -1,0 +1,42 @@
+[package]
+name = "mukade-plugin-registry"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+vago-core = { path = "../vago-core" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+# Plugin configs are read and written back in their own key order (Pi settings.json, opencode.json).
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+fs2 = "0.4"
+tempfile = "3"
+url = "2"
+percent-encoding = "2"
+serde_yaml = "0.9"
+toml = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "11.1", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
+
+[[bin]]
+name = "fake-agy"
+path = "tests/bin/fake_agy.rs"
+test = false
+
+[[bin]]
+name = "fake-codex"
+path = "tests/bin/fake_codex.rs"
+test = false
+
+[[bin]]
+name = "fake-hermes"
+path = "tests/bin/fake_hermes.rs"
+test = false

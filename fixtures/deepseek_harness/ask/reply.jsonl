@@ -1,0 +1,7 @@
+{"type":"session","sessionId":"session-f642b0ba-f1ff-473d-9fab-de98d198d555","cwd":"/home/user/work"}
+{"type":"status","phase":"turn_start","turn":2}
+{"type":"status","phase":"step_start","turn":2,"step":1}
+{"type":"text","text":"MOCK-REPLY 4 messages"}
+{"type":"status","phase":"step_end","turn":2,"step":1,"usage":{"inputTokens":10,"outputTokens":5,"totalTokens":15}}
+{"type":"status","phase":"turn_end","turn":2,"reason":{"kind":"completed"}}
+{"type":"final","sessionId":"session-f642b0ba-f1ff-473d-9fab-de98d198d555","reason":{"kind":"completed"},"text":"MOCK-REPLY 4 messages"}

@@ -1,0 +1,38 @@
+[package]
+name = "mukade-plugin-cli"
+description = "Mukade CLI for plugin sources, target profiles, sync, projects and packages."
+version = "0.1.19"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/acaprino/mukade"
+publish = false
+default-run = "mukade-plugin-cli"
+
+[dependencies]
+mukade-plugin-core = { path = "../plugin-core" }
+
+[build-dependencies]
+embed-resource = "3"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+
+[[bin]]
+name = "mukade-plugin-cli"
+path = "src/main.rs"
+
+# Compatibility entry point for scripts using the previous CLI name.
+[[bin]]
+name = "muro"
+path = "src/bin/muro.rs"
+
+# The commands of 0.1.13, kept so that scripts using them go on working: each takes its half of
+# mukade-plugin-cli's actions.
+[[bin]]
+name = "mukade-plugins"
+path = "src/bin/mukade-plugins.rs"
+
+[[bin]]
+name = "mukade-synthesis"
+path = "src/bin/mukade-synthesis.rs"

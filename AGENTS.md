@@ -1,0 +1,130 @@
+# Mukade: rules for agents
+
+- Two branches, and only two: `main` (what is released) and `develop` (where work is integrated). Work always on
+  `develop`, or on a short branch from `develop` that is merged back into `develop` and then deleted. Leave no other
+  branch, locally or on GitHub.
+- `main` is changed only by the pull request `develop` → `main`, opened and merged by the owner with a merge commit:
+  no push, no squash, no rebase (the ruleset on `main`).
+- A push to `develop` builds no program. Started by hand on `develop` (`gh workflow run release.yml --ref develop`, or
+  "Run workflow" on GitHub), `.github/workflows/release.yml` (with `release-plan.yml`, `release-desktop.yml` and
+  `release-publish.yml` beside it) builds it with the release build of the suite (`.github/scripts/build.mjs`, from what
+  `.github/release.json` says, on Windows: the installer of `release\installer\` and one portable zip with all of `release\` in a folder, no program loose), the version
+  the files hold and a quick profile (`lto = false`, `codegen-units = 16`: only Mukade's own crates are compiled and
+  linked), and publishes it as the pre-release `dev-<commit>`; the ten newest are kept. It is a program to try, not
+  the optimized one.
+- Before the pull request, on `develop`: `node .github/scripts/release.mjs bump <patch|minor|major>` writes the next
+  version in every file `.github/release.json` lists, and `CHANGELOG.md` gets its section `## <version>`: what changed
+  for whoever uses the app. The pull request has a body. Its check "version and changelog" refuses it without them; it
+  is merged when that check and Verify are green.
+- The merge builds the program with the release profile of `Cargo.toml` and publishes the tag `v<version>` and its
+  GitHub Release, with the `CHANGELOG.md` section as its notes. Nothing is committed to `main`. A published version
+  is never replaced and its tag never moves; nothing is published when the build fails.
+- Never create a tag or a release by hand, and never change a version except with `release.mjs bump` on `develop`.
+- A release of Sigrid reaches `develop` through `.github/workflows/suite.yml` (the same file in Mukade,
+  Xiox, Daodan and Chrysalis, with `.github/scripts/suite.mjs`): every day, or with `gh workflow run suite.yml`, it
+  moves the pins to the latest release (the tarball address and its lockfile entry, the tag of `tauri-plugin-sigrid` and
+  its commit), commits them to `develop` and starts the checks `.github/suite.json` names. A lockfile is never refreshed by an install on the owner's computer.
+
+## Vago, now in Mukade (the owner, 2026-12-16)
+
+Vago, the inventory of the harnesses installed on this computer, is part of Mukade: `crates/vago-core` (the library),
+`crates/vago` (the `vago` command line, released as `vago.exe` beside `mukade.exe`) and the Harnesses page of the window.
+Its rules came with it.
+
+- The design is `docs/vago/superpowers/specs/2026-12-08-harness-app-design.md`, and what is known of each harness is
+  `docs/vago/superpowers/specs/2026-12-08-vago-harness-facts.md`.
+- A fact marked `[U]` there is unverified: the code takes no step that rests on it, and refuses the operation that needs
+  that step, until a recorded run under `docs/vago/verification/` verifies it.
+- `crates/vago-core` keeps its own `LICENSE` beside its `Cargo.toml` and declares `license = "Apache-2.0"`, so that a
+  dependency check downstream finds the licence inside the crate's folder.
+- `vago`'s JSON schemas (`vago.installations/1` and the others) and its marker `vago-portable.json` are read by other
+  programs: a change to them is a new schema version, never an edit of the old one.
+
+## Plugins and projects in Mukade
+
+`crates/plugin-core` (`mukade-plugin-core`) provides Plugin Management, Plugin Synthesis and the desktop
+protocol over `crates/plugin-registry` and `crates/plugin-factory`. The executable is `mukade-plugin-cli`
+in `crates/plugin-cli`.
+
+- Keep this code out of the main binary. `mukade plugins …` and `mukade factory …` run the sibling
+  `mukade-plugin-cli`. The desktop sends `plugins` requests to `mukade-plugin-cli --serve` using the
+  `mukade serve` protocol.
+- Preserve `muro` as a compatibility alias and keep reading older archives, registries and host settings.
+  `mukade-plugins` and `mukade-synthesis` retain their respective subsets of actions for scripts from 0.1.13.
+
+## Verify on develop is minimal (the owner's rule, 2026-12-04)
+
+"In develop i test devono essere minimi, sia in termini di tempo che di risorse che di soldi, di costo." Verify
+(`.github/verify.json`) runs two jobs. `checks`, on `ubuntu-latest`: the format of the Rust code, `sigrid-check`, the type check,
+`npm test`, and the Rust tests of `mukade`, `mukade-desktop`, `mukade-chat`, `vago` and `vago-core`; it keeps the `mukade` it built as the artifact
+`mukade-Linux` for the live tests (`docs/live-tests.md`). `windows`: only `cargo clippy` on the workspace and on the `mukade` the release builds (without the chat), a
+warning failing it, for the code only Windows compiles (rusqlite's bundled SQLite cannot be compiled for Windows on Linux). No browser, no window,
+no build of the page or the app: the Playwright smoke test and the launch of the window under xvfb were deleted, and
+the program is built only by the release. A new heavy check goes to the release if it proves the published program,
+otherwise nowhere.
+
+## One look for the whole suite (the owner's rule, 2026-11-23)
+
+Every app of the suite (Daodan, Xiox, Mukade and the others on Sigrid) has the same look and feel:
+the same surfaces, shadows, spacing, type and motion, and the same component for the same need. What is the app's own
+is its layout, which follows its functions, its accent and its icon.
+
+- The suite's design system is Sigrid (`acaprino/sigrid`). The UI uses only its components: it makes no component of
+  its own that draws (no stylesheet, no class, no primitive, no copy or restyling of a part of the design system); the
+  app's code composes the design system's components into screens and wires them to its data.
+- The app adapts to the design system, never the other way round. Sigrid changes only when a component or a primitive
+  that a function needs is really missing: it is then added to Sigrid, generic, for every app. The app's former look
+  is no reason to change Sigrid.
+- The base of the app is Sigrid's desktop shell (`@acaprino/sigrid/shell` and `tauri-plugin-sigrid` with `features = ["shell"]`:
+  window, title bar, frame, commands, palette, theme, notices), built with Sigrid; Sigrid gives the components. The app brings
+  only its screens, made of Sigrid's components, and has no shell, window, frame or look of its own. What is missing in the
+  shell or in a component is added to Sigrid.
+
+## UI: Sigrid
+
+Before UI work, read `node_modules/@acaprino/sigrid/AGENTS.md` and `DESIGN.md`, and its `agents/catalog.json` for the props.
+The frame is the shell's (`AppWindow` of `@acaprino/sigrid/shell`). Lay out with Sigrid's parts: write no class, no style and no stylesheet,
+and no component that draws; a part Sigrid lacks is added to Sigrid.
+Apply its tokens and confirmed design choices within the requested scope. Report conflicts and keep unresolved choices explicit.
+Run `npx --no sigrid-check apps/desktop/src` (the rule `own-class` is on, `sigrid-check.config.json`) before you say UI work is done.
+
+## Where the no-build rules apply (the owner, 2026-11-25)
+
+- The two rules below ("Rust is built and tested on GitHub only" and "Nothing is compiled on this machine") are for the
+  owner's own computer, where Codex, Claude Code or any other agent runs locally: nothing is compiled, built, linted or
+  tested there.
+- A cloud session (Claude Code on the web, or an agent in a container; its system prompt says it runs in a remote execution
+  environment) is not that machine. There an agent may install dependencies, compile, build, lint and run the tests
+  (`npm ci`, `tsc`, `vite build`, `npm test`, `cargo` where the platform allows it). What only Windows or the release can
+  prove (the native window, the installer) is still proved by GitHub Actions: push to `develop` and read the run.
+- When it is not clear which machine it is, treat it as the owner's computer and compile nothing.
+
+## Rust is built and tested on GitHub only (the owner's absolute rule)
+
+- Never run `cargo` on this machine: no `cargo build`, `cargo test`, `cargo clippy`, `cargo check`, `cargo run`,
+  `cargo doc`, no `tauri dev`, no `tauri build`, and no npm or batch script that calls them. `cargo fmt` is the
+  only exception.
+- Rust is compiled, linted and tested only by GitHub Actions. To know whether Rust code is right, push to
+  `develop` and read the run (`gh run watch`, `gh run view --log-failed`).
+- A program needed on this machine is taken from a release or a workflow artifact (`gh run download`), never
+  built here.
+- This holds for every agent and every subagent. A plan, a skill or a brief that says to run cargo locally is
+  wrong on that point: write the code and the tests, do not run them, and say they wait for CI.
+
+## Nothing is compiled on this machine (the owner's absolute rule)
+
+- Never compile, build, lint or run a test that needs a build on this machine: no `cargo`, `tauri`, `tsc`, `vite build`,
+  bundler or compiler; no npm, batch or shell script that calls them (`npm run build`, `npm test` when it builds first,
+  `npm run verify`); and no `npm install` or `npm ci` that runs a dependency's `prepare` script (a dependency taken from
+  git compiles itself). `cargo fmt` stays allowed where a project already allows it.
+- Everything is compiled, linted and tested by GitHub Actions: push to `develop` and read the run (`gh run watch`,
+  `gh run view --log-failed`). A program needed here is taken from a release or a workflow artifact (`gh run download`),
+  never built here.
+- The one exception is an explicit request of the owner, in that very request, to build or test locally. An earlier
+  approval, a plan, a skill or another agent's brief does not count. This holds for every agent and every subagent: a plan
+  or a brief that says to build locally is wrong on that point; write the code and the tests, do not run them, and say they
+  wait for CI.
+
+## Markdown documentation
+
+Do not add, run, or require automated checks of the repository's Markdown documentation, including its formatting, links, contents, and consistency with code. Review documentation changes by reading them. Test executable behavior, including Markdown input or output where the product supports it.

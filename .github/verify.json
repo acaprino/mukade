@@ -1,0 +1,37 @@
+{
+  "jobs": {
+    "checks": {
+      "runner": "ubuntu-latest",
+      "cargo-workspace": ".",
+      "env": { "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0" },
+      "prepare": [
+        "sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config",
+        "npm ci",
+        "python -m pip install pytest",
+        "mkdir -p apps/desktop/dist"
+      ],
+      "checks": [
+        "cargo fmt --all --check",
+        "npx --no sigrid-check apps/desktop/src",
+        "npx tsc --noEmit",
+        "npm test",
+        "cd factory && python -m pytest -q --tb=short tests/test_desktop_resources.py tests/test_desktop_tools.py tests/test_project_store.py tests/test_project_release.py tests/test_store_lab.py tests/test_cli.py tests/test_native_projects.py tests/test_reharmonization.py tests/test_fleet_surface.py::test_folding_preserves_the_packaged_server_even_with_an_imported_namesake tests/test_project_work.py::test_rebuild_keeps_the_projects_own_runtime_without_importing_it",
+        "cargo test --locked -p mukade --no-default-features --test forward --test serve",
+        "cargo build --locked -p mukade --bin mukade -p vago --bin vago -p mukade-plugin-cli --bin mukade-plugin-cli",
+        "cargo test --locked -p mukade-desktop",
+        "cargo test --locked --no-fail-fast -p mukade",
+        "cargo test --locked -p vago-core -p vago -p mukade-chat -p mukade-model-registry -p mukade-plugin-registry -p mukade-plugin-factory -p mukade-plugin-core -p mukade-plugin-cli"
+      ],
+      "artifact": { "name": "mukade-Linux", "path": "target/debug/mukade" }
+    },
+    "windows": {
+      "cargo-workspace": ".",
+      "env": { "CARGO_PROFILE_DEV_DEBUG": "0" },
+      "prepare": ["if not exist apps\\desktop\\dist mkdir apps\\desktop\\dist"],
+      "checks": [
+        "cargo clippy --locked --workspace --all-targets -- -D warnings",
+        "cargo clippy --locked -p mukade --no-default-features --lib --bins -- -D warnings"
+      ]
+    }
+  }
+}

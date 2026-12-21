@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The Mukade window: app commands (the native file dialogs among them, opened by `pick`), events (close-blocked, file drops), and the page's own caption buttons, drag, zoom and events (Sigrid's desktop shell draws them). No dialog, shell, filesystem or HTTP plugin permissions.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:webview:allow-set-webview-zoom"
+  ]
+}
