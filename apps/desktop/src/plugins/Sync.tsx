@@ -20,7 +20,6 @@ import { useRegistry } from './registry.tsx';
 import { useSync } from './useSync.tsx';
 import { chipOf, nameList, noteOf, noteShown, WARNINGS_TITLE, type NoteTone } from './words.ts';
 import { SyncTable } from './SyncTable.tsx';
-import { ReviewSheet } from './ReviewSheet.tsx';
 import { PluginDialog } from './PluginDialog.tsx';
 import { AddPluginDialog } from './AddPluginDialog.tsx';
 import { AddHarnessDialog } from './AddHarnessDialog.tsx';
@@ -205,7 +204,6 @@ export function Library({ field, entry, onEntered }: { entry?: SyncEntry; onEnte
           }}
         />
       ) : null}
-      <ReviewSheet />
       {/* One dialog for each plugin opened: another row starts a dialog of its own, with nothing of the last one's form. */}
       {plugin ? (
         <PluginDialog

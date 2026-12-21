@@ -4,8 +4,8 @@
 // back to the list.
 import { useEffect, useRef } from 'react';
 import { Empty } from '@acaprino/sigrid/components';
-import { Panel } from '@acaprino/sigrid/layout';
-import { Badge, Button, Cluster, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Icon, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
+import { Panel, Places } from '@acaprino/sigrid/layout';
+import { Button, Cell, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Heading, Icon, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
 import { currentInstallation, selectedRow, shownTab, type SessionTab } from '../state.ts';
 import { shortTime } from '../time.ts';
@@ -54,30 +54,46 @@ export function SessionPane({ single }: { single: boolean }) {
   }, [alone]);
   if (!row || !installation) return <Empty fill title="No session selected" description="Pick a session in the list to see what it did and carry it on." />;
   const tab = shownTab(s);
+  const title = row.title ?? `${row.id.slice(0, 8)} (no title)`;
+  // The head has the same height for every session, so that its buttons and tabs stay where they are while the person moves down the
+  // list: a long title is cut, and whole in the overview.
   return (
     <Panel
-      title={row.title ?? `${row.id.slice(0, 8)} (no title)`}
-      level={3}
-      subtitle={(
-        <Cluster gap="xs">
-          {row.live ? <Badge tone="success">live</Badge> : null}
-          {isHosted(row) ? <Badge variant="secondary">hosted</Badge> : row.unreadable ? <Badge tone="danger">unreadable</Badge> : null}
-          {installation.label}{row.updated ? ` · ${shortTime(row.updated)}` : ''}
-        </Cluster>
-      )}
-      actions={<SessionActions c={c} row={row} installation={installation.key} solid={tab !== 'ask'} />}
+      title={title}
+      hideHeader
       tools={(
-        <Cluster gap="sm">
-          {single ? <Button ref={back} variant="outline" size="sm" onClick={() => c.setSessionOpen(false)}><Icon name="back" />Sessions</Button> : null}
-          <ToggleGroup aria-label="What to show of the session" value={tab} onValueChange={(value) => c.setTab(value as SessionTab)}>
-            {TABS.map(([id, label]) => <ToggleGroupItem key={id} value={id} disabled={id !== 'overview' && Boolean(row.unreadable)}>{label}</ToggleGroupItem>)}
-          </ToggleGroup>
-        </Cluster>
+        <Cell grow>
+          <Column gap="sm">
+            <Cluster gap="sm" wrap={false}>
+              <Cell grow>
+                <Heading level={3} size="small" truncate>{title}</Heading>
+                <Text as="p" variant="muted" truncate>
+                  {row.live ? <><Text tone="success">live</Text> · </> : null}
+                  {isHosted(row) ? 'hosted · ' : row.unreadable ? <><Text tone="danger">unreadable</Text> · </> : null}
+                  {installation.label}{row.updated ? ` · ${shortTime(row.updated)}` : ''}
+                </Text>
+              </Cell>
+              <SessionActions c={c} row={row} installation={installation.key} solid={tab !== 'ask'} />
+            </Cluster>
+            <Cluster gap="sm">
+              {single ? <Button ref={back} variant="outline" size="sm" onClick={() => c.setSessionOpen(false)}><Icon name="back" />Sessions</Button> : null}
+              <ToggleGroup aria-label="What to show of the session" value={tab} onValueChange={(value) => c.setTab(value as SessionTab)}>
+                {TABS.map(([id, label]) => <ToggleGroupItem key={id} value={id} disabled={id !== 'overview' && Boolean(row.unreadable)}>{label}</ToggleGroupItem>)}
+              </ToggleGroup>
+            </Cluster>
+          </Column>
+        </Cell>
       )}
     >
-      {tab === 'overview'
-        ? <SessionOverview key={`${installation.key}/${row.id}`} installation={installation} row={row} />
-        : <Reader key={`${installation.key}/${row.id}`} tab={tab} />}
+      {/* The conversation keeps its place and its search while the overview is shown. */}
+      <Places
+        current={tab === 'overview' ? 'overview' : 'reader'}
+        prepare={false}
+        screens={{
+          overview: <SessionOverview installation={installation} row={row} />,
+          reader: <Reader key={`${installation.key}/${row.id}`} tab={tab === 'overview' ? 'conversation' : tab} />,
+        }}
+      />
     </Panel>
   );
 }

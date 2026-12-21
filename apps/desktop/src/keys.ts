@@ -19,6 +19,7 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'search-everything', title: 'Search rooms, members, messages and sessions', keys: 'Ctrl+Shift+F', view: 'always' },
   { id: 'chat', title: 'Chat, or back to the sessions', keys: 'C', view: 'always' },
   { id: 'harnesses', title: 'Harnesses, or back to the sessions', keys: 'M', view: 'always' },
+  { id: 'plugin-library', title: 'Go to plugin library', view: 'always' },
   { id: 'plugin-workflows', title: 'Go to plugin workflows', view: 'always' },
   { id: 'plugin-projects', title: 'Go to plugin projects', view: 'always' },
   { id: 'plugin-activity', title: 'Go to plugin activity', view: 'always' },

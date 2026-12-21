@@ -12,6 +12,7 @@ import { Activity } from './pages/activity/Activity.tsx';
 import { Projects } from './pages/Projects.tsx';
 import { NativeWorkflows } from './pages/sync/NativeWorkflows.tsx';
 import { useRegistry } from './registry.tsx';
+import { ReviewSheet } from './ReviewSheet.tsx';
 import { Library, type SyncEntry } from './Sync.tsx';
 import type { Target } from './types.ts';
 
@@ -34,13 +35,16 @@ function Workflows({ targets }: { targets: Target[] }) {
   );
 }
 
-export function PluginsScreen({ section, field, entry, onEntered, onAiSettings }: {
+interface SectionProps {
   section: PluginSection;
   field: React.RefObject<HTMLInputElement | null>;
   entry?: SyncEntry;
   onEntered(): void;
   onAiSettings(): void;
-}) {
+}
+
+function Section({ section, field, entry, onEntered, onAiSettings }: SectionProps) {
+
   const { snapshot, error, reload } = useRegistry();
   if (error || !snapshot) {
     return (
@@ -59,4 +63,9 @@ export function PluginsScreen({ section, field, entry, onEntered, onAiSettings }
     case 'projects': return <Projects onAiSettings={onAiSettings} />;
     case 'activity': return <Panel title="Activity" subtitle="What Mukade did and why"><Column pad="lg"><Activity /></Column></Panel>;
   }
+}
+
+/** A review can open while the person is in any section (an install refused, a plan that took its time): its sheet is over all of them. */
+export function PluginsScreen(props: SectionProps) {
+  return <><Section {...props} /><ReviewSheet /></>;
 }

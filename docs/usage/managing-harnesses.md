@@ -54,7 +54,7 @@ After an interrupted reset, choose **Recover reset**. Check whether the preview 
 
 1. Keep the installation receipt on the original computer. For an older launcher, run **Repair** before the move. Close the program, back up and move the entire private folder.
 2. Launch from the new location. The first launch updates supported configuration paths and Codex and OpenCode session database paths. Concurrent launches wait. If migration fails, close the program and retry.
-3. Use **Scan → Scan folder** in the new location. A missing former path is retired for a recognized managed copy. Another installation occupying the old path stays registered.
+3. Use **Scan → A folder…** in the new location. A missing former path is retired for a recognized managed copy. Another installation occupying the old path stays registered.
 4. A copy already moved with the 0.1.8 launcher can show **Moved folder**. Open its details and **Repair** on the original computer. Refresh the plugin inventory.
 5. Inspect custom scripts and the last session's project directory. External project paths and transcript contents stay unchanged. Pi records paths in the transcript. A session referring to a project inside the moved folder may require restoring the original path.
 

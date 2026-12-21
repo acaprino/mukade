@@ -100,7 +100,8 @@ function AgentPermissions({ member, chat, room, links, narrow }: {
 }
 
 export function Swarm({ chat, room }: { chat: ChatController; room: Room }) {
-  const narrow = useMedia('(width < 900px)');
+  // The rooms (256px) stay beside the map (490) and the permissions (324): with less than that, the permissions go under the map.
+  const narrow = useMedia('(width < 1090px)');
   const tiny = useMedia('(width < 550px)');
   const [picked, pick] = useState<string | null>(null);
   const graph = useRef<GraphCanvasHandle>(null);
@@ -163,7 +164,7 @@ export function Swarm({ chat, room }: { chat: ChatController; room: Room }) {
   );
   if (narrow) return <Column fill>{map}{detail}</Column>;
   return (
-    <SplitPane defaultSize={window.innerWidth - 328} onSizeChange={fit} minStart={490} minEnd={324}
+    <SplitPane defaultSize={window.innerWidth - 584} onSizeChange={fit} minStart={490} minEnd={324}
       startLabel="Agent map" endLabel="Agent permissions" label="Resize map" start={map}>{detail}</SplitPane>
   );
 }

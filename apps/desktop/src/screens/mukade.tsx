@@ -92,8 +92,14 @@ function Window() {
   const reading = view === 'sessions' && s.reader?.transcript && shownTab(s) === 'conversation';
   const showProject = view === 'plugins' && s.pluginSection === 'projects';
   const search: Record<ViewId, (() => void) | undefined> = {
-    // With the conversation shown it searches its turns, unless the person is in the list.
-    sessions: () => { if (reading && !document.activeElement?.closest('[role=tree]')) c.focusReaderSearch(); else sessionsField.current?.focus(); },
+    // The turns of the conversation, when it is on screen and the person is not in the list; else the list, brought back where the session has its place.
+    sessions: () => {
+      if (reading && (c.singlePane ? s.sessionOpen : !document.activeElement?.closest('[role=tree]'))) { c.focusReaderSearch(); return; }
+      if (!c.singlePane || !s.sessionOpen) { sessionsField.current?.focus(); return; }
+      s.sessionOpen = false;
+      c.touch();
+      setTimeout(() => sessionsField.current?.focus());
+    },
     chat: () => c.focusChatFilter(),
     harnesses: () => c.focusHarnessFilter(),
     plugins: s.pluginSection === 'library' ? () => pluginsField.current?.focus() : undefined,

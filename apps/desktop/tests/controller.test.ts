@@ -19,13 +19,14 @@ const view = (id: string, total: number, turns: number): TranscriptView => ({
 /** A window with three sessions, the last one unreadable, that keeps the ids whose conversation was read. */
 async function opened(t: TestContext) {
   const read: string[] = [];
-  t.mock.method(api, 'sessions', async () => [row('one', { updated: '2026-12-03' }), row('two', { updated: '2026-12-02' }), row('gone', { updated: '2026-12-01', unreadable: 'no file' })]);
+  const rows = [row('one', { updated: '2026-12-03' }), row('two', { updated: '2026-12-02' }), row('gone', { updated: '2026-12-01', unreadable: 'no file' })];
+  t.mock.method(api, 'sessions', async () => rows.map((one) => ({ ...one })));
   t.mock.method(api, 'transcript', async (_key: string, id: string, turns: number) => { read.push(id); return view(id, 80, turns); });
   const c = new Controller();
   c.state.installations = [{ key: 'codex', harness: 'codex', label: 'Codex', store: '/store', scanned: false, count: 3 } as never];
   await c.pickInstallation('codex');
   t.after(() => c.pickInstallation('none').catch(() => {}));
-  return { c, read };
+  return { c, read, rows };
 }
 const rest = (ms = 260) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -100,5 +101,67 @@ test('where the list and the session take turns, D opens the overview and anothe
   c.toggleOverview();
   assert.equal(shownTab(c.state), 'conversation');
   c.pickFolder('/work');
+  assert.equal(c.state.sessionOpen, false);
+});
+
+test('a filter that hides the session keeps its draft and its answers', async (t) => {
+  const { c } = await opened(t);
+  c.setTab('ask');
+  await rest(0);
+  const thread = c.state.reader!.questions;
+  thread.draft = 'Which tests passed?';
+  c.setQuery('two');
+  assert.equal(c.state.selected, 'two');
+  c.setQuery('');
+  c.pickSession('one');
+  await rest();
+  assert.equal(c.state.reader?.questions, thread);
+});
+
+test('a reload reads the conversation again, keeps its tab and moves no selection a ranked filter had found', async (t) => {
+  const { c, read, rows } = await opened(t);
+  c.setTab('ask');
+  await rest(0);
+  c.state.query = 'words of no title';
+  c.showSessionHits(c.state.rows, c.state.query, [0]);
+  rows[0]!.updated = '2026-12-04';
+  await c.pickInstallation('codex', true);
+  await rest(0);
+  assert.equal(c.state.selected, 'one');
+  assert.equal(shownTab(c.state), 'ask');
+  assert.deepEqual(read, ['one', 'one']);
+});
+
+test('a session that can be read again after a reload shows its conversation', async (t) => {
+  const { c, read, rows } = await opened(t);
+  c.setTab('conversation');
+  await rest(0);
+  c.pickSession('gone');
+  delete rows[2]!.unreadable;
+  await c.pickInstallation('codex', true);
+  await rest(0);
+  assert.equal(shownTab(c.state), 'conversation');
+  assert.deepEqual(read, ['one', 'gone']);
+  assert.equal(c.state.reader?.id, 'gone');
+});
+
+test('Enter on a conversation already read reads it from the store and keeps the turns until then', async (t) => {
+  const { c, read } = await opened(t);
+  c.setTab('conversation');
+  await rest(0);
+  const before = c.state.reader!.transcript;
+  c.openSession();
+  assert.equal(c.state.reader!.transcript, before);
+  await rest(0);
+  assert.deepEqual(read, ['one', 'one']);
+});
+
+test('where the list and the session take turns, the installation chosen again leads to its list and a reload does not', async (t) => {
+  const { c } = await opened(t);
+  c.singlePane = true;
+  c.setSessionOpen(true);
+  await c.pickInstallation('codex', true);
+  assert.equal(c.state.sessionOpen, true);
+  await c.pickInstallation('codex');
   assert.equal(c.state.sessionOpen, false);
 });

@@ -44,14 +44,14 @@ export function Ask({ thread, transcript }: { thread: Questions; transcript: Tra
           messages={thread.messages} label="Ask about this session" placeholder="Ask about this session…" maxLength={QUESTION_LIMIT}
           draft={thread.draft} onDraftChange={value => { thread.draft = value; thread.touch(); }}
           busy={thread.busy} onSend={review}
-          empty={<Empty title="Ask about this session" description="Review the excerpt before each question. Replies and feedback stay in this reader until you close it." />}
+          empty={<Empty title="Ask about this session" description="Review the excerpt before each question. Replies and feedback stay in this window until you close it." />}
           onRetry={thread.busy ? undefined : message => {
             const previous = thread.messages[thread.messages.indexOf(message) - 1];
             if (previous?.from === 'user') review(previous.text);
           }}
           onVote={(message, vote) => {
             thread.vote(message.id, vote);
-            c.report(vote ? 'Feedback kept in this reader only' : 'Feedback removed');
+            c.report(vote ? 'Feedback kept in this window only' : 'Feedback removed');
           }}
           suggestions={thread.busy || thread.messages.length ? [] : [
             { id: 'handoff', label: 'Draft a handoff note' }, { id: 'tests', label: 'Which tests passed?' }, { id: 'open', label: 'List open questions' },

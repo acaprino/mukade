@@ -31,6 +31,7 @@ function runners(c: Controller): Record<string, () => void> {
     'search-everything': () => c.open({ kind: 'search' }),
     chat: () => c.chooseView(s.view === 'chat' ? 'sessions' : 'chat'),
     harnesses: () => c.chooseView(s.view === 'harnesses' ? 'sessions' : 'harnesses'),
+    'plugin-library': () => { c.setPluginSection('library'); c.chooseView('plugins'); },
     'plugin-workflows': () => { c.setPluginSection('workflows'); c.chooseView('plugins'); },
     'plugin-projects': () => { c.setPluginSection('projects'); c.chooseView('plugins'); },
     'plugin-activity': () => { c.setPluginSection('activity'); c.chooseView('plugins'); },

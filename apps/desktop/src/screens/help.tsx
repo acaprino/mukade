@@ -68,10 +68,8 @@ export default function Help() {
     setHistory([...history.slice(0, position + 1), { location: next, command: example }]);
     setPosition(position + 1);
   };
-  useEffect(() => {
-    c.openTopic = open;
-    return () => { c.openTopic = undefined; };
-  });
+  // Kept while Help is out of sight: a topic chosen elsewhere opens in it.
+  useEffect(() => { c.openTopic = open; });
   const follow = (href: string) => {
     const target = linkTarget(path, href, paths);
     if (target?.local) open(target.local);

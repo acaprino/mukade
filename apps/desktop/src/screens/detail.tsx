@@ -101,6 +101,7 @@ export function SessionOverview({ installation, row }: { installation: Installat
       <DescriptionList
         aria-label="Facts of the session"
         items={[
+          row.title ? { name: 'Title', value: row.title } : null,
           row.updated ? { name: 'Updated', value: longTime(row.updated) } : null,
           row.cwd ? { name: 'Folder', value: row.cwd, code: true } : null,
           { name: 'Kind', value: `${kindText(row)}${row.archived ? ', archived' : ''}` },
@@ -110,7 +111,8 @@ export function SessionOverview({ installation, row }: { installation: Installat
       {row.cwd ? <Section title="Work on disk" level={4} icon={<Icon name="branch" />}><Work c={c} /></Section> : null}
       {tree ? (
         <Section title="Lineage" level={4} icon={<Icon name="layers" />}>
-          <Tree aria-label="Lineage" nodes={tree} selected={row.id} defaultExpanded={[...ancestors(s.rows, row.id), row.id]} onSelect={(id) => { if (id !== row.id) c.pickSession(id); }} />
+          {/* The same tree for the whole family: the focus stays on the relative just chosen. */}
+          <Tree key={tree[0]!.id} aria-label="Lineage" typeahead={false} nodes={tree} selected={row.id} defaultExpanded={[...ancestors(s.rows, row.id), row.id]} onSelect={(id) => { if (id !== row.id) c.pickSession(id); }} />
         </Section>
       ) : null}
       <InRooms c={c} harness={installation.harness} id={row.id} />

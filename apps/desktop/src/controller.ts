@@ -283,6 +283,19 @@ export class Controller extends Store {
     this.state.view = view;
     this.onView(view);
     this.changed();
+    this.keepFocus();
+  }
+
+  /** What had the focus left the page or is out of sight: once the new content is drawn, the focus goes to the conversation or the row
+   *  of the list, else to the content of the view. */
+  private keepFocus(): void {
+    if (typeof requestAnimationFrame === 'undefined') return;
+    const lost = () => { const at = document.activeElement; return at === null || at === document.body || !at.checkVisibility(); };
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (this.dialog !== null || !lost()) return;
+      if (this.state.view === 'sessions') { this.focusReader(); if (lost()) this.focusList(); }
+      if (lost()) focusContent();
+    }));
   }
 
   toggleHelp(): void {
@@ -292,10 +305,6 @@ export class Controller extends Store {
   /** The window's own choice of a view, from its title bar or its palette. */
   chooseView(view: ViewId): void {
     this.switchView(view);
-    // From the palette, the focus goes back to what opened it: when that is in the view just left, the new content takes it.
-    if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (this.dialog === null && (document.activeElement === null || document.activeElement === document.body)) focusContent();
-    }));
     if (view === 'harnesses') { void this.harnesses.show(); void this.finder.show(); }
   }
 
@@ -356,19 +365,26 @@ export class Controller extends Store {
       state.folder = null;
       state.collapsed.clear();
       state.rows = [];
-      state.sessionOpen = false;
       this.select(null);
     }
+    // The person asked for the installation, not for a reload of it: its list.
+    if (changed || !keepSelection) state.sessionOpen = false;
     state.sessionsRead = { kind: 'loading' };
     this.changed();
     try {
       const rows = await api.sessions(key);
       if (ticket !== this.sessionListing) return false;
+      const reader = state.reader;
       state.rows = rows;
       state.searchHits = undefined;
       state.sessionsRead = { kind: 'ready' };
       if (state.statusError && state.status === previousError) this.summary('Ready');
-      this.keepSelected();
+      // A filter by meaning is ranked again over the new rows: until then it moves no selection that still exists.
+      if (!rows.some((row) => row.id === state.selected)) this.keepSelected();
+      // What the pane shows is read again too.
+      const row = selectedRow(state);
+      if (row?.unreadable) this.dropReader();
+      else if (row && state.reader === reader && (reader || state.sessionTab !== 'overview')) void this.openReader(reader?.turns, { focus: false });
     } catch (error) {
       if (ticket !== this.sessionListing) return false;
       const message = errorText(error);
@@ -505,28 +521,44 @@ export class Controller extends Store {
 
   // --- reader -------------------------------------------------------------------------------------
 
-  /** Reads the conversation of the selected session. `delay`: once the selection has rested for that long; `focus`: the conversation takes the focus. */
-  async openReader(turns = this.state.defaultTurns, { focus = true, delay = 0 } = {}): Promise<void> {
+  /** What was asked about each session, for as long as the window is open: moving through the list loses no draft and no answer. */
+  private readonly threads = new Map<string, Questions>();
+
+  private thread(key: string, id: string): Questions {
+    const name = `${key}/${id}`;
+    const thread = this.threads.get(name) ?? new Questions();
+    this.threads.set(name, thread);
+    return thread;
+  }
+
+  /** Reads the conversation of the selected session. `delay`: once the selection has rested for that long; `focus`: the conversation takes the
+   *  focus, and its tab the place of the overview; `fresh`: from the store, not from the copy the backend holds. */
+  async openReader(turns = this.state.defaultTurns, { focus = true, delay = 0, fresh = false } = {}): Promise<void> {
     const state = this.state;
     const row = selectedRow(state);
     const key = state.installation;
     if (!row || key === null) return;
     if (row.unreadable) { this.report(`${row.id} cannot be read: ${row.unreadable}`, true); return; }
     const last = state.reader?.key === key && state.reader.id === row.id ? state.reader : null;
-    // Another turn range of the same session keeps what was read until the new answer comes, and the questions asked about it.
-    const mine: ReaderState = { key, id: row.id, transcript: last?.transcript ?? null, turns, reading: true, questions: last?.questions ?? new Questions(), rawEntry: null, raw: null, error: null };
+    // The same session read again keeps what was read until the new answer comes.
+    const mine: ReaderState = { key, id: row.id, transcript: last?.transcript ?? null, turns, reading: true, questions: this.thread(key, row.id), rawEntry: last?.rawEntry ?? null, raw: last?.raw ?? null, error: null };
     state.reader = mine;
-    if (state.sessionTab === 'overview') state.sessionTab = 'conversation';
+    if (focus && state.sessionTab === 'overview') state.sessionTab = 'conversation';
     this.changed();
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     if (state.reader !== mine) return;
+    let stamp: string | null = null;
     try {
-      const transcript = toTranscript(await api.transcript(key, row.id, turns), row.title ?? row.id);
+      // A live session is followed from the file as it was before this read: what is written from then on is read at the next look.
+      if (row.live) {
+        stamp = await api.sessionStamp(key, row.id).catch(() => null);
+        if (state.reader !== mine) return;
+      }
+      const transcript = toTranscript(await api.transcript(key, row.id, turns, fresh || Boolean(row.live)), row.title ?? row.id);
       // An older read (the same session at another turn limit, say) must not replace a newer one.
       if (state.reader !== mine) return;
       mine.transcript = transcript;
-      const shown = transcript.total_turns - transcript.hidden_turns;
-      this.summary(transcript.hidden_turns ? `Last ${shown} of ${transcript.total_turns} turns` : `${transcript.total_turns} turns`);
+      if (state.statusError) this.summary('Ready');
     } catch (error) {
       if (state.reader !== mine) return;
       mine.error = errorText(error);
@@ -536,15 +568,14 @@ export class Controller extends Store {
     this.changed();
     // Once it is drawn.
     if (focus) setTimeout(() => this.focusReader());
-    this.watchLive(mine);
+    this.watchLive(mine, stamp);
   }
 
   /** A live session open in the reader is read again when its file changes, looked at every 3 s. The reader keeps its place. */
-  private watchLive(mine: ReaderState): void {
+  private watchLive(mine: ReaderState, stamp: string | null): void {
     window.clearInterval(this.liveTimer);
     this.liveTimer = 0;
     if (!selectedRow(this.state)?.live || mine.error) return;
-    let stamp: string | null = null;
     let reading = false;
     this.liveTimer = window.setInterval(async () => {
       if (this.state.reader !== mine) { window.clearInterval(this.liveTimer); return; }
@@ -553,7 +584,6 @@ export class Controller extends Store {
       try {
         const now = await api.sessionStamp(mine.key, mine.id).catch(() => null);
         if (now === null || this.state.reader !== mine) return;
-        // The first look is the file the reader has just read.
         if (stamp === null || now === stamp) { stamp = now; return; }
         stamp = now;
         const transcript = toTranscript(await api.transcript(mine.key, mine.id, mine.turns, true), mine.transcript?.title ?? mine.id);
@@ -581,10 +611,10 @@ export class Controller extends Store {
     state.sessionOpen = true;
     if (selectedRow(state)?.unreadable) { this.changed(); return; }
     state.sessionTab = 'conversation';
-    if (!state.reader?.transcript) { void this.openReader(); return; }
-    this.changed();
-    // The conversation is drawn first: it may not be on the page yet.
-    setTimeout(() => this.focusReader());
+    const shown = Boolean(state.reader?.transcript);
+    void this.openReader(state.reader?.turns, { focus: !shown, fresh: true });
+    // Turns already read are there at once, once they are drawn; the new ones join them.
+    if (shown) setTimeout(() => this.focusReader());
   }
 
   /** D: the overview, or the conversation when the overview is shown. */
@@ -599,17 +629,18 @@ export class Controller extends Store {
   async toggleTurns(): Promise<void> {
     const state = this.state;
     if (!state.reader) return;
-    await this.openReader(state.reader.turns === 0 ? Math.max(1, state.defaultTurns) : 0);
+    await this.openReader(state.reader.turns === 0 ? Math.max(1, state.defaultTurns) : 0, { focus: false });
   }
 
   /** The person chose a tab of the session: the ones about its conversation read it the first time. */
   setTab(tab: SessionTab): void {
     const state = this.state;
     if (tab !== 'overview' && (!selectedRow(state) || selectedRow(state)!.unreadable)) return;
-    if (state.sessionTab === tab) return;
+    if (state.sessionTab === tab && (tab === 'overview' || state.reader)) return;
     state.sessionTab = tab;
     if (tab !== 'overview' && !state.reader) void this.openReader(state.defaultTurns, { focus: false });
     this.changed();
+    this.keepFocus();
   }
 
   async showRaw(entryId: string): Promise<void> {
@@ -619,6 +650,7 @@ export class Controller extends Store {
     reader.rawEntry = entryId;
     reader.raw = null;
     this.changed();
+    this.keepFocus();
     let records: unknown[];
     try {
       const index = reader.transcript?.entries.find((entry) => entry.id === entryId)?.index ?? 0;
@@ -627,8 +659,10 @@ export class Controller extends Store {
     } catch (error) {
       records = [{ error: errorText(error) }];
     }
-    if (this.state.reader !== reader || reader.rawEntry !== entryId) return;
-    reader.raw = records;
+    // The session may have been read again meanwhile.
+    const now = this.state.reader;
+    if (now?.key !== reader.key || now.id !== reader.id || now.rawEntry !== entryId) return;
+    now.raw = records;
     this.changed();
   }
 

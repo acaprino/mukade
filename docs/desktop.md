@@ -20,7 +20,7 @@ Use **Ctrl+K** to find commands available in the current view and **Shift+?** fo
 
 1. Open **Sessions**. Choose an installation in the sidebar, then a project folder. **All** includes every listed project. Check **Unknown** if the agent saved no folder.
 2. Filter the list by title, folder or ID. Expand a parent to see forks and subagents. For a profile kept elsewhere, press **+** above the list, choose **Scan folder** and select its containing directory.
-3. Select a row. The pane beside the list shows its **Overview**: folder, date, parent, work on disk and rooms. The store path is under **Technical details**. Press **Enter**, or choose **Conversation**, to read it. Expand individual tool calls or switch to **Raw** to inspect saved records. **D** switches between the overview and the conversation. The tab you choose stays while you move through the list.
+3. Select a row. The pane beside the list shows its **Overview**: folder, date, parent, work on disk and rooms. The store path is under **Technical details**. Press **Enter**, or choose **Conversation**, to read it. Expand individual tool calls or switch to **Raw** to inspect saved records. **D** switches between the overview and the conversation. The overview or the conversation stays shown while you move through the list. From **Raw** or **Ask**, another session opens on its conversation.
 4. Press **T** to switch between recent turns and all turns. The conversation opens at the end and refreshes a live session when its file changes. Wait for the current turn to finish before making a copy.
 
 Where the window has no room for both, the list and the session take turns. **Sessions** or **Esc** leads back to the list.
@@ -45,7 +45,7 @@ Search runs locally. A background worker combines BM25 keyword ranking with the 
 
 Open the **Ask** tab of a session, choose an installed Claude Code, OpenCode or Pi and select how many recent turns to include. Mukade takes visible prompts and answers from the loaded turns, up to 16,000 characters. It leaves out tool calls, results, attachments, reasoning blocks and raw records. A follow-up can include the preceding question and a portion of the answer from the same harness.
 
-Expand **Exact text to send** to check for private information. **Edit question** returns to the draft. **Send once** runs the selected harness with tools disabled in a separate ephemeral session. The provider may retain the text and charge for the request. The original conversation stays unchanged. Feedback on answers stays until you select another session.
+Expand **Exact text to send** to check for private information. **Edit question** returns to the draft. **Send once** runs the selected harness with tools disabled in a separate ephemeral session. The provider may retain the text and charge for the request. The original conversation stays unchanged. Questions, answers and feedback stay with their session until you close the window.
 
 ## Copy a session to a different harness
 
@@ -90,7 +90,7 @@ Closing a room preserves its history and allows reopening. Deleting a room remov
 
 Use **All copies** in the sidebar to compare versions, status and the program Mukade runs. Select a column heading to sort. Narrow windows show a list. **Needs attention** and **Portable** filter the same list. **By harness** shows cards with the standard store and other installations. Select a copy in either view to see its location, profile, login information and other programs sharing that profile. **Check for updates** reads upstream feeds. A failed feed leaves the latest version unknown.
 
-- **Scan → Scan folder** finds custom stores and registers portable copies. **Scan → Scan this computer** covers a wider area and can be stopped. **Forget copy** removes a registration for a missing folder.
+- **Scan → A folder…** finds custom stores and registers portable copies. **Scan → This computer** covers a wider area and can be stopped. **Forget copy** removes a registration for a missing folder.
 - **Install**, **Update** and **Repair** show a plan. Close affected sessions and read the paths before confirming. **History** lists recent maintenance events.
 - **Clean** removes the listed disposable data. **Reset** permanently erases a profile, including sessions and local logins. Uninstalling a portable copy deletes its entire folder. Back up the profile and pause plugin sync before destructive changes.
 

@@ -58,7 +58,11 @@ export function Projects({ onAiSettings }: { onAiSettings(): void }) {
       setList(shown);
     } catch (e) { if (reading === listRequest.current) setError(message(e)); }
   }, [request, settled, ids, keep]);
-  React.useEffect(() => () => { ++listRequest.current; }, []);
+  // Leaving the place drops an answer on its way: coming back reads again, unless the list kept is the one asked for.
+  React.useEffect(() => () => {
+    ++listRequest.current;
+    lastListRead.current = cache.list ? { settled: cache.list.settled, ids: cache.list.ids } : null;
+  }, [cache]);
   // Keep the last list ready for Back. A job or edit invalidates its summaries, but those reads
   // can wait until the list is visible instead of delaying the open project's own refresh.
   // The registry's projects moved since the last reading and the list does not show them as they are now: read again, once for each such move.
