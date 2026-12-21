@@ -42,7 +42,7 @@ const VIEWS: AppView<ViewId>[] = [
   { id: 'sessions', label: 'Sessions', icon: 'history', command: 'Go to Sessions' },
   { id: 'chat', label: 'Chat', icon: 'threads', command: 'Go to Chat' },
   { id: 'harnesses', label: 'Harnesses', icon: 'package', command: 'Go to Harnesses' },
-  { id: 'projects', label: 'Plugin workflows', icon: 'structure', command: 'Go to Plugin workflows' },
+  { id: 'projects', label: 'Plugin workflows', icon: 'listOrdered', command: 'Go to Plugin workflows' },
   { id: 'plugins', label: 'Plugins', icon: 'refresh', command: 'Go to Plugins' },
   { id: 'help', label: 'Help', icon: 'help', command: 'Open documentation and CLI reference' },
 ];
@@ -162,7 +162,7 @@ function Window() {
         : view === 'chat'
           ? () => c.focusChatFilter()
           : view === 'harnesses' ? () => c.focusHarnessFilter() : help ? () => c.focusHelp() : undefined}
-      status={help || ((asking || view === 'harnesses') && !s.job && !s.statusError) ? undefined : showRoom && !blocked && !s.job ? <RoomStatus chat={chat} compact={stacked} /> : view === 'projects' ? active[0]?.phase ?? 'Plugin projects' : view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
+      status={help || ((asking || view === 'harnesses') && !s.job && !s.statusError) ? undefined : showRoom && !blocked && !s.job ? <RoomStatus chat={chat} compact={stacked} /> : view === 'projects' ? active[0]?.phase : view === 'plugins' ? <PluginStatus /> : <Status state={s} />}
       sidebar={blocked ? undefined : view === 'sessions' ? (state) => <SessionsSidebar state={state} /> : chatOn && !swarm ? (state) => <RoomsSidebar state={state} /> : undefined}
       inspector={blocked ? undefined : view === 'sessions'
         ? <ScreenBoundary of={s.selected}><SessionInspector /></ScreenBoundary>

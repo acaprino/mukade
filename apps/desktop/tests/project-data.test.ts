@@ -8,7 +8,7 @@ import type { ProjectInfo, ProjectInput } from '../src/plugins/types.ts';
 import { engineOf, modelLine } from '../src/plugins/model.ts';
 import { brief } from '../src/plugins/format.ts';
 import { aboutLine, asking, countsOf, harnessName, nativeResult, noteText, simulateLabel, whoLine } from '../src/plugins/pages/project/lines.ts';
-import { becameParts, pinnedOf, projectData, releaseOf, runsOf, said, tagOf } from '../src/plugins/pages/project/data.ts';
+import { becameParts, capabilityRows, pinnedOf, projectData, releaseOf, runsOf, said, tagOf } from '../src/plugins/pages/project/data.ts';
 
 // ---------- fixtures ----------
 const ai = (over: Record<string, unknown> = {}) => ({ engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MUKADE_API_KEY', ...over });
@@ -23,6 +23,25 @@ const data = (over: Record<string, unknown> = {}) => projectData(info(over));
 const run = (id: string, time: string, version: string, over: Record<string, unknown> = {}) => ({ id, time, version, status: 'completed', budget_usd: null, engine: null, pins: {}, changelog: `Changes of ${version}.`, ...over });
 const became = (capability = 0, always = 0, hook = 0, dropped = 0, server = 0, tool = 0, command = 0) => ({ capability, 'always-on': always, hook, 'mcp-server': server, 'package-tool': tool, command, dropped });
 const input = (over: Record<string, unknown> = {}): ProjectInput => ({ id: 'taste-skill', url: 'https://github.com/example/taste-skill', pin: 'release', release: 'v1.2.0', commit: 'abcdef1234567890', license: 'MIT', paths: ['skills'], became: became(), ...over } as ProjectInput);
+
+test('package list preserves catalog order, includes ungrouped capabilities and filters by exact input targets', () => {
+  const d = data({ graph: {
+    entries: [{ name: 'store', capabilities: ['redesign', 'review'] }, { name: 'audit', capabilities: ['review'] }],
+    capabilities: [
+      { id: 'review', title: 'Review a screen', intents: [{ id: 'inspect', description: 'Find confusing labels' }] },
+      { id: 'other', title: 'Review a receipt' }, { id: 'redesign', role: 'editor' },
+    ],
+  } });
+  const ids = (query: string, targets: string[] | null = null) => capabilityRows(d, targets, query).map(row => row.cap.id);
+  assert.deepEqual(ids(''), ['review', 'other', 'redesign']);
+  assert.deepEqual(ids(' Store '), ['review', 'redesign']);
+  assert.deepEqual(ids('review', ['review', 'unrelated']), ['review']);
+  assert.deepEqual(ids('review', []), []);
+  assert.deepEqual(ids('labels'), ['review']);
+  assert.deepEqual(ids('INSPECT'), ['review']);
+  assert.deepEqual(ids('editor'), ['redesign']);
+  assert.deepEqual(capabilityRows(d, null, 'audit')[0].names, ['store', 'audit']);
+});
 
 // ---------- the engine ----------
 test('before the first free-text request the page says which engine it uses and what it may cost, on every branch, and that the examples cost nothing', () => {

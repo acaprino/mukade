@@ -21,12 +21,13 @@ const fileOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 const filesKey = (projects: readonly ProjectFile[]): string =>
   projects.map(p => JSON.stringify([p.id, p.path])).sort().join('\n');
 
-/** The Plugin Synthesis tab: the list of project files, and the workspace of the open one. The list reads `projects`, a project `project {id}`; a file is added through the
+/** Plugin workflows shows native goals by profile and a separate list of package projects. The list reads `projects`, a project `project {id}`; a file is added through the
  * shell's file dialog (`pick_file`, then `open_project`) and taken off the list with `remove_project` (the entry only, never the file). A new project is made by an AI run
  * (`NewProjectDialog`, followed by the job card above the list) and a project is deleted, file and all, after asking (`DeleteDialog`). The open project is the
  * session's (`state/project.ts`): leaving the tab, or a reload, brings it back. */
 export function Projects() {
   const { request, snapshot } = useRegistry();
+  const [profile, choose] = React.useState('');
   const project = useProject();
   const leave = React.useRef(project.leave);
   leave.current = project.leave;
@@ -84,18 +85,19 @@ export function Projects() {
     lastListRead.current = null;
     project.close();
   }} />;
-  return <ProjectList list={list} error={error} loadList={loadList} showOpened={showOpened} />;
+  return <ProjectList list={list} error={error} loadList={loadList} showOpened={showOpened} profile={profile} choose={choose} />;
 }
 
 // ---------- the list ----------
-function ProjectList({ list, error, loadList, showOpened }: {
+function ProjectList({ list, error, loadList, showOpened, profile, choose }: {
+  profile: string;
+  choose(id: string): void;
   list: ProjectSummary[] | null;
   error: string | null;
   loadList(): Promise<void>;
   showOpened(project: ProjectSummary): Promise<void>;
 }) {
   const { request, snapshot, adopt, reload } = useRegistry();
-  const [profile, choose] = React.useState('');
   const profiles = snapshot?.registry.targets.filter(t => t.enabled) ?? [];
   const target = profiles.find(t => t.id === profile) ?? profiles[0];
   const project = useProject();
@@ -207,7 +209,7 @@ function ProjectList({ list, error, loadList, showOpened }: {
         <FormField label="Harness profile">
           <Select options={profiles.map(t => ({ label: t.name, value: t.id }))} value={target.id} onValueChange={choose} />
         </FormField>
-        <NativeWorkflows key={target.id} target={target} />
+        <NativeWorkflows key={target.id} target={target} overview />
       </Column> : <Text variant="muted">Add or enable a harness in Plugins to organize installed plugins.</Text>}
       <Split>
         <Heading level={2}>Package projects (.mp)</Heading>
