@@ -109,6 +109,11 @@ fn cli_routes_installed_skills_without_a_package_or_an_authoring_service() {
         hook["hookSpecificOutput"]["additionalContext"],
         preview["active"]["prompt"]
     );
+    let refresh = call("post_tool_use", json!({"target_id":"pi"}));
+    assert_eq!(
+        refresh["hookSpecificOutput"],
+        json!({"hookEventName":"PostToolUse","additionalContext":""})
+    );
     let choice = call(
         "dispatch",
         json!({"target_id":"pi","task":"The form feels confusing"}),

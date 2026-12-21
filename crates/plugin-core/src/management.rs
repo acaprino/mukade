@@ -19,6 +19,7 @@ pub const ACTIONS: &[&str] = &[
     "save_orchestration",
     "dispatch",
     "session_start",
+    "post_tool_use",
     "remove_target",
     "save_plugin",
     "remove_plugin",
@@ -77,6 +78,7 @@ pub fn request(action: &str, payload: Value) -> Result<Value> {
             | "save_orchestration"
             | "dispatch"
             | "session_start"
+            | "post_tool_use"
             | "check"
             | "plan"
             | "apply"

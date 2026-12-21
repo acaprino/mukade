@@ -265,6 +265,26 @@ fn reviewed_policy_and_workflow_reach_codex_without_installing_a_plugin() {
 }
 
 #[test]
+fn post_tool_use_repeats_only_the_approved_current_policy() {
+    let f = Fixture::new();
+    f.save(f.routes());
+    let refresh = || f.call("post_tool_use", json!({})).unwrap()["hookSpecificOutput"].clone();
+    assert_eq!(
+        refresh(),
+        json!({"hookEventName":"PostToolUse","additionalContext":"# brief\nAnswer briefly."})
+    );
+    fs::write(
+        f.temp
+            .path()
+            .join("home/plugins/cache/local/voice/1/skills/brief/SKILL.md"),
+        "Unreviewed replacement",
+    )
+    .unwrap();
+    assert_eq!(refresh()["additionalContext"], "");
+    assert!(f.call("dispatch", json!({"command":"fix"})).is_ok());
+}
+
+#[test]
 fn check_cannot_publish_an_instruction_if_the_native_skill_changed_in_place() {
     let f = Fixture::new();
     f.save(f.routes());

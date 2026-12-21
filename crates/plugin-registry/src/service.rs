@@ -113,7 +113,7 @@ pub fn request_with_projects(
     let mut receipts = load_receipts(data_dir, &registry)?;
     match action {
         "registry" => Ok(registry),
-        "orchestration" | "dispatch" | "session_start" => {
+        "orchestration" | "dispatch" | "session_start" | "post_tool_use" => {
             orchestration::read(action, &registry, &receipts, &payload)
         }
         "import_registry" | "import_muro" => migration::import(data_dir, &registry, &payload),

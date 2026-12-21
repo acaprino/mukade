@@ -559,7 +559,16 @@ pub(super) fn read(
         return Ok(resolve(target, receipts, payload, &registry["revision"])?.1);
     }
     let catalog = current(target, receipts)?;
-    let active = catalog.for_profile(target, &profile(target)?)?;
+    let mut config = profile(target)?;
+    if action == "post_tool_use" {
+        // A host can request a reminder after loading a skill. Never replay the workflow catalog.
+        config.routes.intents.clear();
+        let policies = catalog.activate(&config, "")?;
+        return Ok(
+            json!({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":policies.prompt}}),
+        );
+    }
+    let active = catalog.for_profile(target, &config)?;
     if action == "session_start" {
         return Ok(
             json!({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":active.prompt}}),
