@@ -13,7 +13,8 @@ import type { SessionRow } from '../types.ts';
 import { canStartIn, isHosted } from '../work.ts';
 import { SessionOverview } from './detail.tsx';
 import { useController } from './hooks.ts';
-import { Reader } from './reader.tsx';
+import { Ask } from './ask.tsx';
+import { Conversation, Raw, Read } from './reader.tsx';
 
 const TABS: readonly [SessionTab, string][] = [['overview', 'Overview'], ['conversation', 'Conversation'], ['raw', 'Raw'], ['ask', 'Ask']];
 
@@ -54,6 +55,7 @@ export function SessionPane({ single }: { single: boolean }) {
   }, [alone]);
   if (!row || !installation) return <Empty fill title="No session selected" description="Pick a session in the list to see what it did and carry it on." />;
   const tab = shownTab(s);
+  const key = `${installation.key}/${row.id}`;
   const title = row.title ?? `${row.id.slice(0, 8)} (no title)`;
   // The head has the same height for every session, so that its buttons and tabs stay where they are while the person moves down the
   // list: a long title is cut, and whole in the overview.
@@ -85,13 +87,15 @@ export function SessionPane({ single }: { single: boolean }) {
         </Cell>
       )}
     >
-      {/* The conversation keeps its place and its search while the overview is shown. */}
-      <Places
-        current={tab === 'overview' ? 'overview' : 'reader'}
+      {/* The conversation keeps its place and its search while another tab is shown. */}
+      <Places<SessionTab>
+        current={tab}
         prepare={false}
         screens={{
           overview: <SessionOverview installation={installation} row={row} />,
-          reader: <Reader key={`${installation.key}/${row.id}`} tab={tab === 'overview' ? 'conversation' : tab} />,
+          conversation: <Read key={key}>{(transcript) => <Conversation transcript={transcript} />}</Read>,
+          raw: <Read key={key}>{() => <Raw />}</Read>,
+          ask: <Read key={key}>{(transcript) => <Ask thread={c.state.reader!.questions} transcript={transcript} />}</Read>,
         }}
       />
     </Panel>

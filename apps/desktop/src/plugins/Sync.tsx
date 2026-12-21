@@ -64,12 +64,11 @@ function StartAtLogin({ background }: { background: boolean }) {
 
 export type SyncEntry = { pluginId: string } | { source: string; name: string };
 /** The plugins to keep up to date and where: what the last check found and what to do about it, then the list, then how it syncs by itself. */
-export function Library({ field, entry, onEntered }: { entry?: SyncEntry; onEntered(): void; field: React.RefObject<HTMLInputElement | null> }) {
+export function Library({ query, setQuery, field, entry, onEntered }: { query: string; setQuery(text: string): void; entry?: SyncEntry; onEntered(): void; field: React.RefObject<HTMLInputElement | null> }) {
   const { snapshot, reload, request } = useRegistry();
   const { plan, adopt, busy } = useSync();
   const notify = useNotify();
   const [saving, setSaving] = React.useState(false);
-  const [query, setQuery] = React.useState('');
   const [harness, setHarness] = React.useState<string | null>(null);
   const openHarness = (id: string) => setHarness(id);
   const [plugin, setPlugin] = React.useState<{ id: string; open: boolean } | null>(null);

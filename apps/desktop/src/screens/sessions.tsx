@@ -79,7 +79,8 @@ function SessionList({ field, single }: { field: Ref<HTMLInputElement>; single: 
     body = <Empty fill title={installation.label} description={<Note tone="error" title={installation.error} actions={<Button variant="outline" onClick={() => void c.loadInventory()}>Read the stores again</Button>} />} />;
   } else if (s.sessionsRead.kind === 'error') {
     body = <Empty fill title="The sessions could not be read" description={<Note tone="error" title={s.sessionsRead.message} actions={<Button variant="outline" onClick={() => void c.pickInstallation(installation.key, true)}>Retry</Button>} />} />;
-  } else if (s.sessionsRead.kind === 'loading') {
+  } else if (s.sessionsRead.kind === 'loading' && !rows.length) {
+    // Rows that are read again stay, with the focus and the place in them.
     body = waiting ? <Empty fill title="Reading the sessions" action={<Progress inline aria-label="Reading the sessions" value={null} />} /> : null;
   } else if (!nodes.length && searching && rows.length && (!ranked || ranked.mode === 'loading')) {
     body = <Empty fill title="Searching sessions…" />;

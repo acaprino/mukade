@@ -16,8 +16,7 @@ import { ReviewSheet } from './ReviewSheet.tsx';
 import { Library, type SyncEntry } from './Sync.tsx';
 import type { Target } from './types.ts';
 
-function Workflows({ targets }: { targets: Target[] }) {
-  const [profile, choose] = React.useState('');
+function Workflows({ targets, profile, choose }: { targets: Target[]; profile: string; choose(id: string): void }) {
   const [adding, setAdding] = React.useState(false);
   const profiles = targets.filter(t => t.enabled);
   const target = profiles.find(t => t.id === profile) ?? profiles[0];
@@ -44,7 +43,9 @@ interface SectionProps {
 }
 
 function Section({ section, field, entry, onEntered, onAiSettings }: SectionProps) {
-
+  // Kept while another section is shown.
+  const [profile, choose] = React.useState('');
+  const [query, setQuery] = React.useState('');
   const { snapshot, error, reload } = useRegistry();
   if (error || !snapshot) {
     return (
@@ -58,8 +59,8 @@ function Section({ section, field, entry, onEntered, onAiSettings }: SectionProp
     );
   }
   switch (section) {
-    case 'library': return <Library field={field} entry={entry} onEntered={onEntered} />;
-    case 'workflows': return <Workflows targets={snapshot.registry.targets} />;
+    case 'library': return <Library query={query} setQuery={setQuery} field={field} entry={entry} onEntered={onEntered} />;
+    case 'workflows': return <Workflows targets={snapshot.registry.targets} profile={profile} choose={choose} />;
     case 'projects': return <Projects onAiSettings={onAiSettings} />;
     case 'activity': return <Panel title="Activity" subtitle="What Mukade did and why"><Column pad="lg"><Activity /></Column></Panel>;
   }

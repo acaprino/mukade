@@ -59,8 +59,9 @@ export function Ask({ thread, transcript }: { thread: Questions; transcript: Tra
           tools={<Text variant="note">{inTauri ? 'No tools' : 'Browser preview'} · {context.length.toLocaleString()} characters</Text>}
         />
       )}
-      {pending ? (
-        <Dialog open title="Review question" width="lg" onOpenChange={open => { if (!open) thread.cancel(); }}>
+      {/* Kept in the page while it is closed, so that it gives the focus back to the question. */}
+      <Dialog open={pending !== null} title="Review question" width="lg" onOpenChange={open => { if (!open) thread.cancel(); }}>
+        {pending ? (
           <Column gap="md">
             <Text variant="strong" pre>{pending.question}</Text>
             <Disclosure label="Exact text to send" summary={pending.prompt.length.toLocaleString() + ' characters'}>
@@ -72,8 +73,8 @@ export function Ask({ thread, transcript }: { thread: Questions; transcript: Tra
               note={inTauri ? 'Only this request is authorized.' : 'Browser preview. No request goes to a provider.'}
               allowLabel="Send once" denyLabel="Edit question" onAllow={() => void thread.send(api.askSession)} onDeny={() => thread.cancel()} />
           </Column>
-        </Dialog>
-      ) : null}
+        ) : null}
+      </Dialog>
     </Column>
   );
 }

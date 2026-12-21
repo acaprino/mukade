@@ -2,17 +2,15 @@
 // entries in sight are in the page (a session can hold 10,000 of them), one `Message` per native entry with its reasoning, tool calls
 // and results behind rows of their own; it opens at its end, where the conversation is now, and a live session read again keeps the
 // place. Raw has the native records of one entry, as pretty JSON. Ask is ask.tsx.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { VirtualConversation, type VirtualConversationHandle } from '@acaprino/sigrid/virtual';
 import { Empty, MarkdownBlocks, Message, Note, Reasoning, SearchField, ToolCall } from '@acaprino/sigrid/components';
 import { Badge, Button, Cell, Cluster, Column, Icon, Progress, ScrollArea, Select, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { entryDocument } from '../search/client.ts';
 import { useRanked } from '../search/useRanked.ts';
-import type { SessionTab } from '../state.ts';
 import { clockTime } from '../time.ts';
 import { plural } from '../tree.ts';
-import type { Block, EntryView } from '../types.ts';
-import { Ask } from './ask.tsx';
+import type { Block, EntryView, Transcript } from '../types.ts';
 import { useAfter, useController } from './hooks.ts';
 
 /** The entry's first role, for its label. */
@@ -83,7 +81,7 @@ function Entry({ entry, match, onRaw }: { entry: EntryView; match: boolean; onRa
   );
 }
 
-function Raw() {
+export function Raw() {
   const c = useController();
   const reader = c.state.reader!;
   const entries = reader.transcript?.entries ?? [];
@@ -102,38 +100,63 @@ function Raw() {
   );
 }
 
+/** What a tab draws once the conversation of the session is read; until then, that it is being read or why it cannot be. */
+export function Read({ children }: { children: (transcript: Transcript) => ReactNode }) {
+  const c = useController();
+  const reader = c.state.reader;
+  const waiting = useAfter(reader !== null && reader.reading);
+  if (reader === null) return null;
+  if (reader.error !== null) {
+    return <Empty fill title="The conversation could not be read" description={<Note tone="error" title={reader.error} actions={<Button variant="outline" onClick={() => void c.openReader(reader.turns)}>Read it again</Button>} />} />;
+  }
+  if (reader.transcript === null) {
+    return waiting ? <Empty fill title="Reading the conversation" action={<Progress inline aria-label="Reading the conversation" value={null} />} /> : null;
+  }
+  return children(reader.transcript);
+}
+
 /** Drawn anew for each session (its `key`), so that a search belongs to the session it was typed for. */
-export function Reader({ tab }: { tab: Exclude<SessionTab, 'overview'> }) {
+export function Conversation({ transcript }: { transcript: Transcript }) {
   const c = useController();
   const s = c.state;
-  const reader = s.reader;
+  const reader = s.reader!;
   const handle = useRef<VirtualConversationHandle>(null);
   const box = useRef<HTMLDivElement>(null);
-  const waiting = useAfter(reader !== null && reader.reading);
-  const transcript = reader?.transcript ?? null;
-  const entries = useMemo(() => transcript?.entries ?? [], [transcript]);
+  const waiting = useAfter(reader.reading);
+  const { entries } = transcript;
 
   const field = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const [position, setPosition] = useState(0);
-  const searching = tab === 'conversation' && !!query.trim();
+  const [match, setMatch] = useState<string>();
+  const searched = useRef('');
+  const searching = !!query.trim();
   const documents = useMemo(() => searching ? entries.map(entryDocument) : [], [entries, searching]);
   const ranked = useRanked(documents, query);
   const count = ranked?.hits.length ?? 0;
-  useEffect(() => { setPosition(0); }, [ranked]);
+  const position = Math.max(0, ranked?.hits.findIndex(index => entries[index]?.id === match) ?? 0);
+  const show = (index: number | undefined) => {
+    if (index === undefined) return;
+    setMatch(entries[index]!.id);
+    handle.current?.scrollToIndex(index, 'center');
+  };
+  // A new search goes to its best match. The same one over turns read again, or shown again, leaves the person where they are.
   useEffect(() => {
-    const index = ranked?.hits[position];
-    if (index !== undefined) handle.current?.scrollToIndex(index, 'center');
-  }, [ranked, position]);
+    const text = query.trim();
+    if (!text) searched.current = '';
+    if (!ranked || searched.current === text) return;
+    if (ranked.mode !== 'loading') searched.current = text;
+    show(ranked.hits[0]);
+  }, [ranked, query]);
   useEffect(() => {
-    if (!reader?.jumpTo || tab !== 'conversation') return;
+    if (!reader.jumpTo) return;
     const index = entries.findIndex(entry => entry.id === reader.jumpTo);
     reader.jumpTo = undefined;
     setQuery('');
     if (index >= 0) handle.current?.scrollToIndex(index, 'center');
-  }, [reader, reader?.jumpTo, entries, tab]);
+  }, [reader, reader.jumpTo, entries]);
   const move = (step: number) => {
-    if (count) setPosition(i => (i + step + count) % count);
+    searched.current = query.trim();
+    if (count) show(ranked!.hits[(position + step + count) % count]);
   };
 
   // What the keys do to the conversation, and where the focus goes when it is read.
@@ -142,20 +165,11 @@ export function Reader({ tab }: { tab: Exclude<SessionTab, 'overview'> }) {
     c.focusReaderSearch = () => field.current?.focus();
     c.focusReader = () => box.current?.focus({ preventScroll: true });
     return () => { c.readerKeys = null; c.focusReaderSearch = () => {}; c.focusReader = () => {}; };
-  }, [c, tab]);
+  }, [c]);
 
-  if (reader === null) return null;
-  const hidden = transcript?.hidden_turns ?? 0;
+  const hidden = transcript.hidden_turns;
   const turns = s.defaultTurns > 0 ? `Last ${s.defaultTurns} turns` : 'Last turns';
 
-  if (reader.error !== null) {
-    return <Empty fill title="The conversation could not be read" description={<Note tone="error" title={reader.error} actions={<Button variant="outline" onClick={() => void c.openReader(reader.turns)}>Read it again</Button>} />} />;
-  }
-  if (transcript === null) {
-    return waiting ? <Empty fill title="Reading the conversation" action={<Progress inline aria-label="Reading the conversation" value={null} />} /> : null;
-  }
-  if (tab === 'ask') return <Ask thread={reader.questions} transcript={transcript} />;
-  if (tab === 'raw') return <Raw />;
   return (
     <Column fill>
       <Cluster gap="sm" pad="lg">

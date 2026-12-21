@@ -165,3 +165,22 @@ test('where the list and the session take turns, the installation chosen again l
   await c.pickInstallation('codex');
   assert.equal(c.state.sessionOpen, false);
 });
+
+test('a conversation read for the person takes the focus only from where it was asked', async (t) => {
+  const { c } = await opened(t);
+  const body = { checkVisibility: () => true, matches: () => false };
+  const row = { ...body }, field = { ...body, matches: () => true };
+  const page = { body, activeElement: row, hidden: false };
+  (globalThis as { document?: unknown }).document = page;
+  t.after(() => { delete (globalThis as { document?: unknown }).document; });
+  let focused = 0;
+  c.focusReader = () => { focused += 1; };
+  await c.openReader();
+  await rest(10);
+  assert.equal(focused, 1);
+  const reading = c.openReader();
+  page.activeElement = field;
+  await reading;
+  await rest(10);
+  assert.equal(focused, 1);
+});

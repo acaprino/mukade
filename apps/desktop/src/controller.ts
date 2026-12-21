@@ -543,6 +543,7 @@ export class Controller extends Store {
     // The same session read again keeps what was read until the new answer comes.
     const mine: ReaderState = { key, id: row.id, transcript: last?.transcript ?? null, turns, reading: true, questions: this.thread(key, row.id), rawEntry: last?.rawEntry ?? null, raw: last?.raw ?? null, error: null };
     state.reader = mine;
+    const from = typeof document === 'undefined' ? null : document.activeElement;
     if (focus && state.sessionTab === 'overview') state.sessionTab = 'conversation';
     this.changed();
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
@@ -566,8 +567,13 @@ export class Controller extends Store {
     }
     mine.reading = false;
     this.changed();
-    // Once it is drawn.
-    if (focus) setTimeout(() => this.focusReader());
+    // Once it is drawn, unless the person has moved to something else while it was read (the filter of the list, a dialog).
+    if (focus) setTimeout(() => {
+      const at = typeof document === 'undefined' ? null : document.activeElement;
+      const waited = at === from || at === null || at === document.body || !at.checkVisibility()
+        || (!from?.checkVisibility() && !at.matches('input, textarea, [contenteditable]'));
+      if (waited && this.dialog === null) this.focusReader();
+    });
     this.watchLive(mine, stamp);
   }
 
