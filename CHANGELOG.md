@@ -3,6 +3,14 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.18
+
+- In **Native workflows**, link a goal to an ordered set of installed skills. Your assistant can then recognize the goal without you naming the skills. Add exclusions and shortcuts or use **Draft with AI** to propose a workflow for review. Your plugins keep their original names.
+- Set session rules separately from tasks. Codex receives them when you sync and start a new session. In Claude Code, an optional `PostToolUse` hook can repeat approved rules after a skill loads. If a skill changes, Mukade pauses affected workflows until you review it again.
+- Resume a saved session in the current terminal with `mukade resume`. In chat rooms, you can choose when a newly launched agent takes its first turn, track interrupted launches and see which direct messages still need an answer.
+- `mukade-plugin-cli` now handles plugins and projects. The previous `muro` command, older scripts and existing `.mp` archives remain supported.
+- On Windows, the factory now finds harnesses installed as `.cmd` launchers and uses the repository folder name for a new project, even when its path contains spaces.
+
 ## 0.1.17
 
 - Newly built plugins show the project name and use its slug for the main MCP server. For example, MCoder now exposes `coordinate` on `mcoder`. Update saved permissions and scripts that use `mcoder-coordinator` when you upgrade the plugin.
