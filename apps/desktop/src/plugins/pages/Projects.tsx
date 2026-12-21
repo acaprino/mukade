@@ -202,7 +202,7 @@ function ProjectList({ list, error, loadList, showOpened }: {
           <Select options={profiles.map(t => ({ label: t.name, value: t.id }))} value={target.id} onValueChange={choose} />
         </FormField>
         <NativeWorkflows key={target.id} target={target} />
-      </Column> : <Text variant="muted">Add or enable a harness in Sync to organize installed plugins.</Text>}
+      </Column> : <Text variant="muted">Add or enable a harness in Plugins to organize installed plugins.</Text>}
       <Split>
         <Heading level={2}>Package projects (.mp)</Heading>
         <Cluster>

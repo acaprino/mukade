@@ -39,8 +39,9 @@ function Steps({ data, draft, intent, change }: {
   );
 }
 
-function Editor({ data, draft, edit }: { data: Preview; draft: Routes; edit(routes: Routes): void }) {
+function Editor({ data, draft, edit, busy }: { data: Preview; draft: Routes; edit(routes: Routes): void; busy: boolean }) {
   const [selected, select] = React.useState('');
+  if (busy) return <Text role="status">Reading the current skills…</Text>;
   const goal = draft.intents.find(item => item.id === selected) ?? draft.intents[0];
   const suggestions = availableSuggestions(draft, data.suggestions);
   const explicit = Object.entries(data.catalog.skills).filter(([, skill]) => skill.explicit_only);
@@ -96,11 +97,11 @@ function Editor({ data, draft, edit }: { data: Preview; draft: Routes; edit(rout
 
 function delivery(data: Preview): string {
   return data.delivery === 'managed'
-    ? 'Run Check and Apply in Sync, then start a new Codex session.'
+    ? 'In Plugins, choose Check now and apply the reviewed changes. Start a new Codex session.'
     : `Connect a compatible SessionStart hook to mukade plugins session_start --input <file> with target_id “${data.target_id}” in the JSON file. Hook setup is manual.`;
 }
 
-function Author({ data, draft, send, back }: { data: Preview; draft: Routes; send(harness: string, prompt: string): void; back(): void }) {
+function Author({ data, draft, send, back, busy }: { data: Preview; draft: Routes; send(harness: string, prompt: string): void; back(): void; busy: boolean }) {
   const [inventory, setInventory] = React.useState<HarnessView[]>([]);
   const [name, select] = React.useState('');
   const [outcome, change] = React.useState('');
@@ -112,6 +113,7 @@ function Author({ data, draft, send, back }: { data: Preview; draft: Routes; sen
       e => { if (live) fail(message(e)); }).finally(() => { if (live) read(false); });
     return () => { live = false; };
   }, []);
+  if (busy) return <Text role="status">Drafting workflows…</Text>;
   const selected = inventory.find(row => row.id === name) ?? inventory[0];
   const prompt = authoringPrompt(data, draft, outcome.trim());
   if (reading) return <Text role="status">Finding installed assistants…</Text>;
@@ -213,9 +215,8 @@ export function NativeWorkflows({ target, dirty = false }: { target: Target; dir
               <FormField label="Native session instructions" help="Read the entire text before approving it.">
                 <Textarea readOnly mono rows={14} value={review.active.prompt || 'No additional native text is needed for this selection.'} />
               </FormField>
-            </> : busy ? <Text role="status">{author ? 'Drafting workflows…' : 'Reading the current skills…'}</Text>
-              : author ? <Author data={data} draft={draft} send={(harness, prompt) => void run({ harness, prompt })} back={() => { setAuthor(false); fail(''); }} />
-              : <Editor data={data} draft={draft} edit={edit} />}
+            </> : author ? <Author busy={busy} data={data} draft={draft} send={(harness, prompt) => void run({ harness, prompt })} back={() => { setAuthor(false); fail(''); }} />
+              : <Editor busy={busy} data={data} draft={draft} edit={edit} />}
             {problem}
           </Column>
         </Dialog>
