@@ -46,13 +46,13 @@ def portable_project(tmp_path):
     (cap / "x.md").write_text('---\n' + INTENTS + 'id: x\nrole: testing\nwhen: "—"\nafter: []\noutputs: ["x"]\nchecks: ["ok"]\n---\n## Sources\nSource: demo\n', encoding="utf-8")
     (project / "ROUTER.md").write_text(ROUTER_HEADER + "| x | testing | — | — | x | testing.verify |\n", encoding="utf-8")
     copy_prompts(project)
-    manifest = {"plugin": {"slug": "muro", "name": "Muro", "command": "muro", "version": "0.1.0"},
+    manifest = {"plugin": {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "0.1.0"},
                 "sources": [{"id": "demo", "repo_path": str(repo), "commit": git("rev-parse", "HEAD"), "pin": "head",
                              "license": "MIT", "selected_paths": ["SKILL.md"], "excluded_paths": [],
                              "runtime_deps": [{"name": "gsap", "license": "separate", "bundled": False}],
                              "intake": {"goal": "Extract deterministic test capability rules"}}]}
     (project / "sources.json").write_text(json.dumps(manifest), encoding="utf-8")
-    shutil.copytree(Path(__file__).resolve().parent.parent / "muro", project / "muro",
+    shutil.copytree(Path(__file__).resolve().parent.parent / "mukade", project / "mukade",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     return project
 
@@ -60,5 +60,6 @@ def portable_project(tmp_path):
 @pytest.fixture(scope="session", autouse=True)
 def isolated_coordinator_state(tmp_path_factory):
     with pytest.MonkeyPatch.context() as environment:
-        environment.setenv("MURO_STATE_HOME", str(tmp_path_factory.mktemp("coordinator-state")))
+        environment.delenv("MURO_STATE_HOME", raising=False)
+        environment.setenv("MUKADE_STATE_HOME", str(tmp_path_factory.mktemp("coordinator-state")))
         yield

@@ -1,6 +1,6 @@
 """The name of the API key's environment variable is a name, never the key (ADR-0022, ADR-0028).
 
-`muro agent`, `muro absorb` and `muro project simulate` take `--api-key-env`; the desktop passes its setting
+`mukade factory agent`, `mukade factory absorb` and `mukade factory project simulate` take `--api-key-env`; the desktop passes its setting
 `ai.api_key_env` there. A key pasted into that place by mistake must be refused without ever being echoed.
 """
 import io
@@ -8,9 +8,9 @@ import json
 
 import pytest
 
-from muro import agent
-from muro.agent import read_api_key
-from muro.cli import _run_agent
+from mukade import agent
+from mukade.agent import read_api_key
+from mukade.cli import _run_agent
 
 REFUSED = "The key setting must name an environment variable, not hold a key"
 KEY = "sk-live-0123456789abcdef"
@@ -18,11 +18,12 @@ KEY = "sk-live-0123456789abcdef"
 
 @pytest.fixture(autouse=True)
 def no_default_keys(monkeypatch):
+    monkeypatch.delenv("MUKADE_API_KEY", raising=False)
     monkeypatch.delenv("MURO_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
 
-@pytest.mark.parametrize("name", ["MY_KEY", "_KEY", "_X1", "MURO_API_KEY", "OPENAI_API_KEY", "A", "A" * 64])
+@pytest.mark.parametrize("name", ["MY_KEY", "_KEY", "_X1", "MUKADE_API_KEY", "OPENAI_API_KEY", "A", "A" * 64])
 def test_a_variable_name_is_read(monkeypatch, name):
     monkeypatch.setenv(name, "the-value")
     assert read_api_key(name) == "the-value"
@@ -48,12 +49,14 @@ def test_a_value_that_is_not_a_variable_name_is_refused_without_echoing_it(monke
 
 def test_no_name_means_the_defaults_as_before(monkeypatch):
     for unnamed in (None, ""):
-        with pytest.raises(ValueError, match="MURO_API_KEY or OPENAI_API_KEY"):
+        with pytest.raises(ValueError, match="MUKADE_API_KEY or MURO_API_KEY or OPENAI_API_KEY"):
             read_api_key(unnamed)
     monkeypatch.setenv("OPENAI_API_KEY", "the-default")
     assert read_api_key(None) == "the-default"
     assert read_api_key("") == "the-default"
-    monkeypatch.setenv("MURO_API_KEY", "the-first")
+    monkeypatch.setenv("MURO_API_KEY", "legacy")
+    assert read_api_key(None) == "legacy"
+    monkeypatch.setenv("MUKADE_API_KEY", "the-first")
     assert read_api_key(None) == "the-first"
 
 

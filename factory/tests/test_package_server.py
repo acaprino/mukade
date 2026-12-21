@@ -20,13 +20,13 @@ from pathlib import Path
 import pytest
 
 from mcp_stub import STUB, wait_until
-from muro import __version__, package_server
-from muro.adapters import _LAUNCHER
-from muro.delivery import PACKAGE_SERVER_ACTION, PACKAGE_SERVER_FILE, server_section_errors
-from muro.jsonrpc import (INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, PARSE_ERROR,
+from mukade import __version__, package_server
+from mukade.adapters import _LAUNCHER
+from mukade.delivery import PACKAGE_SERVER_ACTION, PACKAGE_SERVER_FILE, server_section_errors
+from mukade.jsonrpc import (INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, PARSE_ERROR,
                           PROTOCOL_VERSION, tool_result)
-from muro.mcp_client import kill_tree
-from muro.package_server import PackageServer, serve
+from mukade.mcp_client import kill_tree
+from mukade.package_server import PackageServer, serve
 
 ROOT = Path(__file__).resolve().parent.parent
 WAIT = 10  # seconds the server may take to answer before a test counts it as hung
@@ -109,7 +109,7 @@ LIST = run_tool("list_items", ["list", "--account", "{account}"], {"account": {"
 RUN = run_tool("run_mode", ["{mode}"], MODE, ["mode"])
 SHORT = run_tool("run_short", ["{mode}"], MODE, ["mode"], timeout=3)  # the stub must write its pid within it
 NOISY = run_tool("run_noisy", ["{mode}"], MODE, ["mode"], timeout=5)  # a regression answers in seconds, not at WAIT
-SERVE = "from pathlib import Path; from muro.package_server import serve; raise SystemExit(serve(Path(r'{package}')))"
+SERVE = "from pathlib import Path; from mukade.package_server import serve; raise SystemExit(serve(Path(r'{package}')))"
 STOPPED = "the tool {tool} is not what this package declares (missing, or its schema changed)"
 
 
@@ -954,12 +954,12 @@ def test_a_missing_or_invalid_file_stops_the_server(tmp_path, break_file):
 
 
 def test_the_launcher_action_serves(tmp_path):
-    from muro.runtime_bundle import RUNTIME_ARCHIVE, write_runtime_bundle
+    from mukade.runtime_bundle import RUNTIME_ARCHIVE, write_runtime_bundle
 
     package = build_package(tmp_path)
-    write_runtime_bundle(ROOT / "muro", package / RUNTIME_ARCHIVE)
-    (package / "muro.py").write_text(_LAUNCHER, encoding="utf-8")
-    host = Host([sys.executable, str(package / "muro.py"), PACKAGE_SERVER_ACTION], tmp_path)
+    write_runtime_bundle(ROOT / "mukade", package / RUNTIME_ARCHIVE)
+    (package / "mukade.py").write_text(_LAUNCHER, encoding="utf-8")
+    host = Host([sys.executable, str(package / "mukade.py"), PACKAGE_SERVER_ACTION], tmp_path)
     try:
         assert host.ask("initialize", {"capabilities": {}})["result"]["serverInfo"]["name"] == "pack"
         assert [tool["name"] for tool in host.ask("tools/list")["result"]["tools"]] == ["echo"]

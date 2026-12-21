@@ -541,7 +541,7 @@ Rules the harnesses share:
 | 2.3 to 2.8 | A program that uses the profile blocks maintenance: spaces, Unicode, parentheses and `\\?\` in the path, or its working directory inside the profile. A similar prefix does not | fixed |
 | 2.9 | A script or a program that only has the name of a harness does not block | W, with [one refusal to explain](#open-points) |
 | 2.10 | A file held open stops the operation | W |
-| 6.1 | The list of a former Muro is imported after a review. Its profiles come in turned off, and nothing is installed or removed | CI |
+| 6.1 | A registry from an earlier installation is imported after a review. Its profiles come in turned off, and nothing is installed or removed | CI |
 | 4.R | 0.1.8 is opened on data already used by 0.1.9 | It changes nothing by itself. Sync pressed there adds a second copy on Pi and OpenCode. Going back needs a backup of the data folder |
 
 ## Tray, window and concurrency

@@ -1,6 +1,6 @@
-//! A stand-in for the `plugin` commands of Antigravity CLI (`agy`), for the tests of what Muro does around
+//! A stand-in for the `plugin` commands of Antigravity CLI (`agy`), for the tests of what Mukade does around
 //! them (`tests/service.rs` runs it as a target's executable). It keeps its state where agy keeps it, in
-//! `<home>/.gemini/config`, with the home taken from `USERPROFILE`, which it asks to equal `HOME` as Muro
+//! `<home>/.gemini/config`, with the home taken from `USERPROFILE`, which it asks to equal `HOME` as Mukade
 //! sets both.
 //!
 //! It behaves as agy 1.5.19 was seen to on 2026-11-29 in scratch homes: `plugin list --json` answers an
@@ -42,7 +42,7 @@ fn main() {
     assert_eq!(
         env::var_os("HOME"),
         Some(home.clone().into_os_string()),
-        "Muro sets both variables"
+        "Mukade sets both variables"
     );
     let config = home.join(".gemini").join("config");
     let plugins = config.join("plugins");

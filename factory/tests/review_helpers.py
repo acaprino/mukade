@@ -7,7 +7,7 @@ review's own checks are in tests/test_server_review.py. Stub names only.
 import copy
 import json
 
-from muro.server_review import needs_review
+from mukade.server_review import needs_review
 
 COMMAND_PROGRAM = "cmd"      # the program under which the roster files a `run` tool of the package server
 

@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from muro import build_release, parse_capabilities, parse_capability
-from muro.state_location import state_directory
-from muro.routing import validate_stack
-from muro.runtime import Coordinator, detect_stack, runtime_main
+from mukade import build_release, parse_capabilities, parse_capability
+from mukade.state_location import state_directory
+from mukade.routing import validate_stack
+from mukade.runtime import Coordinator, detect_stack, runtime_main
 from routing_helpers import FIXTURE, INTENTS, ROUTER_HEADER, copy_delivery, copy_prompts, decision, proposed
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -258,9 +258,9 @@ def test_strict_frontmatter_parser_tokened_lock_unlock_and_safe_launcher(package
     # Safe _LAUNCHER works even if skill directory itself is named "opencode"
     rel = build_release(portable_project / "sources.json", portable_project, tmp_path / "rel")
     copied_skill = tmp_path / "opencode"
-    shutil.copytree(rel / "adapters" / "opencode" / "skills" / "muro", copied_skill)
+    shutil.copytree(rel / "adapters" / "opencode" / "skills" / "mukade", copied_skill)
     run = subprocess.run(
-        [sys.executable, str(copied_skill / "muro.py"), "plan", "--task", "Test launcher", "--project", str(consumer)],
+        [sys.executable, str(copied_skill / "mukade.py"), "plan", "--task", "Test launcher", "--project", str(consumer)],
         capture_output=True, text=True, encoding="utf-8",
     )
     assert run.returncode == 0, run.stderr

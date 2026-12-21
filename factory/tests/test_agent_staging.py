@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from muro.cli import _run_agent
+from mukade.cli import _run_agent
 from routing_helpers import copy_fixture
 
 
@@ -21,8 +21,8 @@ def run(project, monkeypatch, *answers, step="harmonize"):
         files = next(replies)
         return json.dumps({"files": files() if callable(files) else files})
 
-    monkeypatch.setattr("muro.agent._post_chat", reply)
-    monkeypatch.setattr("muro.agent.read_api_key", lambda name: "fixture")
+    monkeypatch.setattr("mukade.agent._post_chat", reply)
+    monkeypatch.setattr("mukade.agent.read_api_key", lambda name: "fixture")
     return _run_agent(step, None, manifest, project, "https://unused.invalid", "fixture", None, len(answers))
 
 
@@ -84,10 +84,10 @@ def test_commit_failure_rolls_back_earlier_writes(project, monkeypatch):
 
 def test_empty_review_requires_a_repair(project, monkeypatch):
     assert run(project, monkeypatch, {"REVIEW.md": "  "}, {"REVIEW.md": "Findings"}, step="review") == 0
-    assert (project / ".muro/factory/review/REVIEW.md").read_text(encoding="utf-8") == "Findings"
+    assert (project / ".mukade/factory/review/REVIEW.md").read_text(encoding="utf-8") == "Findings"
 
 
 def test_rejected_review_leaves_previous_report_intact(project, monkeypatch):
     assert run(project, monkeypatch, {"REVIEW.md": "First report"}, step="review") == 0
     assert run(project, monkeypatch, {"REVIEW.md": ""}, step="review") == 1
-    assert (project / ".muro/factory/review/REVIEW.md").read_text(encoding="utf-8") == "First report"
+    assert (project / ".mukade/factory/review/REVIEW.md").read_text(encoding="utf-8") == "First report"

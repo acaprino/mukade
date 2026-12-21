@@ -17,9 +17,9 @@ import shutil
 
 import pytest
 
-from muro import parse_capabilities
-from muro.adapters import _skill
-from muro.runtime import Coordinator, area_view, focused_catalog
+from mukade import parse_capabilities
+from mukade.adapters import _skill
+from mukade.runtime import Coordinator, area_view, focused_catalog
 from routing_helpers import FIXTURE, copy_delivery, copy_prompts, response
 from test_audit_host import packaged
 from test_coordinator_transport import call, rpc
@@ -47,7 +47,7 @@ def refused(launcher, **arguments):
 # 1. the next call ------------------------------------------------------------------------------
 
 def test_every_answer_carries_the_arguments_of_the_call_that_follows_it(tmp_path):
-    launcher = packaged(tmp_path) / "muro.py"
+    launcher = packaged(tmp_path) / "mukade.py"
     project = tmp_path / "consumer"
     project.mkdir()
     task = "Decide what moves while the reader scrolls, then build it with CSS only"
@@ -99,7 +99,7 @@ def test_a_direct_answer_names_the_record_call(coordinator):
 
 
 def test_a_wrong_call_says_what_to_pass(tmp_path):
-    launcher = packaged(tmp_path) / "muro.py"
+    launcher = packaged(tmp_path) / "mukade.py"
     project = tmp_path / "consumer"
     project.mkdir()
     missing = refused(launcher, action="plan", task="Check the claims")
@@ -118,7 +118,7 @@ def test_a_wrong_call_says_what_to_pass(tmp_path):
 # 2. one meaning, two spellings -----------------------------------------------------------------
 
 def test_a_payload_sent_as_json_text_is_read(tmp_path):
-    launcher = packaged(tmp_path) / "muro.py"
+    launcher = packaged(tmp_path) / "mukade.py"
     project = tmp_path / "consumer"
     project.mkdir()
     task = "Check the claims of this draft"

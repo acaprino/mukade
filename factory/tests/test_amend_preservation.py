@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from muro.runtime import Coordinator, runtime_main
+from mukade.runtime import Coordinator, runtime_main
 from routing_helpers import FIXTURE, copy_prompts, response
 
 

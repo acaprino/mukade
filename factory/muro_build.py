@@ -1,15 +1,6 @@
-#!/usr/bin/env python3
-"""Muro factory build script — entry point."""
-from muro.cli import main
-from muro import (validate_plugin_identity, check_sources, parse_capability,
-                  validate_capabilities_and_router, resolve_plan, build_release)
+"""Compatibility entry point for existing factory scripts and MCP registrations."""
+from mukade_build import (build_release, check_sources, main, parse_capability, resolve_plan,
+                          validate_capabilities_and_router, validate_plugin_identity)
 
 if __name__ == "__main__":
-    import os
-    from pathlib import Path
-    if os.name == "nt" and Path(__file__).resolve().parent.parent.name == "resources":
-        tools = Path(__file__).resolve().parent.parent / "tools"
-        folders = [tools / "git/cmd", tools / "curl/bin"]
-        if all(folder.is_dir() for folder in folders):
-            os.environ["PATH"] = os.pathsep.join([*map(str, folders), os.environ.get("PATH", "")])
     raise SystemExit(main())

@@ -29,10 +29,10 @@ def test_the_staged_folder_holds_python_and_the_factory_and_no_project(tmp_path,
     import json
     import zipfile
     root = tmp_path / "root"
-    for folder in ("muro", "prompts", "docs/adr"):
+    for folder in ("mukade", "muro", "prompts", "docs/adr"):
         (root / folder).mkdir(parents=True)
         (root / folder / "kept.txt").write_text("kept", encoding="utf-8")
-    for name in ("muro_build.py", "README.md", "AGENTS.md"):
+    for name in ("mukade_build.py", "muro_build.py", "README.md", "AGENTS.md"):
         (root / name).write_text(name, encoding="utf-8")
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as embedded:
@@ -42,19 +42,19 @@ def test_the_staged_folder_holds_python_and_the_factory_and_no_project(tmp_path,
     out = tmp_path / "resources"
     resources.stage(out, archive, root)
     assert sorted(path.name for path in out.iterdir()) == ["PROVENANCE.json", "factory", "python"]
-    assert (out / "factory" / "muro" / "kept.txt").is_file() and (out / "python" / "python.exe").is_file()
-    # Muro ships no project: nothing is fetched and nothing but the Python archive is recorded.
+    assert (out / "factory" / "mukade" / "kept.txt").is_file() and (out / "python" / "python.exe").is_file()
+    # Mukade ships no project: nothing is fetched and nothing but the Python archive is recorded.
     assert sorted(json.loads((out / "PROVENANCE.json").read_text(encoding="utf-8"))) == ["python_url", "sha256"]
     source = (Path(__file__).parents[1] / "scripts" / "desktop_resources.py").read_text(encoding="utf-8")
     assert "api.github.com" not in source and "subprocess" not in source
 
 
 def test_packaged_factory_pins_the_workflow_to_the_build_commit(tmp_path, monkeypatch):
-    from muro import project_store
+    from mukade import project_store
     marker = tmp_path / "_store_ref.txt"
     monkeypatch.setattr(project_store, "__file__", str(tmp_path / "project_store.py"))
     marker.write_text("a" * 40, encoding="ascii")
-    assert project_store.muro_ref() == "a" * 40
+    assert project_store.mukade_ref() == "a" * 40
     marker.write_text("develop\n  malicious: value", encoding="ascii")
     with pytest.raises(project_store.Refused):
-        project_store.muro_ref()
+        project_store.mukade_ref()

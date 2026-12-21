@@ -1,7 +1,7 @@
 import type { ProjectInfo } from '../../types.ts';
 import { obj, text, amount } from '../../model.ts';
 
-/** What step 3 reads of a project and of a simulation, as plain data. `info.graph` comes from the guide's data model (`muro project info`) and the project may be a
+/** What step 3 reads of a project and of a simulation, as plain data. `info.graph` comes from the guide's data model (`mukade factory project info`) and the project may be a
  * file from elsewhere, so everything is read for what is there: a field of the wrong type is left out, never guessed. Nothing here decides which capability a request
  * means; a documented example and the AI's validated answer are the only things that name a branch. */
 export type Status = 'selected' | 'no_match' | 'needs_clarification';

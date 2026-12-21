@@ -1,5 +1,5 @@
 //! Projects in the desktop runtime (ADR-0028): the `.mp` files the registry lists, read through the
-//! bundled factory (`muro project info`), opened from anywhere and put on the harnesses as a registry
+//! bundled factory (`mukade factory project info`), opened from anywhere and put on the harnesses as a registry
 //! plugin. The factory owns the format; the registry owns the list and the plugins; this module
 //! connects them and decides nothing about what a project means.
 use crate::factory::{Factory, READ_LIMIT};
@@ -16,7 +16,7 @@ use std::{
 pub use mukade_plugin_registry::HARNESSES;
 
 /// Where the factory unpacks each project file once, named by the file's digest. Inside the data
-/// directory, so a portable Muro keeps it with its data.
+/// directory, so a portable Mukade keeps it with its data.
 pub fn cache_dir(data: &Path) -> PathBuf {
     data.join("project-cache")
 }
@@ -279,7 +279,7 @@ fn plugin_of<'a>(registry: &'a Value, id: &str) -> Option<&'a Value> {
 }
 
 /// `extract_project {id, harness, folder}`: the plugin the project's file carries for one harness, written by the
-/// factory into `folder/<harness>/` (`muro project extract`, ADR-0035). The file is read and never written, and
+/// factory into `folder/<harness>/` (`mukade factory project extract`, ADR-0035). The file is read and never written, and
 /// nothing already in `folder` is overwritten. Answers what the command printed, `{harness, folders}`; what it
 /// refused is its sentence, without the command's own prefix.
 pub fn extract(data: &Path, payload: &Value) -> Result<Value> {
@@ -401,7 +401,7 @@ fn extract_file(
 /// and sets the plugin's targets to exactly those ids. A target not named is not made a target, and
 /// stays what it was: switching one harness on never turns on another of its kind. (A target that is
 /// paused and already the plugin's stays: the page shows no switch for it, so a request cannot speak for it.)
-/// The plugin inside the file is first checked against the package beside it (`muro project verify`): a
+/// The plugin inside the file is first checked against the package beside it (`mukade factory project verify`): a
 /// file whose plugin was not built from its own package is refused. The next plan installs it, and a plan
 /// finds the builds stale when the file changes (`Project file changed: open the project again`). A plugin
 /// of that name that is not this project's is never touched. Existing copies still require review in Mukade.
@@ -557,7 +557,7 @@ fn remove_stale(folder: &Path, named: impl Fn(&str) -> bool, now: SystemTime) {
     }
 }
 
-/// At start: the unpack staging folders the factory left (`.muro-unpack-*`, a process that ended in the
+/// At start: the unpack staging folders the factory left (`.mukade-unpack-*`, a process that ended in the
 /// middle of an unpack) and the simulations' work folders (`simulations/<run>`) older than a day are
 /// removed, and so is every cache folder no project and no build needs (`sweep_cache`).
 pub fn sweep(data: &Path) {
@@ -568,7 +568,7 @@ pub fn sweep(data: &Path) {
 pub fn sweep_at(data: &Path, now: SystemTime) {
     remove_stale(
         &cache_dir(data),
-        |name| name.starts_with(".muro-unpack-"),
+        |name| name.starts_with(".mukade-unpack-") || name.starts_with(".muro-unpack-"),
         now,
     );
     remove_stale(&data.join("simulations"), |_| true, now);
@@ -577,7 +577,7 @@ pub fn sweep_at(data: &Path, now: SystemTime) {
 
 // --- small actions -----------------------------------------------------------------------------
 
-/// The filter a page asks the file dialog for, as it writes it for a person: `Muro project (*.mp)`.
+/// The filter a page asks the file dialog for, as it writes it for a person: `Mukade project (*.mp)`.
 /// The name before the parentheses, and the extensions of the `*.ext` patterns inside them, separated by
 /// `;`, `,` or a space. An empty filter is no filter. Anything else is refused, so the dialog is never
 /// built from text it was not meant to take.
@@ -608,7 +608,7 @@ pub fn dialog_filter(filter: &str) -> Result<Option<(String, Vec<String>)>> {
     Ok(Some((name.to_owned(), extensions)))
 }
 
-/// `env_present {name}`: whether the environment variable named is set (and not empty) for Muro, which
+/// `env_present {name}`: whether the environment variable named is set (and not empty) for Mukade, which
 /// is where the factory reads the AI key. The value is never read into the answer.
 pub fn env_present(payload: &Value) -> Result<Value> {
     let name = payload["name"].as_str().unwrap_or("");

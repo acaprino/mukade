@@ -14,7 +14,7 @@ pub(crate) const REGISTRY_WAIT: Duration = Duration::from_secs(10 * 60);
 
 pub fn prompt(source: &str, harness: &str, plugin: &str, factory: &str, package: &str) -> String {
     format!(
-        r#"Create a Muro package for the plugin {plugin:?} from source {source:?}, for {harness:?}.
+        r#"Create a Mukade package for the plugin {plugin:?} from source {source:?}, for {harness:?}.
 Work only in {package:?}. The factory is read-only at {factory:?}.
 Read the factory README.md, AGENTS.md, prompts/intake.md, prompts/harmonizer.md, prompts/delivery.md and prompts/test-designer.md.
 Accept a source with no declared license. Omit --license and record NOASSERTION in sources.json. Never infer redistribution rights or bypass declared terms.
@@ -532,7 +532,7 @@ pub fn factory_tools(settings: &Value) -> Result<(String, PathBuf)> {
     {
         let factory = PathBuf::from(path);
         ensure!(
-            factory.join("muro_build.py").is_file(),
+            factory.join("mukade_build.py").is_file(),
             "Configure the factory path in Settings"
         );
         return Ok((
@@ -551,7 +551,7 @@ pub fn factory_tools(settings: &Value) -> Result<(String, PathBuf)> {
     } else {
         "python3"
     });
-    if factory.join("muro_build.py").is_file() && python.is_file() {
+    if factory.join("mukade_build.py").is_file() && python.is_file() {
         return Ok((python.to_string_lossy().into_owned(), factory));
     }
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -561,7 +561,7 @@ pub fn factory_tools(settings: &Value) -> Result<(String, PathBuf)> {
         .context("Factory checkout")?;
     let factory = root.join("factory");
     ensure!(
-        exe.starts_with(root.join("target")) && factory.join("muro_build.py").is_file(),
+        exe.starts_with(root.join("target")) && factory.join("mukade_build.py").is_file(),
         "Mukade factory resources missing beside the executable"
     );
     Ok((
@@ -571,7 +571,7 @@ pub fn factory_tools(settings: &Value) -> Result<(String, PathBuf)> {
 }
 
 /// The repository a source is in: the nearest folder, the source's own included, that holds an entry
-/// named `.git`. A checkout Muro makes from a Git address has one at its top, a local folder has one
+/// named `.git`. A checkout Mukade makes from a Git address has one at its top, a local folder has one
 /// when it is in a repository. It looks at folders only; no Git command runs.
 pub fn repository_root(plugin: &Value) -> Result<PathBuf> {
     let source = plugin["resolved_source"]
@@ -740,7 +740,10 @@ pub fn start(data: &Path, payload: &Value) -> Result<Value> {
                 .context("Package version missing")?;
             state["phase"] = json!("Factory validation and staged build");
             write_state(&dir, &state)?;
-            let launcher = factory.join("muro_build.py").to_string_lossy().into_owned();
+            let launcher = factory
+                .join("mukade_build.py")
+                .to_string_lossy()
+                .into_owned();
             let base = vec![
                 launcher,
                 "--manifest".into(),

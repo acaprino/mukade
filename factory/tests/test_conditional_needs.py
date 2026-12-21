@@ -7,8 +7,8 @@ import shutil
 
 import pytest
 
-from muro import parse_capabilities, parse_router, validate_capabilities_and_router
-from muro.runtime import Coordinator
+from mukade import parse_capabilities, parse_router, validate_capabilities_and_router
+from mukade.runtime import Coordinator
 from routing_helpers import FIXTURE, copy_delivery, copy_prompts, decision
 
 
@@ -166,7 +166,7 @@ def test_schema_rejects_invalid_needs_declarations():
 
 
 def test_malformed_needs_frontmatter_is_rejected(tmp_path):
-    from muro import parse_capability
+    from mukade import parse_capability
     text = (FIXTURE / "capabilities" / "newsletter-edition.md").read_text(encoding="utf-8")
     start = text.index("needs: ")
     broken = text[:start] + 'needs: [{"capability":"story-brief","when":""}]' + text[text.index("\n", start):]

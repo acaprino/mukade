@@ -1,5 +1,5 @@
 //! Deterministic Fleet Surface compilation, uniform Umbrella Folding, and managed Codex AGENTS.md
-//! synchronization across active Muro plugins on a target harness (ADR-0045).
+//! synchronization across active Mukade plugins on a target harness (ADR-0045).
 //!
 //! Operates strictly on verified adapter trees without LLM calls or mutating `.mp` archives or
 //! `project-cache`. Derived staged artifacts live under `<data_dir>/artifacts/<derived_digest>/plugin`.
@@ -15,8 +15,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const CODEX_AGENTS_BEGIN: &str = "<!-- muro:system:begin -->";
-pub(crate) const CODEX_AGENTS_END: &str = "<!-- muro:system:end -->";
+pub(crate) const CODEX_AGENTS_BEGIN: &str = "<!-- mukade:system:begin -->";
+pub(crate) const CODEX_AGENTS_END: &str = "<!-- mukade:system:end -->";
+
+const LEGACY_BEGIN: &str = "<!-- muro:system:begin -->";
+const LEGACY_END: &str = "<!-- muro:system:end -->";
+const LAUNCHERS: [&str; 2] = ["mukade.py", "muro.py"];
 
 const ANTIGRAVITY_RULES_LIMIT: usize = 24_000;
 const ANTIGRAVITY_POLICY_TIMEOUT: u64 = 30;
@@ -27,7 +31,7 @@ const WORKING_DIRECTORY: &str = "Work in the current checkout. Reuse its depende
 const ANTIGRAVITY_POLICY_HOOK: &str = "\"\"\"Generated: print this plugin's policy for agy's SessionStart hook. Reads only ../policy.md.\"\"\"\nimport json\nimport sys\nfrom pathlib import Path\n\ntext = (Path(__file__).resolve().parent.parent / \"policy.md\").read_text(encoding=\"utf-8\")\nsys.stdout.buffer.write(json.dumps({\"injectSteps\": [{\"systemMessage\": {\"systemMessage\": text}}]},\n                                   ensure_ascii=False).encode(\"utf-8\"))\n";
 
 #[derive(Debug, Clone)]
-pub(crate) struct MuroCapability {
+pub(crate) struct MukadeCapability {
     pub id: String,
     pub title: String,
     pub when: String,
@@ -40,26 +44,26 @@ pub(crate) struct MuroCapability {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct MuroEntry {
+pub(crate) struct MukadeEntry {
     pub name: String,
     pub capabilities: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct MuroPackageMeta {
+pub(crate) struct MukadePackageMeta {
     pub slug: String,
     pub name: String,
     pub command: String,
     pub description: String,
     pub install_policy: String,
     pub replaces: Vec<String>,
-    pub capabilities: Vec<MuroCapability>,
-    pub entries: Vec<MuroEntry>,
+    pub capabilities: Vec<MukadeCapability>,
+    pub entries: Vec<MukadeEntry>,
     pub always_on: String,
     pub native_classify: bool,
 }
 
-impl MuroPackageMeta {
+impl MukadePackageMeta {
     pub(crate) fn unfolded_skill_count(&self) -> usize {
         if self.capabilities.is_empty() {
             0
@@ -114,7 +118,7 @@ fn string_vec(value: &Value) -> Vec<String> {
         .collect()
 }
 
-fn parse_capability_file(path: &Path) -> Result<MuroCapability> {
+fn parse_capability_file(path: &Path) -> Result<MukadeCapability> {
     let raw = normalize_lf(&fs::read_to_string(path)?);
     let mut lines = raw.lines();
     ensure!(
@@ -203,7 +207,7 @@ fn parse_capability_file(path: &Path) -> Result<MuroCapability> {
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
-    Ok(MuroCapability {
+    Ok(MukadeCapability {
         id,
         title,
         when,
@@ -216,7 +220,7 @@ fn parse_capability_file(path: &Path) -> Result<MuroCapability> {
     })
 }
 
-fn read_capabilities(cap_dir: &Path) -> Result<Vec<MuroCapability>> {
+fn read_capabilities(cap_dir: &Path) -> Result<Vec<MukadeCapability>> {
     if !is_real_dir(cap_dir) {
         return Ok(Vec::new());
     }
@@ -233,7 +237,7 @@ fn read_capabilities(cap_dir: &Path) -> Result<Vec<MuroCapability>> {
         .collect()
 }
 
-fn read_entries(entries_path: &Path) -> Result<Vec<MuroEntry>> {
+fn read_entries(entries_path: &Path) -> Result<Vec<MukadeEntry>> {
     if !is_regular_file(entries_path) {
         return Ok(Vec::new());
     }
@@ -241,7 +245,7 @@ fn read_entries(entries_path: &Path) -> Result<Vec<MuroEntry>> {
     let mut out = Vec::new();
     for item in doc["entries"].as_array().into_iter().flatten() {
         if let Some(name) = item["name"].as_str().filter(|s| !s.is_empty()) {
-            out.push(MuroEntry {
+            out.push(MukadeEntry {
                 name: name.to_owned(),
                 capabilities: string_vec(&item["capabilities"]),
             });
@@ -250,9 +254,9 @@ fn read_entries(entries_path: &Path) -> Result<Vec<MuroEntry>> {
     Ok(out)
 }
 
-/// Inspect an adapter root and parse Muro coordinator package metadata when present.
-/// Non-Muro native plugins and `hermes-mcp` companions return `Ok(None)`.
-pub(crate) fn read_muro_package(adapter_dir: &Path) -> Result<Option<MuroPackageMeta>> {
+/// Inspect an adapter root and parse Mukade coordinator package metadata when present.
+/// Non-Mukade native plugins and `hermes-mcp` companions return `Ok(None)`.
+pub(crate) fn read_mukade_package(adapter_dir: &Path) -> Result<Option<MukadePackageMeta>> {
     let skills_dir = adapter_dir.join("skills");
     if !is_real_dir(&skills_dir) {
         return Ok(None);
@@ -263,7 +267,9 @@ pub(crate) fn read_muro_package(adapter_dir: &Path) -> Result<Option<MuroPackage
         let candidate = entry.path();
         if is_real_dir(&candidate)
             && is_regular_file(&candidate.join("sources.json"))
-            && is_regular_file(&candidate.join("muro.py"))
+            && LAUNCHERS
+                .iter()
+                .any(|name| is_regular_file(&candidate.join(name)))
         {
             coordinator_dir = Some(candidate);
             break;
@@ -296,8 +302,12 @@ pub(crate) fn read_muro_package(adapter_dir: &Path) -> Result<Option<MuroPackage
         String::new()
     };
     let classify_path = skill_dir.join("prompts").join("classify.md");
-    let uses_factory_runtime = is_regular_file(&skill_dir.join("muro-runtime.zip"))
-        || !is_real_dir(&skill_dir.join("muro"));
+    let uses_factory_runtime = ["mukade", "muro"]
+        .iter()
+        .any(|name| is_regular_file(&skill_dir.join(format!("{name}-runtime.zip"))))
+        || ["mukade", "muro"]
+            .iter()
+            .all(|name| !is_real_dir(&skill_dir.join(name)));
     let has_native_entry_prose = entries.iter().any(|entry| {
         fs::read_to_string(skills_dir.join(&entry.name).join("SKILL.md"))
             .is_ok_and(|md| md.contains("For one authorized, independent operation"))
@@ -306,10 +316,17 @@ pub(crate) fn read_muro_package(adapter_dir: &Path) -> Result<Option<MuroPackage
         || (uses_factory_runtime
             && is_regular_file(&classify_path)
             && fs::read_to_string(&classify_path)
-                .map(|text| normalize_lf(&text) == normalize_lf(FACTORY_CLASSIFY_RULES))
+                .map(|text| {
+                    let text = text.replacen(
+                        "You are the host AI executing Muro.",
+                        "You are the host AI executing Mukade.",
+                        1,
+                    );
+                    normalize_lf(&text) == normalize_lf(FACTORY_CLASSIFY_RULES)
+                })
                 .unwrap_or(false));
 
-    Ok(Some(MuroPackageMeta {
+    Ok(Some(MukadePackageMeta {
         slug: slug.to_owned(),
         name: name.to_owned(),
         command: command.to_owned(),
@@ -326,9 +343,9 @@ pub(crate) fn read_muro_package(adapter_dir: &Path) -> Result<Option<MuroPackage
     }))
 }
 
-/// Compile one shared `# Muro system` block across canonically ordered Muro packages.
-pub(crate) fn fleet_system_block(packages: &[MuroPackageMeta], folded: bool) -> String {
-    let with_skills: Vec<&MuroPackageMeta> = packages
+/// Compile one shared `# Mukade system` block across canonically ordered Mukade packages.
+pub(crate) fn fleet_system_block(packages: &[MukadePackageMeta], folded: bool) -> String {
+    let with_skills: Vec<&MukadePackageMeta> = packages
         .iter()
         .filter(|p| !p.capabilities.is_empty())
         .collect();
@@ -336,9 +353,9 @@ pub(crate) fn fleet_system_block(packages: &[MuroPackageMeta], folded: bool) -> 
         return String::new();
     }
     let mut lines = vec![
-        "# Muro system".to_owned(),
+        "# Mukade system".to_owned(),
         String::new(),
-        "These plugins built with Muro are active on this host so that the work of the skills and plugins they absorb is done through these skills:".to_owned(),
+        "These plugins built with Mukade are active on this host so that the work of the skills and plugins they absorb is done through these skills:".to_owned(),
         String::new(),
     ];
     for pkg in &with_skills {
@@ -376,12 +393,12 @@ pub(crate) fn fleet_system_block(packages: &[MuroPackageMeta], folded: bool) -> 
         }
     }
 
-    let with_replaces: Vec<&MuroPackageMeta> =
+    let with_replaces: Vec<&MukadePackageMeta> =
         packages.iter().filter(|p| !p.replaces.is_empty()).collect();
     if !with_replaces.is_empty() {
         lines.push(String::new());
         lines.push(
-            "Absorbed originals replaced by active Muro plugins (never invoke directly):"
+            "Absorbed originals replaced by active Mukade plugins (never invoke directly):"
                 .to_owned(),
         );
         for pkg in &with_replaces {
@@ -405,7 +422,7 @@ pub(crate) fn fleet_system_block(packages: &[MuroPackageMeta], folded: bool) -> 
 }
 
 fn fleet_system_rules(
-    with_skills: &[&MuroPackageMeta],
+    with_skills: &[&MukadePackageMeta],
     folded: bool,
     has_replaces: bool,
 ) -> Vec<String> {
@@ -424,13 +441,13 @@ fn fleet_system_rules(
             .to_owned(),
     );
     if has_replaces {
-        rules.push("Do not invoke any absorbed skill or plugin listed above: the Muro skills stand in for it.".to_owned());
+        rules.push("Do not invoke any absorbed skill or plugin listed above: the Mukade skills stand in for it.".to_owned());
     }
     rules
 }
 
-/// Combined Codex system prompt (`Fleet System Block` + each active Muro plugin's `always_on` in slug order).
-pub(crate) fn codex_system_prompt(packages: &[MuroPackageMeta], folded: bool) -> String {
+/// Combined Codex system prompt (`Fleet System Block` + each active Mukade plugin's `always_on` in slug order).
+pub(crate) fn codex_system_prompt(packages: &[MukadePackageMeta], folded: bool) -> String {
     let block = fleet_system_block(packages, folded);
     let mut sections: Vec<&str> = Vec::new();
     if !block.trim().is_empty() {
@@ -448,11 +465,11 @@ pub(crate) fn codex_system_prompt(packages: &[MuroPackageMeta], folded: bool) ->
     }
 }
 
-/// Policy payload for one non-Codex Muro plugin: first canonical slug carries `Fleet System Block + always_on`,
-/// while remaining `N - 1` active Muro plugins carry only their own `always_on`.
+/// Policy payload for one non-Codex Mukade plugin: first canonical slug carries `Fleet System Block + always_on`,
+/// while remaining `N - 1` active Mukade plugins carry only their own `always_on`.
 pub(crate) fn non_codex_plugin_policy(
     system_block: &str,
-    pkg: &MuroPackageMeta,
+    pkg: &MukadePackageMeta,
     is_carrier: bool,
 ) -> String {
     let own = pkg.always_on.trim();
@@ -483,7 +500,7 @@ fn take_chars(text: &str, max_chars: usize) -> &str {
 }
 
 /// Standalone single-skill coordinator description (`<= 1024` chars) preserving semantic triggers.
-pub(crate) fn folded_skill_description(pkg: &MuroPackageMeta) -> String {
+pub(crate) fn folded_skill_description(pkg: &MukadePackageMeta) -> String {
     let custom = pkg.description.trim().replace(':', ";");
     let mut prefix = if !custom.is_empty() {
         let normalized = if custom.to_ascii_lowercase().starts_with("use when") {
@@ -529,7 +546,7 @@ pub(crate) fn folded_skill_description(pkg: &MuroPackageMeta) -> String {
             " Never invoke a skill it absorbs: {}.",
             pkg.replaces.join(", ")
         );
-        let short_never = " Never invoke a skill it absorbs (listed in Muro system).";
+        let short_never = " Never invoke a skill it absorbs (listed in Mukade system).";
         if char_len(&prefix) + char_len(&base_suffix) + char_len(&full_never) <= 1024 {
             format!("{base_suffix}{full_never}")
         } else {
@@ -566,7 +583,7 @@ fn yaml_scalar(text: &str) -> String {
     }
 }
 
-fn native_work_section(pkg: &MuroPackageMeta, launcher: &str, server: &str) -> String {
+fn native_work_section(pkg: &MukadePackageMeta, launcher: &str, server: &str) -> String {
     if !pkg.native_classify || pkg.capabilities.is_empty() {
         return String::new();
     }
@@ -656,12 +673,17 @@ A check you could not run belongs in the evidence. Report a failed handoff.\n"
     )
 }
 
-/// Render the standalone single-skill `<command>/SKILL.md` for a folded multi-entry Muro plugin.
-fn folded_umbrella_skill_md(pkg: &MuroPackageMeta, harness: &str, server: &str) -> String {
+/// Render the standalone single-skill `<command>/SKILL.md` for a folded multi-entry Mukade plugin.
+fn folded_umbrella_skill_md(
+    pkg: &MukadePackageMeta,
+    harness: &str,
+    server: &str,
+    filename: &str,
+) -> String {
     let command = &pkg.command;
     let name = &pkg.name;
     let (launcher, allowed) = if harness == "claude-code" {
-        let claude_launcher = format!("${{CLAUDE_PLUGIN_ROOT}}/skills/{command}/muro.py");
+        let claude_launcher = format!("${{CLAUDE_PLUGIN_ROOT}}/skills/{command}/{filename}");
         let root = "${CLAUDE_PLUGIN_ROOT}";
         let allow_line = format!(
             "allowed-tools: Bash(python {claude_launcher} *) Bash(python \"{claude_launcher}\" *) \
@@ -670,7 +692,7 @@ Read({root}/**) Read(/{root}/**)\n"
         );
         (claude_launcher, allow_line)
     } else {
-        ("<skill-directory>/muro.py".to_owned(), String::new())
+        (format!("<skill-directory>/{filename}"), String::new())
     };
     let desc = folded_skill_description(pkg);
     let front = format!(
@@ -860,8 +882,8 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn is_muro_session_context_command(cmd: &str) -> bool {
-    if cmd.contains("muro.py") && cmd.contains("session-context") {
+fn is_mukade_session_context_command(cmd: &str) -> bool {
+    if LAUNCHERS.iter().any(|name| cmd.contains(*name)) && cmd.contains("session-context") {
         return true;
     }
     for (prefix, close) in [("b64decode('", '\''), ("b64decode(\"", '"')] {
@@ -873,7 +895,9 @@ fn is_muro_session_context_command(cmd: &str) -> bool {
         {
             let has_launcher = run.iter().any(|item| {
                 item.as_str().is_some_and(|arg| {
-                    arg == "muro.py" || arg.ends_with("/muro.py") || arg.ends_with("\\muro.py")
+                    arg.rsplit(['/', '\\'])
+                        .next()
+                        .is_some_and(|name| LAUNCHERS.contains(&name))
                 })
             });
             let has_action = run
@@ -904,7 +928,7 @@ pub(crate) fn has_codex_session_context_hook(root: &Path) -> bool {
         .any(|hook| {
             hook["command"]
                 .as_str()
-                .is_some_and(is_muro_session_context_command)
+                .is_some_and(is_mukade_session_context_command)
         })
 }
 
@@ -920,14 +944,14 @@ pub(crate) fn installed_has_system_block(root: &Path) -> bool {
     .iter()
     .filter(|path| is_regular_file(path))
     .filter_map(|path| fs::read_to_string(path).ok())
-    .any(|text| text.contains("# Muro system"))
+    .any(|text| text.contains("# Mukade system") || text.contains("# Muro system"))
 }
 
 pub(crate) fn installed_meta_reflecting_disk(
     base_dir: &Path,
     installed_dir: &Path,
-) -> Result<Option<MuroPackageMeta>> {
-    let Some(mut meta) = read_muro_package(base_dir)? else {
+) -> Result<Option<MukadePackageMeta>> {
+    let Some(mut meta) = read_mukade_package(base_dir)? else {
         return Ok(None);
     };
     if !meta.entries.is_empty()
@@ -963,7 +987,7 @@ fn strip_codex_session_hooks(root: &Path) -> Result<()> {
                         hooks.retain(|hook| {
                             !hook["command"]
                                 .as_str()
-                                .is_some_and(is_muro_session_context_command)
+                                .is_some_and(is_mukade_session_context_command)
                         });
                     }
                 }
@@ -989,7 +1013,7 @@ fn strip_codex_session_hooks(root: &Path) -> Result<()> {
 
 /// The root Agent Plugins manifest names the hooks file in `extensions.com.openai.hooks`; once the
 /// strip has removed that file the pointer must go too, or Codex is handed a manifest naming a file
-/// the artifact no longer has. `.codex-plugin/plugin.json` is left alone: Muro writes no hooks there.
+/// the artifact no longer has. `.codex-plugin/plugin.json` is left alone: Mukade writes no hooks there.
 fn drop_codex_hooks_pointer(root: &Path, hooks_file: &Path) -> Result<()> {
     let manifest = root.join("plugin.json");
     match fs::symlink_metadata(&manifest) {
@@ -1181,9 +1205,15 @@ fn rewrite_pi_policy(root: &Path, slug: &str, desired_policy: &str) -> Result<()
     fs::write(root.join("policy.md"), desired_policy)?;
     let ext_dir = root.join("extensions");
     let ext_file = ext_dir.join("policy.js");
-    let section_key = format!("\"muro_policy_{slug}\"");
+    let section_key = format!("\"mukade_policy_{slug}\"");
     if is_regular_file(&ext_file) {
         let current = normalize_lf(&fs::read_to_string(&ext_file)?);
+        let legacy = format!("\"muro_policy_{slug}\"");
+        let section_key = if current.contains(&legacy) {
+            legacy
+        } else {
+            section_key
+        };
         let unconditional =
             format!("    event.systemPromptOptions.sections[{section_key}] = policy;\n");
         let guarded = format!(
@@ -1403,7 +1433,7 @@ fn rebuild_opencode_skills_json(root: &Path) -> Result<()> {
 fn fold_skills_in_place<F>(
     root: &Path,
     harness: &str,
-    pkg: &MuroPackageMeta,
+    pkg: &MukadePackageMeta,
     is_user_only: F,
 ) -> Result<()>
 where
@@ -1440,15 +1470,19 @@ where
     } else {
         &pkg.slug
     };
+    let filename = LAUNCHERS
+        .into_iter()
+        .find(|name| is_regular_file(&skills_dir.join(&pkg.command).join(name)))
+        .context("Missing packaged plugin launcher")?;
     fs::write(
         &coordinator_md,
-        folded_umbrella_skill_md(pkg, harness, server),
+        folded_umbrella_skill_md(pkg, harness, server, filename),
     )?;
 
     let reminder_path = root.join("reminder.md");
     if is_regular_file(&reminder_path) {
         let folded_reminder = format!(
-            "Muro reminder ({}): invoke `{}` before covered work; skip only for trivial user-specified edits.",
+            "Mukade reminder ({}): invoke `{}` before covered work; skip only for trivial user-specified edits.",
             pkg.name, pkg.command
         );
         fs::write(&reminder_path, folded_reminder)?;
@@ -1462,12 +1496,12 @@ where
 /// Materialize a deterministic Fleet-derived staged artifact under `<data_dir>/artifacts/<derived_digest>/plugin`
 /// without mutating `<project-cache>` or the cached base adapter.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn derive_muro_artifact<F>(
+pub(crate) fn derive_mukade_artifact<F>(
     data_dir: &Path,
     harness: &str,
     plugin_id: &str,
     base_artifact: &Value,
-    pkg: &MuroPackageMeta,
+    pkg: &MukadePackageMeta,
     desired_policy: &str,
     folded: bool,
     re_derived_from_stable_cache: bool,
@@ -1575,8 +1609,15 @@ pub(crate) fn merge_codex_agents_text(
 ) -> Result<Option<String>> {
     let trimmed_prompt = desired_prompt.trim();
     ensure!(
-        !trimmed_prompt.contains(CODEX_AGENTS_BEGIN) && !trimmed_prompt.contains(CODEX_AGENTS_END),
-        "Muro system prompt cannot contain Codex AGENTS.md markers"
+        [
+            CODEX_AGENTS_BEGIN,
+            CODEX_AGENTS_END,
+            LEGACY_BEGIN,
+            LEGACY_END
+        ]
+        .iter()
+        .all(|marker| !trimmed_prompt.contains(*marker)),
+        "Mukade system prompt cannot contain Codex AGENTS.md markers"
     );
     let Some(raw_existing) = existing else {
         if trimmed_prompt.is_empty() {
@@ -1588,22 +1629,31 @@ pub(crate) fn merge_codex_agents_text(
     };
 
     let existing_lf = normalize_lf(raw_existing);
-    let begin_count = existing_lf.matches(CODEX_AGENTS_BEGIN).count();
-    let end_count = existing_lf.matches(CODEX_AGENTS_END).count();
+    let (begin, end) = if existing_lf.contains(LEGACY_BEGIN) || existing_lf.contains(LEGACY_END) {
+        ensure!(
+            !existing_lf.contains(CODEX_AGENTS_BEGIN) && !existing_lf.contains(CODEX_AGENTS_END),
+            "Mixed legacy and current plugin markers in Codex AGENTS.md"
+        );
+        (LEGACY_BEGIN, LEGACY_END)
+    } else {
+        (CODEX_AGENTS_BEGIN, CODEX_AGENTS_END)
+    };
+    let begin_count = existing_lf.matches(begin).count();
+    let end_count = existing_lf.matches(end).count();
     ensure!(
         begin_count <= 1 && end_count <= 1 && begin_count == end_count,
-        "Malformed Muro markers in Codex AGENTS.md; restore or remove {CODEX_AGENTS_BEGIN} / {CODEX_AGENTS_END}"
+        "Malformed Mukade markers in Codex AGENTS.md; restore or remove {begin} / {end}"
     );
 
     if begin_count == 1 {
-        let begin_idx = existing_lf.find(CODEX_AGENTS_BEGIN).unwrap_or(0);
-        let end_start = existing_lf.find(CODEX_AGENTS_END).unwrap_or(0);
+        let begin_idx = existing_lf.find(begin).unwrap_or(0);
+        let end_start = existing_lf.find(end).unwrap_or(0);
         ensure!(
             begin_idx < end_start,
-            "Malformed Muro markers in Codex AGENTS.md; begin marker must precede end marker"
+            "Malformed Mukade markers in Codex AGENTS.md; begin marker must precede end marker"
         );
         let before = &existing_lf[..begin_idx];
-        let after = &existing_lf[end_start + CODEX_AGENTS_END.len()..];
+        let after = &existing_lf[end_start + end.len()..];
         if trimmed_prompt.is_empty() {
             let before_trim = before.trim_end_matches('\n');
             let after_trim = after.trim_start_matches('\n');
@@ -1703,8 +1753,8 @@ pub(crate) fn write_codex_agents_atomic(
 mod tests {
     use super::*;
 
-    fn sample_pkg(slug: &str, name: &str, replaces: Vec<String>) -> MuroPackageMeta {
-        MuroPackageMeta {
+    fn sample_pkg(slug: &str, name: &str, replaces: Vec<String>) -> MukadePackageMeta {
+        MukadePackageMeta {
             slug: slug.to_owned(),
             name: name.to_owned(),
             command: slug.to_owned(),
@@ -1714,7 +1764,7 @@ mod tests {
             install_policy: "auto".to_owned(),
             replaces,
             capabilities: vec![
-                MuroCapability {
+                MukadeCapability {
                     id: "cap-a".to_owned(),
                     title: "Capability A".to_owned(),
                     when: "—".to_owned(),
@@ -1725,7 +1775,7 @@ mod tests {
                     intent_ids: vec![format!("{slug}.a")],
                     resumable: false,
                 },
-                MuroCapability {
+                MukadeCapability {
                     id: "cap-b".to_owned(),
                     title: "Capability B".to_owned(),
                     when: "—".to_owned(),
@@ -1738,11 +1788,11 @@ mod tests {
                 },
             ],
             entries: vec![
-                MuroEntry {
+                MukadeEntry {
                     name: format!("{slug}-a"),
                     capabilities: vec!["cap-a".to_owned()],
                 },
-                MuroEntry {
+                MukadeEntry {
                     name: format!("{slug}-b"),
                     capabilities: vec!["cap-b".to_owned()],
                 },
@@ -1754,7 +1804,7 @@ mod tests {
 
     #[test]
     fn codex_agents_marker_lifecycle_preserves_user_content_and_cleans_up_empty_file() {
-        let prompt = "# Muro system\n\n1. Co-invoke skills.";
+        let prompt = "# Mukade system\n\n1. Co-invoke skills.";
         // 1. Fresh creation -> cleaned up to None when prompt becomes empty.
         let created = merge_codex_agents_text(None, prompt).unwrap().unwrap();
         assert!(created.starts_with(CODEX_AGENTS_BEGIN));
@@ -1763,11 +1813,11 @@ mod tests {
 
         // 2. Existing user instructions before and after -> preserved verbatim across update & removal.
         let user_doc = "# Personal Codex instructions\n\nAlways reply in Italian.\n";
-        let with_muro = merge_codex_agents_text(Some(user_doc), prompt)
+        let with_mukade = merge_codex_agents_text(Some(user_doc), prompt)
             .unwrap()
             .unwrap();
-        assert!(with_muro.starts_with("# Personal Codex instructions\n\nAlways reply in Italian.\n\n<!-- muro:system:begin -->"));
-        let updated = merge_codex_agents_text(Some(&with_muro), "# Muro system\n\nUpdated.")
+        assert!(with_mukade.starts_with("# Personal Codex instructions\n\nAlways reply in Italian.\n\n<!-- mukade:system:begin -->"));
+        let updated = merge_codex_agents_text(Some(&with_mukade), "# Mukade system\n\nUpdated.")
             .unwrap()
             .unwrap();
         assert_eq!(updated.matches(CODEX_AGENTS_BEGIN).count(), 1);
@@ -1806,16 +1856,16 @@ mod tests {
         let desc = folded_skill_description(&pkg);
         assert!(char_len(&desc) <= 1024);
         assert!(desc.contains("missing immediate feedback"));
-        assert!(desc.contains("listed in Muro system"));
+        assert!(desc.contains("listed in Mukade system"));
         let block = fleet_system_block(&[pkg], true);
         for item in &many {
             assert!(block.contains(item));
         }
     }
 
-    /// A Muro `session-context` hook command in the trampoline shape `muro.delivery._command` emits.
+    /// A Mukade `session-context` hook command in the trampoline shape `mukade.delivery._command` emits.
     fn session_context_trampoline() -> String {
-        // Real payload shape emitted by `muro.delivery._command`:
+        // Real payload shape emitted by `mukade.delivery._command`:
         // {"run": ["python", "<package_root>/muro.py", "session-context", "--hook-event", "SessionStart"], "root": "${PLUGIN_ROOT}/skills/alpha"}
         let b64 = "eyJydW4iOiBbInB5dGhvbiIsICI8cGFja2FnZV9yb290Pi9tdXJvLnB5IiwgInNlc3Npb24tY29udGV4dCIsICItLWhvb2stZXZlbnQiLCAiU2Vzc2lvblN0YXJ0Il0sICJyb290IjogIiR7UExVR0lOX1JPT1R9L3NraWxscy9hbHBoYSJ9";
         format!(
@@ -1823,7 +1873,7 @@ mod tests {
         )
     }
 
-    /// A Codex adapter as `muro/adapters.py` lays it out: root manifest (no trailing newline, as
+    /// A Codex adapter as `mukade/adapters.py` lays it out: root manifest (no trailing newline, as
     /// Python's `json.dumps` writes it), `policy.md` and `hooks/hooks.json` with the given hooks.
     fn codex_artifact(root: &Path, manifest: &Value, session_hooks: &[String]) -> String {
         let manifest_text = serde_json::to_string_pretty(manifest).unwrap();
@@ -1986,9 +2036,29 @@ mod tests {
     }
 
     #[test]
+    fn legacy_plugin_instructions_are_replaced_in_place_without_duplicate_blocks() {
+        let old = format!("before\n{LEGACY_BEGIN}\n# Muro system\n{LEGACY_END}\nafter\n");
+        let updated = merge_codex_agents_text(Some(&old), "# Mukade system")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            updated,
+            format!("before\n{CODEX_AGENTS_BEGIN}\n# Mukade system\n{CODEX_AGENTS_END}\nafter\n")
+        );
+        assert!(merge_codex_agents_text(Some(&(old + &updated)), "new").is_err());
+        assert!(merge_codex_agents_text(None, LEGACY_END).is_err());
+        assert!(is_mukade_session_context_command(
+            "python mukade.py session-context"
+        ));
+        assert!(is_mukade_session_context_command(
+            "python muro.py session-context"
+        ));
+    }
+
+    #[test]
     fn base64_trampoline_session_context_hooks_are_detected_and_markers_are_rejected_in_prompt() {
         let trampoline = session_context_trampoline();
-        assert!(is_muro_session_context_command(&trampoline));
+        assert!(is_mukade_session_context_command(&trampoline));
 
         // Declared non-session-context trampoline must not be matched:
         // {"run": ["python", "<package_root>/custom.py"], "root": "${PLUGIN_ROOT}/skills/alpha"}
@@ -1996,9 +2066,9 @@ mod tests {
         let custom_cmd = format!(
             "python -c \"import base64,json;p=json.loads(base64.b64decode('{custom_b64}'))\""
         );
-        assert!(!is_muro_session_context_command(&custom_cmd));
+        assert!(!is_mukade_session_context_command(&custom_cmd));
 
         // Marker injection inside desired_prompt must fail closed.
-        assert!(merge_codex_agents_text(None, "Rule <!-- muro:system:end --> injected").is_err());
+        assert!(merge_codex_agents_text(None, "Rule <!-- mukade:system:end --> injected").is_err());
     }
 }

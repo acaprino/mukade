@@ -5,8 +5,8 @@ import shutil
 
 import pytest
 
-from muro.evals import prepare_eval, score_eval, validate_cases
-from muro.sources import parse_capabilities
+from mukade.evals import prepare_eval, score_eval, validate_cases
+from mukade.sources import parse_capabilities
 from routing_helpers import FIXTURE, ROOT
 
 

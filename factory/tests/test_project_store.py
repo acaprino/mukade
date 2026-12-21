@@ -2,8 +2,8 @@
 
 The reusable workflow `.github/workflows/project-store.yml` runs only on GitHub, so these tests prove two things
 and no more: the functions that read and decide, on small project files packed by the factory, and what the
-workflow's text promises (how it is called, what its token may do, which Muro it runs). The rules are the
-factory's (`muro/project_store.py`) and are reached here through `.github/scripts/project_store.py`, as the
+workflow's text promises (how it is called, what its token may do, which Mukade it runs). The rules are the
+factory's (`mukade/project_store.py`) and are reached here through `.github/scripts/project_store.py`, as the
 workflow reaches them. Nothing here proves a run.
 """
 import importlib.util
@@ -13,7 +13,7 @@ import shutil
 
 import pytest
 
-from muro import project, release
+from mukade import project, release
 from routing_helpers import ROOT
 from test_project_file import PROJECT_JSON, SLUG, build_release, cache, make_package, upstream  # noqa: F401  (fixtures)
 
@@ -62,7 +62,7 @@ def found(stored, tmp_path_factory):
 
 
 def info(**repository):
-    """What `muro.project.summary` answers, as far as `identity` reads it."""
+    """What `mukade.project.summary` answers, as far as `identity` reads it."""
     return {"plugin": {"slug": "demo", "name": "Demo", "version": "1.2.3"}, "digest": "0" * 64,
             "project": {"repository": repository or None}}
 
@@ -201,7 +201,7 @@ def test_the_folder_a_release_replaces_is_absent_or_an_earlier_build_of_the_plug
     assert store.folder_problem(tmp_path, "tester") is None
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "notes.md").write_text("the repository's own", encoding="utf-8")
-    assert "docs/ is in the repository and is not the plugin docs built by Muro" in store.folder_problem(tmp_path, "docs")
+    assert "docs/ is in the repository and is not the plugin docs built by Mukade" in store.folder_problem(tmp_path, "docs")
     shutil.copytree(unpacked / "release" / "tester", tmp_path / "other")      # a build, but of another plugin
     assert store.folder_problem(tmp_path, "other") is not None
     (tmp_path / "plain").write_text("a file", encoding="utf-8")
@@ -257,7 +257,7 @@ def test_text_under_no_heading_is_given_the_name_and_the_version():
 
 def test_the_notes_end_with_one_line_that_says_where_the_release_comes_from():
     notes = store.release_notes("# Tester 0.1.0\n\nFirst.", file_name="tester.mp", sha256=A, repository=CALLING,
-                                commit="c" * 40, muro="d" * 40)
+                                commit="c" * 40, mukade="d" * 40)
     entry, provenance = notes.rstrip("\n").rsplit("\n\n", 1)
     assert entry == "# Tester 0.1.0\n\nFirst." and notes.endswith(".\n") and "\n" not in provenance
     for part in ("`tester.mp`", A, CALLING, "c" * 40, "d" * 40):
@@ -325,7 +325,7 @@ def test_a_sentence_that_quotes_the_file_stays_on_one_line(capsys):
 def test_identity_says_why_a_file_cannot_be_read(tmp_path, step, capsys):
     (tmp_path / "tester.mp").write_bytes(b"not a zip")
     assert store.main(identity_arguments((tmp_path, tmp_path / "tester.mp"), tmp_path, unpacked=tmp_path)) == 1
-    assert "::error::The project file cannot be read: Not a Muro project file" in capsys.readouterr().err
+    assert "::error::The project file cannot be read: Not a Mukade project file" in capsys.readouterr().err
 
 
 def test_decide_gives_the_action_and_a_line_of_summary(step):
@@ -367,7 +367,7 @@ def test_notes_writes_the_top_entry_and_the_provenance(stored, tmp_path):
     out = tmp_path / "repository" / "releases" / "tester-v0.1.0.md"
     assert store.main(["notes", "--unpacked", str(unpacked), "--out", str(out), "--name", "Tester", "--version", "0.1.0",
                        "--file", "tester.mp", "--sha256", A, "--calling", CALLING, "--commit", "c" * 40,
-                       "--muro", "d" * 40]) == 0
+                       "--mukade", "d" * 40]) == 0
     written = out.read_bytes().decode("utf-8")
     assert written.startswith(TOP_ENTRY + "\n\nReleased from `tester.mp`") and "\r" not in written
     assert "0.0.9" not in written and "d" * 40 in written
@@ -405,7 +405,7 @@ def test_it_is_called_by_another_workflow_and_by_nothing_else():
     triggers = TEXT.split("\non:\n")[1].split("\npermissions:\n")[0]
     assert triggers.startswith("  workflow_call:\n")
     assert not re.search(r"^  (push|pull_request|pull_request_target|schedule|workflow_dispatch):", triggers, re.M)
-    for name in ("project", "tests", "packaged_inputs", "muro_ref"):
+    for name in ("project", "tests", "packaged_inputs", "mukade_ref"):
         assert f"\n      {name}:\n" in triggers
 
 
@@ -422,18 +422,18 @@ def test_only_the_job_that_publishes_may_write():
     assert "needs: gate\n" in PUBLISH
     assert GATE.count("persist-credentials: false") == 2      # nothing the gate runs finds a token in the checkout
     # what the pushed file and the repository bring is run where the token only reads
-    for run in ("muro_build.py", "pytest"):
+    for run in ("mukade_build.py", "pytest"):
         assert run in shell(GATE) and run not in shell(PUBLISH)
 
 
-def test_muro_is_checked_out_at_the_commit_of_the_called_workflow():
-    assert "COMMIT: ${{ inputs.muro_ref || job.workflow_sha || github.job_workflow_sha }}" in GATE
+def test_mukade_is_checked_out_at_the_commit_of_the_called_workflow():
+    assert "COMMIT: ${{ inputs.mukade_ref || inputs.muro_ref || job.workflow_sha || github.job_workflow_sha }}" in GATE
     assert 'if [ -z "$COMMIT" ]; then' in shell(GATE)
-    for job, commit in ((GATE, "${{ steps.muro.outputs.commit }}"), (PUBLISH, "${{ needs.gate.outputs.muro_commit }}")):
+    for job, commit in ((GATE, "${{ steps.mukade.outputs.commit }}"), (PUBLISH, "${{ needs.gate.outputs.mukade_commit }}")):
         assert f"ref: {commit}\n          path: factory\n" in job
-    # the caller's commit is never taken for Muro's
+    # the caller's commit is never taken for Mukade's
     assert "github.workflow_sha" not in TEXT.replace("`github.workflow_sha`", "")
-    assert "path: muro" not in TEXT and "path: store\n" in GATE and "path: store\n" in PUBLISH
+    assert "path: mukade" not in TEXT and "path: store\n" in GATE and "path: store\n" in PUBLISH
 
 
 def test_every_action_is_pinned_by_commit_as_in_the_other_workflows():
@@ -475,11 +475,11 @@ def test_retry_checks_the_draft_and_round_trips_assets_before_publishing():
 def test_the_gate_runs_the_checks_in_order_and_gives_the_tests_their_three_folders():
     run = shell(GATE)
     order = ["project verify", "project unpack", " identity ", " decide ", "--validate", "--check-sources", "--build --out",
-             "build-packaged --unpacked", "python -m muro.store_lab", "python -m pytest -q"]
+             "build-packaged --unpacked", "python -m mukade.store_lab", "python -m pytest -q"]
     assert [run.index(step) for step in order] == sorted(run.index(step) for step in order)
-    assert 'MURO_PROJECT="$RUNNER_TEMP/project" python -m pytest -q "$TESTS"' in run
-    assert "MURO_ROOT: ${{ github.workspace }}/factory" in GATE
-    assert "MURO_BUILD: ${{ runner.temp }}/build/${{ steps.project.outputs.slug }}" in GATE
+    assert 'MUKADE_PROJECT="$RUNNER_TEMP/project" python -m pytest -q "$TESTS"' in run
+    assert "MUKADE_ROOT: ${{ github.workspace }}/factory" in GATE
+    assert "MUKADE_BUILD: ${{ runner.temp }}/build/${{ steps.project.outputs.slug }}" in GATE
     assert GATE.count("if: steps.tag.outputs.action == 'release'") == 4  # only new releases rebuild and run pytest
     assert "'release' && !inputs.packaged_inputs\n" in GATE
     assert "'release' && inputs.packaged_inputs\n" in GATE
@@ -488,7 +488,7 @@ def test_the_gate_runs_the_checks_in_order_and_gives_the_tests_their_three_folde
 def test_store_lab_gates_even_retries_without_repository_tests_and_keeps_failures():
     lab, upload = GATE.split("- name: Store lab\n")[1].split("- name: Store lab report")
     assert "if:" not in lab and "continue-on-error" not in GATE
-    assert "github.token" not in lab and "muro.store_lab" not in PUBLISH
+    assert "github.token" not in lab and "mukade.store_lab" not in PUBLISH
     assert 'options+=(--build "$RUNNER_TEMP/build")' in lab
     assert 'STORE_PROJECT_SHA256: ${{ steps.project.outputs.sha256 }}' in lab
     assert 'steps.lab.outcome == \'failure\'' in upload and "actions/upload-artifact@" in upload
@@ -497,7 +497,7 @@ def test_store_lab_gates_even_retries_without_repository_tests_and_keeps_failure
 
 def test_the_store_is_what_the_file_carries_and_only_generated_paths_are_committed():
     run = shell(PUBLISH)
-    assert 'cp -a "$RUNNER_TEMP/project/release/$SLUG" "$SLUG"' in run and 'python -m muro marketplace . "$SLUG"' in run
+    assert 'cp -a "$RUNNER_TEMP/project/release/$SLUG" "$SLUG"' in run and 'python -m mukade marketplace . "$SLUG"' in run
     assert ('git add --all --force -- "$SLUG" .claude-plugin/marketplace.json .agents/plugins/marketplace.json '
             '"releases/$TAG.md"') in run
     assert "git add ." not in run and "git add -A\n" not in run and "commit -a" not in run

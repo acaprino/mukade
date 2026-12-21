@@ -5,12 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from muro import project, release, store_lab as lab
-from muro.coordinator_server import PAYLOAD
-from muro.jsonrpc import capture_command
-from muro.project_work import _packaged_inputs
-from muro.routing import step_capability, step_output_keys
-from muro.runtime import Coordinator, runtime_main
+from mukade import project, release, store_lab as lab
+from mukade.coordinator_server import PAYLOAD
+from mukade.jsonrpc import capture_command
+from mukade.project_work import _packaged_inputs
+from mukade.routing import step_capability, step_output_keys
+from mukade.runtime import Coordinator, runtime_main
 from routing_helpers import copy_fixture, decision
 from test_project_file import SLUG, cache, make_package, upstream  # noqa: F401
 
@@ -88,10 +88,10 @@ def test_carried_release_with_old_server_and_description_still_replays(built, tm
     ("trigger-eval-cases.json", "case validation"),
     ("eval-cases.json", "case validation"),
     (f"release/{SLUG}/adapters/claude-code/skills/{SLUG}/scripts/extra.py", "adapter/claude-code"),
-    (f"release/{SLUG}/adapters/claude-code/skills/{SLUG}/muro.py", "adapter/claude-code"),
+    (f"release/{SLUG}/adapters/claude-code/skills/{SLUG}/mukade.py", "adapter/claude-code"),
     (f"release/{SLUG}/adapters/codex/skills/tester-check/agents/openai.yaml", "adapter/codex"),
     (f"release/{SLUG}/scripts/extra.py", "release"),
-    (f"release/{SLUG}/muro/custom_audit.py", "release"),
+    (f"release/{SLUG}/mukade/custom_audit.py", "release"),
 ])
 def test_regressions_stop_the_gate_and_keep_a_report(built, tmp_path, target, stage):
     root = tmp_path / "broken"
@@ -176,10 +176,10 @@ def test_store_cases_extend_the_project_without_overwriting_its_cases(built, tmp
 def test_a_runtime_change_in_one_host_is_detected_before_replay(built, tmp_path):
     root = tmp_path / "different"
     shutil.copytree(built, root)
-    launcher = root / "release" / SLUG / "adapters" / "codex" / "skills" / SLUG / "muro.py"
+    launcher = root / "release" / SLUG / "adapters" / "codex" / "skills" / SLUG / "mukade.py"
     launcher.write_bytes(launcher.read_bytes() + b"\n")
     result = check(tmp_path, root, code=1)
-    assert result["stage"] == "adapter/codex" and "runtime differs at muro.py" in result["error"]
+    assert result["stage"] == "adapter/codex" and "runtime differs at mukade.py" in result["error"]
 
 
 def _in_process(package):

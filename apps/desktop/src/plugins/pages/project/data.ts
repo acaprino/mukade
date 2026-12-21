@@ -40,7 +40,7 @@ const inputOf = (r: Record<string, unknown>): ProjectInput => {
 };
 // A form or a status this window does not know stays as it came: the page shows it as it is (Details.tsx, RunsPanel.tsx).
 const decisionOf = (r: Record<string, unknown>): ProjectDecision => ({ source: text(r.source), content: said(r.content), form: text(r.form) as DecisionForm, targets: strings(r.targets), reason: said(r.reason) });
-const recordOf = (r: Record<string, unknown>): ProjectRecord => ({ id: text(r.id), date: text(r.date), subjects: strings(r.subjects), text: said(r.text), author: r.author === 'you' ? 'you' : 'muro', binding: r.binding === true });
+const recordOf = (r: Record<string, unknown>): ProjectRecord => ({ id: text(r.id), date: text(r.date), subjects: strings(r.subjects), text: said(r.text), author: r.author === 'you' ? 'you' : 'mukade', binding: r.binding === true });
 const runOf = (r: Record<string, unknown>): ProjectRun => ({
   id: text(r.id), time: text(r.time), version: text(r.version), status: text(r.status) as ProjectRun['status'], budget_usd: amount(r.budget_usd), cost_usd: amount(r.cost_usd), engine: orNull(r.engine),
   pins: Object.fromEntries(Object.entries(obj(r.pins) ?? {}).filter((pair): pair is [string, string] => typeof pair[1] === 'string')), changelog: said(r.changelog),

@@ -1,15 +1,15 @@
 //! The simulator (ADR-0028 decision 10): one free-text request run against a project's decision graph
 //! through the engine the settings name. The AI decides which capabilities the request activates;
 //! the factory prepares the material and validates the answer with the runtime's own rules
-//! (`muro project simulate*`), and this module only reaches the AI:
+//! (`mukade factory project simulate*`), and this module only reaches the AI:
 //!
-//! - engine `api`: `muro project simulate` calls an OpenAI-compatible endpoint itself. The key is read
+//! - engine `api`: `mukade factory project simulate` calls an OpenAI-compatible endpoint itself. The key is read
 //!   by the factory from the environment of this process, by the variable's name: it is never an
 //!   argument, a setting or a file here.
 //! - engine `harness`: a coding agent on this computer, headless. The factory prepares the request here,
 //!   before the agent starts (`simulate-prepare`: the context the answer is judged against and the prompt
 //!   that asks for it). Claude Code is given that prompt as its system prompt, from a file, with no tool
-//!   at all, and ends with its answer. Codex has `muro mcp` registered for the call only, serving nothing
+//!   at all, and ends with its answer. Codex has `mukade factory mcp` registered for the call only, serving nothing
 //!   but `simulate_prepare` and `simulate_check` (the text it works from may come from a project file of
 //!   anyone: no other tool of the factory is there to call): it calls `simulate_prepare`, classifies,
 //!   calls `simulate_check`, and ends with its answer. What the page shows is never the agent's report of
@@ -29,9 +29,9 @@ use std::{
 pub const LIMIT: Duration = Duration::from_secs(540);
 const TASK_LIMIT: usize = 8000;
 /// The name the MCP server has in the harness: it is part of the tool names Claude Code is allowed.
-/// The same name Muro installs its server under in a harness (`mcp_server`): Codex's `-c mcp_servers.muro.*`
+/// The same name Mukade installs its server under in a harness (`mcp_server`): Codex's `-c mcp_servers.mukade-factory.*`
 /// then replaces, for the call, the command, the arguments and the tools of that entry.
-pub const SERVER: &str = "muro";
+pub const SERVER: &str = "mukade-factory";
 const TOOLS: [&str; 2] = ["simulate_prepare", "simulate_check"];
 
 /// The request, checked where it enters: text, not empty, not absurdly long, no NUL.
@@ -187,7 +187,7 @@ pub fn harness_prompt(manifest: &Path, task: &str, stack: &[String]) -> String {
     let project = json!({"manifest": manifest.to_string_lossy()});
     let prepare = json!({"manifest": manifest.to_string_lossy(), "task": task, "stack": stack});
     format!(
-        "You classify one simulated request against a Muro project. Do exactly these steps, with the \
+        "You classify one simulated request against a Mukade project. Do exactly these steps, with the \
 tools of the MCP server {SERVER} and no other tool.\n\
 1. Call {prepare_tool} with these arguments: {prepare}\n\
 2. It returns an object with a context and a prompt. Answer that prompt yourself, by the meaning of the \
@@ -203,7 +203,7 @@ invalid, do not call the tools again and do not repair the answer: your last mes
 }
 
 /// The arguments Codex's MCP server is started with: the factory's `mcp`, serving the two simulate tools
-/// and no other (`muro mcp --tools`), read in `-c mcp_servers.muro.args`.
+/// and no other (`mukade factory mcp --tools`), read in `-c mcp_servers.mukade-factory.args`.
 fn server_args() -> Vec<String> {
     vec!["mcp".to_owned(), "--tools".to_owned(), TOOLS.join(",")]
 }
@@ -258,7 +258,7 @@ fn toml(value: &Value) -> String {
 /// written to `last`. Codex has no dollar budget flag: none is claimed. Its configuration has a per-server
 /// allow-list, `enabled_tools`, which neither `codex exec --help` nor `codex mcp --help` names: it is the
 /// field of the server's configuration that `codex mcp get <name> --json` printed for
-/// `-c mcp_servers.muro.enabled_tools=[...]` on this machine (0.169.0). The server is started with
+/// `-c mcp_servers.mukade-factory.enabled_tools=[...]` on this machine (0.169.0). The server is started with
 /// `--tools` as well, so the two limits are each enough on their own.
 pub fn codex_args(
     prompt: &str,
@@ -413,7 +413,7 @@ pub fn codex_answer(last_message: &str) -> Result<Value> {
     answer_of(last_message)
 }
 
-/// What the factory prepares for this request (`muro project simulate-prepare`): the context the harness's
+/// What the factory prepares for this request (`mukade factory project simulate-prepare`): the context the harness's
 /// answer is judged against, and the prompt that asks for the answer. It is asked of the factory here, with
 /// the real request, before the harness starts; the harness never supplies it.
 pub struct Prepared {
@@ -457,7 +457,7 @@ pub fn prepared(
     })
 }
 
-/// What the page shows of a harness's run: the factory's validation (`muro project simulate-check`) of the
+/// What the page shows of a harness's run: the factory's validation (`mukade factory project simulate-check`) of the
 /// answer the harness ended with, against the context the factory prepared, both written to the run's
 /// folder first. A result the harness reports of itself, a relayed verdict or a tool result in its stream,
 /// is never what is shown.

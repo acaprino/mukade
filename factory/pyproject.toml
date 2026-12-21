@@ -1,25 +1,26 @@
-# Packaging for the `muro` console command (muro.exe on Windows). Install
+# Packaging for the `mukade-factory` console command (mukade-factory.exe on Windows). Install
 # editable from a checkout or an unpacked release source tree: the factory's
-# prompts/ directory and the packaged runtime sit next to the muro/ package,
+# prompts/ directory and the packaged runtime sit next to the mukade/ package,
 # so a non-editable site-packages install cannot find them yet (ADR-0021).
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "muro"
+name = "mukade-factory"
 description = "A factory for AI-routed skill packages"
 requires-python = ">=3.10"
 dynamic = ["version"]
 
 [project.scripts]
-muro = "muro.cli:main"
+mukade-factory = "mukade.cli:main"
+muro = "mukade.cli:main"
 
 [tool.setuptools]
-packages = ["muro"]
+packages = ["mukade", "muro"]
 
 [tool.setuptools.dynamic]
-version = { attr = "muro.__version__" }
+version = { attr = "mukade.__version__" }
 
 [tool.setuptools.package-data]
-muro = ["guide.html", "guide.it.json", "vendor/**/*"]
+mukade = ["guide.html", "guide.it.json", "vendor/**/*"]

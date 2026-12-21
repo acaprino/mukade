@@ -11,9 +11,9 @@ import subprocess
 
 import pytest
 
-from muro import build_release, check_sources
-from muro.factory import prepare_intake
-from muro.scaffold import scaffold_package
+from mukade import build_release, check_sources
+from mukade.factory import prepare_intake
+from mukade.scaffold import scaffold_package
 from routing_helpers import copy_prompts
 from test_license_path_gate import make_repo, manifest
 from test_regressions import MIT
@@ -129,7 +129,7 @@ def test_a_release_is_not_built_from_a_source_with_an_unexplained_omission(porta
     manifest_path, data = _point_the_fixture_skill_at_an_unselected_script(portable_project)
     with pytest.raises(ValueError, match="no declared omission: scripts/gate.mjs"):
         build_release(manifest_path, portable_project, tmp_path / "out")
-    assert not (tmp_path / "out" / "muro").exists()
+    assert not (tmp_path / "out" / "mukade").exists()
     data["sources"][0]["selected_paths"] = ["SKILL.md", "scripts/gate.mjs"]
     manifest_path.write_text(json.dumps(data), encoding="utf-8")
     release = build_release(manifest_path, portable_project, tmp_path / "out")

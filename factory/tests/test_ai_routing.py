@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from muro.runtime import Coordinator
+from mukade.runtime import Coordinator
 from routing_helpers import (FIXTURE, INTENTS, ROOT, ROUTER_HEADER, copy_delivery, copy_prompts, decision,
                              declare_prerequisite, proposed)
 
@@ -190,7 +190,7 @@ def test_malformed_classification_values_are_errors_not_tracebacks(coordinator, 
 
 
 def test_empty_manifest_does_not_invent_css_only_preference(tmp_path):
-    from muro.runtime import detect_stack
+    from mukade.runtime import detect_stack
     (tmp_path / "package.json").write_text("{}", encoding="utf-8")
     assert detect_stack(tmp_path) == set()
     (tmp_path / "package.json").write_text('{"dependencies":{"gsap":"3"}}', encoding="utf-8")
@@ -201,7 +201,7 @@ def test_empty_manifest_does_not_invent_css_only_preference(tmp_path):
 
 
 def test_factory_validation_requires_intents_and_router_agreement(tmp_path):
-    from muro.core import parse_capability, parse_router, validate_capabilities_and_router
+    from mukade.core import parse_capability, parse_router, validate_capabilities_and_router
     cap = tmp_path / "x.md"
     text = '---\nid: x\nrole: testing\nwhen: —\nafter: []\noutputs: ["x"]\nchecks: []\n---\n## Sources\nSource: demo\n'
     cap.write_text(text, encoding="utf-8")
@@ -217,7 +217,7 @@ def test_factory_validation_requires_intents_and_router_agreement(tmp_path):
                                     [{"id":"x", "description":"", "excludes":[]}],
                                     [{"id":"x", "description":"valid", "excludes":"words"}]])
 def test_malformed_intent_metadata_is_rejected(tmp_path, intents):
-    from muro.core import parse_capability
+    from mukade.core import parse_capability
     cap = tmp_path / "x.md"
     cap.write_text('---\nid: x\nrole: testing\nwhen: —\nafter: []\noutputs: ["x"]\nchecks: []\n'
                    f'intents: {json.dumps(intents)}\ntools: []\nhooks: []\nconflicts: []\n---\n## Sources\nSource: demo\n', encoding="utf-8")
@@ -254,8 +254,8 @@ def test_hook_metadata_is_returned_as_data_never_executed(coordinator):
 
 
 def test_distinct_roles_cannot_claim_the_same_output():
-    from muro.core import RouterRow
-    from muro.routing import resolve_selection
+    from mukade.core import RouterRow
+    from mukade.routing import resolve_selection
     rows = [RouterRow("a", "role-a", "—", "", "shared"),
             RouterRow("b", "role-b", "—", "", "shared")]
     with pytest.raises(ValueError, match="output|producer"):
@@ -273,7 +273,7 @@ def test_declared_cross_role_conflict_blocks_before_any_execution(coordinator):
 
 
 def test_undeclared_native_hook_policy_is_rejected(tmp_path):
-    from muro.core import parse_capability
+    from mukade.core import parse_capability
     text = ('---\nid: x\nrole: testing\nwhen: —\nafter: []\noutputs: ["x"]\nchecks: []\n' + INTENTS +
             '---\n## Sources\nSource: demo\n').replace('hooks: []',
             'hooks: [{"event":"startup","action":"run something","tools":[],"policy":"automatic"}]')
@@ -296,8 +296,8 @@ def test_another_writer_cannot_overwrite_active_map_evidence(coordinator):
 
 
 def test_declared_conflict_cannot_be_hidden_by_completed_outputs():
-    from muro.core import RouterRow
-    from muro.routing import resolve_selection
+    from mukade.core import RouterRow
+    from mukade.routing import resolve_selection
     rows = [RouterRow("a", "role-a", "—", "", "a"), RouterRow("b", "role-b", "—", "", "b")]
     with pytest.raises(ValueError, match="[Cc]onflict"):
         resolve_selection(rows, ["a", "b"], set(), {"a"}, {"a": ["b"]})
@@ -375,7 +375,7 @@ def test_map_without_identity_is_not_silently_resumed(coordinator):
 
 
 def test_cli_rejects_unbound_evidence_and_accepts_exact_binding(coordinator, tmp_path, capsys):
-    from muro.runtime import runtime_main
+    from mukade.runtime import runtime_main
     task = "Plan the story and specify its pacing"
     proposal = proposed(coordinator, task, ["story-brief", "pacing-spec"])
     step = coordinator.confirm(task, proposal["plan"])

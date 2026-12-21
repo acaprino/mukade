@@ -3,11 +3,11 @@ import json
 
 import pytest
 
-from muro import mcp, project
-from muro.cli import main
-from muro.release import build_release
-from muro.repin import compare
-from muro.sources import fetch_license_text, inspect_packaged_source, inspect_source
+from mukade import mcp, project
+from mukade.cli import main
+from mukade.release import build_release
+from mukade.repin import compare
+from mukade.sources import fetch_license_text, inspect_packaged_source, inspect_source
 from test_project_file import git, make_package
 from test_regressions import MIT
 from test_repin import commit

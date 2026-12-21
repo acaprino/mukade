@@ -1,4 +1,4 @@
-//! A stand-in for the `plugin` commands of the Codex CLI, for the tests of what Muro does around them
+//! A stand-in for the `plugin` commands of the Codex CLI, for the tests of what Mukade does around them
 //! (`tests/service.rs` runs it as a target's executable). It keeps its state where Codex keeps it, in
 //! the home `CODEX_HOME` names: `[marketplaces.<name>]` and `[plugins."<name>@<marketplace>"]` in
 //! `config.toml`, and a copy of each installed plugin in `plugins/cache/<marketplace>/<name>/<version>`.

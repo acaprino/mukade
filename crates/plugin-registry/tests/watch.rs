@@ -83,7 +83,7 @@ fn claude_session_writes_do_not_trigger_plugin_sync() {
     let configured = fingerprint();
     assert_ne!(configured, installed);
 
-    let cached_skill = plugins.join("cache/muro-demo/demo/1.0.0");
+    let cached_skill = plugins.join("cache/mukade-demo/demo/1.0.0");
     fs::create_dir_all(&cached_skill).unwrap();
     fs::write(cached_skill.join("SKILL.md"), b"v1").unwrap();
     let cached = fingerprint();
@@ -102,7 +102,7 @@ fn codex_session_writes_do_not_trigger_plugin_sync() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let plugins = root.join("plugins");
-    let cached_version = plugins.join("cache/muro-demo/demo/1.0.0");
+    let cached_version = plugins.join("cache/mukade-demo/demo/1.0.0");
     let skill_dir = root.join("skills/demo");
     fs::create_dir_all(&cached_version).unwrap();
     fs::create_dir_all(&skill_dir).unwrap();
@@ -159,7 +159,7 @@ fn codex_session_writes_do_not_trigger_plugin_sync() {
 
     fs::write(
         root.join("config.toml"),
-        "model = \"test\"\n[plugins.\"demo@muro-demo\"]\nenabled = true\n",
+        "model = \"test\"\n[plugins.\"demo@mukade-demo\"]\nenabled = true\n",
     )
     .unwrap();
     let after_config = fingerprint();

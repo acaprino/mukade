@@ -8,9 +8,9 @@ import subprocess
 
 import pytest
 
-from muro import sources
-from muro.factory import prepare_intake
-from muro.sources import check_sources, read_blobs
+from mukade import sources
+from mukade.factory import prepare_intake
+from mukade.sources import check_sources, read_blobs
 from routing_helpers import copy_prompts
 from test_license_path_gate import make_repo, manifest
 from test_regressions import MIT

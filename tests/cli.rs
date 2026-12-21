@@ -2567,7 +2567,7 @@ fn harnesses_rejects_options_it_does_not_define() {
     );
 }
 
-/// The form a program reads (Muro does): what was found, never the plain command name of a harness
+/// The form a program reads (including the plugin manager): what was found, never the plain command name of a harness
 /// that was not, and the configuration folder with the default beside the one in use.
 #[test]
 fn harnesses_json_names_what_was_found_and_where_each_harness_is_configured() {

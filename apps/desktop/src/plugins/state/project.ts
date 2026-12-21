@@ -50,13 +50,14 @@ function selectedOf(raw: unknown): Selected | undefined {
   return { kind: o.kind as NonNullable<Selected>['kind'], id: o.id };
 }
 
-const KEY = 'muro.project';
+const KEY = 'mukade.project';
+const LEGACY_KEY = 'muro.project';
 const store = (): Storage | null => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
 /** The record of the open project, or null when there is none or it is not one this page wrote. A selection the project no longer has is the workspace's to ignore: it cannot be known here. */
 export function recall(): ProjectView | null {
   try {
-    const raw = obj(JSON.parse(store()?.getItem(KEY) ?? 'null'));
+    const raw = obj(JSON.parse(store()?.getItem(KEY) ?? store()?.getItem(LEGACY_KEY) ?? 'null'));
     if (!raw || typeof raw.id !== 'string' || !raw.id || !PANELS.includes(raw.panel as Panel)) return null;
     const selected = selectedOf(raw.selected ?? null);
     if (selected === undefined) return null;
@@ -66,13 +67,14 @@ export function recall(): ProjectView | null {
 /** Keeps the open project (null forgets it). The run waited for and the box's error are not kept: a reload never shows a request as running. */
 export function remember(project: ProjectView | null): void {
   try {
-    if (!project) { store()?.removeItem(KEY); return; }
+    if (!project) { store()?.removeItem(KEY); store()?.removeItem(LEGACY_KEY); return; }
     const { task, example, result } = project.sim;
     store()?.setItem(KEY, JSON.stringify({ id: project.id, panel: project.panel, selected: project.selected, sim: { task, example, result } }));
+    store()?.removeItem(LEGACY_KEY);
   } catch { /* a session that keeps nothing: the page works until it is reloaded */ }
 }
 
 // The note on what a free-text request uses and may cost is said until the first free-text request of the session starts, and then never again: after it, the result names the engine and the cost.
-const NOTE = 'muro.simulated';
-export const noteTold = (): boolean => { try { return store()?.getItem(NOTE) === '1'; } catch { return false; } };
+const NOTE = 'mukade.simulated';
+export const noteTold = (): boolean => { try { return (store()?.getItem(NOTE) ?? store()?.getItem('muro.simulated')) === '1'; } catch { return false; } };
 export const tellNote = (): void => { try { store()?.setItem(NOTE, '1'); } catch { /* a session that keeps nothing says it each time */ } };

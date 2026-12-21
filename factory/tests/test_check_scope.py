@@ -9,10 +9,10 @@ import json
 
 import pytest
 
-from muro.state_location import state_directory
-from muro.core import Capability, validate_check_scope
-from muro.routing import catalog_digest
-from muro.runtime import Coordinator
+from mukade.state_location import state_directory
+from mukade.core import Capability, validate_check_scope
+from mukade.routing import catalog_digest
+from mukade.runtime import Coordinator
 from routing_helpers import FIXTURE, ROOT, copy_fixture, declare_prerequisite
 
 TASK = "Rename chapter-3.docx to chapter-03.docx, then convert it to EPUB"
@@ -177,10 +177,10 @@ def test_a_catalog_without_check_scope_keeps_its_digest(tmp_path):
 
 
 def test_the_guide_keeps_both_steps_of_a_repeated_capability(tmp_path):
-    from muro.guide import _examples
-    from muro.core import parse_router
-    from muro.routing import catalog_digest, catalog_entries
-    from muro.sources import parse_capabilities
+    from mukade.guide import _examples
+    from mukade.core import parse_router
+    from mukade.routing import catalog_digest, catalog_entries
+    from mukade.sources import parse_capabilities
     caps = {cap.id: cap for cap in parse_capabilities(FIXTURE / "capabilities")}
     rows = parse_router(FIXTURE / "ROUTER.md")
     delivery = json.loads((FIXTURE / "delivery.json").read_text(encoding="utf-8"))

@@ -1,4 +1,4 @@
-"""`muro project release`: a project's file goes into its repository, where a push of it is a release (ADR-0034).
+"""`mukade factory project release`: a project's file goes into its repository, where a push of it is a release (ADR-0034).
 
 Every remote here is a bare repository on this disk, named by a `file://` address: nothing reaches the network.
 So these tests prove what the command reads, decides, commits and pushes with Git, and what it refuses. They do not
@@ -12,10 +12,10 @@ import zipfile
 
 import pytest
 
-import muro
-from muro import project, project_release, project_store as rules
-from muro.cli import main
-from muro.project_work import CHANGED
+import mukade
+from mukade import project, project_release, project_store as rules
+from mukade.cli import main
+from mukade.project_work import CHANGED
 from routing_helpers import ROOT
 from test_project_file import (PROJECT_JSON, SLUG, build_release, cache, git, make_package, upstream,  # noqa: F401
                                with_members)
@@ -206,7 +206,7 @@ def refused(capsys, tmp_path, mp, *options):
 
 def test_a_project_with_no_repository_is_refused(tmp_path, capsys, base):
     assert refused(capsys, tmp_path, variant(base, tmp_path / "t.mp", None)) == (
-        "This project names no repository: give it one with `muro project edit --repository`")
+        "This project names no repository: give it one with `mukade factory project edit --repository`")
 
 
 def test_a_project_with_no_built_release_is_refused(tmp_path, capsys, base):
@@ -228,7 +228,7 @@ def test_a_file_with_another_digest_is_refused_with_the_sentence_of_an_edit(tmp_
 def test_what_is_not_a_project_file_is_refused(tmp_path, capsys):
     (tmp_path / "notes.mp").write_bytes(b"not a zip")
     assert refused(capsys, tmp_path, tmp_path / "notes.mp") == (
-        "The project file cannot be read: Not a Muro project file: it is not a zip archive")
+        "The project file cannot be read: Not a Mukade project file: it is not a zip archive")
     assert refused(capsys, tmp_path, tmp_path / "absent.mp").startswith("The project file is missing: ")
 
 
@@ -313,14 +313,14 @@ def test_without_init_a_repository_with_no_caller_is_released_into_with_a_warnin
     assert said["reason"] == f"Pushed {FILE} to main. {project_release.NO_CALLER}"
 
 
-def test_init_adds_the_caller_once_pinned_to_this_muro(tmp_path, capsys, base):
+def test_init_adds_the_caller_once_pinned_to_this_mukade(tmp_path, capsys, base):
     remote = bare(tmp_path / "store.git")
     code, said, err = run(capsys, tmp_path, variant(base, tmp_path / "one.mp", remote.as_uri()), "--init")
     assert code == 0 and err == "" and said["initialized"] is True and said["pushed"] is True
     assert files(remote) == [rules.CALLER_PATH, FILE] and subjects(remote) == ["Tester 0.1.0"]
     caller = blob(remote, rules.CALLER_PATH)
-    assert caller == rules.caller_workflow("main", rules.muro_ref()).encode("utf-8") and b"\r" not in caller
-    assert f"    uses: acaprino/mukade/.github/workflows/project-store.yml@{rules.muro_ref()}\n".encode() in caller
+    assert caller == rules.caller_workflow("main", rules.mukade_ref()).encode("utf-8") and b"\r" not in caller
+    assert f"    uses: acaprino/mukade/.github/workflows/project-store.yml@{rules.mukade_ref()}\n".encode() in caller
     assert said["reason"] == (f"Pushed {FILE} and {rules.CALLER_PATH} to main. "
                               f"The repository's workflow releases it as {TAG}.")
     written = git(remote, "rev-parse", f"main:{rules.CALLER_PATH}")
@@ -366,10 +366,10 @@ def test_the_caller_names_the_branch_as_yaml_reads_a_name(branch, written):
 
 def test_the_workflow_and_the_release_settings_say_what_the_factory_says():
     workflow = (ROOT.parent / rules.STORE_WORKFLOW).read_text(encoding="utf-8")
-    assert f"job.workflow_repository || '{rules.MURO_REPOSITORY}'" in workflow
+    assert f"job.workflow_repository || '{rules.MUKADE_REPOSITORY}'" in workflow
     settings = json.loads((ROOT.parent / ".github" / "release.json").read_text(encoding="utf-8"))
-    assert settings["tagPrefix"] == rules.MURO_TAG_PREFIX
-    assert f"muro_ref: {rules.muro_ref()}" in rules.caller_workflow("main", rules.muro_ref())
+    assert settings["tagPrefix"] == rules.MUKADE_TAG_PREFIX
+    assert f"mukade_ref: {rules.mukade_ref()}" in rules.caller_workflow("main", rules.mukade_ref())
     assert rules.calls_store(rules.caller_workflow("main", "<ref>")) and not rules.calls_store("name: Tests\n")
 
 
@@ -455,11 +455,12 @@ def test_migration_patch_keeps_packaged_inputs_and_does_not_touch_the_store(tmp_
     workflow.parent.mkdir(parents=True)
     old, new = "a" * 40, "b" * 40
     caller = rules.caller_workflow("main", old).replace("acaprino/mukade/", "acaprino/muro/")
+    caller = caller.replace("mukade_ref:", "muro_ref:")
     caller = caller.replace("    with:\n", "    with:\n      packaged_inputs: true\n")
     workflow.write_text(caller, encoding="utf-8")
     patch = rules.migration_patch(tmp_path, new)
     assert f"+    uses: acaprino/mukade/{rules.STORE_WORKFLOW}@{new}" in patch
-    assert f"+      muro_ref: {new}" in patch and "       packaged_inputs: true" in patch
+    assert f"+      mukade_ref: {new}" in patch and "       packaged_inputs: true" in patch
     assert workflow.read_text(encoding="utf-8") == caller
     with pytest.raises(rules.Refused):
         rules.migration_patch(tmp_path, "main\nwith: bad")

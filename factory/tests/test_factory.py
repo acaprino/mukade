@@ -6,8 +6,8 @@ import subprocess
 import sys
 import pytest
 
-from muro.state_location import state_directory
-from muro.factory import harmonize_prompt, prepare_intake
+from mukade.state_location import state_directory
+from mukade.factory import harmonize_prompt, prepare_intake
 from routing_helpers import INTENTS, copy_prompts, response
 
 
@@ -17,7 +17,7 @@ def test_prepare_intake_materializes_only_selected_snapshot(repo, tmp_path):
            "selected_paths": ["SKILL.md"], "excluded_paths": [],
             "intake": {"goal": "Understand the source's purpose and functional contribution"}}
     copy_prompts(tmp_path)
-    destination = prepare_intake(src, tmp_path, tmp_path / "consumer" / ".muro" / "intake")
+    destination = prepare_intake(src, tmp_path, tmp_path / "consumer" / ".mukade" / "intake")
     assert (destination / "files" / "SKILL.md").read_text(encoding="utf-8") == "# Skill"
     assert not (destination / "files" / "references").exists()
     prompt = (destination / "PROMPT.md").read_text(encoding="utf-8")
@@ -90,7 +90,7 @@ def test_unreadable_catalog_leaves_intake_destination_available_for_retry(repo, 
 
 
 def test_generated_adapter_launcher_runs(portable_project, tmp_path):
-    from muro import build_release
+    from mukade import build_release
     cap = portable_project / "capabilities" / "ui.md"
     cap.write_text('---\n' + INTENTS + 'id: ui\nrole: art-direction\nwhen: "—"\nafter: []\noutputs: ["palette"]\nchecks: ["checked"]\n---\n# UI\nDo UI work. ≤ 2 lines — no gradients.\n## Sources\nSource: demo\n', encoding="utf-8")
     router = portable_project / "ROUTER.md"
@@ -99,7 +99,7 @@ def test_generated_adapter_launcher_runs(portable_project, tmp_path):
     consumer = tmp_path / "consumer"
     consumer.mkdir()
     for host in ("claude-code", "codex", "pi", "opencode", "hermes"):
-        launcher = result / "adapters" / host / "skills" / "muro" / "muro.py"
+        launcher = result / "adapters" / host / "skills" / "mukade" / "mukade.py"
         run = subprocess.run([sys.executable, str(launcher), "plan", "--task", "Design a page",
                               "--project", str(consumer)], capture_output=True, text=True,
                              encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "cp1252"})
@@ -122,7 +122,7 @@ def test_generated_adapter_launcher_runs(portable_project, tmp_path):
 
 
 def test_selected_helpers_are_namespaced_in_release(portable_project, tmp_path):
-    from muro import build_release
+    from mukade import build_release
     manifest_path = portable_project / "sources.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     src = manifest["sources"][0]
@@ -160,7 +160,7 @@ def test_missing_harmonizer_prompt_leaves_no_partial_export(tmp_path):
 
 def test_packaged_launchers_bind_evidence_to_map_and_step(portable_project, tmp_path):
     """Real subprocess launchers outside the checkout; the AI decision is a fixture."""
-    from muro import build_release
+    from mukade import build_release
     caps = portable_project / "capabilities"
     (caps / "ui.md").write_text('---\n' + INTENTS + 'id: ui\nrole: art-direction\nwhen: "—"\nafter: []\noutputs: ["palette"]\nchecks: ["checked"]\n---\n# UI\n## Sources\nSource: demo\n', encoding="utf-8")
     (caps / "motion.md").write_text('---\n' + INTENTS + 'id: motion\nrole: motion-spec\nwhen: "—"\nafter: ["ui"]\noutputs: ["motion-spec"]\nchecks: ["timed"]\n---\n# Motion\n## Sources\nSource: demo\n', encoding="utf-8")
@@ -169,7 +169,7 @@ def test_packaged_launchers_bind_evidence_to_map_and_step(portable_project, tmp_
                       "| motion | motion-spec | — | ui | motion-spec | testing.verify |\n", encoding="utf-8")
     result = build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
     for host in ("claude-code", "codex", "pi", "opencode", "hermes"):
-        skill_dir = result / "adapters" / host / "skills" / "muro"
+        skill_dir = result / "adapters" / host / "skills" / "mukade"
         skill = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         assert "`submit`" in skill and "`package_root`" in skill
         # Owner rule: a missing runtime dependency is installed by the step, not a stop.
@@ -178,7 +178,7 @@ def test_packaged_launchers_bind_evidence_to_map_and_step(portable_project, tmp_
         consumer.mkdir()
 
         def run(*args, ok=True):
-            done = subprocess.run([sys.executable, str(skill_dir / "muro.py"), *args, "--project", str(consumer)],
+            done = subprocess.run([sys.executable, str(skill_dir / "mukade.py"), *args, "--project", str(consumer)],
                                   cwd=consumer, capture_output=True, text=True, encoding="utf-8")
             assert (done.returncode == 0) is ok, done.stderr or done.stdout
             return json.loads(done.stdout) if ok else done.stderr
@@ -195,7 +195,7 @@ def test_packaged_launchers_bind_evidence_to_map_and_step(portable_project, tmp_
         assert f"--capability {step['step_id']}" in step["submit"]
         outputs = consumer / "outputs.json"
         outputs.write_text(json.dumps({"palette": "fixture evidence"}), encoding="utf-8")
-        state = state_directory(consumer, "muro") / "state.json"
+        state = state_directory(consumer, "mukade") / "state.json"
         before = state.read_bytes()
         assert "map_id" in run("record", "--outputs", str(outputs), ok=False)
         assert "active step" in run("record", "--outputs", str(outputs), "--map-id", step["map_id"],
@@ -213,9 +213,9 @@ def test_packaged_launchers_bind_evidence_to_map_and_step(portable_project, tmp_
 
 def test_package_outside_the_factory_uses_the_factory_prompts_and_runtime(tmp_path):
     """The factory owns prompts and runtime; a package directory holds only its catalog."""
-    from muro.factory import FACTORY_ROOT, prompts_dir, runtime_source
+    from mukade.factory import FACTORY_ROOT, prompts_dir, runtime_source
     assert prompts_dir(tmp_path) == FACTORY_ROOT / "prompts"
-    assert runtime_source(tmp_path) == FACTORY_ROOT / "muro"
+    assert runtime_source(tmp_path) == FACTORY_ROOT / "mukade"
     (tmp_path / "prompts").mkdir()
     assert prompts_dir(tmp_path) == tmp_path / "prompts"
     for name in ("capabilities", "ROUTER.md", "sources.json", "guide-examples.json"):

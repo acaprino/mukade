@@ -36,6 +36,10 @@ on:
         type: boolean
         default: false
       muro_ref:
+        description: Compatibility alias for mukade_ref
+        type: string
+        default: ''
+      mukade_ref:
         description: The commit or tag of Mukade to run, where the runner does not say which commit this workflow is from
         type: string
         default: ''
@@ -67,29 +71,30 @@ jobs:
       name: ${{ steps.project.outputs.name }}
       tag: ${{ steps.project.outputs.tag }}
       sha256: ${{ steps.project.outputs.sha256 }}
-      muro_repository: ${{ steps.muro.outputs.repository }}
-      muro_commit: ${{ steps.muro.outputs.commit }}
+      mukade_repository: ${{ steps.mukade.outputs.repository }}
+      mukade_commit: ${{ steps.mukade.outputs.commit }}
     env:
       MURO_ROOT: ${{ github.workspace }}/factory/factory
+      MUKADE_ROOT: ${{ github.workspace }}/factory/factory
       PYTHONPATH: ${{ github.workspace }}/factory/factory
-      # Python does not put the folder it is started in on its import path: `python -m muro` is the factory's.
+      # Python does not put the folder it is started in on its import path: `python -m mukade` is the factory's.
       PYTHONSAFEPATH: '1'
       STORE: ${{ github.workspace }}/factory/.github/scripts/project_store.py
     steps:
       # In a called workflow `github.sha`, `github.workflow_sha` and `github.workflow_ref` are the caller's. The
       # commit of this file is `job.workflow_sha` (`github.job_workflow_sha` on a runner that has only that one).
       - name: Which Mukade
-        id: muro
+        id: mukade
         env:
           REPOSITORY: ${{ job.workflow_repository || 'acaprino/mukade' }}
-          COMMIT: ${{ inputs.muro_ref || job.workflow_sha || github.job_workflow_sha }}
+          COMMIT: ${{ inputs.mukade_ref || inputs.muro_ref || job.workflow_sha || github.job_workflow_sha }}
         run: |
           if [ "$GITHUB_REF_TYPE" != branch ]; then
             echo "::error::A project is released from a branch, and this run is on the $GITHUB_REF_TYPE $GITHUB_REF_NAME."
             exit 1
           fi
           if [ -z "$COMMIT" ]; then
-            echo "::error::The runner did not say which commit of Mukade this workflow is from. Pass it as the input muro_ref: the ref the caller names after the @."
+            echo "::error::The runner did not say which commit of Mukade this workflow is from. Pass it as the input mukade_ref: the ref the caller names after the @."
             exit 1
           fi
           echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"
@@ -102,8 +107,8 @@ jobs:
       - name: Mukade, at the commit of this workflow
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ steps.muro.outputs.repository }}
-          ref: ${{ steps.muro.outputs.commit }}
+          repository: ${{ steps.mukade.outputs.repository }}
+          ref: ${{ steps.mukade.outputs.commit }}
           path: factory
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -116,12 +121,12 @@ jobs:
           NAMED: ${{ inputs.project }}
         run: |
           if [ ! -f "$STORE" ]; then
-            echo "::error::The commit of Mukade that was checked out does not hold this workflow's script, so it is not the commit of this workflow. Pass the right one as the input muro_ref."
+            echo "::error::The commit of Mukade that was checked out does not hold this workflow's script, so it is not the commit of this workflow. Pass the right one as the input mukade_ref."
             exit 1
           fi
           file=$(python "$STORE" find . --project "$NAMED")
-          python -m muro project verify "$file" --cache "$RUNNER_TEMP/cache"
-          python -m muro project unpack "$file" --out "$RUNNER_TEMP/project"
+          python -m mukade project verify "$file" --cache "$RUNNER_TEMP/cache"
+          python -m mukade project unpack "$file" --out "$RUNNER_TEMP/project"
           python "$STORE" identity . "$file" --cache "$RUNNER_TEMP/cache" --unpacked "$RUNNER_TEMP/project" \
             --calling "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME"
       # The tag of this version, the project file among the assets of its release and the one in the tagged
@@ -158,7 +163,7 @@ jobs:
           python "$STORE" decide --tag "$TAG" --pushed "$SHA256" --exists "$exists" --released "$released" --tagged "$tagged"
       - name: The package validates
         if: steps.tag.outputs.action == 'release'
-        run: python "$MURO_ROOT/muro_build.py" --manifest "$RUNNER_TEMP/project/sources.json" --validate
+        run: python "$MUKADE_ROOT/mukade_build.py" --manifest "$RUNNER_TEMP/project/sources.json" --validate
       - name: Check pinned sources and build
         if: steps.tag.outputs.action == 'release' && !inputs.packaged_inputs
         env:
@@ -173,8 +178,8 @@ jobs:
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
           export GIT_CONFIG_VALUE_1="$GIT_CONFIG_VALUE_0"
           unset STORE_READ_TOKEN auth
-          python "$MURO_ROOT/muro_build.py" --manifest "$RUNNER_TEMP/project/sources.json" --check-sources
-          python "$MURO_ROOT/muro_build.py" --manifest "$RUNNER_TEMP/project/sources.json" --build --out "$RUNNER_TEMP/build"
+          python "$MUKADE_ROOT/mukade_build.py" --manifest "$RUNNER_TEMP/project/sources.json" --check-sources
+          python "$MUKADE_ROOT/mukade_build.py" --manifest "$RUNNER_TEMP/project/sources.json" --build --out "$RUNNER_TEMP/build"
       - name: Build from packaged inputs
         if: steps.tag.outputs.action == 'release' && inputs.packaged_inputs
         run: python "$STORE" build-packaged --unpacked "$RUNNER_TEMP/project" --out "$RUNNER_TEMP/build"
@@ -188,7 +193,7 @@ jobs:
           if [ "$ACTION" = release ]; then
             options+=(--build "$RUNNER_TEMP/build")
           fi
-          python -m muro.store_lab "$RUNNER_TEMP/project" --store "$GITHUB_WORKSPACE/store" \
+          python -m mukade.store_lab "$RUNNER_TEMP/project" --store "$GITHUB_WORKSPACE/store" \
             --report "$RUNNER_TEMP/store-lab.json" "${options[@]}"
       - name: Store lab report
         if: ${{ !cancelled() && (steps.lab.outcome == 'success' || steps.lab.outcome == 'failure') }}
@@ -197,7 +202,7 @@ jobs:
           name: store-lab-${{ steps.project.outputs.slug }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/store-lab.json
           if-no-files-found: error
-      # MURO_ROOT is the Mukade checkout, MURO_PROJECT the unpacked project and MURO_BUILD the verified build.
+      # MUKADE_ROOT is the Mukade checkout, MUKADE_PROJECT the unpacked project and MUKADE_BUILD the verified build.
       # Python finds the repository's own test modules from the folder it is started in.
       - name: The repository's own tests
         if: steps.tag.outputs.action == 'release'
@@ -205,6 +210,7 @@ jobs:
         env:
           TESTS: ${{ inputs.tests }}
           MURO_BUILD: ${{ runner.temp }}/build/${{ steps.project.outputs.slug }}
+          MUKADE_BUILD: ${{ runner.temp }}/build/${{ steps.project.outputs.slug }}
           PYTHONSAFEPATH: ''
         run: |
           if [ -z "$TESTS" ] || [ ! -d "$TESTS" ]; then
@@ -212,7 +218,8 @@ jobs:
             exit 0
           fi
           python -m pip install --quiet pytest
-          MURO_PROJECT="$RUNNER_TEMP/project" python -m pytest -q "$TESTS"
+          export MURO_PROJECT="$RUNNER_TEMP/project"
+          MUKADE_PROJECT="$RUNNER_TEMP/project" python -m pytest -q "$TESTS"
 
   publish:
     needs: gate
@@ -224,6 +231,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       MURO_ROOT: ${{ github.workspace }}/factory/factory
+      MUKADE_ROOT: ${{ github.workspace }}/factory/factory
       PYTHONPATH: ${{ github.workspace }}/factory/factory
       PYTHONSAFEPATH: '1'
       STORE: ${{ github.workspace }}/factory/.github/scripts/project_store.py
@@ -244,8 +252,8 @@ jobs:
       - name: Mukade, at the commit of this workflow
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ needs.gate.outputs.muro_repository }}
-          ref: ${{ needs.gate.outputs.muro_commit }}
+          repository: ${{ needs.gate.outputs.mukade_repository }}
+          ref: ${{ needs.gate.outputs.mukade_commit }}
           path: factory
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -255,7 +263,7 @@ jobs:
         working-directory: store
         run: |
           echo "$SHA256  $FILE" | sha256sum --check --quiet
-          python -m muro project unpack "$FILE" --out "$RUNNER_TEMP/project"
+          python -m mukade project unpack "$FILE" --out "$RUNNER_TEMP/project"
       # What is published is what the file holds: its own release/<slug>/, not the build the gate made.
       - name: The store, from the file
         if: env.ACTION == 'release'
@@ -263,10 +271,10 @@ jobs:
         run: |
           rm -rf -- "$SLUG"
           cp -a "$RUNNER_TEMP/project/release/$SLUG" "$SLUG"
-          python -m muro marketplace . "$SLUG"
+          python -m mukade marketplace . "$SLUG"
           python "$STORE" notes --unpacked "$RUNNER_TEMP/project" --out "releases/$TAG.md" --name "$NAME" \
             --version "$VERSION" --file "$FILE" --sha256 "$SHA256" --calling "$GITHUB_REPOSITORY" \
-            --commit "$GITHUB_SHA" --muro "$(git -C "$MURO_ROOT" rev-parse HEAD)"
+            --commit "$GITHUB_SHA" --mukade "$(git -C "$MUKADE_ROOT" rev-parse HEAD)"
       # Only the generated paths are committed. The push is of the commit and the tag together, or of neither.
       - name: Commit and tag
         if: env.ACTION == 'release'

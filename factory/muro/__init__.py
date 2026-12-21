@@ -1,27 +1,4 @@
-# muro/__init__.py
-__version__ = "0.1.17"
-
-from .core import (
-    validate_plugin_identity,
-    parse_capability,
-    validate_capabilities_and_router,
-    resolve_plan,
-    parse_router,
-    Capability,
-    RouterRow,
-)
-from .sources import check_sources, parse_capabilities
-from .release import build_release
-
-__all__ = [
-    "validate_plugin_identity",
-    "parse_capability",
-    "validate_capabilities_and_router",
-    "resolve_plan",
-    "parse_router",
-    "check_sources",
-    "parse_capabilities",
-    "build_release",
-    "Capability",
-    "RouterRow",
-]
+"""Compatibility import for applications using the former Python package name."""
+from mukade import (__all__, __path__, __version__, build_release, check_sources, parse_capabilities,
+                    parse_capability, parse_router, resolve_plan, validate_capabilities_and_router,
+                    validate_plugin_identity, Capability, RouterRow)

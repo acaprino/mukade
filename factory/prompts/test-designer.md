@@ -103,14 +103,14 @@ If the evidence or digest cannot be read, report the gap. Do not fabricate it.
 
 ## 3. Prove the tests discriminate
 
-Run muro eval check --manifest PATH (add --cases FILE for an external suite).
+Run mukade factory eval check --manifest PATH (add --cases FILE for an external suite).
 In disposable copies narrow one default to explicit invocation, remove one
 entry, swap neighboring intents, change a prerequisite or drop one exception.
 Rebuild. Record the first test that fails for each change. When a mutation
 survives static checks, replay it blind and record the missing semantic probe.
 Fix weak probes before changing expectations. Keep the approved baseline intact.
 
-Run muro eval prepare --manifest PATH for routing and repeat with --trigger
+Run mukade factory eval prepare --manifest PATH for routing and repeat with --trigger
 --runs 3 for independent activation trials. Use the corresponding eval score
 commands. Use project simulate-prepare and simulate-check for individual
 requests. The host chooses each answer from the supplied inputs. Run store
@@ -120,7 +120,7 @@ as model output.
 
 ## 4. Compare sessions without leaking answers
 
-Run muro eval prepare --context --manifest PATH. Use --fleet PEER ... for
+Run mukade factory eval prepare --context --manifest PATH. Use --fleet PEER ... for
 additional packages beside PATH. Repeat with identical options when scoring.
 Use a fresh blind actor per session and arm. Feed one prompt at a time.
 Keep host, model, permissions, files and setup identical except for the
@@ -144,7 +144,7 @@ shape with every session and every turn in each arm, outside the workbench.
 Use mode live only for observed installation runs. List skill names for the
 tested surface. For co-installation, linked discovery checks compare the
 origin package's skills, including folding. Check extra peer activations with
-the fleet suite. Run muro eval score OBSERVATIONS --context --manifest PATH.
+the fleet suite. Run mukade factory eval score OBSERVATIONS --context --manifest PATH.
 Report case IDs, expected and actual effects, first failing turn, responsible
 layer, host and remaining gaps. Separate authored coverage, structural checks,
 offline replay, blind model decisions and live behavior. Never report a

@@ -51,7 +51,7 @@ if "STUB:instructions" in prompt:
 if "STUB:commit-waits" in prompt:
     (work / "commit-waits").write_text("wait", encoding="utf-8")
 (work / "sources.json").write_text("{}", encoding="utf-8")
-(work / ".muro-summary.md").write_text("What changed for a user.", encoding="utf-8")
+(work / ".mukade-summary.md").write_text("What changed for a user.", encoding="utf-8")
 (job / "prompt-seen.txt").write_text(prompt, encoding="utf-8")
 if "STUB:cost" in prompt and args[0] == "run":
     # what OpenCode prints with --format json: the cost of each finished step
@@ -926,7 +926,7 @@ fn deleting_a_project_takes_it_off_the_list_and_deletes_its_file() {
 
 #[test]
 fn a_project_file_kept_in_the_data_directory_is_listed_and_deleted_like_any_other() {
-    // A registry may list a file inside Muro's own data folder: no id and no place is kept from deletion.
+    // A registry may list a file inside Mukade's own data folder: no id and no place is kept from deletion.
     let home = Home::new();
     let file = project_file(
         &home.data.join("projects").join("sample.mp"),
@@ -951,7 +951,7 @@ fn a_project_file_kept_in_the_data_directory_is_listed_and_deleted_like_any_othe
     assert_eq!(
         shown[0].get("included"),
         None,
-        "no project is marked as Muro's own"
+        "no project is marked as Mukade's own"
     );
     let saved = home
         .call(
@@ -1152,7 +1152,7 @@ fn a_release_that_is_refused_says_the_commands_sentence_as_it_is() {
     );
     assert_eq!(
         error_of(unnamed),
-        "This project names no repository: give it one with `muro project edit --repository`"
+        "This project names no repository: give it one with `mukade factory project edit --repository`"
     );
     assert_eq!(releases(&home).len(), 3);
     // the runtime's own, before any factory runs

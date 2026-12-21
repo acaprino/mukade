@@ -1,4 +1,4 @@
-"""`muro license-check FOLDER`: does a folder hold any complete MIT or Apache-2.0 text the factory accepts?
+"""`mukade factory license-check FOLDER`: does a folder hold any complete MIT or Apache-2.0 text the factory accepts?
 
 A preflight for a caller that would otherwise pay for an AI run the license gate then refuses. It walks
 the folder with no Git command, tries the files named like a license with the gate's own template
@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from muro.cli import main
-from muro.sources import licenses_in
+from mukade.cli import main
+from mukade.sources import licenses_in
 from test_regressions import MIT
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -160,7 +160,7 @@ def test_the_factory_script_reaches_the_command_without_a_manifest(tmp_path):
     empty = folder_with(tmp_path / "other", {"README.md": "# Skill"})
 
     def run(folder):
-        return subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "muro_build.py"), "license-check", str(folder)],
+        return subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "mukade_build.py"), "license-check", str(folder)],
                               capture_output=True, text=True, encoding="utf-8", cwd=tmp_path)
 
     found = run(root)

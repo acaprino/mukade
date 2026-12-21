@@ -4,7 +4,7 @@ Open **mukade-ui.exe** on Windows. Use the title bar to switch between Sessions,
 
 ## Run and build
 
-Use the [Windows x64 release](https://github.com/acaprino/mukade/releases/latest). Run the installer or extract the entire ZIP to a writable local directory. Keep **mukade.exe**, **mukade-chat.exe**, **vago.exe**, **muro.exe**, **mukade-plugins.exe**, **mukade-synthesis.exe**, the desktop program and its resources together. The window needs WebView2.
+Use the [Windows x64 release](https://github.com/acaprino/mukade/releases/latest). Run the installer or extract the entire ZIP to a writable local directory. Keep **mukade.exe**, **mukade-chat.exe**, **vago.exe**, **mukade-plugin-cli.exe**, its compatibility alias **muro.exe**, **mukade-plugins.exe**, **mukade-synthesis.exe**, the desktop program and its resources together. The window needs WebView2.
 
 By default, the programs share a folder called `mukade-data` beside them. To choose another one, set `MUKADE_DATA_DIR` to an absolute path before starting any of the programs. For chat, choose a private folder outside Git repositories and synchronized locations such as OneDrive.
 

@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from muro import project
-from muro.cli import main as cli_main
-from muro.fleet import compile_fleet_surface, folded_umbrella_skill_md
-from muro.evals import prepare_fleet_trigger_eval, score_fleet_trigger_eval
+from mukade import project
+from mukade.cli import main as cli_main
+from mukade.fleet import compile_fleet_surface, folded_umbrella_skill_md
+from mukade.evals import prepare_fleet_trigger_eval, score_fleet_trigger_eval
 from test_regressions import MIT
 
 
@@ -134,7 +134,7 @@ def _make_fleet_package(
     return pkg
 
 
-def test_compile_fleet_surface_unfolded_deduplicates_muro_system_and_adds_co_invocation(tmp_path):
+def test_compile_fleet_surface_unfolded_deduplicates_mukade_system_and_adds_co_invocation(tmp_path):
     alpha = _make_fleet_package(
         tmp_path,
         slug="alpha",
@@ -170,9 +170,9 @@ def test_compile_fleet_surface_unfolded_deduplicates_muro_system_and_adds_co_inv
         "beta-ux",
         "beta",
     ]
-    assert surface.system_prompt.count("# Muro system") == 1
-    assert "# Muro system: Alpha" not in surface.system_prompt
-    assert "# Muro system: Beta" not in surface.system_prompt
+    assert surface.system_prompt.count("# Mukade system") == 1
+    assert "# Mukade system: Alpha" not in surface.system_prompt
+    assert "# Mukade system: Beta" not in surface.system_prompt
     assert surface.system_prompt.count("Work in the current checkout.") == 1
     assert "touches more than one domain" in surface.system_prompt
     assert "invoke every matching skill across plugins together" in surface.system_prompt
@@ -238,7 +238,7 @@ def test_folding_preserves_the_packaged_server_even_with_an_imported_namesake(tm
     config = beta / "release/beta/adapters/codex/mcp.json"
     config.parent.mkdir(parents=True)
     servers = {"beta": {"command": "other", "args": []}}
-    servers[server] = {"command": "python", "args": ["${PLUGIN_ROOT}/skills/beta/muro.py", "coordinator-server"]}
+    servers[server] = {"command": "python", "args": ["${PLUGIN_ROOT}/skills/beta/mukade.py", "coordinator-server"]}
     config.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
     folded = folded_umbrella_skill_md(beta, host="claude-code")
     assert f"call `coordinate` on `{server}`" in folded
@@ -543,7 +543,7 @@ def test_unfolded_fleet_scoring_separates_sibling_capture_from_zero_load_and_umb
 
 
 def test_runtime_turn_reminder_omits_folded_entries_when_sibling_skill_folders_are_absent(tmp_path, capsys):
-    from muro.runtime import runtime_main
+    from mukade.runtime import runtime_main
 
     skills_root = tmp_path / "adapter" / "skills"
     pkg_dir = _make_fleet_package(

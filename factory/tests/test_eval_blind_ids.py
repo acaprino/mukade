@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from muro.evals import prepare_eval, score_eval
+from mukade.evals import prepare_eval, score_eval
 
 
 @pytest.fixture

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """What the project store workflow reads and decides (.github/workflows/project-store.yml, ADR-0034).
 
-A store repository holds one Muro project file, `<slug>.mp`, and what a release generates from it. The
+A store repository holds one Mukade project file, `<slug>.mp`, and what a release generates from it. The
 workflow's shell steps run commands; what reads a value of the file or decides something is Python, as
 functions that tests/test_project_store.py calls. The rules a project file is held to are the factory's
-(`muro.project_store`), where `muro project release` applies the same ones before a file is pushed; reading and
-checking a project file is the factory's too (`muro.project`). This script is the workflow's side: finding the
+(`mukade.project_store`), where `mukade factory project release` applies the same ones before a file is pushed; reading and
+checking a project file is the factory's too (`mukade.project`). This script is the workflow's side: finding the
 file in the repository, the notes of a release, and the step's outputs.
 
 The pushed file is a stranger's until it is checked: no value of it reaches a shell variable, a path, a Git
@@ -25,13 +25,13 @@ ROOT = Path(__file__).resolve().parents[2] / "factory"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from muro import project  # noqa: E402  (the factory, from the checkout this script is in)
-from muro.core import read_json_object  # noqa: E402
-from muro.project_store import (  # noqa: E402, F401  (the rules, which the tests reach through this script)
+from mukade import project  # noqa: E402  (the factory, from the checkout this script is in)
+from mukade.core import read_json_object  # noqa: E402
+from mukade.project_store import (  # noqa: E402, F401  (the rules, which the tests reach through this script)
     ALREADY_RELEASED, NOTES_FOLDER, SUFFIX, Refused, folder_problem, identity, identity_refusals, refusals,
     release_problem, repository_name, same_repository, tag_action)
-from muro.project_work import _packaged_inputs  # noqa: E402
-from muro.release import build_release  # noqa: E402
+from mukade.project_work import _packaged_inputs  # noqa: E402
+from mukade.release import build_release  # noqa: E402
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -85,10 +85,10 @@ def changelog_entry(text: str, name: str, version: str) -> str:
     return "\n".join(lines[headings[0]:end]).strip()
 
 
-def release_notes(entry: str, *, file_name: str, sha256: str, repository: str, commit: str, muro: str) -> str:
+def release_notes(entry: str, *, file_name: str, sha256: str, repository: str, commit: str, mukade: str) -> str:
     """The notes of a release: the changelog entry and one line that says where the release comes from."""
     return (f"{entry}\n\nReleased from `{file_name}` (SHA-256 `{sha256}`) as pushed to {repository} at commit "
-            f"`{commit}`; the store was written by Mukade at commit `{muro}`.\n")
+            f"`{commit}`; the store was written by Mukade at commit `{mukade}`.\n")
 
 
 # --- the workflow's side -----------------------------------------------------------------------------
@@ -165,7 +165,7 @@ def _run_notes(args: argparse.Namespace) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(release_notes(changelog_entry(text, args.name, args.version), file_name=args.file,
                                       sha256=args.sha256, repository=args.calling, commit=args.commit,
-                                      muro=args.muro), encoding="utf-8", newline="\n")
+                                      mukade=args.mukade), encoding="utf-8", newline="\n")
     return 0
 
 
@@ -179,8 +179,8 @@ def main(argv: list[str] | None = None) -> int:
                                         "and give the step its slug, version, name, tag and SHA-256")
     p.add_argument("repository", type=Path)
     p.add_argument("file", help="The project file's name, at the root of the repository")
-    p.add_argument("--cache", type=Path, required=True, help="The cache `muro project verify` unpacked it into")
-    p.add_argument("--unpacked", type=Path, required=True, help="The folder `muro project unpack` wrote")
+    p.add_argument("--cache", type=Path, required=True, help="The cache `mukade factory project verify` unpacked it into")
+    p.add_argument("--unpacked", type=Path, required=True, help="The folder `mukade factory project unpack` wrote")
     p.add_argument("--calling", required=True, help="The repository that runs the workflow, owner/name")
     p.add_argument("--branch", required=True, help="The branch the file was pushed to")
     p = sub.add_parser("decide", help="Release, finish, do nothing or fail, from what the version's tag holds")
@@ -195,8 +195,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("notes", help="Write the release notes from the top entry of the project's changelog")
     p.add_argument("--unpacked", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    for option in ("name", "version", "file", "sha256", "calling", "commit", "muro"):
+    for option in ("name", "version", "file", "sha256", "calling", "commit"):
         p.add_argument(f"--{option}", required=True)
+    p.add_argument("--mukade", "--muro", required=True)
     args = parser.parse_args(argv)
     try:
         return {"find": _run_find, "identity": _run_identity, "decide": _run_decide,

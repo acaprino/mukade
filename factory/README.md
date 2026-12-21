@@ -1,9 +1,9 @@
 # Mukade plugin factory
 
 Mukade builds a plugin from pinned sources and the decisions of the host AI. Use
-`mukade factory --help` or run `python muro_build.py --help` here with Python 3.10+ and Git.
-The Python module, launcher, environment variables, MCP tool names and archive format
-keep their original names for existing projects and packaged coordinators.
+`mukade factory --help` or run `python mukade_build.py --help` here with Python 3.10+ and Git.
+Use `python -m mukade` here or `mukade-factory` after an editable install. The
+[CLI reference](docs/cli.md) covers the compatibility aliases and existing archives.
 
 ## Names in generated plugins
 
@@ -33,7 +33,7 @@ See the [command guide](docs/cli.md), [store lab](docs/project-store.md) and
 [design decisions](docs/adr/README.md). From this directory try
 
 ```sh
-python muro_build.py --manifest tests/fixtures/package/sources.json --validate
-python muro_build.py --manifest tests/fixtures/package/sources.json --check-sources --offline-pins
+python mukade_build.py --manifest tests/fixtures/package/sources.json --validate
+python mukade_build.py --manifest tests/fixtures/package/sources.json --check-sources --offline-pins
 python -m pytest -q
 ```

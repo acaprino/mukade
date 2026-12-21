@@ -160,8 +160,8 @@ test('instruction files: Markdown under plain names, none twice, at most 256 KiB
   assert.deepEqual(instructionDiff(held, [{ path: 'HOUSE-STYLE.md', text: 'Short.\n' }, { path: 'old.md', text: 'x' }]), [{ path: 'HOUSE-STYLE.md', text: 'Short.\n' }], 'another case is a write, not a removal');
 });
 
-test('decision records are what the factory takes: a unique id, a real date, subjects, a text, muro or you, a true or false binding', () => {
-  const record = { id: 'r1', date: '2026-11-10', subjects: ['design-taste'], text: 'One owner per output.', author: 'muro' as const, binding: false };
+test('decision records are what the factory takes: a unique id, a real date, subjects, a text, mukade or you, a true or false binding', () => {
+  const record = { id: 'r1', date: '2026-11-10', subjects: ['design-taste'], text: 'One owner per output.', author: 'mukade' as const, binding: false };
   assert.equal(checkRecords([record, { ...record, id: 'you-2026-11-21-1', author: 'you' as const, binding: true }]), null);
   assert.equal(checkRecords([]), null);
   assert.equal(checkRecords([{ ...record, id: '' }]), 'Record 1 needs an id of letters, digits, dots, dashes or underscores');
@@ -173,7 +173,7 @@ test('decision records are what the factory takes: a unique id, a real date, sub
   assert.equal(checkRecords([{ ...record, subjects: [''] }]), 'Record r1: subjects must be a list of names');
   assert.equal(checkRecords([{ ...record, text: '  ' }]), 'Record r1 needs a text');
   assert.equal(checkRecords([{ ...record, text: 'x'.repeat(20001) }]), 'Record r1 is longer than 20000 characters');
-  assert.equal(checkRecords([{ ...record, author: 'bot' as any }]), 'Record r1: the author is muro or you');
+  assert.equal(checkRecords([{ ...record, author: 'bot' as any }]), 'Record r1: the author is mukade or you');
   assert.equal(checkRecords([{ ...record, binding: 'yes' as any }]), 'Record r1: binding must be true or false');
   assert.equal(newRecordId('2026-11-21', []), 'you-2026-11-21-1');
   assert.equal(newRecordId('2026-11-21', [{ id: 'you-2026-11-21-1' }, { id: 'you-2026-11-21-2' }, { id: 'r1' }]), 'you-2026-11-21-3');
@@ -397,7 +397,7 @@ test('a change is refused as the runtime refuses it, before any run starts, and 
 
 test('Codex is refused before a run, for a change and for a new project', async () => {
   const fake = createTransport('projects');
-  fake.behind.settings({ ai: { engine: 'harness', harness: 'codex', budget_usd: 0.5, api_base: '', model: '', api_key_env: 'MURO_API_KEY' }, agent: 'codex' });
+  fake.behind.settings({ ai: { engine: 'harness', harness: 'codex', budget_usd: 0.5, api_base: '', model: '', api_key_env: 'MUKADE_API_KEY' }, agent: 'codex' });
   await assert.rejects(fake.request('project_job', harmonize(fake)), { message: CODEX_CANNOT });
   await assert.rejects(fake.request('create_project', NEW_PROJECT), { message: CODEX_CANNOT });
   assert.deepEqual(await jobsOf(fake), []);
@@ -405,7 +405,7 @@ test('Codex is refused before a run, for a change and for a new project', async 
 
 test('Hermes Agent runs a project with no budget, and the run it records names it', async () => {
   const fake = createTransport('projects');
-  fake.behind.settings({ ai: { engine: 'harness', harness: 'hermes', budget_usd: 0.5, api_base: '', model: '', api_key_env: 'MURO_API_KEY' }, agent: 'hermes' });
+  fake.behind.settings({ ai: { engine: 'harness', harness: 'hermes', budget_usd: 0.5, api_base: '', model: '', api_key_env: 'MUKADE_API_KEY' }, agent: 'hermes' });
   await fake.request('project_job', harmonize(fake));
   const [started] = await jobsOf(fake);
   assert.equal(started.budget_usd, null, 'no budget is recorded that held nothing');
@@ -658,7 +658,7 @@ test('an edit by hand changes only what it names, on the digest the last write l
   await refused({ records: 'no' }, 'The records must be a list');
   await refused({ records: [{ ...record, date: '2026-02-30' }] }, 'Record mine-1 needs a real date');
   await refused({ records: [record, record] }, 'Two records have the id mine-1');
-  await refused({ records: [{ ...record, author: 'bot' }] }, 'Record mine-1: the author is muro or you');
+  await refused({ records: [{ ...record, author: 'bot' }] }, 'Record mine-1: the author is mukade or you');
   await refused({ changelog: 5 }, 'The changelog must be text');
   await assert.rejects(fake.request('edit_project', { id: 'sample', name: 'X' }), { message: 'Open the project again: the edit names no version of its file' });
   await assert.rejects(fake.request('edit_project', { id: 'nope', digest, name: 'X' }), { message: 'That project is not in your list' });
@@ -757,7 +757,7 @@ test("a release answers the command's document, passes the switches on, writes n
   await refused({ id: 'sample', digest }, fake.flags.releaseError);
   fake.flags.releaseError = '';
   await fake.request('open_project', { path: 'D:/Notes/Notes.mp' });
-  await refused({ id: 'notes', digest: fake.behind.digest('notes') }, 'This project names no repository: give it one with `muro project edit --repository`');
+  await refused({ id: 'notes', digest: fake.behind.digest('notes') }, 'This project names no repository: give it one with `mukade factory project edit --repository`');
 });
 
 test('a project an AI run is changing is not released; the run of another project does not hold a release back, and the file a run wrote is released on its new digest', async () => {
@@ -811,11 +811,13 @@ test('the builds a file lacks are the harnesses Mukade builds that it does not h
   assert.match(ACTIONS_NOTE, /No AI and no cost: Rebuild, Release, Export/);
   assert.deepEqual(exporterUpgrade({ built_with_muro: '0.12.0', muro_version: '0.13.1', export_harnesses: [...EXTRACT_HARNESSES] }),
     { needed: true, builtWith: '0.12.0', current: '0.13.1', missing: [] });
-  assert.deepEqual(exporterUpgrade({ built_with_muro: '0.13.1', muro_version: '0.13.1', export_harnesses: [...EXTRACT_HARNESSES] }),
+  assert.deepEqual(exporterUpgrade({ built_with_mukade: '0.12.0', mukade_version: '0.13.1', export_harnesses: [...EXTRACT_HARNESSES] }),
+    { needed: true, builtWith: '0.12.0', current: '0.13.1', missing: [] });
+  assert.deepEqual(exporterUpgrade({ built_with_mukade: '0.13.1', mukade_version: '0.13.1', export_harnesses: [...EXTRACT_HARNESSES] }),
     { needed: false, builtWith: '0.13.1', current: '0.13.1', missing: [] });
-  assert.equal(exporterUpgrade({ built_with_muro: null, muro_version: '0.13.1', export_harnesses: [...EXTRACT_HARNESSES] }).needed, true, 'an older archive without recorded muro_version can be rebuilt');
-  assert.equal(exporterUpgrade({ built_with_muro: null, muro_version: '0.13.1', export_harnesses: [] }).needed, false, 'an unbuilt project needs harmonization, not a rebuild');
-  assert.equal(exporterUpgrade({ export_harnesses: [...EXTRACT_HARNESSES] }).needed, false, 'without installed muro_version from older backend, only missing harnesses trigger');
+  assert.equal(exporterUpgrade({ built_with_mukade: null, mukade_version: '0.13.1', export_harnesses: [...EXTRACT_HARNESSES] }).needed, true, 'an older archive without recorded mukade_version can be rebuilt');
+  assert.equal(exporterUpgrade({ built_with_mukade: null, mukade_version: '0.13.1', export_harnesses: [] }).needed, false, 'an unbuilt project needs harmonization, not a rebuild');
+  assert.equal(exporterUpgrade({ export_harnesses: [...EXTRACT_HARNESSES] }).needed, false, 'without installed mukade_version from older backend, only missing harnesses trigger');
 });
 
 test('a running job says what its agent did last and how long ago; before it printed anything, nothing', () => {

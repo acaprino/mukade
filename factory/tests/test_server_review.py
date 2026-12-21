@@ -13,9 +13,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from muro import server_review
-from muro.delivery import validate_delivery
-from muro.server_review import (DECIDED_BY, EFFECTS, FATES, GATED, JUDGMENTS, KINDS, TEXT_LIMITS, commit_matches,
+from mukade import server_review
+from mukade.delivery import validate_delivery
+from mukade.server_review import (DECIDED_BY, EFFECTS, FATES, GATED, JUDGMENTS, KINDS, TEXT_LIMITS, commit_matches,
                                 gated_tools, needs_review, release_errors, server_review_errors)
 
 PREFIX = "server_review: "
@@ -1068,7 +1068,7 @@ def test_the_same_document_gives_the_same_messages_in_the_same_order():
 
 # --- The module stands alone ---------------------------------------------------------------------------------------
 
-def test_the_module_is_standard_library_only_and_imports_nothing_of_muro():
+def test_the_module_is_standard_library_only_and_imports_nothing_of_mukade():
     # delivery.py will import this module, so it may not import delivery.py (or any module of the factory) back.
     tree = ast.parse(Path(server_review.__file__).read_text(encoding="utf-8"))
     imported = set()
@@ -1078,7 +1078,7 @@ def test_the_module_is_standard_library_only_and_imports_nothing_of_muro():
         elif isinstance(node, ast.ImportFrom):
             assert node.level == 0, "a relative import reaches another module of the factory"
             imported.add((node.module or "").split(".")[0])
-    assert imported <= set(sys.stdlib_module_names) and "muro" not in imported, imported
+    assert imported <= set(sys.stdlib_module_names) and "mukade" not in imported, imported
 
 
 def test_the_module_says_what_its_checks_do_not_prove():

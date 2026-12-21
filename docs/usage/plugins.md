@@ -46,7 +46,7 @@ Automatic sync starts **off**. A plugin can run code with the harness's permissi
 | Automatic sync | Checks immediately, at startup and hourly while running. Separate switches control installation and updates, and restoration of managed copies. Warnings and unowned replacements normally require review. |
 | **Keep syncing in the system tray** | Closing the window keeps checks running. Use **Open Mukade** to return or **Quit Mukade** to stop. |
 | **Also sync when local .mp files or harness settings change** | Checks local metadata every 15 seconds. Refreshes changed projects and restores known builds. Remote updates and removal of unlisted plugins wait for a full check. |
-| **Start this copy** on Windows | Registers this executable with `--background` at sign-in. Turn it off before moving the executable. Check older Muro startup entries separately. |
+| **Start this copy** on Windows | Registers this executable with `--background` at sign-in. Turn it off before moving the executable. Check startup entries from earlier installations separately. |
 
 Opening the same data folder again on Windows brings back the existing window. A separate data folder has its own window. Pausing sync through the CLI can leave the tray icon visible.
 
@@ -104,7 +104,7 @@ Actions accept a JSON object via `--input FILE` or `--input -`. For a registry e
 | Choose destinations | `discover` suggests folders. `scan` refreshes installed copies. `save_target` and `remove_target` change profiles. |
 | Track plugins | `inspect_plugin_source` identifies builds. `save_plugin` and `remove_plugin` edit the list. `select_plugin_target` changes a cell. `settings` and `set_removal_policy` control automation. |
 | Resolve and install | `resolve` refreshes source information. `plan` uses the current inventory and builds. `check` refreshes and plans. `apply` accepts a reviewed plan. `recover_sync` handles interrupted work. `sync_now` checks and applies eligible changes. |
-| Adapt | `custom_instructions` and `open_custom_instructions` locate owner instructions. `adapt` starts adaptation. `import_muro` previews or imports [a registry](projects.md#move-a-muro-registry). |
+| Adapt | `custom_instructions` and `open_custom_instructions` locate owner instructions. `adapt` starts adaptation. `import_registry` previews or imports [a registry](projects.md#import-an-older-registry). |
 | Manage archives | `projects` lists them. `open_project` takes an absolute `path`. `project` reads the returned `id`. `open_folder` reveals the location. `remove_project` unlists. `delete_project` deletes the file. |
 | Author | `create_project`, `project_job`, `edit_project` and `rebuild_project` create or change a project. `project_updates` checks inputs. `jobs` and `cancel_job` track or stop work. |
 | Test and distribute | `simulate` and `cancel_simulation` manage a prompt test. `models` and `env_present` help configure it. `install_project` adds a build to Plugins. `extract_project` and `extract_plugin` export builds. `release_project` targets the project repository. |

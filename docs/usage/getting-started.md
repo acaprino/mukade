@@ -9,11 +9,12 @@ On Windows x64, download the installer or portable ZIP from [GitHub Releases](ht
 | Program | Use it for |
 | --- | --- |
 | `mukade-ui.exe` | Desktop app |
-| `mukade.exe` | Sessions and local prompts. Hands `mukade plugins` and `mukade factory` to `muro.exe` |
+| `mukade.exe` | Sessions and local prompts. Hands `mukade plugins` and `mukade factory` to `mukade-plugin-cli.exe` |
 | `mukade-chat.exe` | Chat service, endpoint profiles, registry and direct API requests delegated by the release CLI |
 | `vago.exe` | Installation inventory and maintenance |
-| `muro.exe` | [Plugin profiles, plans and sync](plugin-cli.md#plugin-management), [project authoring and package commands](plugin-cli.md#plugin-synthesis) |
-| `mukade-plugins.exe`, `mukade-synthesis.exe` | The commands of 0.1.13, each limited to half of `muro`'s actions |
+| `mukade-plugin-cli.exe` | [Plugin profiles, plans and sync](plugin-cli.md#plugin-management), [project authoring and package commands](plugin-cli.md#plugin-synthesis) |
+| `muro.exe` | Compatibility alias for `mukade-plugin-cli.exe` used by existing scripts |
+| `mukade-plugins.exe`, `mukade-synthesis.exe` | The commands of 0.1.13, each limited to half of `mukade-plugin-cli`'s actions |
 
 On Linux or macOS see [Build from source](../development.md). To follow the PowerShell examples below, open a shell in the release directory. These first commands identify your copy and show the detected programs and stores.
 

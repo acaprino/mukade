@@ -1,5 +1,5 @@
 import io, json, threading
-from muro.jsonrpc import METHOD_NOT_FOUND, error, read_messages, result, tool_result, write_message
+from mukade.jsonrpc import METHOD_NOT_FOUND, error, read_messages, result, tool_result, write_message
 
 def test_one_message_is_one_flushed_line_with_text_kept_as_written():
     out = io.StringIO()

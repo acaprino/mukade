@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from muro.repin import repin
+from mukade.repin import repin
 
 ROOT = Path(__file__).resolve().parents[1]
 MIT = (ROOT / "LICENSE").read_text(encoding="utf-8")
@@ -151,7 +151,7 @@ def test_the_command_exits_2_when_the_ai_must_move_it(tmp_path, upstream):
     repo, first = upstream
     commit(repo, {"skills/a/SKILL.md": "# changed\n"}, "changed")
     manifest = package(tmp_path, repo, first)
-    done = subprocess.run([sys.executable, "-m", "muro", "repin", "--manifest", str(manifest), "demo", "--json"],
+    done = subprocess.run([sys.executable, "-m", "mukade", "repin", "--manifest", str(manifest), "demo", "--json"],
                           capture_output=True, text=True, cwd=ROOT)
     assert done.returncode == 2, done.stderr
     assert json.loads(done.stdout)["status"] == "needs-ai"
@@ -159,7 +159,7 @@ def test_the_command_exits_2_when_the_ai_must_move_it(tmp_path, upstream):
 
 def test_another_sources_identical_tag_on_the_same_line_is_left_alone(tmp_path, upstream):
     """The session policy is one JSON line: moving one source's tag must not move another's that reads the same."""
-    from muro.repin import rewrite_references
+    from mukade.repin import rewrite_references
     package = tmp_path / "pkg"
     (package / "capabilities").mkdir(parents=True)
     policy = "Sources: Demo v1.0.0, other v1.0.0 and demo again\nNext line other v1.0.0"
@@ -170,7 +170,7 @@ def test_another_sources_identical_tag_on_the_same_line_is_left_alone(tmp_path, 
 
 
 def test_a_commit_two_sources_share_moves_only_where_this_source_is_named(tmp_path):
-    from muro.repin import rewrite_references
+    from mukade.repin import rewrite_references
     package = tmp_path / "pkg"
     (package / "capabilities").mkdir(parents=True)
     old, new = "c" * 40, "d" * 40

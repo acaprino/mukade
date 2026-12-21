@@ -1,4 +1,4 @@
-//! Bring the desired list across from Muro. Receipts, generated builds, executable
+//! Bring the desired list across from the legacy plugin registry. Receipts, generated builds, executable
 //! overrides and unattended sync permissions belong to the old installation.
 use super::*;
 
@@ -6,11 +6,11 @@ pub(super) fn import(data: &Path, current: &Value, payload: &Value) -> Result<Va
     let source = Path::new(str_field(payload, "directory")?);
     ensure!(
         source.is_absolute() && source.join("registry.json").is_file(),
-        "Choose the Muro data directory containing registry.json"
+        "Choose the legacy data directory containing registry.json"
     );
     ensure!(
         source.canonicalize()? != data.canonicalize()?,
-        "Choose a separate Muro data directory"
+        "Choose a separate registry directory"
     );
     let old = load_registry(source)?;
     let mut next = current.clone();
@@ -94,7 +94,7 @@ pub(super) fn import(data: &Path, current: &Value, payload: &Value) -> Result<Va
             .context("distributions")?
         {
             match build["origin"].as_str() {
-                Some("muro") => warnings.push(format!(
+                Some("mukade" | "muro") => warnings.push(format!(
                     "Adapt {pid} again for {}",
                     str_field(build, "harness")?
                 )),

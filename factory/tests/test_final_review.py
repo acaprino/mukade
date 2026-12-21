@@ -5,16 +5,16 @@ import shutil
 
 import pytest
 
-from muro import (
+from mukade import (
     build_release,
     check_sources,
     parse_router,
     RouterRow,
     validate_plugin_identity,
 )
-from muro.state_location import state_directory
-from muro.runtime import Coordinator
-from muro.routing import resolve_selection
+from mukade.state_location import state_directory
+from mukade.runtime import Coordinator
+from mukade.routing import resolve_selection
 from test_regressions import git
 from routing_helpers import FIXTURE, INTENTS, ROUTER_HEADER, copy_delivery, copy_prompts, decision, proposed
 
@@ -111,13 +111,13 @@ def test_helper_dependencies_keep_layout_and_must_be_selected(repo, tmp_path):
         '---\n' + INTENTS + 'id: x\nrole: testing\nwhen: "—"\nafter: []\noutputs: ["x"]\nchecks: ["ok"]\n---\n## Sources\nSource: demo\n', encoding="utf-8")
     (project / "ROUTER.md").write_text(ROUTER_HEADER + "| x | testing | — | — | x | testing.verify |\n", encoding="utf-8")
     copy_prompts(project)
-    shutil.copytree(ROOT / "muro", project / "muro", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(ROOT / "mukade", project / "mukade", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     src["intake"] = {"goal": "test"}
-    (project / "sources.json").write_text(json.dumps({"plugin": {"slug": "muro", "name": "Muro", "command": "muro", "version": "1"}, "sources": [src]}), encoding="utf-8")
+    (project / "sources.json").write_text(json.dumps({"plugin": {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "1"}, "sources": [src]}), encoding="utf-8")
     with pytest.raises(ValueError, match="fx.js"):
         build_release(project / "sources.json", project, tmp_path / "missing")
     src["selected_paths"].append("assets/effects/fx.js")
-    (project / "sources.json").write_text(json.dumps({"plugin": {"slug": "muro", "name": "Muro", "command": "muro", "version": "1"}, "sources": [src]}), encoding="utf-8")
+    (project / "sources.json").write_text(json.dumps({"plugin": {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "1"}, "sources": [src]}), encoding="utf-8")
     result = build_release(project / "sources.json", project, tmp_path / "present")
     assert (result / "scripts" / "demo" / "scripts" / "start.mjs").is_file()
     assert (result / "scripts" / "demo" / "assets" / "effects" / "fx.js").is_file()
@@ -131,15 +131,15 @@ def test_command_names_the_skill_and_slug_names_the_map(portable_project, tmp_pa
     manifest["plugin"]["slug"] = "collector"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     result = build_release(manifest_path, portable_project, tmp_path / "output")
-    assert (result / "adapters" / "codex" / "skills" / "collect" / "muro.py").is_file()
+    assert (result / "adapters" / "codex" / "skills" / "collect" / "mukade.py").is_file()
     coordinator = Coordinator(result, tmp_path / "consumer")
     assert coordinator.state_dir == state_directory(tmp_path / "consumer", "collector")
 
 
 def test_installed_identity_collision_is_detected_only_when_roots_are_supplied(tmp_path):
     (tmp_path / "other" / ".claude-plugin").mkdir(parents=True)
-    (tmp_path / "other" / ".claude-plugin" / "plugin.json").write_text('{"name":"muro"}', encoding="utf-8")
-    plugin = {"slug": "muro", "name": "Muro", "command": "muro", "version": "1"}
+    (tmp_path / "other" / ".claude-plugin" / "plugin.json").write_text('{"name":"mukade"}', encoding="utf-8")
+    plugin = {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "1"}
     assert validate_plugin_identity(plugin, installed_roots=[tmp_path])
 
 
@@ -152,9 +152,9 @@ def _helper_project(tmp_path, root, selected):
         '---\n' + INTENTS + 'id: x\nrole: testing\nwhen: "—"\nafter: []\noutputs: ["x"]\nchecks: ["ok"]\n---\n## Sources\nSource: demo\n', encoding="utf-8")
     (project / "ROUTER.md").write_text(ROUTER_HEADER + "| x | testing | — | — | x | testing.verify |\n", encoding="utf-8")
     copy_prompts(project)
-    shutil.copytree(ROOT / "muro", project / "muro", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(ROOT / "mukade", project / "mukade", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     (project / "sources.json").write_text(json.dumps(
-        {"plugin": {"slug": "muro", "name": "Muro", "command": "muro", "version": "1"}, "sources": [src]}), encoding="utf-8")
+        {"plugin": {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "1"}, "sources": [src]}), encoding="utf-8")
     return project
 
 

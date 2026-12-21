@@ -10,8 +10,8 @@ import subprocess
 
 import pytest
 
-from muro import check_sources
-from muro.sources import _license_matches
+from mukade import check_sources
+from mukade.sources import _license_matches
 
 APACHE = (Path(__file__).parent / "fixtures" / "apache-2.0.txt").read_text(encoding="utf-8")
 PLACEHOLDER = "Copyright [yyyy] [name of copyright owner]"
@@ -86,7 +86,7 @@ def test_source_with_filled_apache_notice_passes_the_pinned_gate(repo):
 
 
 def test_copyright_notices_are_notices_not_license_prose():
-    from muro.sources import copyright_notices
+    from mukade.sources import copyright_notices
     from test_regressions import MIT
     assert any(line.strip().startswith("copyright license") for line in WRAPPED.splitlines())
     assert _license_matches(filled("Copyright 2026 Mainfunc, Inc.", WRAPPED), "Apache-2.0")
@@ -99,7 +99,7 @@ def test_copyright_notices_are_notices_not_license_prose():
 
 def test_apache_release_notice_lists_only_the_real_copyright_line(portable_project, tmp_path):
     import json
-    from muro import build_release
+    from mukade import build_release
     manifest_path = portable_project / "sources.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     source = manifest["sources"][0]
@@ -117,10 +117,10 @@ def test_apache_release_notice_lists_only_the_real_copyright_line(portable_proje
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     result = build_release(manifest_path, portable_project, tmp_path / "out")
     notice = (result / "NOTICE.md").read_text(encoding="utf-8")
-    block = notice[notice.index("- demo — Apache-2.0"):notice.index("Modified and merged into Muro.")]
+    block = notice[notice.index("- demo — Apache-2.0"):notice.index("Modified and merged into Mukade.")]
     assert [line.strip() for line in block.splitlines()[1:] if line.strip()] == ["Copyright 2026 Mainfunc, Inc."]
     assert "This product includes software developed at Mainfunc, Inc." in notice
-    assert "Modified by Muro" in (result / "capabilities" / "x.md").read_text(encoding="utf-8")
+    assert "Modified by Mukade" in (result / "capabilities" / "x.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("notice", [
@@ -129,7 +129,7 @@ def test_apache_release_notice_lists_only_the_real_copyright_line(portable_proje
     "Copyright © 2024 The Example Project Contributors",
 ])
 def test_filled_boilerplate_directly_after_end_of_terms_is_accepted(notice):
-    from muro.sources import copyright_notices
+    from mukade.sources import copyright_notices
     raw = filled_without_appendix_heading(notice, WRAPPED)
     assert _license_matches(raw, "Apache-2.0")
     assert _license_matches(raw.replace(b"\n", b"\r\n"), "Apache-2.0")

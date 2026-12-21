@@ -57,7 +57,7 @@ function checkInstaller() {
     for (const command of ['validate', 'harmonize']) {
       execFileSync(cli, ['factory', command, '--manifest', join(project, 'sources.json')], options);
     }
-    const prompt = join(project, '.muro', 'factory', 'harmonization', 'PROMPT.md');
+    const prompt = join(project, '.mukade', 'factory', 'harmonization', 'PROMPT.md');
     expect(existsSync(prompt), 'Installed factory validates and prepares harmonization', prompt);
   } finally {
     execFileSync(uninstall, silent, options);
@@ -67,7 +67,7 @@ function checkInstaller() {
 }
 
 try {
-  const commands = ['mukade', 'mukade-chat', 'vago', 'muro', 'mukade-plugins', 'mukade-synthesis'];
+  const commands = ['mukade', 'mukade-chat', 'vago', 'mukade-plugin-cli', 'muro', 'mukade-plugins', 'mukade-synthesis'];
   for (const name of [...commands, 'mukade-ui']) expect(existsSync(exe(name)), `${name} is in the release`, exe(name));
   for (const name of commands) {
     const identity = JSON.parse(run(name, ['--identity']));
@@ -77,8 +77,8 @@ try {
     const commit = process.env.GITHUB_SHA;
     if (commit && name !== 'vago') expect(identity.commit === commit, `${name} --identity names commit ${commit}`, identity);
   }
-  const profiles = JSON.parse(run('muro', ['registry']));
-  expect(profiles.revision === JSON.parse(run('mukade', ['plugins', 'registry'])).revision, 'mukade plugins reaches muro', profiles.revision);
+  const profiles = JSON.parse(run('mukade-plugin-cli', ['registry']));
+  expect(profiles.revision === JSON.parse(run('mukade', ['plugins', 'registry'])).revision, 'mukade plugins reaches the plugin CLI', profiles.revision);
   expect(profiles.revision === JSON.parse(run('mukade-plugins', ['registry'])).revision, 'mukade-plugins reads the same registry', profiles.revision);
   expect(Array.isArray(JSON.parse(run('muro', ['projects']))), 'muro reads projects');
   expect(Array.isArray(JSON.parse(run('mukade-synthesis', ['projects']))), 'Standalone synthesis reads projects');

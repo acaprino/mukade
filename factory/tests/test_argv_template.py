@@ -1,5 +1,5 @@
 import pytest
-from muro.argv_template import argument_errors, build_argv, is_batch_program, literal_parts, template_errors
+from mukade.argv_template import argument_errors, build_argv, is_batch_program, literal_parts, template_errors
 
 SCHEMA = {"type": "object", "required": ["account"],
           "properties": {"account": {"type": "string"}, "limit": {"type": "integer"},

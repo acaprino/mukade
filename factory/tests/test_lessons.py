@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from muro import build_release, parse_capabilities, validate_plugin_identity
-from muro.evals import prepare_eval, score_eval, validate_cases
-from muro.factory import harmonize_prompt, prepare_intake
-from muro.runtime import Coordinator
+from mukade import build_release, parse_capabilities, validate_plugin_identity
+from mukade.evals import prepare_eval, score_eval, validate_cases
+from mukade.factory import harmonize_prompt, prepare_intake
+from mukade.runtime import Coordinator
 from routing_helpers import FIXTURE, copy_delivery, copy_prompts, proposed, response
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,12 +51,12 @@ def test_factory_preparation_can_be_rerun_but_never_deletes_foreign_files(repo, 
 
 
 def test_build_out_stages_a_release_elsewhere_and_keeps_dist_protected(portable_project, tmp_path):
-    script = ROOT / "muro_build.py"
+    script = ROOT / "mukade_build.py"
     base = [sys.executable, str(script), "--manifest", str(portable_project / "sources.json"), "--build"]
     for attempt in ("one", "two"):
         run = subprocess.run([*base, "--out", str(tmp_path / attempt)], capture_output=True, text=True)
         assert run.returncode == 0, run.stderr
-        assert (tmp_path / attempt / "muro" / "GUIDE.html").is_file()
+        assert (tmp_path / attempt / "mukade" / "GUIDE.html").is_file()
     assert not (portable_project / "dist").exists()
 
 
@@ -113,7 +113,7 @@ def test_a_resumable_capability_gets_a_map_even_as_a_single_step(pkg, tmp_path):
 
 
 def test_resumable_must_be_a_boolean(tmp_path):
-    from muro import parse_capability
+    from mukade import parse_capability
     text = (FIXTURE / "capabilities" / "manuscript-files.md").read_text(encoding="utf-8")
     path = tmp_path / "manuscript-files.md"
     path.write_text(text.replace("hooks: []", "hooks: []\nresumable: \"yes\"", 1), encoding="utf-8")
@@ -122,7 +122,7 @@ def test_resumable_must_be_a_boolean(tmp_path):
 
 
 def test_replaced_originals_are_declared_and_reach_every_install_note(portable_project, tmp_path):
-    plugin = {"slug": "muro", "name": "Muro", "command": "muro", "version": "1"}
+    plugin = {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "1"}
     assert validate_plugin_identity({**plugin, "replaces": ["story-planner"]}) == []
     assert any("replaces" in e for e in validate_plugin_identity({**plugin, "replaces": "story-planner"}))
     manifest_path = portable_project / "sources.json"
@@ -133,7 +133,7 @@ def test_replaced_originals_are_declared_and_reach_every_install_note(portable_p
     for host in ("claude-code", "codex", "pi", "opencode", "hermes"):
         note = (release / "adapters" / host / "INSTALL.md").read_text(encoding="utf-8")
         assert "story-planner" in note and "series-bible" in note and "switch" in note.lower()
-        skill = (release / "adapters" / host / "skills" / "muro" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (release / "adapters" / host / "skills" / "mukade" / "SKILL.md").read_text(encoding="utf-8")
         assert "already in the conversation" in skill and "approval: not-needed" in skill and "--amend" in skill
     # A whole manifest that declares them: the fixture package's.
     declared = json.loads((FIXTURE / "sources.json").read_text(encoding="utf-8"))["plugin"]
@@ -212,7 +212,7 @@ def test_eval_cases_are_checked_for_shape(tmp_path):
 
 def test_router_line_cap_counts_prose_not_catalog_rows(tmp_path):
     """Second-source lesson: at 18 capabilities the flat 80-line cap blocked the next intake."""
-    from muro import parse_router
+    from mukade import parse_router
     text = (FIXTURE / "ROUTER.md").read_text(encoding="utf-8")
     rows = [line for line in text.splitlines() if line.startswith("| ") and not line.startswith("| id ")]
     assert len(rows) == len(parse_router(FIXTURE / "ROUTER.md"))

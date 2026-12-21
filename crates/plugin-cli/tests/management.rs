@@ -1,0 +1,63 @@
+use serde_json::{Value, json};
+use std::process::Command;
+
+fn cli(data: &std::path::Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mukade-plugins"));
+    command.env("MUKADE_DATA_DIR", data);
+    command
+}
+
+#[test]
+fn management_uses_the_portable_registry_and_enforces_public_settings() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path();
+    let input = data.join("switch.json");
+    std::fs::write(
+        &input,
+        r#"{"revision":0,"auto_sync":false,"watch_local":true}"#,
+    )
+    .unwrap();
+    let write = cli(data)
+        .args(["settings", "--input"])
+        .arg(&input)
+        .output()
+        .unwrap();
+    assert!(
+        write.status.success(),
+        "{}",
+        String::from_utf8_lossy(&write.stderr)
+    );
+    let out = cli(data).output().unwrap();
+    let list: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(list["registry"]["settings"]["watch_local"], true);
+    assert_eq!(
+        list["registry"],
+        mukade_plugin_core::registry::service::read_registry(&data.join("plugins")).unwrap()
+    );
+    assert_eq!(list["jobs"], json!([]));
+    std::fs::write(
+        &input,
+        r#"{"revision":1,"settings":{"python":"forbidden"}}"#,
+    )
+    .unwrap();
+    let denied = cli(data)
+        .args(["settings", "--input"])
+        .arg(&input)
+        .output()
+        .unwrap();
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("Only AI settings"));
+}
+
+#[test]
+fn management_refuses_project_writes_and_private_actions() {
+    for action in [
+        "create_project",
+        "delete_project",
+        "save_projects",
+        "relocate_project",
+    ] {
+        let error = mukade_plugin_core::management::request(action, json!({})).unwrap_err();
+        assert!(error.to_string().contains("Unsupported plugin action"));
+    }
+}

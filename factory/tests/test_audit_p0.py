@@ -4,9 +4,9 @@ import shutil
 
 import pytest
 
-from muro import build_release, parse_capabilities, parse_capability, parse_router, validate_capabilities_and_router
-from muro.state_location import state_directory
-from muro.runtime import Coordinator, runtime_main
+from mukade import build_release, parse_capabilities, parse_capability, parse_router, validate_capabilities_and_router
+from mukade.state_location import state_directory
+from mukade.runtime import Coordinator, runtime_main
 from routing_helpers import FIXTURE, copy_delivery, copy_prompts, proposed
 
 
@@ -23,25 +23,25 @@ def package(tmp_path):
     return pkg
 
 
-def test_validator_rejects_a_hardcoded_dot_muro_path_under_another_slug(tmp_path):
+def test_validator_rejects_a_hardcoded_dot_mukade_path_under_another_slug(tmp_path):
     caps = parse_capabilities(FIXTURE / "capabilities")
     rows = parse_router(FIXTURE / "ROUTER.md")
     for cap in caps:
-        assert ".muro/" not in cap.body, f"{cap.id} hardcodes .muro/"
+        assert ".mukade/" not in cap.body, f"{cap.id} hardcodes .mukade/"
     assert validate_capabilities_and_router(caps, rows, plugin_slug="pressroom") == []
 
-    # Even inside a fenced code block, .muro/ is rejected when plugin_slug != "muro"
+    # Even inside a fenced code block, .mukade/ is rejected when plugin_slug != "mukade"
     leaked = tmp_path / "newsletter-edition.md"
     leaked.write_text(
         (FIXTURE / "capabilities" / "newsletter-edition.md").read_text(encoding="utf-8").replace(
-            "## Behavior", "## Behavior\n```sh\ncat .muro/state.json\n```"
+            "## Behavior", "## Behavior\n```sh\ncat .mukade/state.json\n```"
         ),
         encoding="utf-8",
     )
     broken_caps = [parse_capability(leaked) if c.id == "newsletter-edition" else c for c in caps]
     errs = validate_capabilities_and_router(broken_caps, rows, plugin_slug="pressroom")
-    assert any(".muro/" in e for e in errs)
-    assert validate_capabilities_and_router(broken_caps, rows, plugin_slug="muro") == []
+    assert any(".mukade/" in e for e in errs)
+    assert validate_capabilities_and_router(broken_caps, rows, plugin_slug="mukade") == []
 
 
 def test_step_handoff_injects_state_dir_map_path_and_recorded_outputs_under_package_slug(package, tmp_path, portable_project):
@@ -66,10 +66,10 @@ def test_step_handoff_injects_state_dir_map_path_and_recorded_outputs_under_pack
     assert step2["capability"] == "newsletter-edition"
     assert step2["recorded_outputs"]["angle"] == "one hive, one year"
     assert step2["recorded_outputs"]["audience"] == "People who never kept bees"
-    assert not (consumer / ".muro").exists()
+    assert not (consumer / ".mukade").exists()
     assert (state_directory(consumer, "pressroom") / "map.md").read_text(encoding="utf-8").startswith("# Pressroom work map")
 
-    # Branded NOTICE.md uses plugin.name ("Pressroom" vs "Muro")
+    # Branded NOTICE.md uses plugin.name ("Pressroom" vs "Mukade")
     manifest_path = portable_project / "sources.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["plugin"] = {"slug": "pressroom", "name": "Pressroom", "command": "pressroom", "version": "0.1.0"}

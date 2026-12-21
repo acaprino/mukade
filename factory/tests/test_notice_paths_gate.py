@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from muro import build_release, check_sources
+from mukade import build_release, check_sources
 from test_license_path_gate import make_repo, manifest
 from test_regressions import MIT
 

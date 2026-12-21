@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from muro import guide, project
-from muro.cli import main
-from muro.core import parse_router
-from muro.entries import entry_description
-from muro.factory import PROMPT_FILES
+from mukade import guide, project
+from mukade.cli import main
+from mukade.core import parse_router
+from mukade.entries import entry_description
+from mukade.factory import PROMPT_FILES
 from routing_helpers import FIXTURE, INTENTS, ROOT, ROUTER_HEADER, copy_prompts
 from test_apache_notice_gate import filled
 from test_custom_instructions import deliver
@@ -34,7 +34,7 @@ PROJECT_JSON = {
 CARRIED = ["sources.json", "delivery.json", "ROUTER.md", "project.json", "records.json", "history.json", "CHANGELOG.md",
            "guide-examples.json", "capabilities/x.md", "custom-instructions/rules.md",
            *[f"prompts/{name}" for name in PROMPT_FILES]]
-LEFT_OUT = ["notes.txt", ".muro/factory/PROMPT.md", "dist/old.txt"]
+LEFT_OUT = ["notes.txt", ".mukade/factory/PROMPT.md", "dist/old.txt"]
 PLUGIN = {"slug": SLUG, "name": "Tester", "command": "tester", "version": "0.1.0"}
 CAPABILITY_X = ("---\n" + INTENTS + 'id: x\nrole: testing\nwhen: "—"\nafter: []\noutputs: ["x"]\nchecks: ["ok"]\n---\n'
                 "## Sources\nSource: demo\n")
@@ -83,13 +83,13 @@ def make_package(pkg, root, commit):
     deliver(pkg)        # every owner file needs its delivery decision, or the package does not validate
     (pkg / "project.json").write_text(json.dumps(PROJECT_JSON), encoding="utf-8")
     (pkg / "records.json").write_text(json.dumps({"records": [{
-        "id": "r1", "date": "2026-11-11", "subjects": ["x"], "text": "A decision.", "author": "muro",
+        "id": "r1", "date": "2026-11-11", "subjects": ["x"], "text": "A decision.", "author": "mukade",
         "binding": False}]}), encoding="utf-8")
     (pkg / "history.json").write_text(json.dumps({"runs": []}), encoding="utf-8")
     (pkg / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
     (pkg / "notes.txt").write_text("a note the project file does not carry", encoding="utf-8")
-    (pkg / ".muro" / "factory").mkdir(parents=True)
-    (pkg / ".muro" / "factory" / "PROMPT.md").write_text("workbench", encoding="utf-8")
+    (pkg / ".mukade" / "factory").mkdir(parents=True)
+    (pkg / ".mukade" / "factory" / "PROMPT.md").write_text("workbench", encoding="utf-8")
     (pkg / "dist").mkdir()
     (pkg / "dist" / "old.txt").write_text("an earlier build", encoding="utf-8")
     return pkg
@@ -252,7 +252,7 @@ def test_mimetype_is_the_first_member_and_stored(tmp_path, package, cache):
     with zipfile.ZipFile(mp) as zf:
         first = zf.infolist()[0]
         assert first.compress_type == zipfile.ZIP_STORED
-        assert zf.read("mimetype") == b"application/vnd.muro.project+zip"
+        assert zf.read("mimetype") == b"application/vnd.mukade.project+zip"
     assert mp.read_bytes()[30:38] == b"mimetype"   # readable without a zip library
 
 
@@ -477,7 +477,7 @@ def scripted_release(out):
         for name in ("run", "plain.sh"):
             (folder / name).write_bytes(b"#!/bin/sh\n")
             (folder / name).chmod(0o755)
-    (skill / "muro.py").write_bytes(b"#!/usr/bin/env python3\n")
+    (skill / "mukade.py").write_bytes(b"#!/usr/bin/env python3\n")
     return out
 
 
@@ -743,7 +743,7 @@ def test_a_file_that_is_not_a_project_file_is_refused(tmp_path, variant):
     else:
         mp = tmp_path / "x.mp"
         mp.write_bytes(b"")
-    with pytest.raises(ValueError, match="Not a Muro project file"):
+    with pytest.raises(ValueError, match="Not a Mukade project file"):
         project.unpack(mp, tmp_path / "out")
     assert not (tmp_path / "out").exists()
 
@@ -763,7 +763,7 @@ def test_a_corrupted_member_is_refused_and_leaves_nothing(tmp_path, compression)
     for offset in range(start, start + 6):
         raw[offset] ^= 0xFF
     mp.write_bytes(bytes(raw))
-    with pytest.raises(ValueError, match="Not a Muro project file"):
+    with pytest.raises(ValueError, match="Not a Mukade project file"):
         project.unpack(mp, tmp_path / "out")
     assert [p.name for p in tmp_path.iterdir()] == ["bad.mp"]
 
@@ -821,7 +821,7 @@ def test_cached_unpacks_once_for_the_same_bytes_and_again_after_a_change(tmp_pat
 def test_cached_refuses_a_file_that_is_not_a_project_and_keeps_no_folder(tmp_path):
     mp = tmp_path / "x.mp"
     mp.write_bytes(b"not a zip")
-    with pytest.raises(ValueError, match="Not a Muro project file"):
+    with pytest.raises(ValueError, match="Not a Mukade project file"):
         project.cached(mp, tmp_path / "cache")
     assert not (tmp_path / "cache").exists() or not any((tmp_path / "cache").iterdir())
 
@@ -830,14 +830,14 @@ def test_the_default_cache_root_is_per_user(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
     root = project.default_cache_root()
-    assert root.name == "projects" and root.parent.name == "muro"
+    assert root.name == "projects" and root.parent.name == "mukade"
     assert str(root).startswith(str(tmp_path / ("local" if os.name == "nt" else "xdg")))
 
 
 # --- info: everything the project page shows ---------------------------------------------------------
 
 INFO_KEYS = {"project", "plugin", "inputs", "decisions", "records", "history", "changelog", "prompts", "instructions",
-             "system_prompt", "graph", "files", "digest", "export_harnesses", "built_with_muro", "muro_version"}
+             "system_prompt", "graph", "files", "digest", "export_harnesses", "built_with_mukade", "mukade_version"}
 FILE_PARTS = ["Identity", "Author and dates", "Repository", "Inputs", "Choices", "Result", "Your instructions", "History",
               "Changelog", "Decision records", "Input copies", "Built plugin"]
 RUN = {"id": "run-1", "time": "2026-11-12T10:00:00Z", "version": "0.1.0", "status": "completed", "budget_usd": None,
@@ -890,7 +890,7 @@ def test_info_has_everything_the_project_page_shows(tmp_path, described, cache):
     assert result["decisions"] == json.loads((described / "delivery.json").read_text(encoding="utf-8"))["decisions"]
     # the owner's instruction files whole, for the page to show and edit (the CRLF is kept: they are bytes the owner wrote)
     assert result["instructions"] == [{"path": "rules.md", "text": "Owner rules\r\nwith CRLF kept\r\n"}]
-    assert result["system_prompt"].startswith("# Muro system: Tester\n")
+    assert result["system_prompt"].startswith("# Mukade system: Tester\n")
     assert json.loads((described / "delivery.json").read_text(encoding="utf-8"))["always_on"] in result["system_prompt"]
 
 
@@ -1071,9 +1071,9 @@ def test_info_refuses_a_project_file_that_does_not_describe_itself_right(tmp_pat
     [123, True, "x" * 41, "1.0.0\n2.0.0", "1.0.0\x7f"],
     ids=["int", "bool", "too-long", "newline", "del-char"],
 )
-def test_project_json_rejects_invalid_muro_version(bad_version):
-    problem = project._project_json_errors({**PROJECT_JSON, "muro_version": bad_version}, SLUG)
-    assert problem == "muro_version must be null or a short version string"
+def test_project_json_rejects_invalid_mukade_version(bad_version):
+    problem = project._project_json_errors({**PROJECT_JSON, "mukade_version": bad_version}, SLUG)
+    assert problem == "mukade_version must be null or a short version string"
 
 
 MIB = 1024 ** 2
@@ -1165,9 +1165,9 @@ def test_project_subcommands_report_failures_on_stderr_with_exit_1(tmp_path, pac
     stranger = tmp_path / "x.mp"
     stranger.write_bytes(b"not a zip")
     assert main(["project", "unpack", str(stranger), "--out", str(tmp_path / "o")]) == 1
-    assert "Not a Muro project file" in capsys.readouterr().err
+    assert "Not a Mukade project file" in capsys.readouterr().err
     assert main(["project", "info", str(stranger), "--cache", str(tmp_path / "c")]) == 1
-    assert "Not a Muro project file" in capsys.readouterr().err
+    assert "Not a Mukade project file" in capsys.readouterr().err
     assert main(["project", "info", str(tmp_path / "none.mp"), "--cache", str(tmp_path / "c")]) == 1
     assert capsys.readouterr().err.strip()
     (package / "project.json").unlink()
@@ -1182,7 +1182,7 @@ def test_project_subcommands_report_failures_on_stderr_with_exit_1(tmp_path, pac
 # --- info --summary: what the projects list shows, without the capability bodies ----------------------
 
 COUNTS = ("inputs", "capabilities", "entries", "examples", "records", "runs")
-SUMMARY_KEYS = {"project", "plugin", "digest", "export_harnesses", "built_with_muro", "muro_version", *COUNTS}
+SUMMARY_KEYS = {"project", "plugin", "digest", "export_harnesses", "built_with_mukade", "mukade_version", *COUNTS}
 
 
 def test_summary_is_the_identity_and_the_counts_and_none_of_the_content(tmp_path, described, cache):
@@ -1221,7 +1221,7 @@ def test_summary_of_a_file_that_is_missing_or_invalid_is_an_error_not_a_failure(
         assert set(shown) == {"error"}, what
         assert isinstance(shown["error"], str) and shown["error"], what
     assert "records.json" in project.summary(cases["lacks a member"], tmp_path / "kept")["error"]
-    assert "Not a Muro project file" in project.summary(stranger, tmp_path / "kept")["error"]
+    assert "Not a Mukade project file" in project.summary(stranger, tmp_path / "kept")["error"]
 
 
 def test_summary_subcommand_prints_the_summary_and_exits_0_even_for_a_bad_file(tmp_path, described, cache, capsys):

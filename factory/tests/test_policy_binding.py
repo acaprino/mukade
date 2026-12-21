@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from muro.evals import prepare_eval, score_eval
-from muro.guide import write_release_guide
-from muro.routing import catalog_digest
-from muro.runtime import Coordinator
+from mukade.evals import prepare_eval, score_eval
+from mukade.guide import write_release_guide
+from mukade.routing import catalog_digest
+from mukade.runtime import Coordinator
 from routing_helpers import response
 from test_release_guide import read_guide
 

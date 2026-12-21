@@ -1,4 +1,4 @@
-//! Muro's MCP server in a harness of the registry (`mcp_status`, `install_mcp`, `remove_mcp`): what the
+//! Mukade's MCP server in a harness of the registry (`mcp_status`, `install_mcp`, `remove_mcp`): what the
 //! runtime reads of Claude Code's own file, the harnesses it does not register in, and what it refuses
 //! before any command runs. No harness runs here: `claude mcp` and `codex mcp` were run on this machine
 //! against a scratch folder (Claude Code 2.1.332, Codex 0.169.0), and their argument lists are unit tests
@@ -51,7 +51,7 @@ impl Home {
         request(&self.data, action, json!({"target_id":id}))
     }
 
-    /// The server as this Muro starts it: what a current entry holds.
+    /// The server as this Mukade starts it: what a current entry holds.
     #[cfg(windows)]
     fn wanted(&self) -> (String, Vec<String>) {
         let settings = request(&self.data, "registry", json!({})).unwrap()["settings"].clone();
@@ -74,7 +74,7 @@ fn status(registered: bool, current: bool) -> Value {
 // (`scripts/desktop_tools.py --only-mukade`): these tests run on Windows only.
 #[cfg(windows)]
 #[test]
-fn claude_codes_own_file_says_whether_the_server_is_there_and_whether_it_starts_this_muro() {
+fn claude_codes_own_file_says_whether_the_server_is_there_and_whether_it_starts_this_mukade() {
     let home = Home::new();
     let root = home.target("cc", "claude-code");
     assert_eq!(
@@ -86,13 +86,13 @@ fn claude_codes_own_file_says_whether_the_server_is_there_and_whether_it_starts_
     let (python, args) = home.wanted();
     let entry = |args: Vec<String>| {
         json!({"mcpServers":{"other":{"type":"stdio","command":"node","args":["x.js"]},
-        "muro":{"type":"stdio","command":python,"args":args,"env":{}}},"projects":{}})
+        "mukade-factory":{"type":"stdio","command":python,"args":args,"env":{}}},"projects":{}})
     };
     fs::write(root.join(".claude.json"), entry(args.clone()).to_string()).unwrap();
     assert_eq!(home.call("mcp_status", "cc").unwrap(), status(true, true));
-    // An entry that starts another copy of Muro (moved, updated elsewhere) is there and not current.
+    // An entry that starts another copy of Mukade (moved, updated elsewhere) is there and not current.
     let mut elsewhere = args;
-    elsewhere[2] = "C:/Old Muro/resources/factory/muro_build.py".into();
+    elsewhere[2] = "C:/Old Mukade/resources/factory/mukade_build.py".into();
     fs::write(root.join(".claude.json"), entry(elsewhere).to_string()).unwrap();
     assert_eq!(home.call("mcp_status", "cc").unwrap(), status(true, false));
     fs::write(
@@ -103,7 +103,7 @@ fn claude_codes_own_file_says_whether_the_server_is_there_and_whether_it_starts_
     assert_eq!(
         home.call("mcp_status", "cc").unwrap(),
         status(false, false),
-        "another server is not Muro's"
+        "another server is not Mukade's"
     );
 }
 
@@ -117,7 +117,7 @@ fn a_file_that_cannot_be_read_is_an_error_not_a_server_that_is_missing() {
 }
 
 #[test]
-fn a_harness_muro_does_not_register_in_is_said_and_nothing_is_written() {
+fn a_harness_mukade_does_not_register_in_is_said_and_nothing_is_written() {
     let home = Home::new();
     let root = home.target("pi-main", "pi");
     assert_eq!(
@@ -147,7 +147,8 @@ fn without_an_executable_nothing_is_installed_or_removed() {
     );
     assert!(!root.join(".claude.json").exists());
     let held =
-        json!({"mcpServers":{"muro":{"type":"stdio","command":"py","args":["mcp"]}}}).to_string();
+        json!({"mcpServers":{"mukade-factory":{"type":"stdio","command":"py","args":["mcp"]}}})
+            .to_string();
     fs::write(root.join(".claude.json"), &held).unwrap();
     assert_eq!(
         error_of(home.call("remove_mcp", "cc")),

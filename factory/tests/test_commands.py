@@ -1,6 +1,6 @@
 """Commands the user types: a delivery form the harmonizing AI declares (owner, 2026-12-05, ADR-0044).
 
-"oggi muro non sa generare comandi, ma dovrebbe". The AI decides which commands a package offers, starting
+"oggi mukade non sa generare comandi, ma dovrebbe". The AI decides which commands a package offers, starting
 from the commands its sources ship; Python checks shape and names and writes each host's native form of a
 command the user types and the model is not offered. Running one hands its request to the package's own
 skill, focused on its capabilities: the same coordinator classifies and runs the work. The host evidence is
@@ -13,16 +13,16 @@ import subprocess
 
 import pytest
 
-from muro import build_release
-from muro.cli import main
-from muro.commands import name_errors as command_name_errors
-from muro.delivery import validate_delivery
-from muro.guide import guide_data
-from muro.routing import catalog_digest
-from muro.runtime import Coordinator
+from mukade import build_release
+from mukade.cli import main
+from mukade.commands import name_errors as command_name_errors
+from mukade.delivery import validate_delivery
+from mukade.guide import guide_data
+from mukade.routing import catalog_digest
+from mukade.runtime import Coordinator
 from routing_helpers import copy_fixture
 
-PLUGIN = {"slug": "muro", "name": "Muro", "command": "muro", "version": "0.1.0"}
+PLUGIN = {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "0.1.0"}
 TASK = "Check the current draft against the house rules and report what breaks them."
 
 
@@ -33,7 +33,7 @@ class Cap:
 
 
 def command(**over):
-    base = {"name": "muro-check", "description": "Check a draft against the house rules.", "task": TASK,
+    base = {"name": "mukade-check", "description": "Check a draft against the house rules.", "task": TASK,
             "capabilities": ["x"], "reason": "The source shipped /check and its users type it daily.",
             "argument_hint": "[file or section]"}
     base.update(over)
@@ -71,7 +71,7 @@ def test_a_declared_command_with_every_field_is_valid():
     ({"argument_hint": "a\nb"}, "argument_hint"),
     ({"argument_hint": "x" * 81}, "argument_hint"),
     ({"when": "keyword"}, "exactly"),
-    ({"name": ["muro-check"]}, "name must be nonempty text"),
+    ({"name": ["mukade-check"]}, "name must be nonempty text"),
     ({"capabilities": [{"a": 1}]}, "capabilities must be a nonempty list"),
     ({"description": "One two."}, "description must be one nonempty line"),
     ({"argument_hint": "a\rb"}, "argument_hint"),
@@ -93,7 +93,7 @@ def test_command_shapes_are_checked(broken, message):
 
 def test_commands_must_be_a_nonempty_array_of_unique_names():
     assert any("commands" in e for e in errors_for({**doc(), "commands": []}))
-    assert any("commands" in e for e in errors_for({**doc(), "commands": {"muro-check": {}}}))
+    assert any("commands" in e for e in errors_for({**doc(), "commands": {"mukade-check": {}}}))
     assert any("duplicate command" in e for e in errors_for(doc(command(), command())))
 
 
@@ -114,7 +114,7 @@ def test_a_command_decision_names_the_capabilities_a_declared_command_starts():
 
 def test_one_command_starts_all_the_targets_of_a_command_decision():
     # Two commands that start x and y between them do not carry one source command whose work is x and y.
-    split = doc(command(name="muro-x", capabilities=["x"]), command(name="muro-y", capabilities=["y"]), decisions=[
+    split = doc(command(name="mukade-x", capabilities=["x"]), command(name="mukade-y", capabilities=["y"]), decisions=[
         {"source": "demo", "content": "skills/**", "form": "capability", "targets": ["x", "y"], "reason": "R."},
         {"source": "demo", "content": "commands/check.md (/check)", "form": "command", "targets": ["x", "y"],
          "reason": "R."}])
@@ -128,10 +128,10 @@ def test_one_command_starts_all_the_targets_of_a_command_decision():
 def test_command_decision_names_the_shortcut_that_carries_it():
     decisions = [
         {"source": "demo", "content": "commands/check.md", "form": "command", "targets": ["x"],
-         "reason": "R.", "command": "muro-check"},
+         "reason": "R.", "command": "mukade-check"},
     ]
-    document = doc(command(capabilities=["y"]), command(name="muro-other"), decisions=decisions)
-    assert any("muro-check does not start all" in error for error in errors_for(document, ("x", "y")))
+    document = doc(command(capabilities=["y"]), command(name="mukade-other"), decisions=decisions)
+    assert any("mukade-check does not start all" in error for error in errors_for(document, ("x", "y")))
     document["commands"][0]["capabilities"] = ["x"]
     assert errors_for(document, ("x", "y")) == []
     del decisions[0]["command"]
@@ -139,10 +139,10 @@ def test_command_decision_names_the_shortcut_that_carries_it():
 
 
 @pytest.mark.parametrize("name, entries, message", [
-    ("Muro-Check", None, "kebab-case"),
-    ("check", None, "start with 'muro-'"),
-    ("muro-" + "x" * 60, None, "64 characters"),
-    ("muro-stories", {"entries": [{"name": "muro-stories", "description": "Use when x.", "capabilities": ["x"]}]},
+    ("Mukade-Check", None, "kebab-case"),
+    ("check", None, "start with 'mukade-'"),
+    ("mukade-" + "x" * 60, None, "64 characters"),
+    ("mukade-stories", {"entries": [{"name": "mukade-stories", "description": "Use when x.", "capabilities": ["x"]}]},
      "entry"),
 ])
 def test_command_names_cannot_collide_with_other_skills(name, entries, message):
@@ -164,14 +164,14 @@ def test_command_name_cannot_shadow_a_native_command(prefix, name):
     plugin = {**PLUGIN, "command": prefix}
     assert command_name_errors(doc(command(name=name)), plugin, None) == [
         f"command name {name} is a reserved host command"]
-    assert command_name_errors(doc(command(name="muro-" + "x" * 59)), PLUGIN, None) == []
+    assert command_name_errors(doc(command(name="mukade-" + "x" * 59)), PLUGIN, None) == []
 
 
 def test_name_checks_leave_a_malformed_declaration_to_the_shape_checks():
     # `--validate` runs them beside `validate_delivery`, which reports these; they neither crash nor add noise.
-    for document in ({"commands": "muro-check"}, {"commands": [7, {"name": ["muro-check"]}]}, ["a", "list"]):
+    for document in ({"commands": "mukade-check"}, {"commands": [7, {"name": ["mukade-check"]}]}, ["a", "list"]):
         assert command_name_errors(document, PLUGIN, None) == []
-    for entries in ({"entries": 5}, {"entries": [{"name": ["muro-check"]}, 7]}, ["a", "list"]):
+    for entries in ({"entries": 5}, {"entries": [{"name": ["mukade-check"]}, 7]}, ["a", "list"]):
         assert command_name_errors(doc(command()), PLUGIN, entries) == []
 
 
@@ -275,22 +275,22 @@ def front_and_body(path):
 
 def test_claude_code_gets_a_skill_the_user_types_and_the_model_is_not_offered(portable_project, tmp_path):
     release = release_with(portable_project, tmp_path, command())
-    skill = release / "adapters" / "claude-code" / "skills" / "muro-check" / "SKILL.md"
+    skill = release / "adapters" / "claude-code" / "skills" / "mukade-check" / "SKILL.md"
     front, body = front_and_body(skill)
-    assert 'name: "muro-check"' in front.splitlines()
+    assert 'name: "mukade-check"' in front.splitlines()
     assert 'description: "Check a draft against the house rules."' in front.splitlines()
     assert "disable-model-invocation: true" in front
     assert 'argument-hint: "[file or section]"' in front.splitlines()   # quoted: bare, YAML reads a list
     assert "user-invocable" not in front
     # The body hands over to the package's own skill, focused on the command's capabilities.
     assert TASK in body and "$ARGUMENTS" in body
-    assert "`muro:muro` skill" in body and "--focus x" in body
+    assert "`mukade:mukade` skill" in body and "--focus x" in body
     # The command turn pre-approves the launcher exactly as the umbrella skill it hands over to does.
-    umbrella, _ = front_and_body(release / "adapters" / "claude-code" / "skills" / "muro" / "SKILL.md")
+    umbrella, _ = front_and_body(release / "adapters" / "claude-code" / "skills" / "mukade" / "SKILL.md")
     allowed = [line for line in umbrella.splitlines() if line.startswith("allowed-tools:")]
     assert len(allowed) == 1 and allowed[0] in front.splitlines()
     install = (release / "adapters" / "claude-code" / "INSTALL.md").read_text(encoding="utf-8")
-    assert "/muro:muro-check" in install and "Run live on Claude Code" in install
+    assert "/mukade:mukade-check" in install and "Run live on Claude Code" in install
 
 
 def test_command_metadata_stays_quoted_text(portable_project, tmp_path):
@@ -313,26 +313,26 @@ def test_command_metadata_stays_quoted_text(portable_project, tmp_path):
 
 def test_codex_gets_an_explicit_skill_without_a_placeholder(portable_project, tmp_path):
     release = release_with(portable_project, tmp_path, command())
-    folder = release / "adapters" / "codex" / "skills" / "muro-check"
+    folder = release / "adapters" / "codex" / "skills" / "mukade-check"
     front, body = front_and_body(folder / "SKILL.md")
-    assert 'name: "muro-check"' in front.splitlines()
+    assert 'name: "mukade-check"' in front.splitlines()
     assert TASK in body and "--focus x" in body
     assert "$ARGUMENTS" not in body          # Codex keeps the user's words as their own message
     policy = (folder / "agents" / "openai.yaml").read_text(encoding="utf-8")
     assert "allow_implicit_invocation: false" in policy
     install = (release / "adapters" / "codex" / "INSTALL.md").read_text(encoding="utf-8")
-    assert "$muro:muro-check" in install and "`/skills`" in install and "not offered" in install
+    assert "$mukade:mukade-check" in install and "`/skills`" in install and "not offered" in install
     assert "not run live" in install
     assert "allowed-tools" not in front and "disable-model-invocation" not in front
 
 
 def test_vscode_copilot_gets_a_user_only_skill_without_a_placeholder(portable_project, tmp_path):
     release = release_with(portable_project, tmp_path, command())
-    front, body = front_and_body(release / "adapters" / "vscode-copilot" / "skills" / "muro-check" / "SKILL.md")
+    front, body = front_and_body(release / "adapters" / "vscode-copilot" / "skills" / "mukade-check" / "SKILL.md")
     assert "disable-model-invocation: true" in front and "argument-hint:" in front
     assert TASK in body and "$ARGUMENTS" not in body
     install = (release / "adapters" / "vscode-copilot" / "INSTALL.md").read_text(encoding="utf-8")
-    assert "/muro-check" in install and "not run live" in install
+    assert "/mukade-check" in install and "not run live" in install
 
 
 def test_pi_gets_a_prompt_template_its_manifest_lists(portable_project, tmp_path):
@@ -340,12 +340,12 @@ def test_pi_gets_a_prompt_template_its_manifest_lists(portable_project, tmp_path
     root = release / "adapters" / "pi"
     manifest = json.loads((root / "package.json").read_text(encoding="utf-8"))
     assert manifest["pi"]["prompts"] == ["./prompts"]
-    front, body = front_and_body(root / "prompts" / "muro-check.md")
+    front, body = front_and_body(root / "prompts" / "mukade-check.md")
     assert 'description: "Check a draft against the house rules."' in front.splitlines() and "argument-hint:" in front
     assert TASK in body and "$ARGUMENTS" in body and "--focus x" in body
-    assert not (root / "skills" / "muro-check").exists()
+    assert not (root / "skills" / "mukade-check").exists()
     install = (root / "INSTALL.md").read_text(encoding="utf-8")
-    assert "/muro-check" in install and "not run live" in install
+    assert "/mukade-check" in install and "not run live" in install
 
 
 def opencode_run(tmp_path, root, script):
@@ -396,7 +396,7 @@ def test_opencode_registers_the_command_and_substitutes_the_words_typed(portable
     release = release_with(portable_project, tmp_path, command())
     result = opencode_run(tmp_path, release / "adapters" / "opencode", OPENCODE_HOST.replace(
         "WITH_COMMAND", "command: {transform: async (fn) => fn({add: (entry) => { added.push(entry); }})},"))
-    assert result["names"] == ["muro-check"]
+    assert result["names"] == ["mukade-check"]
     assert result["descriptions"] == ["Check a draft against the house rules."]
     first, empty, attached = result["prompts"]
     assert first["sessionID"] == "s0" and first["delivery"] == "queue" and first["agent"] == "build"
@@ -408,7 +408,7 @@ def test_opencode_registers_the_command_and_substitutes_the_words_typed(portable
         assert attached["text"][mention["start"]:mention["end"]] == token == mention["text"]
     assert attached["files"][1] == {"uri": "file:///notes.md"}
     install = (release / "adapters" / "opencode" / "INSTALL.md").read_text(encoding="utf-8")
-    assert "/muro-check" in install and "not run live" in install
+    assert "/mukade-check" in install and "not run live" in install
 
 
 def test_opencode_without_the_command_api_still_starts(portable_project, tmp_path):
@@ -416,8 +416,8 @@ def test_opencode_without_the_command_api_still_starts(portable_project, tmp_pat
     result = opencode_run(tmp_path, release / "adapters" / "opencode", OPENCODE_HOST.replace("WITH_COMMAND", ""))
     assert result["names"] == [] and result["prompts"] == []
     assert len(result["warnings"]) == 1 and "no command API" in result["warnings"][0]
-    assert result["skills"] == ["muro"] and "context" in result["hooks"]
-    assert "muro" in result["servers"]
+    assert result["skills"] == ["mukade"] and "context" in result["hooks"]
+    assert "mukade" in result["servers"]
 
 
 def test_opencode_starts_when_its_command_api_refuses_the_commands(portable_project, tmp_path):
@@ -426,8 +426,8 @@ def test_opencode_starts_when_its_command_api_refuses_the_commands(portable_proj
         "WITH_COMMAND", "command: {transform: async () => { throw new Error('refused by host'); }},"))
     assert result["names"] == [] and result["prompts"] == []
     assert len(result["warnings"]) == 1 and "refused by host" in result["warnings"][0]
-    assert result["skills"] == ["muro"] and "context" in result["hooks"]
-    assert "muro" in result["servers"]
+    assert result["skills"] == ["mukade"] and "context" in result["hooks"]
+    assert "mukade" in result["servers"]
 
 
 def test_typed_forms_name_the_plugin_and_the_body_names_its_skill(portable_project, tmp_path):
@@ -444,7 +444,7 @@ def test_typed_forms_name_the_plugin_and_the_body_names_its_skill(portable_proje
     assert "@notes.md" not in body and "@example.test" not in body
     request = next(line for line in body.splitlines() if line.startswith("Request (JSON string): "))
     assert json.loads(request.removeprefix("Request (JSON string): ")) == task
-    assert "${CLAUDE_PLUGIN_ROOT}/skills/desk/muro.py" in front
+    assert "${CLAUDE_PLUGIN_ROOT}/skills/desk/mukade.py" in front
     assert "/deskkit:desk-check" in (claude / "INSTALL.md").read_text(encoding="utf-8")
     assert "$deskkit:desk-check" in (release / "adapters" / "codex" / "INSTALL.md").read_text(encoding="utf-8")
 
@@ -453,16 +453,16 @@ def test_typed_forms_name_the_plugin_and_the_body_names_its_skill(portable_proje
 def test_hosts_without_a_verified_form_carry_no_command_and_say_why(portable_project, tmp_path, host, reason):
     release = release_with(portable_project, tmp_path, command())
     root = release / "adapters" / host
-    assert not (root / "skills" / "muro-check").exists() and not (root / "prompts").exists()
+    assert not (root / "skills" / "mukade-check").exists() and not (root / "prompts").exists()
     install = (root / "INSTALL.md").read_text(encoding="utf-8")
-    assert "muro-check" in install and reason in install
+    assert "mukade-check" in install and reason in install
 
 
 def test_a_package_without_commands_writes_no_command_surface(portable_project, tmp_path):
     release = release_with(portable_project, tmp_path)
     adapters = release / "adapters"
     for host in ("claude-code", "codex", "pi", "opencode", "hermes", "antigravity", "vscode-copilot"):
-        assert sorted(p.name for p in (adapters / host / "skills").iterdir()) == ["muro"]
+        assert sorted(p.name for p in (adapters / host / "skills").iterdir()) == ["mukade"]
         assert "**Commands.**" not in (adapters / host / "INSTALL.md").read_text(encoding="utf-8")
     assert "prompts" not in json.loads((adapters / "pi" / "package.json").read_text(encoding="utf-8"))["pi"]
     assert not (adapters / "pi" / "prompts").exists()
@@ -470,20 +470,20 @@ def test_a_package_without_commands_writes_no_command_surface(portable_project, 
 
 
 def test_the_build_refuses_a_command_named_like_an_entry(portable_project, tmp_path):
-    entries = {"entries": [{"name": "muro-check", "description": "Use when checking.", "capabilities": ["x"]}]}
+    entries = {"entries": [{"name": "mukade-check", "description": "Use when checking.", "capabilities": ["x"]}]}
     with pytest.raises(ValueError, match="Invalid commands"):
         release_with(portable_project, tmp_path, command(), entries=entries)
-    assert not (tmp_path / "out" / "muro").exists()
+    assert not (tmp_path / "out" / "mukade").exists()
 
 
-@pytest.mark.parametrize("relative", ["skills/muro-check/SKILL.md", "prompts/muro-check.md", "commands.json"])
+@pytest.mark.parametrize("relative", ["skills/mukade-check/SKILL.md", "prompts/mukade-check.md", "commands.json"])
 def test_the_build_refuses_commands_found_in_supplied_host_roots(portable_project, tmp_path, relative):
     installed = tmp_path / "host"
     artifact = installed / "another-plugin" / relative
     artifact.parent.mkdir(parents=True)
-    artifact.write_text('[{"name":"muro-check"}]' if relative.endswith(".json") else "# Existing", encoding="utf-8")
+    artifact.write_text('[{"name":"mukade-check"}]' if relative.endswith(".json") else "# Existing", encoding="utf-8")
     (portable_project / "delivery.json").write_text(json.dumps(doc(command())), encoding="utf-8")
-    with pytest.raises(ValueError, match="command name muro-check collides with installed"):
+    with pytest.raises(ValueError, match="command name mukade-check collides with installed"):
         build_release(portable_project / "sources.json", portable_project, tmp_path / "out", host_roots=[installed])
 
 
@@ -491,4 +491,4 @@ def test_the_release_guide_lists_the_commands(portable_project, tmp_path):
     release = release_with(portable_project, tmp_path, command())
     guide = (release / "GUIDE.html").read_text(encoding="utf-8")
     assert "Commands the user types" in guide
-    assert "muro-check [file or section]" in guide and TASK in guide
+    assert "mukade-check [file or section]" in guide and TASK in guide

@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from muro import credentials, delivery
-from muro.credentials import ENV_NAME, USED_BY, credential_errors, declared_credentials, in_order
-from muro.delivery import validate_delivery
+from mukade import credentials, delivery
+from mukade.credentials import ENV_NAME, USED_BY, credential_errors, declared_credentials, in_order
+from mukade.delivery import validate_delivery
 
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 SECRET = "sk-live-0123456789abcdef"

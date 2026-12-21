@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from muro import build_release, check_sources
+from mukade import build_release, check_sources
 from test_regressions import MIT
 
 APACHE = (Path(__file__).parent / "fixtures" / "apache-2.0.txt").read_text(encoding="utf-8")

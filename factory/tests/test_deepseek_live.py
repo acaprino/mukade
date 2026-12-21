@@ -8,16 +8,16 @@ import subprocess
 
 import pytest
 
-from muro.release import build_release
+from mukade.release import build_release
 
 
 @pytest.mark.skipif(
-    not all(os.environ.get(key) for key in ("MURO_LIVE_DSH", "MURO_LIVE_MOCK")),
-    reason="set MURO_LIVE_DSH and MURO_LIVE_MOCK to run with the native harness and local model",
+    not all(os.environ.get(key) for key in ("MUKADE_LIVE_DSH", "MUKADE_LIVE_MOCK")),
+    reason="set MUKADE_LIVE_DSH and MUKADE_LIVE_MOCK to run with the native harness and local model",
 )
 def test_generated_bundle_reaches_model_and_registers_coordinator(portable_project, tmp_path):
-    exe = Path(os.environ["MURO_LIVE_DSH"]).resolve()
-    mock = Path(os.environ["MURO_LIVE_MOCK"]).resolve()
+    exe = Path(os.environ["MUKADE_LIVE_DSH"]).resolve()
+    mock = Path(os.environ["MUKADE_LIVE_MOCK"]).resolve()
     dist = build_release(portable_project / "sources.json", portable_project, tmp_path / "dist")
     adapter = dist / "adapters" / "deepseek"
     env = {
@@ -89,10 +89,10 @@ def test_generated_bundle_reaches_model_and_registers_coordinator(portable_proje
         system = body["system"]
         instruction = system if isinstance(system, str) else "\n".join(part["text"] for part in system)
         assert (adapter / "policy.md").read_text().strip() in instruction
-        assert "mcp__muro__coordinate" in {tool["name"] for tool in body["tools"]}
+        assert "mcp__mukade__coordinate" in {tool["name"] for tool in body["tools"]}
     finally:
         server.terminate()
         server.wait(timeout=10)
         server.stdout.close()
-    cli("plugin", "--profile", "headless", "remove", "muro")
-    assert "muro-muro" not in cli("--profile", "headless", "--dump-config")
+    cli("plugin", "--profile", "headless", "remove", "mukade")
+    assert "mukade-mukade" not in cli("--profile", "headless", "--dump-config")

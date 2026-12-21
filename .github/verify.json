@@ -17,10 +17,10 @@
         "npm test",
         "cd factory && python -m pytest -q --tb=short tests/test_desktop_resources.py tests/test_desktop_tools.py tests/test_project_store.py tests/test_project_release.py tests/test_store_lab.py tests/test_cli.py tests/test_reharmonization.py tests/test_project_work.py::test_rebuild_keeps_the_projects_own_runtime_without_importing_it",
         "cargo test --locked -p mukade --no-default-features --test forward --test serve",
-        "cargo build --locked -p mukade --bin mukade -p vago --bin vago -p muro --bin muro",
+        "cargo build --locked -p mukade --bin mukade -p vago --bin vago -p mukade-plugin-cli --bin mukade-plugin-cli",
         "cargo test --locked -p mukade-desktop",
         "cargo test --locked --no-fail-fast -p mukade",
-        "cargo test --locked -p vago-core -p vago -p mukade-chat -p mukade-model-registry -p mukade-plugin-registry -p mukade-plugin-factory -p muro-core -p muro"
+        "cargo test --locked -p vago-core -p vago -p mukade-chat -p mukade-model-registry -p mukade-plugin-registry -p mukade-plugin-factory -p mukade-plugin-core -p mukade-plugin-cli"
       ],
       "artifact": { "name": "mukade-Linux", "path": "target/debug/mukade" }
     },

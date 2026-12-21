@@ -1,6 +1,6 @@
 # Harness compatibility
 
-Live tests of Vago and Mukade discovery, Sigrid plugin installation and removal, Muro Sync, and host startup and shutdown, on Linux and on Windows. A passing run includes every lifecycle stage. The last successful version is retained when a newer run fails.
+Live tests of Vago and Mukade discovery, Sigrid plugin installation and removal, Mukade Sync, and host startup and shutdown, on Linux and on Windows. A passing run includes every lifecycle stage. The last successful version is retained when a newer run fails.
 
 | Harness | Platform | Highest verified version | Verified on | Last attempt | Result |
 |---|---|---|---|---|---|

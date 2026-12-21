@@ -1,16 +1,15 @@
 import { ConfirmDialog } from '@acaprino/sigrid/components';
 import { useNotify } from '@acaprino/sigrid/shell';
 import { harnessNames, text } from '../../../model.ts';
+import type { FactoryVersions } from '../../../types.ts';
 import { message } from '../../../format.ts';
 import { exporterUpgrade, rebuildPayload } from './jobs.ts';
 import { useJobs } from './useJobs.tsx';
 
-export interface RebuildTarget {
+export interface RebuildTarget extends FactoryVersions {
   project?: { name?: string };
   plugin?: { name?: string };
   digest: string;
-  built_with_muro?: string | null;
-  muro_version?: string | null;
   export_harnesses?: readonly string[];
 }
 

@@ -227,7 +227,7 @@ pub(crate) fn relocate(registry: &mut Value, key: &str, path: &str, digest: &str
     Ok(())
 }
 
-/// The SHA-256 of the file as lowercase hex: the digest `muro project info` reports, which names the
+/// The SHA-256 of the file as lowercase hex: the digest `mukade factory project info` reports, which names the
 /// project's identity (the same bytes, the same project).
 pub fn file_digest(path: &Path) -> Result<String> {
     let mut file = std::fs::File::open(path)

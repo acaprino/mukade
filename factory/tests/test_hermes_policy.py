@@ -61,7 +61,7 @@ def plugin_root(tmp_path, policy="Use the evidence already supplied."):
 
 
 def load_plugin(root, has_policy=True, plugin=None):
-    from muro.hermes_adapter import write_hermes_adapter
+    from mukade.hermes_adapter import write_hermes_adapter
 
     write_hermes_adapter(root, PLUGIN if plugin is None else plugin, has_policy)
     spec = importlib.util.spec_from_file_location("generated_hermes_policy", root / "__init__.py")
@@ -193,10 +193,10 @@ def test_only_real_skill_files_are_registered(tmp_path):
 @pytest.mark.parametrize("slug", ["observatory", "a" * 120])
 def test_installed_hermes_registry_without_starting_a_session(tmp_path, slug):
     """Optional integration: explicit host paths, isolated home, no discovery or LLM."""
-    python = os.environ.get("MURO_HERMES_PYTHON")
-    source = os.environ.get("MURO_HERMES_SOURCE")
+    python = os.environ.get("MUKADE_HERMES_PYTHON")
+    source = os.environ.get("MUKADE_HERMES_SOURCE")
     if not python or not source:
-        pytest.skip("Set MURO_HERMES_PYTHON and MURO_HERMES_SOURCE for the installed-host registry check")
+        pytest.skip("Set MUKADE_HERMES_PYTHON and MUKADE_HERMES_SOURCE for the installed-host registry check")
     root = plugin_root(tmp_path)
     load_plugin(root, plugin=dict(PLUGIN, slug=slug))
     script = r'''

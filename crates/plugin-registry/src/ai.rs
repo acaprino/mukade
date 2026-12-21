@@ -22,12 +22,12 @@ const KEYS: [&str; 7] = [
     "model",
     "api_key_env",
 ];
-/// The longest name accepted for the key's variable: the same limit as `muro/agent.py` and the settings page.
+/// The longest name accepted for the key's variable: the same limit as `mukade/agent.py` and the settings page.
 const NAME_LIMIT: usize = 64;
 
 pub fn defaults() -> Value {
     json!({"engine":"harness","harness":"claude-code","harness_model":"","budget_usd":0.5,
-           "api_base":"https://api.openai.com/v1","model":"","api_key_env":"MURO_API_KEY"})
+           "api_base":"https://api.openai.com/v1","model":"","api_key_env":"MUKADE_API_KEY"})
 }
 
 /// The dollar budget of one request: above 0 and at most 100. The one rule, for the setting and for
@@ -58,7 +58,7 @@ pub fn harness_model(settings: &Value) -> &str {
 }
 
 /// `^[A-Z_][A-Z0-9_]{0,63}$`: an environment variable's name in capitals, and nothing more. The same rule
-/// in `muro/agent.py` and in the settings page. A looser one (`[A-Za-z_][A-Za-z0-9_]*`) read as a name the
+/// in `mukade/agent.py` and in the settings page. A looser one (`[A-Za-z_][A-Za-z0-9_]*`) read as a name the
 /// keys of providers that carry no hyphen (`gsk_...`, `hf_...`, plain letters and digits), and a name is
 /// repeated in messages and shown on the page.
 pub fn validate_key_env(name: &str) -> Result<()> {
@@ -72,7 +72,7 @@ pub fn validate_key_env(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// https, or http only on this computer (`localhost`, `127.0.0.1`, `::1`: the rule of `muro/agent.py`),
+/// https, or http only on this computer (`localhost`, `127.0.0.1`, `::1`: the rule of `mukade/agent.py`),
 /// with no user name or password in it. What was given is never repeated: it could hold a key.
 pub fn validate_api_base(base: &str) -> Result<()> {
     ensure!(base.len() <= 2048, "The API address is too long");

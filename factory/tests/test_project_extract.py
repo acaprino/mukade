@@ -1,11 +1,11 @@
-"""`muro project extract`: the built plugin of one harness, from a project file into a folder (ADR-0035)."""
+"""`mukade factory project extract`: the built plugin of one harness, from a project file into a folder (ADR-0035)."""
 import json
 import zipfile
 
 import pytest
 
-from muro import project
-from muro.cli import main
+from mukade import project
+from mukade.cli import main
 from test_project_file import SLUG, build_release, cache, make_package, upstream, with_members  # noqa: F401  (fixtures)
 
 

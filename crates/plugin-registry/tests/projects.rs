@@ -219,7 +219,7 @@ fn an_older_registry_without_projects_reads_with_an_empty_list() {
 fn settings_start_at_the_ai_defaults() {
     let temp = tempfile::tempdir().unwrap();
     let defaults = json!({"engine":"harness","harness":"claude-code","harness_model":"","budget_usd":0.5,
-                          "api_base":"https://api.openai.com/v1","model":"","api_key_env":"MURO_API_KEY"});
+                          "api_base":"https://api.openai.com/v1","model":"","api_key_env":"MUKADE_API_KEY"});
     assert_eq!(registry(temp.path())["settings"]["ai"], defaults);
     assert_eq!(ai::defaults(), defaults);
     assert_eq!(
@@ -321,7 +321,7 @@ fn the_agents_model_is_kept_with_its_agent_and_an_older_registry_starts_without_
     // a registry whose `ai` was saved before there was a model of the agent
     fs::write(root.join("registry.json"), json!({"schema":1,"revision":2,"plugins":[],"targets":[],
         "settings":{"auto_sync":true,"interval_minutes":15,"close_to_tray":true,"agent":"claude-code","python":"py","factory_path":"f",
-            "ai":{"engine":"harness","harness":"claude-code","budget_usd":0.5,"api_base":"https://api.openai.com/v1","model":"","api_key_env":"MURO_API_KEY"}}}).to_string()).unwrap();
+            "ai":{"engine":"harness","harness":"claude-code","budget_usd":0.5,"api_base":"https://api.openai.com/v1","model":"","api_key_env":"MUKADE_API_KEY"}}}).to_string()).unwrap();
     assert_eq!(registry(root)["settings"]["ai"]["harness_model"], "");
     assert!(ai::validate(&registry(root)["settings"]["ai"]).is_ok());
     for model in [
@@ -418,7 +418,7 @@ fn ai_settings_that_are_not_valid_are_refused_and_change_nothing() {
     }
     assert_eq!(registry(root), before, "nothing was saved");
     // and what is allowed, on this machine and over https
-    // The scheme is compared without regard to case, as the factory compares it (`muro/agent.py`).
+    // The scheme is compared without regard to case, as the factory compares it (`mukade/agent.py`).
     for base in [
         "https://api.example.com/v1",
         "HTTPS://api.example.com/v1",
@@ -462,7 +462,7 @@ fn the_key_setting_names_a_variable_and_never_holds_a_key() {
     for name in [
         "MY_KEY",
         "_X1",
-        "MURO_API_KEY",
+        "MUKADE_API_KEY",
         "OPENAI_API_KEY",
         "K1",
         &"A".repeat(64),
@@ -582,7 +582,7 @@ fn made() -> Made {
             plugin["distributions"][0]["project_artifact_digest"] =
                 json!(mukade_plugin_registry::artifact_digest(&build).unwrap());
         }
-        // `origin: muro` is checked against the upstream revision at plan time: record the same one
+        // `legacy origin: muro` is checked against the upstream revision at plan time: record the same one
         plugin["upstream_revision"] = json!("r");
         plugin["distributions"][0]["source_revision"] = json!("r");
         plugin["upstream_version"] = json!("local");

@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from muro import check_sources
+from mukade import check_sources
 from test_regressions import MIT
 
 ROOT = Path(__file__).resolve().parent.parent

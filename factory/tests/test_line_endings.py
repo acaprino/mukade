@@ -10,8 +10,8 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from muro import factory, project, project_work
-from muro.adapters import write_repository_marketplaces
+from mukade import factory, project, project_work
+from mukade.adapters import write_repository_marketplaces
 from test_project_file import make_package, upstream  # noqa: F401  (the fixture)
 from test_project_work import packed
 
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def crlf_factory(folder):
     """A copy of the factory's runtime and prompts as a Git checkout with `core.autocrlf` leaves them."""
-    for name in ("muro", "prompts"):
+    for name in ("mukade", "prompts"):
         shutil.copytree(ROOT / name, folder / name, ignore=shutil.ignore_patterns("__pycache__"))
     for path in folder.rglob("*"):
         if path.is_file() and path.suffix in (".py", ".md", ".html", ".json"):
@@ -61,7 +61,7 @@ def test_a_commit_on_windows_writes_a_project_file_with_lf(tmp_path, upstream, m
                 package_file.write_bytes(data.replace(b"\r\n", b"\n"))
     checkout = crlf_factory(tmp_path / "factory")
     monkeypatch.setattr(factory, "FACTORY_ROOT", checkout)                       # the prompts' folder
-    monkeypatch.setattr(factory, "__file__", str(checkout / "muro" / "factory.py"))   # the runtime's folder
+    monkeypatch.setattr(factory, "__file__", str(checkout / "mukade" / "factory.py"))   # the runtime's folder
     as_on_windows(monkeypatch)
 
     project_work.commit(work, mp, expect_digest=digest, step="patch", operation="Harmonize again",
@@ -73,7 +73,7 @@ def test_a_commit_on_windows_writes_a_project_file_with_lf(tmp_path, upstream, m
 
 
 def test_the_marketplaces_of_a_repository_are_written_with_lf(tmp_path, upstream, monkeypatch):
-    from muro.release import build_release
+    from mukade.release import build_release
     package = make_package(tmp_path / "pkg", *upstream)
     build_release(package / "sources.json", package, tmp_path / "repository")
     as_on_windows(monkeypatch)

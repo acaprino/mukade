@@ -33,7 +33,7 @@ Anyone installs the plugin from the repository's address, for example
 
 ## The caller
 
-Copy this as `.github/workflows/release.yml`, or let `muro project release --init` write it. Put your branch in
+Copy this as `.github/workflows/release.yml`, or let `mukade factory project release --init` write it. Put your branch in
 `branches`, and in place of `<ref>` a full Mukade commit that holds the workflow. That
 ref is the Mukade that runs: the factory is checked out at the commit of the workflow you call.
 
@@ -49,7 +49,7 @@ jobs:
   store:
     uses: acaprino/mukade/.github/workflows/project-store.yml@<ref>
     with:
-      muro_ref: <ref>
+      mukade_ref: <ref>
 ```
 
 `permissions: contents: write` is needed: a called workflow can lower what the token may do, never raise it. No
@@ -63,18 +63,18 @@ Inputs, all optional, under `with:`:
 | `project` | the only `.mp` at the root | The file's name, when the root holds several |
 | `tests` | `tests` | The folder of the repository's own tests; skipped when it is absent |
 | `packaged_inputs` | `false` | Build from the pinned input copies inside the `.mp` when a source ref or repository is no longer available |
-| `muro_ref` | none | The commit or tag of Mukade to run, only if a run fails with "The runner did not say which commit of Mukade this workflow is from" |
+| `mukade_ref` | none | The commit or tag of Mukade to run, only if a run fails with "The runner did not say which commit of Mukade this workflow is from" |
 
 ## Releasing from your computer
 
-`muro project release <slug>.mp` puts the file into the repository its `project.json` names, with your own Git:
+`mukade factory project release <slug>.mp` puts the file into the repository its `project.json` names, with your own Git:
 
 ```sh
-muro project edit <slug>.mp --expect-digest <sha256> --repository https://github.com/<owner>/<repository> --tag-prefix <slug>-v
-muro project release <slug>.mp --init
+mukade factory project edit <slug>.mp --expect-digest <sha256> --repository https://github.com/<owner>/<repository> --tag-prefix <slug>-v
+mukade factory project release <slug>.mp --init
 ```
 
-It checks the file as the workflow will (`muro project verify`, the version, the tag, the built plugin), fetches the tip
+It checks the file as the workflow will (`mukade factory project verify`, the version, the tag, the built plugin), fetches the tip
 of the branch, and commits the file as `<slug>.mp` on top of it with the message `<name> <version>`. Then it pushes,
 and the push is the release. `--init` adds the caller above for the project's branch, pinned to the tag of the Mukade
 that runs the command (`v<version>`), when the repository has no workflow that calls the store workflow; without
@@ -82,7 +82,7 @@ it the command warns that nothing will build the store. `--dry-run` pushes nothi
 
 The same file pushed twice does nothing. Another file under a version whose tag exists is refused before it leaves,
 with the sentence of the table below. A branch that moved is reported as Git says it, and nothing is forced. The
-command is in [the command reference](cli.md#muro-project-release-filemp---expect-digest-sha256---init---dry-run---cache-dir).
+command is in [the command reference](cli.md#mukade-factory-project-release-filemp---expect-digest-sha256---init---dry-run---cache-dir).
 
 Mukade handles no token: the push uses the credentials your Git already has. A credential that adds a file under
 `.github/workflows/` may need the right to change workflows (on GitHub, the `workflow` scope of a token).
@@ -97,7 +97,7 @@ The job `gate` reads only:
 
 1. It checks out the repository into `store/` and Mukade into `factory/`, at the commit of the called workflow.
 2. It finds the project file: the input `project`, or the only `.mp` at the root. None or several is an error.
-3. It runs `muro project verify` and `muro project unpack`.
+3. It runs `mukade factory project verify` and `mukade factory project unpack`.
 4. It reads the identity and applies the rules below.
 5. For a version that has no tag yet, the package must validate and build.
    By default the gate verifies and fetches the source pins from their repositories. Set `packaged_inputs: true`
@@ -108,7 +108,7 @@ The job `gate` reads only:
 The job `publish` writes, and runs only for a release:
 
 7. It replaces `<slug>/` with the release the file carries, writes the root marketplaces
-   (`muro marketplace . <slug>`) and writes `releases/<tag>.md`: the top entry of the file's `CHANGELOG.md` and
+   (`mukade factory marketplace . <slug>`) and writes `releases/<tag>.md`: the top entry of the file's `CHANGELOG.md` and
    one line that names the repository, the pushed commit, the SHA-256 of the file and Mukade's commit.
 8. It commits those paths only, as `github-actions[bot]`, pushes the commit and the tag together, and creates
    the GitHub release with `<slug>.mp`, `<slug>-<version>.zip` (the folder `<slug>/`) and the `.sha256` of each.
@@ -129,7 +129,7 @@ Each one stops the run, red, with one sentence.
   with or without `.git` and a trailing slash. The branch it names is the pushed one.
 - The tag is `<tag_prefix><version>`: the prefix of `project.json`, or `<slug>-v` for a project that names no
   repository. The version and the tag hold only letters, digits, dots, underscores and hyphens.
-- The file carries a built plugin (`release/<slug>/`). `muro project verify` passes a file without one; a store
+- The file carries a built plugin (`release/<slug>/`). `mukade factory project verify` passes a file without one; a store
   cannot publish it.
 - `<slug>/` in the repository is absent or an earlier build of the same plugin. A plugin cannot be named
   `releases`.
@@ -151,13 +151,13 @@ branch holds now.
 The read-only job runs the lab even without a tests folder. A retry of an interrupted release and a manual
 rerun of an already published version check the carried release again. Only a new release compares its
 scripts, capabilities and prompts against the separate build. When updating a caller, pin the workflow
-and any explicit `muro_ref` to the same published revision that contains the lab.
+and any explicit `mukade_ref` to the same published revision that contains the lab.
 
 Run the same check in a Mukade checkout with an unpacked, verified project you trust. It executes the
 project's Python launchers. Use `--build <output-directory>` to compare with a fresh build too.
 
 ```sh
-python -m muro.store_lab <unpacked> --store <repository> --report store-lab.json
+python -m mukade.store_lab <unpacked> --store <repository> --report store-lab.json
 ```
 
 The Actions summary gives the counts. The `store-lab-<slug>-<attempt>` artifact contains the JSON report,
@@ -236,10 +236,10 @@ blind material. Keep the authored answers, label mapping, prior reports and repl
 context. Use separate fresh sessions for repeated activation trials. Save decisions outside the workbench.
 
 ```sh
-python -m muro eval prepare --manifest "$project/sources.json" --out "$work/routes"
-python -m muro eval prepare --manifest "$project/sources.json" --trigger --runs 3 --out "$work/triggers"
-python -m muro eval score "$answers/routes.json" --manifest "$project/sources.json"
-python -m muro eval score "$answers/triggers" --manifest "$project/sources.json" --trigger
+python -m mukade eval prepare --manifest "$project/sources.json" --out "$work/routes"
+python -m mukade eval prepare --manifest "$project/sources.json" --trigger --runs 3 --out "$work/triggers"
+python -m mukade eval score "$answers/routes.json" --manifest "$project/sources.json"
+python -m mukade eval score "$answers/triggers" --manifest "$project/sources.json" --trigger
 ```
 
 Three trials illustrate the procedure. Choose and record the actual sample size.
@@ -252,9 +252,12 @@ See the [research notes](papers/README.md#dalla-ricerca-alla-verifica).
 They run on the unpacked file, before anything is written, with a token that only reads. Three environment
 variables say where things are:
 
-- `MURO_ROOT`: the Mukade checkout. It is also on `PYTHONPATH`, so `import muro` works.
-- `MURO_PROJECT`: the unpacked project (`sources.json`, `capabilities/`, `inputs/`, `release/<slug>/`, ...).
-- `MURO_BUILD` points to the freshly built plugin directory (`build/<slug>/`). Tests can reuse this build.
+- `MUKADE_ROOT`: the `factory/` directory of the Mukade checkout. It is also on `PYTHONPATH`, so `import mukade` works.
+- `MUKADE_PROJECT`: the unpacked project (`sources.json`, `capabilities/`, `inputs/`, `release/<slug>/`, ...).
+- `MUKADE_BUILD` points to the freshly built plugin directory (`build/<slug>/`). Tests can reuse this build.
+
+Existing store callers can pass `muro_ref`. For new workflows use `mukade_ref`.
+Older test scripts can still read `MURO_ROOT`, `MURO_PROJECT` and `MURO_BUILD`.
 
 Only `pytest` is installed for them.
 

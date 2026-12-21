@@ -3,7 +3,7 @@ import type { Operation, Plan, Plugin, Snapshot, Target } from './types.ts';
 
 const pi: Target = { id: 'pi', name: 'Pi', harness: 'pi', root: '/example/.pi/agent', executable: 'pi', enabled: true };
 const state: Snapshot = {
-  registry: { schema: 1, revision: 0, plugins: [], targets: [], projects: [], settings: { auto_sync: false, ai: { engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MURO_API_KEY' } } },
+  registry: { schema: 1, revision: 0, plugins: [], targets: [], projects: [], settings: { auto_sync: false, ai: { engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MUKADE_API_KEY' } } },
   inventory: [],
   activity: [],
   sync: { last_check: null, last_sync: null, revision: null, pending: null, blockers: null, errors: null, targets: {} },

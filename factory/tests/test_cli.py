@@ -1,4 +1,4 @@
-"""Tests for the `muro` subcommand CLI, the baseline report and the review preparation."""
+"""Tests for the `mukade` subcommand CLI, the baseline report and the review preparation."""
 import json
 import subprocess
 import sys
@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from muro.baseline import _newest_stable, baseline_report
-from muro.cli import main
-from muro.factory import review_prompt
+from mukade.baseline import _newest_stable, baseline_report
+from mukade.cli import main
+from mukade.factory import review_prompt
 from routing_helpers import FIXTURE, copy_fixture
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -105,8 +105,9 @@ def test_missing_manifest_fails(capsys):
     assert "Manifest not found" in capsys.readouterr().err
 
 
-def test_module_entry_point_prints_help():
-    result = subprocess.run([sys.executable, "-m", "muro", "--help"],
+@pytest.mark.parametrize("module", ["mukade", "muro"])
+def test_module_entry_point_prints_help(module):
+    result = subprocess.run([sys.executable, "-m", module, "--help"],
                             capture_output=True, text=True, cwd=ROOT)
     assert result.returncode == 0 and "baseline" in result.stdout
 
@@ -132,7 +133,7 @@ def review_package(tmp_path):
 
 def test_review_prompt_bundles_recorded_decisions(tmp_path):
     root = review_package(tmp_path)
-    out = review_prompt(root, root / ".muro" / "factory" / "review")
+    out = review_prompt(root, root / ".mukade" / "factory" / "review")
     text = (out / "PROMPT.md").read_text(encoding="utf-8")
     assert "Review AI" in text
     assert "REVIEW.md" in text  # the protocol names the expected artifact
@@ -142,7 +143,7 @@ def test_review_prompt_bundles_recorded_decisions(tmp_path):
 
 def test_review_workbench_replaces_its_own_artifacts_only(tmp_path):
     root = review_package(tmp_path)
-    out = review_prompt(root, root / ".muro" / "factory" / "review")
+    out = review_prompt(root, root / ".mukade" / "factory" / "review")
     (out / "REVIEW.md").write_text("findings", encoding="utf-8")
     review_prompt(root, out)  # a previous review's artifact may be replaced
     assert not (out / "REVIEW.md").exists()
@@ -159,9 +160,10 @@ def test_review_cli_runs_on_a_package_copy(tmp_path, capsys):
 
 
 def test_suggested_commands_name_the_command_line_that_ran_the_factory(monkeypatch):
-    from muro import invocation
+    from mukade import invocation
     monkeypatch.delenv("MUKADE_FACTORY_CLI", raising=False)
-    assert invocation.command() == "muro"
-    for value, name in [("1", "mukade factory"), ("muro", "muro factory"), ("synthesis", "mukade-synthesis factory")]:
+    assert invocation.command() == "mukade factory"
+    for value, name in [("1", "mukade factory"), ("muro", "muro factory"),
+                        ("plugin-cli", "mukade-plugin-cli factory"), ("synthesis", "mukade-synthesis factory")]:
         monkeypatch.setenv("MUKADE_FACTORY_CLI", value)
         assert invocation.command() == name

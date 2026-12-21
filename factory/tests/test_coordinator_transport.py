@@ -10,10 +10,10 @@ from zipfile import ZipFile
 
 import pytest
 
-from muro import build_release
-from muro.adapters import HOSTS
-from muro.routing import STRUCTURED_HANDOFF, LEGACY_HANDOFF
-from muro.state_location import import_legacy_state, state_directory
+from mukade import build_release
+from mukade.adapters import HOSTS
+from mukade.routing import STRUCTURED_HANDOFF, LEGACY_HANDOFF
+from mukade.state_location import import_legacy_state, state_directory
 from routing_helpers import response
 from test_audit_host import packaged
 
@@ -41,7 +41,7 @@ def call(launcher, project, action, **kwargs):
 
 def test_mcp_cli_and_legacy_resume(tmp_path):
     package = packaged(tmp_path)
-    launcher = package / "muro.py"
+    launcher = package / "mukade.py"
     project = tmp_path / "consumer"
     project.mkdir()
     task = "Préparer un récit et définir son rythme"
@@ -89,7 +89,7 @@ def test_previous_profile_import_preserves_only_workflow_metadata(tmp_path, monk
     profile = tmp_path / "old-profile"
     temp = tmp_path / "temp"
     temp.mkdir()
-    monkeypatch.delenv("MURO_STATE_HOME")
+    monkeypatch.delenv("MUKADE_STATE_HOME")
     monkeypatch.setenv("LOCALAPPDATA", str(profile))
     monkeypatch.setenv("XDG_STATE_HOME", str(profile))
     monkeypatch.setattr(tempfile, "tempdir", str(temp))
@@ -113,8 +113,8 @@ def test_previous_profile_import_preserves_only_workflow_metadata(tmp_path, monk
 
 
 def test_replacement_checkout_cannot_resume_previous_map(tmp_path, monkeypatch):
-    monkeypatch.delenv("MURO_STATE_HOME")
-    launcher = packaged(tmp_path) / "muro.py"
+    monkeypatch.delenv("MUKADE_STATE_HOME")
+    launcher = packaged(tmp_path) / "mukade.py"
     project = tmp_path / "consumer"
 
     def clone(name):
@@ -140,11 +140,11 @@ def test_replacement_checkout_cannot_resume_previous_map(tmp_path, monkeypatch):
 
 
 def test_old_package_runtime_refused_before_publishing(portable_project, tmp_path):
-    (portable_project / "muro" / "runtime.py").write_text("def runtime_main(argv): return 1\n", encoding="utf-8")
+    (portable_project / "mukade" / "runtime.py").write_text("def runtime_main(argv): return 1\n", encoding="utf-8")
     output = tmp_path / "out"
     with pytest.raises(ValueError, match="Update the package runtime"):
         build_release(portable_project / "sources.json", portable_project, output)
-    assert not (output / "muro").exists()
+    assert not (output / "mukade").exists()
 
 
 def test_project_name_slug_and_command_stay_distinct(portable_project, tmp_path):
@@ -164,14 +164,14 @@ def test_project_name_slug_and_command_stay_distinct(portable_project, tmp_path)
     assert read("codex/.codex-plugin/plugin.json")["interface"]["displayName"] == "Studio È"
     assert read("claude-code/.claude-plugin/plugin.json")["displayName"] == "Studio È"
     assert set(read("codex/mcp.json")["mcpServers"]) == {"studio-e"}
-    assert [s["name"] for s in read("deepseek/package.json")["muro"]["servers"]] == ["studio-e"]
+    assert [s["name"] for s in read("deepseek/package.json")["mukade"]["servers"]] == ["studio-e"]
     for host in HOSTS:
         skill = adapters / host / "skills/verify/SKILL.md"
         body = skill.read_text(encoding="utf-8")
         assert "name: verify\n" in body and "# Studio È\n" in body
         assert "tool of the `studio-e` server" in body
         assert "studio-e-coordinator" not in body
-    launcher = adapters / "codex/skills/verify/muro.py"
+    launcher = adapters / "codex/skills/verify/mukade.py"
     assert "Studio È" in rpc(launcher, "tools/list", {})["tools"][0]["description"]
 
 
@@ -189,7 +189,7 @@ def test_manifests_fall_back_to_the_project_name(portable_project, tmp_path, des
 
 def test_seven_adapter_transports(portable_project, tmp_path):
     package = tmp_path / "default-runtime-project"
-    shutil.copytree(portable_project, package, ignore=shutil.ignore_patterns("muro"))
+    shutil.copytree(portable_project, package, ignore=shutil.ignore_patterns("mukade"))
     (package / "capabilities" / "report.md").write_text(
         '---\nid: report\nrole: reporting\nwhen: "—"\nafter: ["x"]\noutputs: ["report"]\nchecks: ["ok"]\n'
         'intents: [{"id": "report.present", "description": "Report the verified result.", "excludes": []}]\n'
@@ -213,22 +213,22 @@ def test_seven_adapter_transports(portable_project, tmp_path):
     for host, filename in registrations.items():
         adapter = release / "adapters" / host
         registration = (adapter / filename).read_text(encoding="utf-8")
-        assert '"muro"' in registration and "muro-coordinator" not in registration
-        launcher = adapter / ("muro.py" if host == "hermes-mcp" else "skills/muro/muro.py")
+        assert '"mukade"' in registration and "mukade-coordinator" not in registration
+        launcher = adapter / ("mukade.py" if host == "hermes-mcp" else "skills/mukade/mukade.py")
         launchers.append(launcher)
         assert rpc(launcher, "tools/list", {})["tools"][0]["name"] == "coordinate"
         assert call(launcher, project, "plan", task="Verify the artifact", brief=True)["mode"] == "classification-required"
     assert list(project.iterdir()) == []
 
     task = "Verify the artifact"
-    bundle = launchers[0].with_name("muro-runtime.zip")
+    bundle = launchers[0].with_name("mukade-runtime.zip")
     with ZipFile(bundle) as archive:
-        assert "muro/runtime.py" in archive.namelist()
-        assert not {"muro/cli.py", "muro/release.py", "muro/project.py"}.intersection(archive.namelist())
+        assert "mukade/runtime.py" in archive.namelist()
+        assert not {"mukade/cli.py", "mukade/release.py", "mukade/project.py"}.intersection(archive.namelist())
         assert all(entry.create_system == 3 for entry in archive.infolist())
     assert len({launcher.with_name(bundle.name).read_bytes() for launcher in launchers}) == 1
-    assert not (release / bundle.name).exists() and not (release / "muro").exists()
-    assert call(release / "muro.py", project, "plan", task=task)["mode"] == "classification-required"
+    assert not (release / bundle.name).exists() and not (release / "mukade").exists()
+    assert call(release / "mukade.py", project, "plan", task=task)["mode"] == "classification-required"
     assert not (release / "adapters" / "hermes-mcp" / "GUIDE.html").exists()
     for launcher in launchers:
         rules = Path(call(launcher, project, "plan", task=task)["classification_rules"])
@@ -251,11 +251,11 @@ def test_seven_adapter_transports(portable_project, tmp_path):
     assert list(project.iterdir()) == []
 
     # A workspace install (e.g. VS Code Copilot) also runs without creating Python cache files.
-    skill_dir = project / ".github" / "skills" / "muro"
+    skill_dir = project / ".github" / "skills" / "mukade"
     skill_dir.parent.mkdir(parents=True)
     launchers[-1].parent.rename(skill_dir)
     before = set(project.rglob("*"))
-    assert call(skill_dir / "muro.py", project, "plan", task=task)["mode"] == "classification-required"
+    assert call(skill_dir / "mukade.py", project, "plan", task=task)["mode"] == "classification-required"
     assert set(project.rglob("*")) == before
 
     # Start work with an explicit prerequisite and resume it through another adapter.

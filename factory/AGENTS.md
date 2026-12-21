@@ -1,6 +1,6 @@
 ## Product contract
 
-Mukade includes the Muro factory that absorbs curated pinned skills/plugins into one multi-host
+The Mukade factory absorbs curated pinned skills/plugins into one multi-host
 coordinator. **AI owns semantic classification** at intake, harmonization and
 runtime. Never replace it with keyword lists, regex/substring task matching,
 hardcoded domain taxonomies or an automatic coordinator fallback.
@@ -17,7 +17,7 @@ whether a package "should" cover a domain its sources cover, never hide an
 absorbed capability from discovery, and never treat a domain as a pending
 decision: to change the scope, add or remove a source (ADR-0015).
 
-Owner rule of 2026-11-12: Muro never alters absorbed content, meaning what a
+Owner rule of 2026-11-12: Mukade never alters absorbed content, meaning what a
 source prescribes: its rules, numbers, conditions, exceptions and limits. The AI
 chooses the form and the place of each part (capability, permanent policy,
 hook, command). It may change what a source prescribes only to guarantee
@@ -48,7 +48,7 @@ in `## Sources` under "Changes for coexistence (ADR-0017)". Name packaged paths
 as the release lays them out (the factory drops `skills/<source-id>/`) and
 never write the heading literal of the Sources section inside a step.
 
-Owner decision of 2026-11-12 ("io eliminerei in generale questo limite per tutto muro"): Muro adds no limit of
+Owner decision of 2026-11-12: Mukade adds no limit of
 its own on what an absorbed tool or command may send off the machine (a file,
 a query, content to a provider), in any package. An earlier harmonization had
 written "not unless the user asks" on three GenOffice commands with no source
@@ -125,33 +125,32 @@ custom runtime or classification prompt keeps its own workflow (ADR-0037 amendme
 
 Owner, the same evening: "ogni skill, ogni comando, plugin nuovo che viene generato
 da questa armonizzazione deve avere una parte nel contesto in modo che sia
-chiamabile", and "ogni plugin o muro comunque dovrebbero iniettare automaticamente
-anche una parte di system prompt per guidare bene l'uso. Chiamato muro system". So
+chiamabile", and "ogni plugin […] dovrebbero iniettare automaticamente
+anche una parte di system prompt per guidare bene l'uso.". So
 every release with a skill adds, before any session text its package declares and
-through the same channel on every host, a "Muro system" section written from the
-package's data alone (`muro/system_section.py`): each of its skills with the titles
+through the same channel on every host, a "Mukade system" section written from the
+package's data alone (`mukade/system_section.py`): each of its skills with the titles
 of the capabilities it covers, and the rules to invoke them also inside a larger
 task and on every later change, to name every area the result needs, to speak of the
 work, and not to invoke an absorbed original. It is the one text a release
 registers without `delivery.json` (ADR-0037, amending ADR-0016).
 
-Owner correction of 2026-11-10: Muro is only the factory. The unified skills are
-a package of their own, never part of Muro: a package is a directory
+Owner correction of 2026-11-10: This directory contains the factory. The unified skills form
+a separate package. Each package is a directory
 (`sources.json`, `capabilities/`, `ROUTER.md`, `guide-examples.json`, its own
-plugin identity). Owner, 2026-11-25 ("è da un muro project che nasce tutto",
-"l'mp contiene tutto", "un push dell'mp scatena una nuova release", "non
-repository aperte o scompattate"; ADR-0034): a package lives as a Muro project,
+plugin identity). Owner, 2026-11-25 ("l'mp contiene tutto", "un push dell'mp scatena una nuova release", "non
+repository aperte o scompattate"; ADR-0034): a package lives as a Mukade project,
 one file `<slug>.mp` that carries that directory, its inputs at their pins, its
 records and history and its built release. Its repository is a plugin store: it
 holds the file and what `.github/workflows/project-store.yml`, called from the
 repository's own ten lines, generates from it (the plugin folder, the root
 marketplaces, the notes), and a push of the file is a release. No package lives
-unpacked in a repository. `muro project release` and **Release…** in the app
+unpacked in a repository. `mukade factory project release` and **Release…** in the app
 put the file there (`docs/project-store.md`). This repository holds no
 package: the factory's tests use the invented one in `tests/fixtures/package/`.
 Paths below that name those files are relative to a
 package directory (a project's work folder, or its file unpacked). Keep package-specific knowledge (named dependencies, domain
-rules) out of `muro/` and `prompts/`. Prompts and the shipped runtime come from
+rules) out of `mukade/` and `prompts/`. Prompts and the shipped runtime come from
 the factory unless the package directory has its own (ADR-0011).
 
 Read README.md, the package's ROUTER.md, the relevant capability files and
@@ -207,12 +206,11 @@ installation, publication or replacement of existing dist output without request
   code a source bundles in a prebuilt file, which the gate cannot see inside.
   They must ship; the aggregated `NOTICE.md` points at each one. Declared at
   intake, never guessed from a file name (ADR-0025).
-- `muro/coverage.py` and `coverage.json` in the intake workbench: what the pinned
+- `mukade/coverage.py` and `coverage.json` in the intake workbench: what the pinned
   commit holds outside `selected_paths` (`left_out`) and which of those files
   and folders the selected files name (`referenced`). Owner correction of
   2026-11-17, after a package built a flat page by hand because taste-skill
-  travelled as 11 files of 1,631 ("[il pacchetto] ha tutto!", "ma è un problema di
-  muro allora"): a source is absorbed with every file its method uses at run
+  travelled as 11 files of 1,631 ("[il pacchetto] ha tutto!"): a source is absorbed with every file its method uses at run
   time. The intake AI completes `selected_paths` from that evidence and has the
   intake prepared again. A capability never tells the host that part of its
   source is "not packaged", and no check passes because an omission was
@@ -260,9 +258,9 @@ installation, publication or replacement of existing dist output without request
   the rest as a brief index, one group per discovery entry when the package has
   entries (a group names no skill; live run, 2026-11-14); `--brief` gives the
   index alone. Entry skills focus
-  on their own capabilities, the umbrella starts from the index. `muro/routing.py` validates its structured decision and expands only
-  explicit prerequisites. `muro/runtime.py` handles confirmation, state and evidence.
-- `muro/adapters.py` and `muro/release.py`: every host's standalone skill folder
+  on their own capabilities, the umbrella starts from the index. `mukade/routing.py` validates its structured decision and expands only
+  explicit prerequisites. `mukade/runtime.py` handles confirmation, state and evidence.
+- `mukade/adapters.py` and `mukade/release.py`: every host's standalone skill folder
   includes runtime, router, capabilities, prompts and license notices. Test the
   packaged launcher outside the source checkout, not only Python imports.
   An adapter is installable with its host's own command: the Claude Code and
@@ -273,7 +271,7 @@ installation, publication or replacement of existing dist output without request
   2026-11-12: what a package declares always-on is active by default once
   installed). Codex reviews a plugin's hooks in `/hooks` before running them;
   say so, never claim it away.
-- `muro/guide.py` and `muro/guide.html`: every release generates an offline,
+- `mukade/guide.py` and `mukade/guide.html`: every release generates an offline,
   self-contained `GUIDE.html` at its root and in every standalone host skill.
   Initially show only the responsive navigable graph and a few controls for
   paths, intents and reset. Open brief intent descriptions and details on node
@@ -287,7 +285,7 @@ installation, publication or replacement of existing dist output without request
   Meaning and collaboration rationale remain AI-authored; rendering/filtering
   never classifies tasks or invents graph edges. Do not hand-edit or reuse a
   previous release's HTML (ADR-0010).
-  Use the pinned Cytoscape.js bundle in `muro/vendor/cytoscape/` for graph layout
+  Use the pinned Cytoscape.js bundle in `mukade/vendor/cytoscape/` for graph layout
   and navigation; verify its recorded hashes and preserve its MIT license. Embed
   it in the HTML rather than fetching a browser CDN. Keep semantic decisions in
   the AI-authored catalog and examples.
@@ -316,14 +314,14 @@ installation, publication or replacement of existing dist output without request
   into it) and `hooks`
   wirings `{host, capability, event, matcher, run}`, with an optional `timeout`
   in whole seconds when the source declares one for its hook. Both preparations append the
-  prompt. `muro/delivery.py` checks shape, references, a decision for every
+  prompt. `mukade/delivery.py` checks shape, references, a decision for every
   source and that each form has something behind it, then emits only what the
   document declares; it never chooses a form (ADR-0016). A validated always-on
   package can have no capabilities: header-only router, authored no_match guide
   examples, no entries and no discoverable SKILL.md. The policy and delivery
   declarations participate in catalog_digest and are supplied to routing evals.
   Owner, 2026-11-21, on a source whose skills call the tools of a server it
-  ships ("Secondo me Muro dovrebbe inglobare anche server mcp"): the server is
+  ships: the server is
   absorbed with its source. The intake selects the files it runs from, and
   `mcp_servers` declares it once, host-neutral, as `{name, source, run}` with
   an optional `env` for its own packaged files (never a secret). Each adapter
@@ -337,7 +335,7 @@ installation, publication or replacement of existing dist output without request
   that folder or one the release does not carry. A server the source only calls and does not
   ship stays a runtime dependency. Python never chooses a name or a host
   (ADR-0030).
-  Owner, 2026-11-23 ("muro deve chiedere cosa fare di eventuali server mcp"):
+  Owner, 2026-11-23 (ask how to handle any MCP servers):
   a package may have one MCP server of its own. `package_server` declares it as
   data, `{name, children, tools}`: `children` are `mcp_servers` entries it starts
   itself, and a tool either forwards to a child's tool, keeping its name,
@@ -359,11 +357,11 @@ installation, publication or replacement of existing dist output without request
   gated tools use, was given on another commit of a serving source, or does not
   show every tool that writes or sends which it serves or leaves out (ADR-0033,
   amendment of 2026-11-24). One generic program
-  serves any declaration (`python muro.py tools-server`, reading
+  serves any declaration (`python mukade.py tools-server`, reading
   `package-server.json`), and Python never chooses a tool, a child or the
   number of servers. Only Claude Code registers it for now: every other host
   registers the absorbed servers as before until it is run live (ADR-0033).
-  Owner, 2026-12-05 ("oggi muro non sa generare comandi, ma dovrebbe"): a
+  Owner, 2026-12-05: a
   package may ship commands the user types. The harmonizing AI declares them
   in `commands` (`{name, description, task, capabilities, reason}`, optional
   `argument_hint`), starting from the commands a source ships, and a decision
@@ -376,14 +374,14 @@ installation, publication or replacement of existing dist output without request
   Codex, VS Code Copilot, Pi, OpenCode); Hermes and Antigravity carry none, and
   each `INSTALL.md` says what is typed or why there is nothing. Only Claude
   Code ran one live (2026-12-05); the other four forms were read, not run.
-  Python checks shape and names (`muro/commands.py`), never which commands a
+  Python checks shape and names (`mukade/commands.py`), never which commands a
   package has (ADR-0044).
 - For new harmonizations read `prompts/test-designer.md`, derive expectations
-  from the pinned inputs first and run `muro eval check`. Pair each intent
+  from the pinned inputs first and run `mukade factory eval check`. Pair each intent
   with a nearby exclusion. Exercise invocation, abstention, follow-ups,
   topic changes and source-defined exceptions. Record the contrasts and
-  session cases in `context-eval-cases.json`. Use `muro eval prepare --context`
-  for blind sessions and `muro review --adversarial` for independent review.
+  session cases in `context-eval-cases.json`. Use `mukade factory eval prepare --context`
+  for blind sessions and `mukade factory review --adversarial` for independent review.
   Keep authored cases, deterministic replay, simulations and actual installed
   behavior distinct. Legacy projects can be opened without these suites.
 - `eval-cases.json` (optional for legacy or policy-only projects): AI-authored requests with expected status and
@@ -394,15 +392,15 @@ installation, publication or replacement of existing dist output without request
   and compares. Python never classifies a case (ADR-0015).
 - `trigger-eval-cases.json` (optional for legacy or skill-free projects): AI-authored Jump-1 outer-turn activation
   cases (including user-perceived symptom and frustration complaints with no
-  technical deliverable verbs) tested with `muro eval prepare/score --trigger`
+  technical deliverable verbs) tested with `mukade factory eval prepare/score --trigger`
   for one package or `--trigger --fleet <pkg_or_mp ...>` across a multi-plugin
-  Fleet Surface under a skill budget (`muro/fleet.py`, `muro/evals.py`;
-  ADR-0042, ADR-0045). In Muro Sync (`crates/muro-registry/src/fleet.rs`), active
-  Muro plugins on a harness share one deterministic `# Muro system` block (a
-  delimited `<!-- muro:system:begin --> ... <!-- muro:system:end -->` section in
+  Fleet Surface under a skill budget (`mukade/fleet.py`, `mukade/evals.py`;
+  ADR-0042, ADR-0045). In Mukade Sync (`../crates/plugin-registry/src/fleet.rs`), active
+  Mukade plugins on a harness share one deterministic `# Mukade system` block (a
+  delimited `<!-- mukade:system:begin --> ... <!-- mukade:system:end -->` section in
   `<CODEX_HOME>/AGENTS.md` on Codex with `session-context` hooks stripped; the
-  alphabetically first active updatable Muro plugin on the other five Sync
-  harnesses) and uniformly fold multi-entry Muro plugins to `<command>` in
+  alphabetically first active updatable Mukade plugin on the other five Sync
+  harnesses) and uniformly fold multi-entry Mukade plugins to `<command>` in
   derived staged artifacts above 15 model-visible skills without mutating `.mp`
   archives or `project-cache` (ADR-0045, `GLOSSARY.md`).
 
@@ -416,7 +414,7 @@ files contain none. The host AI must map requirements to real tools and check
 availability/authorization. Capability frontmatter describes a hook; it is not
 the wiring and grants no permissions.
 
-Owner correction of 2026-11-12 ("se installo il plugin generato da muro, allora
+Owner correction of 2026-11-12 ("se installo il plugin […] allora
 può attivare da solo prompt, hook, tools, skills", "tutto ciò che serve"):
 installing a generated plugin is the consent, so a release may register by
 itself what its package declares in `delivery.json`: text for every session,
@@ -424,11 +422,11 @@ hooks with policy `active` and, since 2026-11-21, the MCP servers a source
 ships (ADR-0030). May is not should. Same day, on a design system
 prompt offered to a package: it "non deve fagocitare tutto" in a package that
 is "multi theme, context e intent"; it becomes capabilities found from context,
-harmonized with the others, and "questo è anche il tipo di sensibilità che mi
-aspetto da Muro" for every new intake. So the form of each absorbed part is an AI
+harmonized with the others, and the owner expects the same judgment
+for every new intake. So the form of each absorbed part is an AI
 judgment with a recorded reason (`prompts/delivery.md`), always-on is the
 exception, and never a Python rule or a default taken from the source's shape.
-A package without the document registers nothing it declares; only the Muro system
+A package without the document registers nothing it declares; only the Mukade system
 section below is added to every release with a skill. Intake and build still execute
 and register nothing on the factory machine, and classification never registers
 a hook. All six native adapters deliver permanent policy through the host's
@@ -514,7 +512,7 @@ migrate old keyword decisions or reuse outputs for a changed classification.
   AI-authored data (`resumable`, `needs`, `entries.json`, `plugin.replaces`) or
   an AI judgment. No Python proxy such as step count or string equality.
 - Verify from outside: fixtures prove mechanics only. Test package behaviour
-  with a slug other than `muro`. Run the routing eval after catalog or prompt
+  with a slug distinct from both the factory module name and its legacy alias. Run the routing eval after catalog or prompt
   changes. A change to the host protocol is run once in a real host first.
 - Fit the host: structured coordinator calls, CLI fallback, output
   small enough to stay inline, pre-approval through the host's own field.
@@ -569,7 +567,7 @@ Keep package-specific decisions, commands and test data in the store.
 4. Run the lab on the verified file's carried release, including custom runtimes.
    Read the JSON even on success. Resolve or explain each `uncovered_intents`
    and `graph_only` entry. Check declared commands, manual equivalents, refusals,
-   resume, superseded direct outputs and repeated completion. Reuse `MURO_BUILD`
+   resume, superseded direct outputs and repeated completion. Reuse `MUKADE_BUILD`
    in store tests. Exercise real artifacts and the smallest failure that a
    successful return code might miss.
 5. Separate replay, blind routing, blind activation and live host evidence.
@@ -605,16 +603,16 @@ build refuses the old answer on a new commit (ADR-0033). Record the release, the
 summary, the commands and their results in `docs/verification/`. A release
 proves packaging; say what was not executed.
 
-Owner, 2026-11-29 ("fixa tutto", asked whether Muro may move a pin by itself when the selected files, LICENSE
+Owner, 2026-11-29 ("fixa tutto", asked whether Mukade may move a pin by itself when the selected files, LICENSE
 and NOTICE are identical): a move is mechanical, with no AI, when the new commit holds byte for byte every
 selected file, the license file and the NOTICE, and adds no file outside the selection except under
-`excluded_paths` (`muro repin`, ADR-0040). The desktop moves such a pin before any change run of a project,
+`excluded_paths` (`mukade factory repin`, ADR-0040). The desktop moves such a pin before any change run of a project,
 refuses a run the build would refuse before it spends anything, and lets Move pin take several inputs. A
 difference, a new upstream file or a shipped MCP server stays the procedure above. A held source (`pin: static`)
-follows nothing and is never moved by itself: it moves the same way, to a commit that is named (`muro repin <id>
---to <commit>`, or Move pin in the desktop with the commit in its field), and `muro baseline` says where its
+follows nothing and is never moved by itself: it moves the same way, to a commit that is named (`mukade factory repin <id>
+--to <commit>`, or Move pin in the desktop with the commit in its field), and `mukade factory baseline` says where its
 upstream is without calling it behind (owner, 2026-12-04; ADR-0009). Rebuild builds the same
 package again with no AI and no network from the `.mp` file's own pinned `inputs/<id>/` copies
-(`muro project commit --packaged-inputs`), so an upstream `head` pin that moved with new unread files never
+(`mukade factory project commit --packaged-inputs`), so an upstream `head` pin that moved with new unread files never
 blocks rebuilding an existing project.
 

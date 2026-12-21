@@ -146,7 +146,7 @@ export function ProjectJobsProvider({ children }: { children?: React.ReactNode }
       }
     }
     catch (e) {
-      // A refusal may be that another run goes (one started by `muroctl` or by another client, which this window has not read yet): the runs are read again, so the card shows and the buttons say why.
+      // A refusal may be that another run goes (one started by `mukade plugins` or by another client, which this window has not read yet): the runs are read again, so the card shows and the buttons say why.
       void read();
       throw e;
     } finally {

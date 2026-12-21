@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from muro import antigravity_adapter, cli, context_eval as ctx, factory, project, store_lab
+from mukade import antigravity_adapter, cli, context_eval as ctx, factory, project, store_lab
 from test_fleet_surface import _make_fleet_package
 from test_project_file import cache, upstream  # noqa: F401
 from test_store_lab import built  # noqa: F401
@@ -201,7 +201,7 @@ def test_native_rule_or_sessionstart_is_checked_independently_of_policy_md(tmp_p
 def test_adversarial_preparation_withholds_gold_and_preserves_review(suite):
     args = ["review", "--manifest", str(suite / "sources.json"), "--adversarial"]
     assert cli.main(args) == 0
-    out = suite / ".muro/factory/adversarial-review"
+    out = suite / ".mukade/factory/adversarial-review"
     prompt = (out / "PROMPT.md").read_text(encoding="utf-8")
     assert str(suite) in prompt and "Report what remains" not in prompt and "Check a fixture" not in prompt
     (out / "REVIEW.md").write_text("Independent observations", encoding="utf-8")
@@ -210,21 +210,21 @@ def test_adversarial_preparation_withholds_gold_and_preserves_review(suite):
 
 
 def test_mcp_stages_authoring_and_context_without_calling_a_model(suite):
-    from muro.mcp import call_tool
+    from mukade.mcp import call_tool
     manifest = suite / "sources.json"
     assert call_tool("eval_design", {}, manifest)[0] == 0
     assert call_tool("eval_check", {}, manifest)[0] == 0
     assert call_tool("eval_prepare", {"context": True}, manifest)[0] == 0
     assert call_tool("eval_prepare", {"context": True, "trigger": True}, manifest)[0] == 1
     assert call_tool("prepare_review", {"adversarial": True}, manifest)[0] == 0
-    assert (suite / ".muro/factory/adversarial-review/PROMPT.md").exists()
+    assert (suite / ".mukade/factory/adversarial-review/PROMPT.md").exists()
 
 
 def test_new_source_can_use_a_matching_intake_before_first_pack(tmp_path, upstream):
     from test_project_file import make_package
     root = make_package(tmp_path / "new", *upstream)
     source = ctx._read(root / "sources.json")["sources"][0]
-    intake = factory.prepare_intake(source, root, root / ".muro/factory/intake")
+    intake = factory.prepare_intake(source, root, root / ".mukade/factory/intake")
     assert ctx._reference(root, "inputs/demo/SKILL.md") == ("demo", "# Skill\n")
     write(intake / "source.json", {**source, "commit": "f" * 40})
     with pytest.raises(ValueError, match="stale intake"):

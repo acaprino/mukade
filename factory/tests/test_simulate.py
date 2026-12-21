@@ -15,16 +15,16 @@ from pathlib import Path
 
 import pytest
 
-from muro import project, simulate
-from muro.cli import main
-from muro.delivery import load_delivery, session_text
-from muro.evals import prepare_eval
-from muro.mcp import call_tool, tool_definitions
+from mukade import project, simulate
+from mukade.cli import main
+from mukade.delivery import load_delivery, session_text
+from mukade.evals import prepare_eval
+from mukade.mcp import call_tool, tool_definitions
 from routing_helpers import FIXTURE, INTENTS, ROUTER_HEADER, copy_fixture, copy_prompts
 from test_release_guide import read_guide
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGIN = {"slug": "muro", "name": "Muro", "command": "muro", "version": "0.1.0"}
+PLUGIN = {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "0.1.0"}
 
 
 # --- fixtures -------------------------------------------------------------------------------------
@@ -66,7 +66,7 @@ def make_mp(package_dir, out):
 @pytest.fixture(scope="module")
 def guide(tmp_path_factory):
     """The fixture package's guide as a release writes it: the digest and the steps of every documented example."""
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     copy = copy_fixture(tmp_path_factory.mktemp("guide") / "package")
     manifest = json.loads((copy / "sources.json").read_text(encoding="utf-8"))
     _, parsed = read_guide(write_release_guide(copy, manifest["plugin"], manifest["sources"]))
@@ -354,9 +354,9 @@ def test_simulate_api_failures_are_errors_not_answers(package, key, monkeypatch)
     with pytest.raises(ValueError, match="https"):
         simulate.simulate_api(package, "Verify the artifact", [], api_base="http://example.com/v1", model="m",
                               api_key_env="SIMULATE_TEST_KEY")
-    monkeypatch.delenv("MURO_API_KEY", raising=False)
+    monkeypatch.delenv("MUKADE_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="MURO_API_KEY or OPENAI_API_KEY"):
+    with pytest.raises(ValueError, match="MUKADE_API_KEY or OPENAI_API_KEY"):
         simulate.simulate_api(package, "Verify the artifact", [], api_base="https://example.com/v1", model="m")
 
 
@@ -442,7 +442,7 @@ def test_simulate_commands_refuse_what_they_cannot_read(tmp_path, package, capsy
     (tmp_path / "notes.txt").write_text("not a project", encoding="utf-8")
     code, out, err = run(capsys, "project", "simulate-prepare", str(tmp_path / "notes.txt"),
                          "--cache", str(tmp_path / "cache"), "--task", "t")
-    assert code == 1 and "Not a Muro project file" in err
+    assert code == 1 and "Not a Mukade project file" in err
     code, out, err = run(capsys, "project", "simulate-prepare", "--manifest", str(package / "sources.json"), "--task", " ")
     assert code == 1 and "nonempty task" in err
     (tmp_path / "context.json").write_text("{", encoding="utf-8")
@@ -506,7 +506,7 @@ def test_a_harness_can_simulate_through_the_stdio_server(package):
         {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
          "params": {"name": "simulate_check", "arguments": {"context": prepared["context"], "answer": answer}}},
     ]
-    done = subprocess.run([sys.executable, "-m", "muro", "mcp", "--manifest", str(package / "sources.json")],
+    done = subprocess.run([sys.executable, "-m", "mukade", "mcp", "--manifest", str(package / "sources.json")],
                           input="".join(json.dumps(r) + "\n" for r in requests), capture_output=True, text=True,
                           cwd=ROOT, timeout=120)
     assert done.returncode == 0, done.stderr
@@ -525,8 +525,8 @@ SIMULATE_TOOLS = ["simulate_prepare", "simulate_check"]
 
 
 def mcp_session(requests, *options, manifest=None):
-    """One stdio session of `muro mcp`: the exit code, the stderr and the replies by id."""
-    command = [sys.executable, "-m", "muro", "mcp", *([] if manifest is None else ["--manifest", str(manifest)]), *options]
+    """One stdio session of `mukade factory mcp`: the exit code, the stderr and the replies by id."""
+    command = [sys.executable, "-m", "mukade", "mcp", *([] if manifest is None else ["--manifest", str(manifest)]), *options]
     done = subprocess.run(command, input="".join(json.dumps(r) + "\n" for r in requests), capture_output=True,
                           text=True, cwd=ROOT, timeout=120)
     replies = {r["id"]: r for r in map(json.loads, filter(str.strip, done.stdout.splitlines()))}
@@ -562,7 +562,7 @@ def test_the_definitions_and_calls_are_limited_to_the_named_tools(tmp_path, pack
         code, text = call_tool(name, arguments, manifest, allowed)
         assert code == 1 and name in text, name
     assert not scaffolded.exists() and not built.exists() and not home.exists()
-    assert not (package / ".muro").exists(), "no workbench was prepared"
+    assert not (package / ".mukade").exists(), "no workbench was prepared"
     # The named tools run as before.
     code, text = call_tool("simulate_prepare", {"task": "Verify the artifact"}, manifest, allowed)
     assert code == 0 and json.loads(text) == simulate.prepare(package, "Verify the artifact", [])

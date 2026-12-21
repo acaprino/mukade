@@ -1,5 +1,5 @@
 import type {
-  ChangeOperation, InstructionEdit, InstructionFile, Job, Plugin, ProjectFile, ProjectOperation, ProjectRecord, ProjectRelease, ProjectRepository, Transport, VersionStep,
+  ChangeOperation, FactoryVersions, InstructionEdit, InstructionFile, Job, Plugin, ProjectFile, ProjectOperation, ProjectRecord, ProjectRelease, ProjectRepository, Transport, VersionStep,
 } from '../../../types.ts';
 import { PLUGIN_HARNESSES, harnessNames } from '../../../model.ts';
 
@@ -271,7 +271,7 @@ export function instructionDiff(held: readonly InstructionFile[], rows: readonly
 }
 
 /** The decision records as the factory takes them (its `check_records`): a unique id of letters, digits, dots, dashes or underscores, a real `YYYY-MM-DD` date, subjects that are names, a text of at most
- * 20,000 characters, an author of `muro` or `you`, a binding that is true or false. The first message, or null. */
+ * 20,000 characters, an author of `mukade` or `you`, a binding that is true or false. The first message, or null. */
 export function checkRecords(records: readonly ProjectRecord[]): string | null {
   const seen = new Set<string>();
   for (const [index, record] of records.entries()) {
@@ -285,7 +285,7 @@ export function checkRecords(records: readonly ProjectRecord[]): string | null {
     if (!Array.isArray(record.subjects) || !record.subjects.every(s => typeof s === 'string' && s.trim())) return `Record ${record.id}: subjects must be a list of names`;
     if (typeof record.text !== 'string' || !record.text.trim()) return `Record ${record.id} needs a text`;
     if (chars(record.text) > MAX_RECORD) return `Record ${record.id} is longer than ${MAX_RECORD} characters`;
-    if (record.author !== 'muro' && record.author !== 'you') return `Record ${record.id}: the author is muro or you`;
+    if (record.author !== 'mukade' && record.author !== 'you') return `Record ${record.id}: the author is mukade or you`;
     if (typeof record.binding !== 'boolean') return `Record ${record.id}: binding must be true or false`;
   }
   return null;
@@ -377,10 +377,12 @@ export function missingBuilds(held: readonly string[] | undefined): string[] {
 export interface ExporterUpgrade { needed: boolean; builtWith: string | null; current: string | null; missing: string[] }
 /** Whether a `.mp` project can be re-exported with the currently installed Mukade without AI or cost:
  * true when its build lacks any harness this Mukade knows OR when the installed Mukade version differs from the version that built the `.mp`. */
-export function exporterUpgrade(info: { built_with_muro?: string | null; muro_version?: string | null; export_harnesses?: readonly string[] } | null | undefined): ExporterUpgrade {
+export function exporterUpgrade(info: (FactoryVersions & { export_harnesses?: readonly string[] }) | null | undefined): ExporterUpgrade {
   const missing = missingBuilds(info?.export_harnesses);
-  const builtWith = typeof info?.built_with_muro === 'string' && info.built_with_muro.trim() ? info.built_with_muro.trim() : null;
-  const current = typeof info?.muro_version === 'string' && info.muro_version.trim() ? info.muro_version.trim() : null;
+  const built = info?.built_with_mukade ?? info?.built_with_muro;
+  const installed = info?.mukade_version ?? info?.muro_version;
+  const builtWith = typeof built === 'string' ? built.trim() || null : null;
+  const current = typeof installed === 'string' ? installed.trim() || null : null;
   const unbuilt = Array.isArray(info?.export_harnesses) && info.export_harnesses.length === 0;
   const needed = !unbuilt && (missing.length > 0 || (current !== null && builtWith !== current));
   return { needed, builtWith, current, missing };
@@ -392,7 +394,7 @@ export const REBUILD_HINT = 'Builds the project again with this Mukade: no AI ru
 
 // ---------- releasing a project ----------
 
-/** Releasing (ADR-0034): the runtime has the factory put the project's file into the repository its `project.json` names (`release_project`, `muro project release`), with the person's own Git, and
+/** Releasing (ADR-0034): the runtime has the factory put the project's file into the repository its `project.json` names (`release_project`, `mukade factory project release`), with the person's own Git, and
  * that repository's workflow makes the release. No AI runs. What the page says before the release is what the file says (`releaseOf` in data.ts); what it says after is the command's own sentence. */
 
 /** Why Release… is off for a project whose file names no repository, and where one is given. */
@@ -417,7 +419,7 @@ export function releasedLine(done: Partial<ProjectRelease> | null | undefined): 
 
 // ---------- extracting a project for one harness ----------
 
-/** Extracting (ADR-0035): the runtime has the factory write the plugin the file carries for one harness into a folder (`extract_project`, `muro project extract`). Nothing is built. */
+/** Extracting (ADR-0035): the runtime has the factory write the plugin the file carries for one harness into a folder (`extract_project`, `mukade factory project extract`). Nothing is built. */
 export const EXTRACT_ABOUT = 'Choose a harness and a destination. Mukade writes an installable copy in a new folder named after the harness.';
 export async function pickProjectFile(request: Transport): Promise<string | null> {
   const picked = await request<{ path: string | null } | null>('pick_file', { filter: 'Mukade project (*.mp)' });

@@ -7,6 +7,10 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+pub(crate) fn is_adapted(build: &Value) -> bool {
+    matches!(build["origin"].as_str(), Some("mukade" | "muro"))
+}
+
 /// The private Windows tools shipped with the factory. A source build uses PATH.
 fn source_tool(relative: &str, fallback: &str) -> String {
     if cfg!(windows)
@@ -856,7 +860,7 @@ pub(crate) fn inspect(
             .as_array_mut()
             .context("distributions")?;
         for d in previous.iter().filter(|d| {
-            d["origin"] == "muro"
+            is_adapted(d)
                 && d["source_revision"] == revision
                 && crate::instructions::distribution_matches(&custom, d)
         }) {

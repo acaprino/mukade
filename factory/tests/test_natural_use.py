@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from muro import parse_capabilities
-from muro.adapters import _skill
-from muro.runtime import focused_catalog
+from mukade import parse_capabilities
+from mukade.adapters import _skill
+from mukade.runtime import focused_catalog
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "package"
@@ -127,8 +127,8 @@ def test_native_entry_links_only_independent_capabilities_and_shares_the_workflo
 
 
 def test_brief_groups_surface_cross_entry_producers_and_consumers_from_fixture():
-    from muro.core import parse_router
-    from muro.routing import catalog_entries
+    from mukade.core import parse_router
+    from mukade.routing import catalog_entries
     caps = {c.id: c for c in parse_capabilities(FIXTURE / "capabilities")}
     rows = parse_router(FIXTURE / "ROUTER.md")
     entries = json.loads((FIXTURE / "entries.json").read_text(encoding="utf-8"))["entries"]
@@ -155,15 +155,15 @@ def test_session_text_draws_its_boundary_with_the_capabilities_it_reaches():
     assert "**Session text against capabilities.**" in review and "that is a finding" in review
 
 
-def test_the_muro_system_section_is_written_from_the_package_data():
-    # Owner, 2026-11-27: "ogni plugin o muro comunque dovrebbero iniettare automaticamente anche una parte di
-    # system prompt per guidare bene l'uso. Chiamato muro system".
-    from muro.system_section import injected_text, system_section
+def test_the_mukade_system_section_is_written_from_the_package_data():
+    # Owner, 2026-11-27: "ogni plugin o mukade comunque dovrebbero iniettare automaticamente anche una parte di
+    # system prompt per guidare bene l'uso. Chiamato mukade system".
+    from mukade.system_section import injected_text, system_section
     caps = parse_capabilities(FIXTURE / "capabilities")
     entries = json.loads((FIXTURE / "entries.json").read_text(encoding="utf-8"))["entries"]
     plugin = {**PLUGIN, "replaces": ["story-skill"]}
     text = system_section(plugin, caps, entries)
-    assert text.startswith("# Muro system: Pressroom\n")
+    assert text.startswith("# Mukade system: Pressroom\n")
     for entry in entries:                                   # every skill is named, with what it covers
         assert f"- `{entry['name']}`: " in text
     assert "- `pressroom`: the whole catalog" in text
@@ -189,15 +189,15 @@ def test_claude_code_skills_preapprove_powershell_alongside_bash():
         front = _skill(PLUGIN, "claude-code", capabilities=caps, entry=entry,
                        entries=entries).split("---", 2)[1]
         line = next(ln for ln in front.splitlines() if ln.startswith("allowed-tools:"))
-        assert "Bash(python ${CLAUDE_PLUGIN_ROOT}/skills/pressroom/muro.py *)" in line
-        assert 'Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/pressroom/muro.py" *)' in line
-        assert "PowerShell(python ${CLAUDE_PLUGIN_ROOT}/skills/pressroom/muro.py *)" in line
-        assert 'PowerShell(python "${CLAUDE_PLUGIN_ROOT}/skills/pressroom/muro.py" *)' in line
+        assert "Bash(python ${CLAUDE_PLUGIN_ROOT}/skills/pressroom/mukade.py *)" in line
+        assert 'Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/pressroom/mukade.py" *)' in line
+        assert "PowerShell(python ${CLAUDE_PLUGIN_ROOT}/skills/pressroom/mukade.py *)" in line
+        assert 'PowerShell(python "${CLAUDE_PLUGIN_ROOT}/skills/pressroom/mukade.py" *)' in line
 
 
 def test_guide_and_project_info_expose_the_full_composed_system_prompt(tmp_path):
-    from muro import guide
-    from muro.system_section import injected_text
+    from mukade import guide
+    from mukade.system_section import injected_text
     manifest = json.loads((FIXTURE / "sources.json").read_text(encoding="utf-8"))
     caps = parse_capabilities(FIXTURE / "capabilities")
     entries = json.loads((FIXTURE / "entries.json").read_text(encoding="utf-8"))["entries"]
@@ -205,14 +205,14 @@ def test_guide_and_project_info_expose_the_full_composed_system_prompt(tmp_path)
     expected = injected_text(delivery.get("always_on", ""), manifest["plugin"], caps, entries)
     data = guide.guide_data(FIXTURE, manifest["plugin"], manifest["sources"], packaged=False)
     assert data["system_prompt"] == expected
-    assert data["system_prompt"].startswith("# Muro system: ")
-    # Copy fixture to a scratch dir to write GUIDE.html and verify both Muro system and declared session text appear.
+    assert data["system_prompt"].startswith("# Mukade system: ")
+    # Copy fixture to a scratch dir to write GUIDE.html and verify both Mukade system and declared session text appear.
     import shutil
     scratch = tmp_path / "pkg"
     shutil.copytree(FIXTURE, scratch)
     shutil.copytree(ROOT / "prompts", scratch / "prompts")
     html = guide.write_release_guide(scratch, manifest["plugin"], manifest["sources"]).read_text(encoding="utf-8")
-    assert "# Muro system: " in html
+    assert "# Mukade system: " in html
     assert f"{len(expected)} characters, paid by every session" in html
     if delivery.get("always_on"):
         assert delivery["always_on"].splitlines()[0] in html

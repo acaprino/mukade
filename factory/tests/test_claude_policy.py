@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from muro.claude_adapter import write_claude_policy
+from mukade.claude_adapter import write_claude_policy
 
 
 PLUGIN = {"slug": "ponytail", "name": "Ponytail", "command": "ponytail"}
@@ -111,7 +111,7 @@ def test_emitted_module_passes_claudes_offline_plugin_validation_and_composition
     (root / ".claude-plugin").mkdir()
     (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({
         "name": "ponytail", "version": "0.0.0", "description": "Native policy composition fixture",
-        "author": {"name": "Muro tests"},
+        "author": {"name": "Mukade tests"},
     }), encoding="utf-8")
     (root / "hooks" / "hooks.json").write_text(json.dumps({"modules": [module]}), encoding="utf-8")
     (root / "tests").mkdir()

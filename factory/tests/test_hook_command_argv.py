@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from muro.delivery import _command
+from mukade.delivery import _command
 
 
 @pytest.fixture(params=["cmd", "powershell", "sh"])
@@ -50,13 +50,13 @@ def test_host_shell_preserves_argv_stdin_and_exit_without_expanding_data(tmp_pat
     consumer = tmp_path / "unrelated project"
     consumer.mkdir()
     arguments = [
-        "two words", "price$(20+22)", "$HOME", "%MURO_ARGV_SENTINEL%",
+        "two words", "price$(20+22)", "$HOME", "%MUKADE_ARGV_SENTINEL%",
         "`echo marker`", 'a "quoted" value', "ends-with-backslash\\", "città 🐎",
         "line one\nline two", "<package_root>/resource.txt",
     ]
     command = _command(["python", "<package_root>/inspect.py", *arguments],
                        "${" + root_variable + "}/skills/paper-crane")
-    environment = dict(os.environ, **{root_variable: str(root)}, MURO_ARGV_SENTINEL="EXPANDED")
+    environment = dict(os.environ, **{root_variable: str(root)}, MUKADE_ARGV_SENTINEL="EXPANDED")
     incoming = '{"hook_event_name":"SessionStart","message":"from host"}'
 
     done = host_shell(command, consumer, environment, incoming)

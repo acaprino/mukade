@@ -9,9 +9,9 @@ import sys
 
 import pytest
 
-from muro import build_release
-from muro.adapters import write_adapters
-from muro.factory import runtime_source
+from mukade import build_release
+from mukade.adapters import write_adapters
+from mukade.factory import runtime_source
 
 
 POLICY = 'Keep the full scope. Quotes " and ${data} are text; café remains intact.'
@@ -38,7 +38,7 @@ def test_codex_plugin_declares_instructions_for_every_session_boundary_and_subag
     hooks = json.loads((root / 'hooks/hooks.json').read_text(encoding='utf-8'))['hooks']
     assert set(hooks) == {'SessionStart', 'SubagentStart'}
     injected = (root / 'policy.md').read_text(encoding='utf-8')
-    assert injected.startswith('# Muro system: Policy Probe\n') and injected.endswith('\n\n' + POLICY)
+    assert injected.startswith('# Mukade system: Policy Probe\n') and injected.endswith('\n\n' + POLICY)
     [session] = hooks['SessionStart']
     for event in ('startup', 'resume', 'clear', 'compact', 'fork'):
         assert re.fullmatch(session['matcher'], event)
@@ -53,11 +53,11 @@ def test_codex_plugin_declares_instructions_for_every_session_boundary_and_subag
                    if os.name == 'nt' else ['sh', '-c', hook['command']])
         result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, encoding='utf-8')
         assert result.returncode == 0, result.stderr
-        # The Muro system section first, then the declared policy, as in every host's policy.md (ADR-0037).
+        # The Mukade system section first, then the declared policy, as in every host's policy.md (ADR-0037).
         assert json.loads(result.stdout) == {'hookSpecificOutput': {
             'hookEventName': event, 'additionalContext': injected,
         }}
-    launcher = root / 'skills/policy-probe/muro.py'
+    launcher = root / 'skills/policy-probe/mukade.py'
     for _ in range(2):
         result = subprocess.run([sys.executable, str(launcher), 'session-context'], cwd=tmp_path,
                                 capture_output=True, encoding='utf-8')
@@ -69,7 +69,7 @@ def test_codex_plugin_declares_instructions_for_every_session_boundary_and_subag
 
 
 def test_codex_root_manifest_names_no_hooks_when_the_adapter_registers_none(portable_project, tmp_path):
-    # Every valid release registers a hook (a skill brings the Muro system section, a package without one has
+    # Every valid release registers a hook (a skill brings the Mukade system section, a package without one has
     # always-on text), so the adapters are written again from a release's own files with nothing to register.
     release = build_release(portable_project / 'sources.json', portable_project, tmp_path / 'release')
     dist = tmp_path / 'nothing registered'
@@ -104,7 +104,7 @@ def test_broken_session_policy_reports_failure_instead_of_silently_going_missing
     release = build_release(portable_project / 'sources.json', portable_project, tmp_path / 'release')
     root = release / 'adapters/codex/skills/policy-probe'
     (root / 'delivery.json').write_text('{broken', encoding='utf-8')
-    result = subprocess.run([sys.executable, str(root / 'muro.py'), 'session-context'], cwd=tmp_path,
+    result = subprocess.run([sys.executable, str(root / 'mukade.py'), 'session-context'], cwd=tmp_path,
                             capture_output=True, encoding='utf-8')
     assert result.returncode != 0
     assert 'delivery' in result.stderr.lower()
@@ -120,7 +120,7 @@ def test_hook_output_envelopes_json_looking_policy_as_context(portable_project, 
     delivery['always_on'] = policy
     delivery_path.write_text(json.dumps(delivery), encoding='utf-8')
     release = build_release(portable_project / 'sources.json', portable_project, tmp_path / 'release')
-    launcher = release / 'adapters/codex/skills/policy-probe/muro.py'
+    launcher = release / 'adapters/codex/skills/policy-probe/mukade.py'
     result = subprocess.run([sys.executable, str(launcher), 'session-context', '--hook-event', event],
                             cwd=tmp_path, capture_output=True, encoding='utf-8')
     assert result.returncode == 0, result.stderr

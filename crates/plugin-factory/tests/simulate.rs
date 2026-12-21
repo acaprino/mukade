@@ -80,7 +80,7 @@ fn codex_gets_the_server_for_the_call_through_config_overrides_and_no_budget_it_
     let launcher = temp
         .path()
         .join("factory")
-        .join("muro_build.py")
+        .join("mukade_build.py")
         .to_string_lossy()
         .into_owned();
     assert_eq!(
@@ -100,14 +100,17 @@ fn codex_gets_the_server_for_the_call_through_config_overrides_and_no_budget_it_
     assert_eq!(args[9], "-c");
     assert_eq!(
         args[10],
-        format!("mcp_servers.muro.command={}", json!(common::python()))
+        format!(
+            "mcp_servers.mukade-factory.command={}",
+            json!(common::python())
+        )
     );
     assert_eq!(args[11], "-c");
     // the server is started serving the two simulate tools and no other (the text it is given may be anyone's) ...
     assert_eq!(
         args[12],
         format!(
-            "mcp_servers.muro.args={}",
+            "mcp_servers.mukade-factory.args={}",
             json!([
                 "-X",
                 "utf8",
@@ -122,7 +125,7 @@ fn codex_gets_the_server_for_the_call_through_config_overrides_and_no_budget_it_
     assert_eq!(args[13], "-c");
     assert_eq!(
         args[14],
-        r#"mcp_servers.muro.enabled_tools=["simulate_prepare","simulate_check"]"#
+        r#"mcp_servers.mukade-factory.enabled_tools=["simulate_prepare","simulate_check"]"#
     );
     assert_eq!(args[15], "THE PROMPT");
     assert_eq!(args.len(), 16);
@@ -248,7 +251,7 @@ fn an_agent_that_lists_no_model_says_what_it_printed() {
 
 #[test]
 fn a_harness_runs_without_the_variable_the_ai_key_is_read_from() {
-    let ai = json!({"engine":"harness","harness":"claude-code","budget_usd":0.5,"api_base":"","model":"","api_key_env":"MURO_TEST_HARNESS_KEY"});
+    let ai = json!({"engine":"harness","harness":"claude-code","budget_usd":0.5,"api_base":"","model":"","api_key_env":"MUKADE_TEST_HARNESS_KEY"});
     let command = simulate::harness_command(
         "claude",
         vec!["-p".into(), "x".into()],
@@ -266,7 +269,7 @@ fn a_harness_runs_without_the_variable_the_ai_key_is_read_from() {
         .collect();
     assert_eq!(
         envs,
-        [("MURO_TEST_HARNESS_KEY".to_owned(), None)],
+        [("MUKADE_TEST_HARNESS_KEY".to_owned(), None)],
         "removed for the child, set to nothing else"
     );
     assert_eq!(command.get_args().collect::<Vec<_>>(), ["-p", "x"]);
@@ -325,7 +328,7 @@ fn the_prompt_carries_the_request_and_the_manifest_as_json_so_neither_reads_as_a
 
 // --- reading what a harness printed ---------------------------------------------------------------------
 
-const CHECK: &str = "mcp__muro__simulate_check";
+const CHECK: &str = "mcp__mukade-factory__simulate_check";
 
 fn stream(lines: &[Value]) -> String {
     lines
@@ -366,7 +369,7 @@ fn the_answer_is_the_json_object_the_last_message_holds_and_nothing_a_tool_retur
     let given = json!({"task":"Write a letter","stack_tokens":[],"catalog_digest":"d","status":"selected","selections":[],"reason":"r","questions":[]});
     let text = stream(&[
         json!({"type":"system","subtype":"init","model":"claude-opus-5-5"}),
-        call("t1", "mcp__muro__simulate_prepare"),
+        call("t1", "mcp__mukade-factory__simulate_prepare"),
         answer(
             "t1",
             json!([{"type":"text","text":"{\"context\":{},\"prompt\":\"p\"}"}]),
@@ -738,7 +741,7 @@ fn home(descriptor: Value) -> Home {
     let mut all = registry["settings"].clone();
     all["python"] = settings["python"].clone();
     all["factory_path"] = settings["factory_path"].clone();
-    all["ai"] = json!({"engine":"api","harness":"claude-code","budget_usd":0.5,"api_base":"http://localhost:8080/v1","model":"gpt-x","api_key_env":"MURO_TEST_SIM_KEY"});
+    all["ai"] = json!({"engine":"api","harness":"claude-code","budget_usd":0.5,"api_base":"http://localhost:8080/v1","model":"gpt-x","api_key_env":"MUKADE_TEST_SIM_KEY"});
     request(
         &data,
         "settings",
@@ -753,7 +756,7 @@ fn home(descriptor: Value) -> Home {
     )
     .unwrap();
     // SAFETY: a name unique to these tests; the value is only ever read by the child process
-    unsafe { std::env::set_var("MURO_TEST_SIM_KEY", SECRET) };
+    unsafe { std::env::set_var("MUKADE_TEST_SIM_KEY", SECRET) };
     Home {
         _temp: temp,
         data,
@@ -797,7 +800,7 @@ fn a_request_through_the_api_engine_reaches_the_factory_with_the_name_of_the_key
         "--stack=--odd",
         "--model=gpt-x",
         "--api-base=http://localhost:8080/v1",
-        "--api-key-env=MURO_TEST_SIM_KEY",
+        "--api-key-env=MUKADE_TEST_SIM_KEY",
     ] {
         assert!(line.contains(&wanted.to_owned()), "{wanted} in {line:?}");
     }
@@ -976,7 +979,7 @@ fn the_real_factory_answers_an_unreadable_project_as_the_runtime_expects() {
         .join("..")
         .join("..")
         .join("factory");
-    if !repository.join("muro_build.py").is_file() {
+    if !repository.join("mukade_build.py").is_file() {
         return; // not a source checkout
     }
     let factory = Factory::from_settings(
@@ -993,7 +996,7 @@ fn the_real_factory_answers_an_unreadable_project_as_the_runtime_expects() {
         shown["error"]
             .as_str()
             .unwrap()
-            .contains("Not a Muro project file"),
+            .contains("Not a Mukade project file"),
         "{shown}"
     );
     let missing = factory
@@ -1010,7 +1013,7 @@ fn the_real_factory_answers_an_unreadable_project_as_the_runtime_expects() {
         "{:#}",
         factory.project_info(&stranger, &cache, false).unwrap_err()
     );
-    assert!(refused.contains("Not a Muro project file"), "{refused}");
+    assert!(refused.contains("Not a Mukade project file"), "{refused}");
 }
 
 // --- the one process helper -------------------------------------------------------------------------------
@@ -1121,7 +1124,7 @@ fn a_supervised_process_that_is_cancelled_or_out_of_time_is_killed() {
     );
     assert!(
         exec::supervise(
-            std::process::Command::new("muro-no-such-program-anywhere"),
+            std::process::Command::new("mukade-no-such-program-anywhere"),
             &|| false,
             Duration::from_secs(5)
         )

@@ -1,4 +1,4 @@
-// Mukade's own MCP server in a harness, in the harness inspector: `muro mcp`, every tool of the factory, registered by the runtime with the harness's own command
+// Mukade's own MCP server in a harness, in the harness inspector: `mukade factory mcp`, every tool of the factory, registered by the runtime with the harness's own command
 // (`mcp_status`, `install_mcp`, `remove_mcp`), so each session of the harness can drive the factory. Claude Code and Codex only: for another harness the runtime
 // answers `supported: false` and nothing is shown. The state is read when the inspector shows a harness, for the folder and the executable the registry holds:
 // while the form has changes the button waits for Save. Removing is done at once and undone from its notice, which installs the server again.

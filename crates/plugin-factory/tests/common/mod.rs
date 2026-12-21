@@ -1,6 +1,6 @@
 //! A stand-in for the bundled factory, for the tests of what the runtime does around it: which command
 //! line it builds, what it does with the JSON and the exit code that come back. It is a Python script
-//! named `muro_build.py` in a folder, run by the same Python the runtime runs the real one with, and it
+//! named `mukade_build.py` in a folder, run by the same Python the runtime runs the real one with, and it
 //! answers `project info [--summary]` and `project simulate` from a descriptor held in the `.mp` file
 //! (a JSON file here, not a zip), so a test says what a project "holds" in one line.
 //!
@@ -19,7 +19,7 @@
 //! the work folder holds `commit-fails`; waiting for a `go-commit` file beside the work folder when it holds
 //! `commit-waits`; else the file written as a descriptor with what the commit was asked under `committed`.
 //!
-//! With a descriptor's `baseline` (the rows `muro baseline --json` prints) and `repin` (`{input: row}`), the unpack
+//! With a descriptor's `baseline` (the rows `mukade factory baseline --json` prints) and `repin` (`{input: row}`), the unpack
 //! holds a `sources.json`, and `baseline` and `repin` on it answer those rows; `repin` of an input not named is
 //! `current`, and one `moved` leaves `moved-<input>` beside the manifest, holding the `--to` it was given. With
 //! `baseline_sleeps`, `baseline` sleeps a minute first, for a run to be cancelled while it checks its inputs.
@@ -255,7 +255,7 @@ elif args[:2] == ["project", "release"]:
         refuse("The project file changed since it was opened: open it again and repeat the change")
     repo = held.get("repository")
     if not repo:
-        refuse("This project names no repository: give it one with `muro project edit --repository`")
+        refuse("This project names no repository: give it one with `mukade factory project edit --repository`")
     knobs = held.get("release", {})
     if knobs.get("refused"):
         refuse(knobs["refused"])
@@ -309,7 +309,7 @@ pub fn python() -> &'static str {
 pub fn install(root: &Path) -> (PathBuf, Value) {
     let folder = root.join("factory");
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("muro_build.py"), format!("{RECORD}{BODY}")).unwrap();
+    std::fs::write(folder.join("mukade_build.py"), format!("{RECORD}{BODY}")).unwrap();
     let settings = json!({"python": python(), "factory_path": folder});
     (folder, settings)
 }

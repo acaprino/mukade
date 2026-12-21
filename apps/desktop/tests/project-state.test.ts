@@ -16,6 +16,19 @@ it('a project opened from the list starts on its examples, with nothing selected
   assert.deepEqual(PANELS, ['inputs', 'examples', 'records', 'runs']);
 });
 
+it('recalls a legacy session until the project is changed or forgotten', () => {
+  memory.set('muro.project', JSON.stringify(fresh('old')));
+  memory.set('muro.simulated', '1');
+  assert.deepEqual(recall(), fresh('old'));
+  assert.equal(noteTold(), true);
+  remember(fresh('new'));
+  assert.deepEqual(recall(), fresh('new'));
+  assert.equal(memory.has('muro.project'), false);
+  memory.set('muro.project', JSON.stringify(fresh('old')));
+  remember(null);
+  assert.equal(recall(), null);
+});
+
 it('a good record comes back as it was: the project, the panel, the selection and the simulation', () => {
   const held: ProjectView = { id: 'sample', panel: 'inputs', selected: { kind: 'input', id: 'taste-skill' }, sim: { task: 'Write a letter', example: 1, run: null, error: '', result: structuredClone(decision) as any } };
   remember(held);
@@ -30,12 +43,12 @@ it('a good record comes back as it was: the project, the panel, the selection an
 
 it('a simulation that was waiting for the AI is never brought back as waiting, and the error of the box is not kept', () => {
   remember({ ...fresh('sample'), sim: { task: 'Write a letter', example: null, run: 'run-1', error: 'Write a request first.', result: null } });
-  const kept = JSON.parse(memory.get('muro.project')!);
+  const kept = JSON.parse(memory.get('mukade.project')!);
   assert.equal('run' in kept.sim, false, 'the run is not written');
   assert.equal('error' in kept.sim, false);
   assert.deepEqual(recall()?.sim, { task: 'Write a letter', example: null, run: null, error: '', result: null });
   // A record written by an older page, which kept the run: still not running.
-  memory.set('muro.project', JSON.stringify({ id: 'm', panel: 'examples', selected: null, sim: { task: 't', example: 2, run: 'run-2', error: 'x', result: null } }));
+  memory.set('mukade.project', JSON.stringify({ id: 'm', panel: 'examples', selected: null, sim: { task: 't', example: 2, run: 'run-2', error: 'x', result: null } }));
   assert.deepEqual(recall()?.sim, { task: 't', example: 2, run: null, error: '', result: null });
   assert.deepEqual(restoreSim({ run: 'r', error: 'e' }), newSim());
 });
@@ -55,10 +68,10 @@ it('a bad record is no record: not JSON, not an object, an unknown panel, no id,
     JSON.stringify({ ...good, id: 7 }), JSON.stringify({ ...good, id: '' }), JSON.stringify({ ...good, panel: 'graph' }), JSON.stringify({ ...good, panel: undefined }),
     JSON.stringify({ ...good, selected: 'design-taste' }), JSON.stringify({ ...good, selected: { kind: 'entry', id: 'x' } }), JSON.stringify({ ...good, selected: { kind: 'capability', id: '' } }),
     JSON.stringify({ ...good, selected: { kind: 'capability', id: 3 } }), JSON.stringify({ ...good, selected: { kind: 'example', id: 'first' } })]) {
-    memory.set('muro.project', bad);
+    memory.set('mukade.project', bad);
     assert.equal(recall(), null, bad);
   }
-  memory.set('muro.project', JSON.stringify({ id: 'm', panel: 'runs' }));
+  memory.set('mukade.project', JSON.stringify({ id: 'm', panel: 'runs' }));
   assert.deepEqual(recall(), { id: 'm', panel: 'runs', selected: null, sim: newSim() }, 'a record with no selection and no simulation is a record');
 });
 

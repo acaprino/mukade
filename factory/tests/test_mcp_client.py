@@ -14,9 +14,9 @@ import time
 import pytest
 
 from mcp_stub import SLEEPERS, STUB, WATCHDOG, stub, wait_until  # noqa: F401  (stub is a fixture)
-from muro import __version__, mcp_client
-from muro.jsonrpc import METHOD_NOT_FOUND, PROTOCOL_VERSION
-from muro.mcp_client import ChildError, ChildServer, ChildTimeout, kill_tree, resolve_program
+from mukade import __version__, mcp_client
+from mukade.jsonrpc import METHOD_NOT_FOUND, PROTOCOL_VERSION
+from mukade.mcp_client import ChildError, ChildServer, ChildTimeout, kill_tree, resolve_program
 
 WAIT = 10  # seconds a call may take in a test before it counts as hung
 
@@ -297,7 +297,7 @@ def test_the_handshake_names_the_client(tmp_path):
     first, second = json.loads(seen.read_text())
     assert first["method"] == "initialize"
     assert first["params"] == {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-                               "clientInfo": {"name": "muro-package-server", "version": __version__}}
+                               "clientInfo": {"name": "mukade-package-server", "version": __version__}}
     assert second == {"jsonrpc": "2.0", "method": "notifications/initialized"}
 
 

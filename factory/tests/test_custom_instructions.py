@@ -6,10 +6,10 @@ import sys
 
 import pytest
 
-from muro.delivery import load_delivery, validate_delivery, always_on_limit
-from muro.factory import harmonize_prompt, prepare_intake
-from muro.release import build_release
-from muro.runtime import Coordinator
+from mukade.delivery import load_delivery, validate_delivery, always_on_limit
+from mukade.factory import harmonize_prompt, prepare_intake
+from mukade.release import build_release
+from mukade.runtime import Coordinator
 
 
 def add_instruction(project, name="recap.md", text="Report progress while waiting.\r\n"):
@@ -58,7 +58,7 @@ def test_skill_named_original_is_inert_and_retained_bytes_are_checked(portable_p
     source = add_instruction(portable_project, "SKILL.md")
     deliver(portable_project, omit=False)
     dist = build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
-    root = dist / "adapters" / "codex" / "skills" / "muro"
+    root = dist / "adapters" / "codex" / "skills" / "mukade"
     original = root / "custom-instructions" / "SKILL.source.md"
     assert original.read_bytes() == source.read_bytes()
     assert not (root / "custom-instructions" / "SKILL.md").exists()
@@ -126,12 +126,12 @@ def test_built_adapters_keep_only_declared_originals_and_run_outside_checkout(po
     add_instruction(portable_project)
     document = deliver(portable_project, omit=omit)
     dist = build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
-    for root in [dist, *[dist / "adapters" / host / "skills" / "muro"
+    for root in [dist, *[dist / "adapters" / host / "skills" / "mukade"
                          for host in ("claude-code", "codex", "opencode", "pi", "hermes")]]:
         assert (root / "custom-instructions" / "recap.md").exists() is not omit
         assert (root / "custom-instructions.lock.json").is_file()
         if root != dist:
-            result = subprocess.run([sys.executable, str(root / "muro.py"), "session-context"],
+            result = subprocess.run([sys.executable, str(root / "mukade.py"), "session-context"],
                                     cwd=tmp_path, capture_output=True, text=True)
             assert result.returncode == 0, result.stderr
             assert document["always_on"] in result.stdout
@@ -165,7 +165,7 @@ def test_custom_capability_provenance_builds_with_retained_or_carried_original(p
 
 
 def test_api_response_cannot_overwrite_delivery_after_owner_edits(portable_project, monkeypatch):
-    from muro.agent import run_step
+    from mukade.agent import run_step
     instruction = add_instruction(portable_project)
     document = deliver(portable_project)
     target = portable_project / "delivery.json"
@@ -176,7 +176,7 @@ def test_api_response_cannot_overwrite_delivery_after_owner_edits(portable_proje
         document["always_on"] = "A stale replacement from the endpoint"
         return json.dumps({"files": {"delivery.json": json.dumps(document)}, "notes": "old input"})
 
-    monkeypatch.setattr("muro.agent._post_chat", endpoint)
+    monkeypatch.setattr("mukade.agent._post_chat", endpoint)
     manifest = json.loads((portable_project / "sources.json").read_text(encoding="utf-8"))
     with pytest.raises(ValueError, match="custom-instructions changed"):
         run_step("harmonize", None, manifest, portable_project, "https://unused.invalid", "fixture", "", 1,

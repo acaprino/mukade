@@ -38,7 +38,7 @@ impl Identity {
     }
 }
 
-/// Target label reported in `--identity`, matching Mukade's convention for Muro.
+/// Target label reported in `--identity`, matching the other Mukade commands.
 #[must_use]
 pub const fn build_target() -> &'static str {
     if cfg!(all(windows, target_arch = "x86_64", target_env = "msvc")) {

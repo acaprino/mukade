@@ -12,9 +12,9 @@ import subprocess
 
 import pytest
 
-from muro import build_release
-from muro.factory import prepare_intake, unpackaged_reference_errors
-from muro.sources import check_sources, inspect_source
+from mukade import build_release
+from mukade.factory import prepare_intake, unpackaged_reference_errors
+from mukade.sources import check_sources, inspect_source
 
 HOSTS = ("claude-code", "codex", "pi", "opencode", "hermes")
 
@@ -53,7 +53,7 @@ def test_an_intake_only_file_is_read_at_intake_and_absent_from_the_release(proje
     workbench = prepare_intake(source(project), project, tmp_path / "intake")
     assert (workbench / "files" / "prompt.md").is_file()          # the intake AI still reads it
     release = build_release(project / "sources.json", project, tmp_path / "out")
-    roots = [release] + [release / "adapters" / host / "skills" / "muro" for host in HOSTS]
+    roots = [release] + [release / "adapters" / host / "skills" / "mukade" for host in HOSTS]
     for root in roots:
         helpers = root / "scripts" / "demo"
         assert (helpers / "SKILL.source.md").is_file() and (helpers / "notes" / "a.md").is_file()
@@ -129,7 +129,7 @@ def test_a_capability_cannot_point_at_a_file_the_release_does_not_carry(project,
                    encoding="utf-8")
     with pytest.raises(ValueError, match="scripts/demo/prompt.md is read at intake only and is not packaged"):
         build_release(project / "sources.json", project, tmp_path / "out")
-    assert not (tmp_path / "out" / "muro").exists()
+    assert not (tmp_path / "out" / "mukade").exists()
 
 
 def test_reference_check_names_the_capability_and_ignores_packaged_files():

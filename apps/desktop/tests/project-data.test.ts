@@ -11,7 +11,7 @@ import { aboutLine, asking, countsOf, harnessName, noteText, simulateLabel, whoL
 import { becameParts, pinnedOf, projectData, releaseOf, runsOf, said, tagOf } from '../src/plugins/pages/project/data.ts';
 
 // ---------- fixtures ----------
-const ai = (over: Record<string, unknown> = {}) => ({ engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MURO_API_KEY', ...over });
+const ai = (over: Record<string, unknown> = {}) => ({ engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MUKADE_API_KEY', ...over });
 const note = (settings: Record<string, unknown>) => noteText(engineOf(settings));
 const meta = (repository: unknown) => ({ schema: 1, name: 'Sample', slug: 'sample', version: '0.5.0', author: 'acaprino', created: '2026-11-10T09:00:00Z', changed: '2026-11-18T12:00:00Z', repository, builtin: true });
 const REPO = { url: 'https://github.com/owner/sample', branch: 'main', tag_prefix: 'sample-v' };
@@ -139,7 +139,7 @@ test('a record, a run, a choice or an input with an object where the file should
     decisions: [{ source: 'taste-skill', content: { path: 'SKILL.md' }, form: 'capability', targets: ['a', 3], reason: null }],
     inputs: [{ id: 'taste-skill', url: { u: 1 }, pin: 'release', release: 7, commit: false, license: ['MIT'], became: { capability: '2', hook: 1 } }, { id: 9 }],
   });
-  assert.deepEqual(d.records, [{ id: 'r1', date: '', subjects: [], text: '{"en":"One owner per output."}', author: 'muro', binding: false }]);
+  assert.deepEqual(d.records, [{ id: 'r1', date: '', subjects: [], text: '{"en":"One owner per output."}', author: 'mukade', binding: false }]);
   assert.deepEqual(d.history, [{ id: 'x', time: '', version: '', status: 'odd', budget_usd: null, cost_usd: null, engine: null, pins: { a: 'v1' }, changelog: '["a","b"]' }]);
   assert.deepEqual(d.decisions, [{ source: 'taste-skill', content: '{"path":"SKILL.md"}', form: 'capability', targets: ['a'], reason: '' }]);
   assert.deepEqual(d.inputs, [{ id: 'taste-skill', url: null, pin: 'release', release: null, commit: null, license: null, paths: [], became: { capability: 0, 'always-on': 0, hook: 1, 'mcp-server': 0, 'package-tool': 0, command: 0, dropped: 0 } }]);

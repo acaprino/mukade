@@ -1,6 +1,6 @@
 # Plugin Synthesis · Make one plugin from several sources
 
-[Desktop](../desktop.md#plugin-synthesis) · [Install and sync](plugins.md) · [Synthesis CLI](plugin-cli.md#plugin-synthesis) · [Factory commands](factory.md) · [Muro migration](#move-a-muro-registry)
+[Desktop](../desktop.md#plugin-synthesis) · [Install and sync](plugins.md) · [Synthesis CLI](plugin-cli.md#plugin-synthesis) · [Factory commands](factory.md) · [Registry import](#import-an-older-registry)
 
 Suppose two plugins both review code and a third skill writes regression tests. You want **one plugin** that reviews the change once and suggests tests only when relevant. Add all three inputs to one project. An authoring agent reconciles overlapping instructions. Mukade records the decisions and builds variants for individual harnesses.
 
@@ -67,16 +67,20 @@ Try two prompts, one that should activate both features and one that should only
 
 Start with `mukade factory project info review-kit.mp` to inspect an archive. See [Factory](factory.md) for checking a package offline, preparing inputs for an authoring agent and verifying builds. Use [plugin actions](plugins.md#command-line) to register an archive, manage jobs or install a build on selected profiles.
 
-## Move a Muro registry
+<a id="move-a-muro-registry"></a>
 
-1. Stop unattended sync in Muro. Keep the original data directory, manual sources and project archives. Rehearse with an empty absolute `MUKADE_DATA_DIR`. The registry lives under `plugins`.
-2. Save this example as `migration.json` using the real Muro data path. Set `include_ai` to true only to replace current AI choices with validated Muro settings.
+## Import an older registry
+
+Mukade opens existing `.mp` projects directly. Use `import_registry` to copy a separate registry. Scripts can still call `import_muro`.
+
+1. Stop unattended sync in the old installation. Keep the original data directory, manual sources and project archives. Rehearse with an empty absolute `MUKADE_DATA_DIR`. The registry lives under `plugins`.
+2. Save this example as `migration.json` using the previous data directory. Set `include_ai` to true only to replace current AI choices with validated settings from that registry.
 
    ```json
-   {"directory":"C:/Muro/data","include_ai":false}
+   {"directory":"C:/Backup/plugins","include_ai":false}
    ```
 
-3. Run `mukade plugins import_muro --input migration.json`. Inspect paths, lists, instruction digests and warnings. Resolve conflicting IDs. To approve, add the returned numeric `revision` and set `confirm` to the returned `review` string. Repeat the command with that file. A changed review requires a fresh preview.
+3. Run `mukade plugins import_registry --input migration.json`. Inspect paths, lists, instruction digests and warnings. Resolve conflicting IDs. To approve, add the returned numeric `revision` and set `confirm` to the returned `review` string. Repeat the command with that file. A changed review requires a fresh preview.
 4. The importer copies Markdown instructions. Projects and manual sources remain at their original paths. Relocate them before removing any old folder. Regenerate flagged adaptations. New profiles start disabled. Executable overrides, ownership receipts, scheduled tasks and removal permissions do not transfer.
 5. Check every program and configuration folder. Adopt existing copies, run a reviewed sync and check again. Update MCP registrations, shortcuts, sign-in tasks and store callers on each computer. Retain the old data while any installed plugin still loads files from it.
 
@@ -89,6 +93,6 @@ mukade factory project migrate-store . > ../store.patch
 git apply --check ../store.patch
 ```
 
-Verify that the proposed Mukade commit is available on GitHub. Use `--commit` with a full revision to select another one. Inspect the patch before applying it. Standard callers pin `uses` and `muro_ref` together and keep `packaged_inputs`. A separate checkout in `factory/` imports Python from `factory/factory/`. Review custom builders, tests, submodules and other pins independently.
+Verify that the proposed Mukade commit is available on GitHub. Use `--commit` with a full revision to select another one. Inspect the patch before applying it. Standard callers pin `uses` and `mukade_ref` together and keep `packaged_inputs`. A separate checkout in `factory/` imports Python from `factory/factory/`. Review custom builders, tests, submodules and other pins independently.
 
-Work on a copy of the archive. If a rebuilt release differs, review the new version and run the [store lab](../../factory/docs/project-store.md#store-lab) with that store's fixtures and tests. A project may carry its own coordinator under `release/<slug>/muro/`. Rebuild preserves this source unless the working package explicitly supplies `muro/`. The standard runtime ZIP is regenerated. Test custom audit rules separately from routing replay. Publish each new version under a fresh tag.
+Work on a copy of the archive. If a rebuilt release differs, review the new version and run the [store lab](../../factory/docs/project-store.md#store-lab) with that store's fixtures and tests. A project may carry its own coordinator under `release/<slug>/mukade/` or the legacy `release/<slug>/muro/`. Rebuild preserves this source unless the working package supplies a replacement. The standard runtime ZIP is regenerated. Test custom audit rules separately from routing replay. Publish each new version under a fresh tag.

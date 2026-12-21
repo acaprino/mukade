@@ -40,17 +40,17 @@ Its rules came with it.
 - `vago`'s JSON schemas (`vago.installations/1` and the others) and its marker `vago-portable.json` are read by other
   programs: a change to them is a new schema version, never an edit of the old one.
 
-## Muro, now in Mukade (the owner, 2026-12-18)
+## Plugins and projects in Mukade
 
-Muro (plugins, their sync and plugin projects with the package factory) has a command line and a library of its own,
-as Vago has: `crates/muro-core` (the library: Plugin Management, Plugin Synthesis and `muro --serve`, over
-`crates/plugin-registry` and `crates/plugin-factory`) and `crates/muro` (the `muro` command line, released as
-`muro.exe` beside `mukade.exe`).
+`crates/plugin-core` (`mukade-plugin-core`) provides Plugin Management, Plugin Synthesis and the desktop
+protocol over `crates/plugin-registry` and `crates/plugin-factory`. The executable is `mukade-plugin-cli`
+in `crates/plugin-cli`.
 
-- `mukade` links none of it. `mukade plugins …` and `mukade factory …` run the `muro` beside it, and the window sends
-  its `plugins` requests to `muro --serve` (the protocol of `mukade serve`), not to `mukade serve`.
-- `mukade-plugins` and `mukade-synthesis`, the commands of 0.1.13, are binaries of `crates/muro`, each limited to its
-  half of the actions. They stay for the scripts that use them.
+- Keep this code out of the main binary. `mukade plugins …` and `mukade factory …` run the sibling
+  `mukade-plugin-cli`. The desktop sends `plugins` requests to `mukade-plugin-cli --serve` using the
+  `mukade serve` protocol.
+- Preserve `muro` as a compatibility alias and keep reading older archives, registries and host settings.
+  `mukade-plugins` and `mukade-synthesis` retain their respective subsets of actions for scripts from 0.1.13.
 
 ## Verify on develop is minimal (the owner's rule, 2026-12-04)
 
@@ -65,7 +65,7 @@ otherwise nowhere.
 
 ## One look for the whole suite (the owner's rule, 2026-11-23)
 
-Every app of the suite (Daodan, Xiox, Mukade, Muro and the others on Sigrid) has the same look and feel:
+Every app of the suite (Daodan, Xiox, Mukade and the others on Sigrid) has the same look and feel:
 the same surfaces, shadows, spacing, type and motion, and the same component for the same need. What is the app's own
 is its layout, which follows its functions, its accent and its icon.
 

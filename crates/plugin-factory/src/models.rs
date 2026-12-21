@@ -1,4 +1,4 @@
-//! The models a coding agent on this computer has, asked of the agent itself: Muro holds no list. A run that names
+//! The models a coding agent on this computer has, asked of the agent itself: Mukade holds no list. A run that names
 //! no model starts with whatever the agent picks, which moves by itself: on 2026-11-29 the same Claude Code line
 //! started on Fable, whose limit was reached, and on Opus six minutes later. So the person chooses one
 //! (`settings.ai.harness_model`) and every run names it (`model_args`).
@@ -50,7 +50,7 @@ pub fn question(harness: &str) -> Result<(Vec<String>, String)> {
             ),
         )),
         "codex" => Ok((words(&["debug", "models"]), String::new())),
-        _ => bail!("Muro can ask only Claude Code and Codex for their models"),
+        _ => bail!("Mukade can ask only Claude Code and Codex for their models"),
     }
 }
 

@@ -6,7 +6,7 @@ quality of AI reasoning.
 """
 import copy
 
-from muro import parse_capabilities, parse_router, validate_capabilities_and_router
+from mukade import parse_capabilities, parse_router, validate_capabilities_and_router
 from routing_helpers import FIXTURE
 
 

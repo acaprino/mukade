@@ -4,13 +4,13 @@
 
 ## Choose a command
 
-| Task | Muro | Equivalent in Mukade |
-| --- | --- | --- |
-| List plugins | `muro list` | `mukade plugins list` |
-| Inspect projects | `muro projects` | `mukade plugins projects` |
-| Check an archive | `muro factory project verify demo.mp` | `mukade factory project verify demo.mp` |
+| Task | Command |
+| --- | --- |
+| List plugins | `mukade plugins list` |
+| Inspect projects | `mukade plugins projects` |
+| Check an archive | `mukade factory project verify demo.mp` |
 
-`muro` runs every action below. `mukade plugins` and `mukade factory` run the `muro` beside `mukade`. `mukade-plugins` and `mukade-synthesis`, the commands of 0.1.13, still work for their half of the actions: profiles and sync, and projects and the factory.
+Mukade sends these commands to `mukade-plugin-cli` in the same folder. Scripts that call `muro` directly still run through an alias. The commands `mukade-plugins` and `mukade-synthesis` from 0.1.13 retain their original subsets of actions.
 
 All commands use the same portable folder or absolute `MUKADE_DATA_DIR`. Keep the programs and `resources` together. Use `--identity` or `--version` on any of them to check the build. `--help` lists its actions.
 
@@ -19,39 +19,39 @@ For an action that takes JSON, save a single object as `input.json` and pass `--
 **PowerShell**
 
 ```powershell
-'{"name":"MODEL_API_KEY"}' | .\muro.exe env_present --input -
+'{"name":"MODEL_API_KEY"}' | .\mukade.exe plugins env_present --input -
 ```
 
 **Bash**
 
 ```bash
-printf '%s\n' '{"name":"MODEL_API_KEY"}' | muro env_present --input -
+printf '%s\n' '{"name":"MODEL_API_KEY"}' | mukade plugins env_present --input -
 ```
 
 Expect `{"set":true}` or `{"set":false}`. Never put a secret in the payload. Replace all example paths, IDs and revisions. Each row is an independent example.
 
 ## Plugin Management
 
-Run `muro` to get the same snapshot as `list`. Start with discovery and review the plan before changing profiles.
+Run `mukade plugins` to get the same snapshot as `list`. Start with discovery and review the plan before changing profiles.
 
 | Command | What it does |
 | --- | --- |
-| `muro discover` | Finds candidate profiles and executables through Vago |
-| `muro registry` | Reads saved targets, plugins, settings and revision |
-| `muro snapshot` | Includes observed installations, jobs and the data folder |
-| `muro status` | Reads sync state |
-| `muro watch_status` | Reports local file observations. A disabled watcher can return `null` |
-| `muro scan` | Refreshes installed copies and invalidates the previous plan |
-| `muro resolve` | Refreshes source information, potentially over the network |
-| `muro plan` | Prepares a plan from known builds and inventory |
-| `muro check` | Refreshes and proposes operations. Inspect errors, blockers and warnings |
-| `muro apply --input approval.json` | Applies the exact reviewed plan named by `{"plan_id":"PLAN_ID"}` |
-| `muro recover_sync` | Attempts recovery of an interrupted sync |
-| `muro sync_now` | **Applies eligible changes** to selected profiles even when automatic sync is off |
+| `mukade plugins discover` | Finds candidate profiles and executables through Vago |
+| `mukade plugins registry` | Reads saved targets, plugins, settings and revision |
+| `mukade plugins snapshot` | Includes observed installations, jobs and the data folder |
+| `mukade plugins status` | Reads sync state |
+| `mukade plugins watch_status` | Reports local file observations. A disabled watcher can return `null` |
+| `mukade plugins scan` | Refreshes installed copies and invalidates the previous plan |
+| `mukade plugins resolve` | Refreshes source information, potentially over the network |
+| `mukade plugins plan` | Prepares a plan from known builds and inventory |
+| `mukade plugins check` | Refreshes and proposes operations. Inspect errors, blockers and warnings |
+| `mukade plugins apply --input approval.json` | Applies the exact reviewed plan named by `{"plan_id":"PLAN_ID"}` |
+| `mukade plugins recover_sync` | Attempts recovery of an interrupted sync |
+| `mukade plugins sync_now` | **Applies eligible changes** to selected profiles even when automatic sync is off |
 
 ### Edit the registry
 
-For each action below run `muro ACTION --input input.json`. Read `revision` from `muro registry` immediately before each edit. If another writer changed it, review the new state. Use `discover` to find the actual profile path and executable.
+For each action below run `mukade plugins ACTION --input input.json`. Read `revision` from `mukade plugins registry` immediately before each edit. If another writer changed it, review the new state. Use `discover` to find the actual profile path and executable.
 
 | Action | Example input | Effect |
 | --- | --- | --- |
@@ -63,11 +63,11 @@ For each action below run `muro ACTION --input input.json`. Read `revision` from
 | `set_removal_policy` | `{"revision":1,"mode":"keep"}` | Keeps unselected installations |
 | `remove_plugin` | `{"revision":1,"id":"formatter"}` | Removes the tracked plugin. Review the removal policy first |
 | `remove_target` | `{"revision":1,"id":"pi-work"}` | Removes the profile from the registry |
-| `import_muro` | `{"directory":"C:/Muro/data","include_ai":false}` | Previews a [registry import](projects.md#move-a-muro-registry) |
+| `import_registry` | `{"directory":"C:/Backup/plugins","include_ai":false}` | Previews a [registry import](projects.md#import-an-older-registry) |
 
 ### Instructions, builds and MCP
 
-Use `muro ACTION --input input.json`. Adaptation can invoke a paid authoring agent. Register the factory MCP server only in a profile you trust with its tools.
+Use `mukade plugins ACTION --input input.json`. Adaptation can invoke a paid authoring agent. Register the factory MCP server only in a profile you trust with its tools.
 
 | Action | Example input | Effect |
 | --- | --- | --- |
@@ -81,9 +81,9 @@ Use `muro ACTION --input input.json`. Adaptation can invoke a paid authoring age
 
 ## Plugin Synthesis
 
-Run `muro projects` to find the project ID. Read the current archive with `muro project --input input.json` and `{"id":"demo"}`. Supply its current `digest` when changing it. Keep a backup. An archive digest, registry revision and sync plan ID protect different operations.
+Run `mukade plugins projects` to find the project ID. Read the current archive with `mukade plugins project --input input.json` and `{"id":"demo"}`. Supply its current `digest` when changing it. Keep a backup. An archive digest, registry revision and sync plan ID protect different operations.
 
-For the following rows, use `muro ACTION --input input.json`. Creating a project, running an authoring job and simulating a prompt can call a provider. Verify the agent, credentials, permissions and costs first. Budget limits depend on the agent.
+For the following rows, use `mukade plugins ACTION --input input.json`. Creating a project, running an authoring job and simulating a prompt can call a provider. Verify the agent, credentials, permissions and costs first. Budget limits depend on the agent.
 
 | Action | Example input | Effect |
 | --- | --- | --- |
@@ -103,38 +103,38 @@ For the following rows, use `muro ACTION --input input.json`. Creating a project
 | `remove_project` | `{"revision":1,"id":"demo"}` | Unlists the archive and keeps its file |
 | `delete_project` | `{"revision":1,"id":"demo"}` | **Deletes the project file.** Confirm the path and back it up first |
 
-One-shot jobs wait for completion. In another terminal, use `muro jobs`. To stop an active job, send `{"id":"JOB_ID"}` to `muro cancel_job --input input.json`. Use the job ID from the listing. See [persistent clients](automation.md).
+One-shot jobs wait for completion. In another terminal, use `mukade plugins jobs`. To stop an active job, send `{"id":"JOB_ID"}` to `mukade plugins cancel_job --input input.json`. Use the job ID from the listing. See [persistent clients](automation.md).
 
 ## Factory commands
 
-All examples also accept `mukade factory` in place of `muro factory`. Run from a working package with `sources.json` or supply `--manifest PATH` where supported. Try the [offline fixture](factory.md#check-the-example-without-an-ai-account) first. Use a disposable working directory, unused output paths and sources you have permission to reuse.
+Run from a working package with `sources.json` or supply `--manifest PATH` where supported. Try the [offline fixture](factory.md#check-the-example-without-an-ai-account) first. Use a disposable working directory, unused output paths and sources you have permission to reuse.
 
 | Example | Effect |
 | --- | --- |
-| `muro factory validate` | Checks consistency of the package |
-| `muro factory check-sources --offline-pins` | Checks local pins, licenses and identity |
-| `muro factory license-check ./source` | Examines license files |
-| `muro factory init --goal "Review code" REPO_URL ./review` | Creates a working package from a repository |
-| `muro factory intake SOURCE_ID` | Prepares evidence for one input |
-| `muro factory harmonize` | Prepares the combined analysis |
-| `muro factory review --adversarial` | Prepares a critical review |
-| `muro factory baseline --json` | Compares pinned versions with upstream |
-| `muro factory repin --dry-run SOURCE_ID` | Previews an updated pin |
-| `muro factory build --out ./release` | Builds variants |
-| `muro factory install --harness pi --home ./trial ./release/adapters/pi` | Installs a variant under a test home |
-| `muro factory marketplace REPO_URL ./catalog` | Generates marketplace data |
-| `muro factory mcp` | Starts the factory MCP server on stdio |
-| `muro factory agent --model MODEL review` | Runs a provider-backed review. Can incur charges |
-| `muro factory absorb --goal "Review code" --model MODEL REPO_URL ./kit` | Runs an AI-assisted import and build. Can incur charges |
+| `mukade factory validate` | Checks consistency of the package |
+| `mukade factory check-sources --offline-pins` | Checks local pins, licenses and identity |
+| `mukade factory license-check ./source` | Examines license files |
+| `mukade factory init --goal "Review code" REPO_URL ./review` | Creates a working package from a repository |
+| `mukade factory intake SOURCE_ID` | Prepares evidence for one input |
+| `mukade factory harmonize` | Prepares the combined analysis |
+| `mukade factory review --adversarial` | Prepares a critical review |
+| `mukade factory baseline --json` | Compares pinned versions with upstream |
+| `mukade factory repin --dry-run SOURCE_ID` | Previews an updated pin |
+| `mukade factory build --out ./release` | Builds variants |
+| `mukade factory install --harness pi --home ./trial ./release/adapters/pi` | Installs a variant under a test home |
+| `mukade factory marketplace REPO_URL ./catalog` | Generates marketplace data |
+| `mukade factory mcp` | Starts the factory MCP server on stdio |
+| `mukade factory agent --model MODEL review` | Runs a provider-backed review. Can incur charges |
+| `mukade factory absorb --goal "Review code" --model MODEL REPO_URL ./kit` | Runs an AI-assisted import and build. Can incur charges |
 
 ### Evaluate routing
 
 | Example | Effect |
 | --- | --- |
-| `muro factory eval design --out coverage.json` | Prepares coverage guidance |
-| `muro factory eval check --cases cases.json` | Validates cases |
-| `muro factory eval prepare --cases cases.json --out trial.json` | Generates a trial without expected answers |
-| `muro factory eval score --cases cases.json decisions.json` | Scores collected decisions |
+| `mukade factory eval design --out coverage.json` | Prepares coverage guidance |
+| `mukade factory eval check --cases cases.json` | Validates cases |
+| `mukade factory eval prepare --cases cases.json --out trial.json` | Generates a trial without expected answers |
+| `mukade factory eval score --cases cases.json decisions.json` | Scores collected decisions |
 
 ### Work with project archives
 
@@ -142,17 +142,17 @@ Replace `SHA256` with the digest of the archive you inspected. Keep the original
 
 | Example | Effect |
 | --- | --- |
-| `muro factory project pack --out demo.mp` | Packages a working tree |
-| `muro factory project unpack demo.mp --out ./work` | Unpacks to a new directory |
-| `muro factory project extract demo.mp --harness pi --out ./pi` | Extracts one adapter |
-| `muro factory project info --summary demo.mp` | Reads metadata. Check `error` even on exit 0 |
-| `muro factory project version demo.mp` | Prints the project version |
-| `muro factory project verify demo.mp` | Verifies the package and build |
-| `muro factory project new --name Demo --slug demo --author Team ./work` | Initializes project metadata |
-| `muro factory project edit --expect-digest SHA256 --name Toolkit demo.mp` | Updates an existing archive |
-| `muro factory project commit --out next.mp --create --operation create ./work` | Builds and records a first version |
-| `muro factory project release --dry-run demo.mp` | Previews release steps |
-| `muro factory project migrate-store REPO_URL` | Prints a store workflow patch |
-| `muro factory project simulate-prepare --task "Review a diff" demo.mp` | Prepares a simulation context |
-| `muro factory project simulate-check --context context.json --answer answer.json demo.mp` | Checks a supplied answer |
-| `muro factory project simulate --task "Review a diff" --model MODEL demo.mp` | Runs a simulation through a provider. Can incur charges |
+| `mukade factory project pack --out demo.mp` | Packages a working tree |
+| `mukade factory project unpack demo.mp --out ./work` | Unpacks to a new directory |
+| `mukade factory project extract demo.mp --harness pi --out ./pi` | Extracts one adapter |
+| `mukade factory project info --summary demo.mp` | Reads metadata. Check `error` even on exit 0 |
+| `mukade factory project version demo.mp` | Prints the project version |
+| `mukade factory project verify demo.mp` | Verifies the package and build |
+| `mukade factory project new --name Demo --slug demo --author Team ./work` | Initializes project metadata |
+| `mukade factory project edit --expect-digest SHA256 --name Toolkit demo.mp` | Updates an existing archive |
+| `mukade factory project commit --out next.mp --create --operation create ./work` | Builds and records a first version |
+| `mukade factory project release --dry-run demo.mp` | Previews release steps |
+| `mukade factory project migrate-store REPO_URL` | Prints a store workflow patch |
+| `mukade factory project simulate-prepare --task "Review a diff" demo.mp` | Prepares a simulation context |
+| `mukade factory project simulate-check --context context.json --answer answer.json demo.mp` | Checks a supplied answer |
+| `mukade factory project simulate --task "Review a diff" --model MODEL demo.mp` | Runs a simulation through a provider. Can incur charges |

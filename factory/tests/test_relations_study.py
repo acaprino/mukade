@@ -7,7 +7,7 @@ The factory's prompts state the rule. That an AI applies it is not proved here.
 import json
 from pathlib import Path
 
-from muro.sources import parse_capabilities
+from mukade.sources import parse_capabilities
 
 ROOT = Path(__file__).resolve().parent.parent
 KINDS = ("symmetric", "complementary", "subordinate", "dependent", "beside")

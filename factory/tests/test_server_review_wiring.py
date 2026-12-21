@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from muro.agent import _NO_OWNER
-from muro.cli import _captured, _run_validate
+from mukade.agent import _NO_OWNER
+from mukade.cli import _captured, _run_validate
 
 
 def _declare_a_server(project, *, review=None):

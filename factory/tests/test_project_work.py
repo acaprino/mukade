@@ -10,15 +10,15 @@ import time
 
 import pytest
 
-from muro import __version__, project, project_work
-from muro.cli import main
-from muro.core import validate_plugin_identity
+from mukade import __version__, project, project_work
+from mukade.cli import main
+from mukade.core import validate_plugin_identity
 from test_project_file import PROJECT_JSON, SLUG, make_package, upstream  # noqa: F401  (the fixture)
 
 
 def packed(tmp_path, upstream):
     """A project file of the fixture package, with a release built by the real factory."""
-    from muro.release import build_release
+    from mukade.release import build_release
     pkg = make_package(tmp_path / "pkg", *upstream)
     build_release(pkg / "sources.json", pkg, tmp_path / "stage")
     out = tmp_path / "files" / "tester.mp"
@@ -99,7 +99,7 @@ def test_a_plugin_id_windows_keeps_for_a_device_is_refused_before_any_run(tmp_pa
 # What the host AI writes of a new project: the package. The rest of the work folder is `new_workspace`'s.
 AI_FILES = ("sources.json", "delivery.json", "ROUTER.md", "guide-examples.json", "capabilities", "prompts", "custom-instructions")
 STARTED = {"slug": SLUG, "name": "Tester", "author": "me"}
-AI_RECORD = {"id": "ai-1", "date": "2026-11-23", "subjects": ["x"], "text": "x is the one capability.", "author": "muro",
+AI_RECORD = {"id": "ai-1", "date": "2026-11-23", "subjects": ["x"], "text": "x is the one capability.", "author": "mukade",
              "binding": False}
 RECORD = {"id": "mine-1", "date": "2026-11-21", "subjects": ["x"], "text": "Keep x first.", "author": "you", "binding": True}
 
@@ -229,7 +229,7 @@ def test_packaged_inputs_rebuilds_offline_when_head_upstream_moved_or_is_gone(tm
     """Rebuild uses the project file's own `inputs/<id>/` copies: an upstream `head` pin that moved (even with
     new unread files outside the selection) or a vanished upstream repo never blocks rebuilding the same package."""
     import subprocess
-    from muro.release import build_release
+    from mukade.release import build_release
     from test_project_file import make_upstream
     repo, pinned = make_upstream(tmp_path / "head-repo")
     pkg = make_package(tmp_path / "pkg-head", repo, pinned)
@@ -317,8 +317,8 @@ def test_commit_leaves_the_file_as_it_was_when_the_build_fails(tmp_path, mp):
 
 # The records of the fixture's file once its owner added theirs by hand: the AI's (r1), one the owner wrote, and one
 # that binds every run.
-AI_OWN = {"id": "r1", "date": "2026-11-11", "subjects": ["x"], "text": "A decision.", "author": "muro", "binding": False}
-RULE = {"id": "rule-1", "date": "2026-11-20", "subjects": [], "text": "Never drop x.", "author": "muro", "binding": True}
+AI_OWN = {"id": "r1", "date": "2026-11-11", "subjects": ["x"], "text": "A decision.", "author": "mukade", "binding": False}
+RULE = {"id": "rule-1", "date": "2026-11-20", "subjects": [], "text": "Never drop x.", "author": "mukade", "binding": True}
 
 
 def test_commit_takes_what_the_desktop_owns_from_the_file_not_from_the_work_folder(tmp_path, mp):
@@ -335,12 +335,12 @@ def test_commit_takes_what_the_desktop_owns_from_the_file_not_from_the_work_fold
     (work / "records.json").write_text(json.dumps({"records": [revised, RECORD, added]}), encoding="utf-8")
     done = project_work.commit(work, mp, expect_digest=digest, operation="Harmonize again", summary="Same package.")
     info = project.info(mp, tmp_path / "cache")
-    assert info["project"] == {**meta, "version": done["version"], "changed": info["project"]["changed"], "muro_version": __version__}
-    assert info["built_with_muro"] == __version__
-    assert info["muro_version"] == __version__
+    assert info["project"] == {**meta, "version": done["version"], "changed": info["project"]["changed"], "mukade_version": __version__}
+    assert info["built_with_mukade"] == __version__
+    assert info["mukade_version"] == __version__
     summary = project.summary(mp, tmp_path / "cache")
-    assert summary["built_with_muro"] == __version__
-    assert summary["muro_version"] == __version__
+    assert summary["built_with_mukade"] == __version__
+    assert summary["mukade_version"] == __version__
     assert isinstance(summary["export_harnesses"], list)
     assert [run["id"] for run in info["history"]] == [f"{SLUG}-v0.1.1"]
     assert info["changelog"].startswith("# Tester 0.1.1\n\nSame package.\n\n")
@@ -401,7 +401,7 @@ def aged(path, seconds=3600):
 def test_a_commit_or_an_edit_removes_what_a_killed_one_left_beside_the_file(tmp_path, mp):
     folder = mp.parent
     left = []
-    for name in (".muro-commit-abcd1234", ".muro-edit-efgh5678"):
+    for name in (".mukade-commit-abcd1234", ".mukade-edit-efgh5678"):
         (folder / name / "release").mkdir(parents=True)
         (folder / name / "release" / "big.bin").write_bytes(b"0" * 1024)
         left.append(aged(folder / name))
@@ -409,18 +409,18 @@ def test_a_commit_or_an_edit_removes_what_a_killed_one_left_beside_the_file(tmp_
         (folder / name).write_bytes(b"half a project file")
         left.append(aged(folder / name))
     # what is not this code's, or not this file's, stays however old
-    kept = [folder / "notes.txt", folder / ".other.mp.0123abcd.tmp", folder / ".muro-unpack-1234"]
+    kept = [folder / "notes.txt", folder / ".other.mp.0123abcd.tmp", folder / ".mukade-unpack-1234"]
     kept[0].write_bytes(b"not ours")
     kept[1].write_bytes(b"another project's")
     kept[2].mkdir()
     for path in kept:
         aged(path)
-    fresh = folder / ".muro-commit-fresh000"
+    fresh = folder / ".mukade-commit-fresh000"
     fresh.mkdir()
     # a scratch folder a live commit holds stays, however old: its build may run for an hour
-    live = folder / ".muro-commit-live0000"
+    live = folder / ".mukade-commit-live0000"
     live.mkdir()
-    held = os.open(live / ".muro-held", os.O_RDWR | os.O_CREAT)
+    held = os.open(live / ".mukade-held", os.O_RDWR | os.O_CREAT)
     assert project_work._try_lock(held)
     aged(live)
     try:
@@ -433,7 +433,7 @@ def test_a_commit_or_an_edit_removes_what_a_killed_one_left_beside_the_file(tmp_
     for path in [*kept, fresh, live]:
         assert path.exists(), path.name
     assert project.info(mp, tmp_path / "cache")["project"]["name"] == "Renamed"
-    assert not [path.name for path in folder.iterdir() if path.name.startswith(".muro-edit-")], "the edit's own is gone"
+    assert not [path.name for path in folder.iterdir() if path.name.startswith(".mukade-edit-")], "the edit's own is gone"
 
 
 def test_replacing_a_file_is_tried_again_while_another_program_holds_it(tmp_path, monkeypatch):
@@ -500,7 +500,7 @@ def test_edit_changes_the_details_records_and_changelog_offline_and_keeps_the_re
 def test_an_edit_and_a_commit_keep_the_executable_files_on_a_disk_that_has_no_such_bit(tmp_path, monkeypatch):
     """Windows: the unpacked folder cannot say which files were executable. The inputs keep what the file they came
     from says, and the helpers of the build are marked by the build's own rule."""
-    from muro.release import build_release
+    from mukade.release import build_release
     from test_project_file import make_scripts_upstream, scripts_package
     pkg = scripts_package(tmp_path / "pkg", *make_scripts_upstream(tmp_path / "upstream"))
     build_release(pkg / "sources.json", pkg, tmp_path / "stage")
@@ -575,29 +575,42 @@ def test_cli_commit_of_a_new_project_names_what_it_was_started_as(tmp_path, caps
     assert not out.exists()
 
 
-def test_rebuild_keeps_the_projects_own_runtime_without_importing_it(tmp_path, upstream):
-    from muro.release import build_release
-    from muro.runtime import COORDINATOR_PROTOCOL
-    from muro.project_work import _packaged_inputs
+@pytest.mark.parametrize("runtime_dir", ["mukade", "muro"])
+def test_rebuild_keeps_the_projects_own_runtime_without_importing_it(tmp_path, upstream, runtime_dir):
+    from mukade.release import build_release
+    from mukade.runtime import COORDINATOR_PROTOCOL
+    from mukade.project_work import _packaged_inputs
 
     pkg = make_package(tmp_path / "custom", *upstream)
-    own = pkg / "muro"
+    if runtime_dir == "muro":
+        meta = {**PROJECT_JSON, "muro_version": "0.0.14"}
+        (pkg / "project.json").write_text(json.dumps(meta), encoding="utf-8")
+        legacy = {**AI_OWN, "author": "muro"}
+        (pkg / "records.json").write_text(json.dumps({"records": [legacy]}), encoding="utf-8")
+    own = pkg / runtime_dir
     own.mkdir()
     for module in ("runtime", "coordinator_server", "state_location", "custom_audit"):
         (own / f"{module}.py").write_text(
             f"COORDINATOR_PROTOCOL = {COORDINATOR_PROTOCOL}\nraise RuntimeError('must never import')\n", encoding="utf-8")
     build_release(pkg / "sources.json", pkg, tmp_path / "stage")
     mp = tmp_path / "files" / "tester.mp"
-    project.pack(pkg, mp, release_dir=tmp_path / "stage")
+    with pytest.MonkeyPatch.context() as patch:
+        if runtime_dir == "muro":
+            patch.setattr(project, "MIMETYPE", "application/vnd.muro.project+zip")
+        project.pack(pkg, mp, release_dir=tmp_path / "stage")
+    if runtime_dir == "muro":
+        info = project.info(mp, tmp_path / "cache")
+        assert info["built_with_mukade"] == "0.0.14"
+        assert project_work.check_records(info["records"]) == [legacy]
     work, digest = checkout(mp, tmp_path)
-    assert not (work / "muro").exists()
+    assert not (work / runtime_dir).exists()
     # Drafts may omit the last build. Use the verified archive as the source.
     shutil.rmtree(work / "release")
     project_work.commit(work, mp, expect_digest=digest, operation="Rebuild", packaged_inputs=True)
     unpacked = project.unpack(mp, tmp_path / "result")
     custom = (own / "custom_audit.py").read_bytes()
-    assert (unpacked / "release" / SLUG / "muro" / "custom_audit.py").read_bytes() == custom
+    assert (unpacked / "release" / SLUG / runtime_dir / "custom_audit.py").read_bytes() == custom
     manifest = json.loads((unpacked / "sources.json").read_text(encoding="utf-8"))
     rebuilt = build_release(unpacked / "sources.json", unpacked, tmp_path / "store",
                             packaged_inputs=_packaged_inputs(unpacked, manifest))
-    assert (rebuilt / "muro" / "custom_audit.py").read_bytes() == custom
+    assert (rebuilt / runtime_dir / "custom_audit.py").read_bytes() == custom

@@ -25,7 +25,7 @@ fn repository() -> Option<PathBuf> {
         .join("factory")
         .canonicalize()
         .ok()?;
-    let ready = root.join("muro_build.py").is_file()
+    let ready = root.join("mukade_build.py").is_file()
         && root.join("tests").join("test_project_file.py").is_file()
         && Command::new("git").arg("--version").output().is_ok()
         && Command::new(common::python())
@@ -177,7 +177,7 @@ fn a_real_project_is_listed_read_installed_made_stale_and_simulated() {
     fs::create_dir_all(&profile).unwrap();
     call("save_target", json!({"revision":call("registry", json!({})).unwrap()["revision"],"target":{
         "id":"oc","harness":"opencode","name":"OpenCode","root":profile,"executable":"","exclusive":true,"enabled":true}})).unwrap();
-    // (the real `muro project verify` runs here: the release in the file is the build of the package beside it)
+    // (the real `mukade factory project verify` runs here: the release in the file is the build of the package beside it)
     let done = call("install_project", json!({"id":"tester","targets":["oc"]})).unwrap();
     assert_eq!(
         (done["harnesses"].clone(), done["targets"].clone()),
@@ -271,10 +271,10 @@ fn a_real_project_is_listed_read_installed_made_stale_and_simulated() {
     let (base, seen) = endpoint("This is not JSON.");
     let key = "sk-test-0123456789abcdef";
     // SAFETY: a name unique to this test, read by the factory's child process
-    unsafe { std::env::set_var("MURO_TEST_REAL_KEY", key) };
+    unsafe { std::env::set_var("MUKADE_TEST_REAL_KEY", key) };
     let current = call("registry", json!({})).unwrap();
     let mut settings = current["settings"].clone();
-    settings["ai"] = json!({"engine":"api","api_base":base,"model":"test-model","api_key_env":"MURO_TEST_REAL_KEY"});
+    settings["ai"] = json!({"engine":"api","api_base":base,"model":"test-model","api_key_env":"MUKADE_TEST_REAL_KEY"});
     call(
         "settings",
         json!({"revision":current["revision"],"settings":settings}),
@@ -604,7 +604,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
         .current_dir(repo)
         .args([
             "-c",
-            "user.name=Muro test",
+            "user.name=Mukade test",
             "-c",
             "user.email=test@example.invalid",
             "-c",

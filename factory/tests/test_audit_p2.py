@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from muro import build_release, parse_capabilities, validate_plugin_identity
-from muro.adapters import _skill
-from muro.guide import write_release_guide
+from mukade import build_release, parse_capabilities, validate_plugin_identity
+from mukade.adapters import _skill
+from mukade.guide import write_release_guide
 from routing_helpers import FIXTURE
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +32,7 @@ def test_install_policy_auto_default_vs_confirm_mode_in_skill_md():
 
 
 def test_offline_pins_validates_manifest_and_local_repos_while_disclosing_skipped_remotes(tmp_path):
-    script = ROOT / "muro_build.py"
+    script = ROOT / "mukade_build.py"
     run = subprocess.run(
         [sys.executable, str(script), "--manifest", str(FIXTURE / "sources.json"), "--check-sources", "--offline-pins"],
         capture_output=True, text=True, encoding="utf-8",
@@ -72,20 +72,20 @@ def test_guide_html_defaults_to_english_and_supports_italian_plugin_language(por
     assert any("language" in e for e in validate_plugin_identity({**manifest["plugin"], "language": "de"}))
 
 
-def test_dist_runtime_slims_vendored_cytoscape_js_inside_adapter_muro_while_preserving_license(portable_project, tmp_path):
+def test_dist_runtime_slims_vendored_cytoscape_js_inside_adapter_mukade_while_preserving_license(portable_project, tmp_path):
     release = build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
     assert (release / "GUIDE.html").is_file()
     for host in ("claude-code", "codex", "pi", "opencode", "hermes"):
-        skill = release / "adapters" / host / "skills" / "muro"
+        skill = release / "adapters" / host / "skills" / "mukade"
         assert (skill / "GUIDE.html").is_file()
-        assert (skill / "muro" / "vendor" / "cytoscape" / "LICENSE").is_file()
-        assert not (skill / "muro" / "vendor" / "cytoscape" / "cytoscape.min.js").exists()
-        assert not (skill / "muro" / "guide.html").exists()
+        assert (skill / "mukade" / "vendor" / "cytoscape" / "LICENSE").is_file()
+        assert not (skill / "mukade" / "vendor" / "cytoscape" / "cytoscape.min.js").exists()
+        assert not (skill / "mukade" / "guide.html").exists()
 
-    # Packaged launcher still runs cleanly without cytoscape.min.js in skill/muro
+    # Packaged launcher still runs cleanly without cytoscape.min.js in skill/mukade
     consumer = tmp_path / "consumer"
     consumer.mkdir()
-    launcher = release / "adapters" / "opencode" / "skills" / "muro" / "muro.py"
+    launcher = release / "adapters" / "opencode" / "skills" / "mukade" / "mukade.py"
     res = subprocess.run(
         [sys.executable, str(launcher), "plan", "--task", "Check slim runtime", "--project", str(consumer)],
         capture_output=True, text=True, encoding="utf-8",

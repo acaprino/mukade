@@ -12,14 +12,14 @@ import sys
 
 import pytest
 
-from muro import build_release
-from muro.antigravity_adapter import RULES_LIMIT, write_antigravity_adapter
-from muro.delivery import antigravity_hooks, antigravity_mcp, validate_delivery
+from mukade import build_release
+from mukade.antigravity_adapter import RULES_LIMIT, write_antigravity_adapter
+from mukade.delivery import antigravity_hooks, antigravity_mcp, validate_delivery
 
 TEXT = "Demo facts: this package verifies the requested test artifact."
 SERVER = {"name": "stub", "source": "demo", "run": ["python", "<package_root>/scripts/demo/server.py"],
           "env": {"DATA": "<package_root>/scripts/demo/data"}}
-PLUGIN = {"slug": "muro", "name": "Muro", "command": "muro", "version": "0.1.0"}
+PLUGIN = {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "0.1.0"}
 
 
 def read(path):
@@ -45,15 +45,15 @@ def adapter(project, tmp_path):
 def test_manifest_has_only_known_fields(portable_project, tmp_path):
     manifest = read(adapter(portable_project, tmp_path) / "plugin.json")
     assert set(manifest) == {"name", "displayName", "version", "description", "author"}
-    assert manifest["name"] == "muro" and manifest["version"] == "0.1.0"
+    assert manifest["name"] == "mukade" and manifest["version"] == "0.1.0"
 
 
 def test_minimal_adapter_has_only_manifest_and_skills(portable_project, tmp_path):
     root = adapter(portable_project, tmp_path)
-    assert (root / "skills" / "muro" / "SKILL.md").is_file()
+    assert (root / "skills" / "mukade" / "SKILL.md").is_file()
     assert not (root / "hooks.json").exists()
-    assert set(read(root / "mcp_config.json")["mcpServers"]) == {"muro"}
-    # Every release with a skill carries the Muro system section (ADR-0037), here as the plugin's rule.
+    assert set(read(root / "mcp_config.json")["mcpServers"]) == {"mukade"}
+    # Every release with a skill carries the Mukade system section (ADR-0037), here as the plugin's rule.
     assert (root / "rules" / "AGENTS.md").read_bytes() == (root / "policy.md").read_bytes()
 
 
@@ -77,7 +77,7 @@ def test_policy_channel_counts_bytes(tmp_path):
     assert not (at_limit / "hooks.json").exists()
     assert not (over / "rules").exists()
     assert read(over / "hooks.json") == {
-        "muro": {"SessionStart": [{"type": "command", "command": "python hooks/policy.py", "timeout": 30}]}}
+        "mukade": {"SessionStart": [{"type": "command", "command": "python hooks/policy.py", "timeout": 30}]}}
     assert (over / "hooks" / "policy.py").is_file()
 
 
@@ -92,15 +92,15 @@ def test_policy_hook_prints_the_whole_policy(tmp_path):
 
 
 def test_servers_use_plugin_root():
-    servers = antigravity_mcp({"mcp_servers": [SERVER]}, "muro")
+    servers = antigravity_mcp({"mcp_servers": [SERVER]}, "mukade")
     assert servers == {"mcpServers": {"stub": {
-        "command": "python", "args": ["${PLUGIN_ROOT}/skills/muro/scripts/demo/server.py"],
-        "env": {"DATA": "${PLUGIN_ROOT}/skills/muro/scripts/demo/data"}}}}
-    assert antigravity_mcp({}, "muro") is None and antigravity_mcp(None, "muro") is None
+        "command": "python", "args": ["${PLUGIN_ROOT}/skills/mukade/scripts/demo/server.py"],
+        "env": {"DATA": "${PLUGIN_ROOT}/skills/mukade/scripts/demo/data"}}}}
+    assert antigravity_mcp({}, "mukade") is None and antigravity_mcp(None, "mukade") is None
 
 
 def test_servers_are_written_at_the_root(tmp_path):
-    mcp = antigravity_mcp({"mcp_servers": [SERVER]}, "muro")
+    mcp = antigravity_mcp({"mcp_servers": [SERVER]}, "mukade")
     write_antigravity_adapter(tmp_path, PLUGIN, "", mcp, None)
     assert read(tmp_path / "mcp_config.json") == mcp
     assert not (tmp_path / "rules").exists()
@@ -137,18 +137,18 @@ def test_antigravity_wiring_events_are_checked():
 
 def test_antigravity_hooks_shape():
     document = hooked({}, {"event": "PreToolUse", "matcher": "run_command"}, {"host": "codex", "event": "Stop"})
-    events = antigravity_hooks(document, "muro")
+    events = antigravity_hooks(document, "mukade")
     assert set(events) == {"Stop", "PreToolUse"}
     [stop] = events["Stop"]
     assert stop["type"] == "command" and stop["command"].startswith('python -c "')
     assert "PLUGIN_ROOT" not in stop["command"]   # the root travels encoded, expanded inside the trampoline
     [group] = events["PreToolUse"]
     assert group["matcher"] == "run_command" and len(group["hooks"]) == 1
-    assert antigravity_hooks({"hooks": []}, "muro") is None and antigravity_hooks(None, "muro") is None
+    assert antigravity_hooks({"hooks": []}, "mukade") is None and antigravity_hooks(None, "mukade") is None
 
 
 def test_an_empty_matcher_matches_every_tool():
-    [group] = antigravity_hooks(hooked({"event": "PostToolUse"}), "muro")["PostToolUse"]
+    [group] = antigravity_hooks(hooked({"event": "PostToolUse"}), "mukade")["PostToolUse"]
     assert group["matcher"] == "*"
 
 
@@ -156,8 +156,8 @@ def test_policy_hook_and_declared_hooks_share_hooks_json(tmp_path):
     policy = "x" * (RULES_LIMIT + 1)
     (tmp_path / "policy.md").write_text(policy, encoding="utf-8")
     write_antigravity_adapter(tmp_path, PLUGIN, policy, None,
-                              antigravity_hooks(hooked({"event": "SessionStart"}), "muro"))
-    [first, second] = read(tmp_path / "hooks.json")["muro"]["SessionStart"]
+                              antigravity_hooks(hooked({"event": "SessionStart"}), "mukade"))
+    [first, second] = read(tmp_path / "hooks.json")["mukade"]["SessionStart"]
     assert first["command"] == "python hooks/policy.py"
     assert second["command"].startswith('python -c "')
 
@@ -172,15 +172,15 @@ def test_the_delivery_prompt_tells_the_ai_how_to_wire_antigravity():
 
 
 def test_a_package_with_servers_names_the_permission_form_that_was_run():
-    from muro.delivery import install_note
-    note = install_note({"mcp_servers": [SERVER]}, "antigravity", "muro")
+    from mukade.delivery import install_note
+    note = install_note({"mcp_servers": [SERVER]}, "antigravity", "mukade")
     assert """--settings '{"permissions":{"allow":["mcp(*)"]}}'""" in note
-    assert "mcp(*)" not in install_note({}, "antigravity", "muro", "A short policy.")
+    assert "mcp(*)" not in install_note({}, "antigravity", "mukade", "A short policy.")
 
 
 def test_the_rules_note_states_the_rules_budget_and_claims_no_more_than_was_run():
-    from muro.delivery import install_note
-    note = install_note({}, "antigravity", "muro", "A short policy.")
+    from mukade.delivery import install_note
+    note = install_note({}, "antigravity", "mukade", "A short policy.")
     assert "20,000-token" in note and "path" in note
     assert "so a longer policy never goes there" not in note
 

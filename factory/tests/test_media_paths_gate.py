@@ -12,8 +12,8 @@ import subprocess
 
 import pytest
 
-from muro import build_release, check_sources
-from muro.factory import prepare_intake
+from mukade import build_release, check_sources
+from mukade.factory import prepare_intake
 from routing_helpers import copy_prompts
 from test_license_path_gate import manifest
 from test_regressions import MIT
@@ -114,7 +114,7 @@ def test_a_release_carries_declared_media_byte_for_byte_in_every_host(portable_p
                               media_paths=["kit/photo.png"], notice_paths=["kit/credits.json"])
     manifest_path.write_text(json.dumps(data), encoding="utf-8")
     release = build_release(manifest_path, portable_project, tmp_path / "out")
-    roots = [release] + [release / "adapters" / host / "skills" / "muro"
+    roots = [release] + [release / "adapters" / host / "skills" / "mukade"
                          for host in ("claude-code", "codex", "pi", "opencode", "hermes")]
     for root in roots:
         assert (root / "scripts" / "demo" / "kit" / "photo.png").read_bytes() == PNG

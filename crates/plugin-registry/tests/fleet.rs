@@ -79,7 +79,7 @@ mod fleet_surface_sync {
     use super::*;
     use mukade_plugin_registry::artifact_digest;
 
-    struct MuroFixtureSpec<'a> {
+    struct MukadeFixtureSpec<'a> {
         slug: &'a str,
         name: &'a str,
         version: &'a str,
@@ -91,11 +91,11 @@ mod fleet_surface_sync {
         extra_codex_hook: Option<&'a str>,
     }
 
-    fn write_muro_adapter(dir: &Path, harness: &str, spec: &MuroFixtureSpec<'_>) {
+    fn write_mukade_adapter(dir: &Path, harness: &str, spec: &MukadeFixtureSpec<'_>) {
         let cmd_dir = dir.join("skills").join(spec.slug);
         fs::create_dir_all(cmd_dir.join("capabilities")).unwrap();
         fs::create_dir_all(cmd_dir.join("prompts")).unwrap();
-        fs::write(cmd_dir.join("muro.py"), "# stub launcher\n").unwrap();
+        fs::write(cmd_dir.join("mukade.py"), "# stub launcher\n").unwrap();
         fs::write(
             cmd_dir.join("prompts").join("classify.md"),
             include_str!("../../../factory/prompts/classify.md"),
@@ -205,7 +205,7 @@ mod fleet_surface_sync {
         }
 
         let initial_policy = format!(
-            "# Muro system: {}\n\n1. Standalone.\n\n{}",
+            "# Mukade system: {}\n\n1. Standalone.\n\n{}",
             spec.name, spec.always_on
         );
         fs::write(dir.join("policy.md"), &initial_policy).unwrap();
@@ -246,7 +246,7 @@ mod fleet_surface_sync {
             let payload = serde_json::to_vec(&json!({
                 "root": "CODEX_PLUGIN_ROOT",
                 "run": [
-                    format!("skills/{}/muro.py", spec.slug),
+                    format!("skills/{}/mukade.py", spec.slug),
                     "session-context",
                     "--hook-event",
                     hook_event,
@@ -268,7 +268,7 @@ mod fleet_surface_sync {
                         "name": spec.slug,
                         "version": spec.version,
                         "description": spec.name,
-                        // As muro/adapters.py writes it beside a hooks.json.
+                        // As mukade/adapters.py writes it beside a hooks.json.
                         "extensions": {"com.openai": {"hooks": "./hooks/hooks.json"}},
                     }))
                     .unwrap(),
@@ -353,7 +353,7 @@ mod fleet_surface_sync {
                 fs::write(
                     dir.join("extensions").join("policy.js"),
                     format!(
-                        "import {{ readFileSync }} from \"node:fs\";\n\nconst policy = readFileSync(new URL(\"../policy.md\", import.meta.url), \"utf8\");\nexport default function packagePolicy(pi) {{\n  pi.on(\"before_agent_start\", (event) => {{\n    event.systemPromptOptions.sections[\"muro_policy_{}\"] = policy;\n  }});\n}}\n",
+                        "import {{ readFileSync }} from \"node:fs\";\n\nconst policy = readFileSync(new URL(\"../policy.md\", import.meta.url), \"utf8\");\nexport default function packagePolicy(pi) {{\n  pi.on(\"before_agent_start\", (event) => {{\n    event.systemPromptOptions.sections[\"mukade_policy_{}\"] = policy;\n  }});\n}}\n",
                         spec.slug
                     ),
                 )
@@ -373,7 +373,7 @@ mod fleet_surface_sync {
                 fs::write(
                     dir.join("reminder.md"),
                     format!(
-                        "Muro reminder ({}): invoke matching skill(s) before covered work.",
+                        "Mukade reminder ({}): invoke matching skill(s) before covered work.",
                         spec.name
                     ),
                 )
@@ -416,7 +416,7 @@ mod fleet_surface_sync {
                 fs::write(
                     dir.join("reminder.md"),
                     format!(
-                        "Muro reminder ({}): invoke matching skill(s) before covered work.",
+                        "Mukade reminder ({}): invoke matching skill(s) before covered work.",
                         spec.name
                     ),
                 )
@@ -478,10 +478,10 @@ mod fleet_surface_sync {
         .unwrap();
 
         let alpha_src = temp.path().join("alpha-codex");
-        write_muro_adapter(
+        write_mukade_adapter(
             &alpha_src,
             "codex",
-            &MuroFixtureSpec {
+            &MukadeFixtureSpec {
                 slug: "alpha",
                 name: "Alpha",
                 version: "1.0.0",
@@ -494,10 +494,10 @@ mod fleet_surface_sync {
             },
         );
         let beta_src = temp.path().join("beta-codex");
-        write_muro_adapter(
+        write_mukade_adapter(
             &beta_src,
             "codex",
-            &MuroFixtureSpec {
+            &MukadeFixtureSpec {
                 slug: "beta",
                 name: "Beta",
                 version: "1.0.0",
@@ -545,16 +545,20 @@ mod fleet_surface_sync {
         let agents_md = fs::read_to_string(codex_home.join("AGENTS.md")).unwrap();
         assert!(agents_md.starts_with(personal), "{agents_md}");
         assert_eq!(
-            agents_md.matches("<!-- muro:system:begin -->").count(),
+            agents_md.matches("<!-- mukade:system:begin -->").count(),
             1,
             "{agents_md}"
         );
         assert_eq!(
-            agents_md.matches("<!-- muro:system:end -->").count(),
+            agents_md.matches("<!-- mukade:system:end -->").count(),
             1,
             "{agents_md}"
         );
-        assert_eq!(agents_md.matches("# Muro system").count(), 1, "{agents_md}");
+        assert_eq!(
+            agents_md.matches("# Mukade system").count(),
+            1,
+            "{agents_md}"
+        );
         assert!(
             agents_md.contains("invoke every matching skill across plugins together"),
             "{agents_md}"
@@ -606,11 +610,11 @@ mod fleet_surface_sync {
         assert!(
             fs::read_to_string(codex_home.join("AGENTS.md"))
                 .unwrap()
-                .contains("# Muro system")
+                .contains("# Mukade system")
         );
         nothing_planned(&root);
 
-        // Restoring personal text and removing all Muro plugins strips the managed block and leaves personal text intact.
+        // Restoring personal text and removing all Mukade plugins strips the managed block and leaves personal text intact.
         let with_personal = format!(
             "{personal}\n{}",
             fs::read_to_string(codex_home.join("AGENTS.md")).unwrap()
@@ -647,10 +651,10 @@ mod fleet_surface_sync {
         antigravity_target(&root, &config, false);
 
         let alpha_src = temp.path().join("alpha-agy");
-        write_muro_adapter(
+        write_mukade_adapter(
             &alpha_src,
             "antigravity",
-            &MuroFixtureSpec {
+            &MukadeFixtureSpec {
                 slug: "alpha",
                 name: "Alpha",
                 version: "1.0.0",
@@ -663,10 +667,10 @@ mod fleet_surface_sync {
             },
         );
         let beta_src = temp.path().join("beta-agy");
-        write_muro_adapter(
+        write_mukade_adapter(
             &beta_src,
             "antigravity",
-            &MuroFixtureSpec {
+            &MukadeFixtureSpec {
                 slug: "beta",
                 name: "Beta",
                 version: "1.0.0",
@@ -679,10 +683,10 @@ mod fleet_surface_sync {
             },
         );
         let gamma_src = temp.path().join("gamma-agy");
-        write_muro_adapter(
+        write_mukade_adapter(
             &gamma_src,
             "antigravity",
-            &MuroFixtureSpec {
+            &MukadeFixtureSpec {
                 slug: "gamma",
                 name: "Gamma",
                 version: "1.0.0",
@@ -719,7 +723,7 @@ mod fleet_surface_sync {
             .unwrap();
         }
 
-        // Single-plugin install of `beta` alone: `beta` is the only active Muro plugin on `agy`, so it carries `# Muro system`.
+        // Single-plugin install of `beta` alone: `beta` is the only active Mukade plugin on `agy`, so it carries `# Mukade system`.
         let only_beta = request(
             &root,
             "plan",
@@ -735,11 +739,11 @@ mod fleet_surface_sync {
         let beta_rules_initial =
             fs::read_to_string(config.join("plugins/beta/rules/AGENTS.md")).unwrap();
         assert!(
-            beta_rules_initial.contains("# Muro system"),
+            beta_rules_initial.contains("# Mukade system"),
             "{beta_rules_initial}"
         );
 
-        // Single-plugin install of `alpha` ("alpha" < "beta"): `alpha` takes over `# Muro system` and reconciles `beta` in lockstep.
+        // Single-plugin install of `alpha` ("alpha" < "beta"): `alpha` takes over `# Mukade system` and reconciles `beta` in lockstep.
         let add_alpha = request(
             &root,
             "plan",
@@ -753,14 +757,14 @@ mod fleet_surface_sync {
         );
         request(&root, "apply", json!({"plan_id": add_alpha["id"]})).unwrap();
 
-        // Full sync adds `gamma` (empty always_on) and leaves zero duplicate `# Muro system` headers.
+        // Full sync adds `gamma` (empty always_on) and leaves zero duplicate `# Mukade system` headers.
         let full = request(&root, "plan", json!({})).unwrap();
         request(&root, "apply", json!({"plan_id": full["id"]})).unwrap();
 
         let alpha_rules = fs::read_to_string(config.join("plugins/alpha/rules/AGENTS.md")).unwrap();
         let beta_rules = fs::read_to_string(config.join("plugins/beta/rules/AGENTS.md")).unwrap();
         assert_eq!(
-            alpha_rules.matches("# Muro system").count(),
+            alpha_rules.matches("# Mukade system").count(),
             1,
             "{alpha_rules}"
         );
@@ -769,7 +773,7 @@ mod fleet_surface_sync {
             alpha_rules.contains("`beta-0` (Beta)") && alpha_rules.contains("`gamma-0` (Gamma)"),
             "{alpha_rules}"
         );
-        assert!(!beta_rules.contains("# Muro system"), "{beta_rules}");
+        assert!(!beta_rules.contains("# Mukade system"), "{beta_rules}");
         assert_eq!(
             beta_rules.trim(),
             "# Beta policy\n\nRespect reduced motion."
@@ -809,7 +813,7 @@ mod fleet_surface_sync {
 
         let alpha_oc = temp.path().join("alpha-oc");
         let alpha_agy = temp.path().join("alpha-agy");
-        let alpha_spec = MuroFixtureSpec {
+        let alpha_spec = MukadeFixtureSpec {
             slug: "alpha",
             name: "Alpha",
             version: "1.0.0",
@@ -820,14 +824,14 @@ mod fleet_surface_sync {
             user_command: Some("alpha-manual"),
             extra_codex_hook: None,
         };
-        write_muro_adapter(&alpha_oc, "opencode", &alpha_spec);
-        write_muro_adapter(&alpha_agy, "antigravity", &alpha_spec);
+        write_mukade_adapter(&alpha_oc, "opencode", &alpha_spec);
+        write_mukade_adapter(&alpha_agy, "antigravity", &alpha_spec);
         // Remove `alpha-manual` from OpenCode fixture (OpenCode uses `commands.json`, not `disable-model-invocation` skills).
         fs::remove_dir_all(alpha_oc.join("skills/alpha-manual")).unwrap();
 
         let beta_oc = temp.path().join("beta-oc");
         let beta_agy = temp.path().join("beta-agy");
-        let beta_spec = MuroFixtureSpec {
+        let beta_spec = MukadeFixtureSpec {
             slug: "beta",
             name: "Beta",
             version: "1.0.0",
@@ -838,8 +842,8 @@ mod fleet_surface_sync {
             user_command: None,
             extra_codex_hook: None,
         };
-        write_muro_adapter(&beta_oc, "opencode", &beta_spec);
-        write_muro_adapter(&beta_agy, "antigravity", &beta_spec);
+        write_mukade_adapter(&beta_oc, "opencode", &beta_spec);
+        write_mukade_adapter(&beta_agy, "antigravity", &beta_spec);
 
         for (id, name, oc_dir, agy_dir) in [
             ("alpha", "Alpha", &alpha_oc, &alpha_agy),
@@ -901,7 +905,7 @@ mod fleet_surface_sync {
             .collect();
         let gamma_oc = temp.path().join("gamma-oc");
         let gamma_agy = temp.path().join("gamma-agy");
-        let gamma_spec = MuroFixtureSpec {
+        let gamma_spec = MukadeFixtureSpec {
             slug: "gamma",
             name: "Gamma",
             version: "1.0.0",
@@ -912,8 +916,8 @@ mod fleet_surface_sync {
             user_command: None,
             extra_codex_hook: None,
         };
-        write_muro_adapter(&gamma_oc, "opencode", &gamma_spec);
-        write_muro_adapter(&gamma_agy, "antigravity", &gamma_spec);
+        write_mukade_adapter(&gamma_oc, "opencode", &gamma_spec);
+        write_mukade_adapter(&gamma_agy, "antigravity", &gamma_spec);
         let alpha_agy_hash = artifact_digest(&alpha_agy).unwrap();
 
         request(
@@ -944,11 +948,11 @@ mod fleet_surface_sync {
             "{folded_plan}"
         );
         assert_eq!(
-            folded_plan["fleet_folding"]["agy"]["unfolded_muro_skills"], 18,
+            folded_plan["fleet_folding"]["agy"]["unfolded_mukade_skills"], 18,
             "{folded_plan}"
         );
         assert_eq!(
-            folded_plan["fleet_folding"]["agy"]["exposed_muro_skills"], 3,
+            folded_plan["fleet_folding"]["agy"]["exposed_mukade_skills"], 3,
             "{folded_plan}"
         );
         // Because Umbrella Folding reduced exposed skills from 18 to 3 (<= 15), no surface warning is emitted!
@@ -959,7 +963,7 @@ mod fleet_surface_sync {
         // Base source folders stay completely unmodified.
         assert_eq!(artifact_digest(&alpha_agy).unwrap(), alpha_agy_hash);
 
-        // Every multi-entry Muro plugin on Antigravity folded to `<command>` while keeping user-only `alpha-manual`.
+        // Every multi-entry Mukade plugin on Antigravity folded to `<command>` while keeping user-only `alpha-manual`.
         assert!(
             agy_config
                 .join("plugins/alpha/skills/alpha/SKILL.md")
@@ -1004,7 +1008,7 @@ mod fleet_surface_sync {
         }
         nothing_planned(&root);
 
-        // If unmanaged third-party skills alone push the post-folding total above 15 (3 folded Muro + 14 unmanaged = 17),
+        // If unmanaged third-party skills alone push the post-folding total above 15 (3 folded Mukade + 14 unmanaged = 17),
         // Umbrella Folding stays active AND the non-blocking surface warning is retained for the remaining excess.
         let unmanaged = agy_config.join("plugins/third-party-suite");
         adapter_at(&unmanaged, "third-party-suite", "1.0.0");
@@ -1015,10 +1019,10 @@ mod fleet_surface_sync {
         }
         // Trigger a fresh scan + plan with a new unmanaged plugin pushing total from 3 -> 17 (> 15, and Wait: installed_skills is now 17 because unmanaged is already installed! Adding delta plugin `delta` with 1 skill makes installed=17 -> exposed=18 > 17!).
         let delta_agy = temp.path().join("delta-agy");
-        write_muro_adapter(
+        write_mukade_adapter(
             &delta_agy,
             "antigravity",
-            &MuroFixtureSpec {
+            &MukadeFixtureSpec {
                 slug: "delta",
                 name: "Delta",
                 version: "1.0.0",
@@ -1080,10 +1084,10 @@ mod fleet_surface_sync {
             ("gamma", "Gamma", 2),
         ] {
             let src = temp.path().join(format!("{id}-agy"));
-            write_muro_adapter(
+            write_mukade_adapter(
                 &src,
                 "antigravity",
-                &MuroFixtureSpec {
+                &MukadeFixtureSpec {
                     slug: id,
                     name,
                     version: "1.0.0",
@@ -1143,7 +1147,7 @@ mod fleet_surface_sync {
             "{unfold_plan}"
         );
         assert_eq!(
-            unfold_plan["fleet_folding"]["agy"]["exposed_muro_skills"], 15,
+            unfold_plan["fleet_folding"]["agy"]["exposed_mukade_skills"], 15,
             "{unfold_plan}"
         );
         // Skipping removals when unfolding back to 15 skills would leave `gamma` on disk (18 > 15) and is refused cleanly.
@@ -1225,7 +1229,7 @@ mod fleet_surface_sync {
         );
         assert!(large_policy.len() > 24_500);
 
-        let alpha_spec = MuroFixtureSpec {
+        let alpha_spec = MukadeFixtureSpec {
             slug: "alpha",
             name: "Alpha",
             version: "1.0.0",
@@ -1236,7 +1240,7 @@ mod fleet_surface_sync {
             user_command: None,
             extra_codex_hook: None,
         };
-        let beta_spec = MuroFixtureSpec {
+        let beta_spec = MukadeFixtureSpec {
             slug: "beta",
             name: "Beta",
             version: "1.0.0",
@@ -1255,9 +1259,9 @@ mod fleet_surface_sync {
             let pi_src = temp.path().join(format!("{id}-pi"));
             let hermes_src = temp.path().join(format!("{id}-hermes"));
             let agy_src = temp.path().join(format!("{id}-agy"));
-            write_muro_adapter(&pi_src, "pi", spec);
-            write_muro_adapter(&hermes_src, "hermes", spec);
-            write_muro_adapter(&agy_src, "antigravity", spec);
+            write_mukade_adapter(&pi_src, "pi", spec);
+            write_mukade_adapter(&hermes_src, "hermes", spec);
+            write_mukade_adapter(&agy_src, "antigravity", spec);
             request(
                 &root,
                 "save_plugin",
@@ -1292,7 +1296,7 @@ mod fleet_surface_sync {
         assert!(
             fs::read_to_string(agy_config.join("plugins/alpha/policy.md"))
                 .unwrap()
-                .contains("# Muro system")
+                .contains("# Mukade system")
         );
         assert!(!agy_config.join("plugins/beta/policy.md").exists());
         assert!(!agy_config.join("plugins/beta/rules/AGENTS.md").exists());
@@ -1316,7 +1320,7 @@ mod fleet_surface_sync {
         );
         assert!(!hermes_home.join("plugins/beta/policy.md").exists());
 
-        // Pi: `alpha` carries `# Muro system`, `beta` guards empty `policy.md` with `if (policy.trim())`.
+        // Pi: `alpha` carries `# Mukade system`, `beta` guards empty `policy.md` with `if (policy.trim())`.
         let inv = snapshot(&root);
         let pi_inv = inv["inventory"]
             .as_array()
@@ -1330,7 +1334,7 @@ mod fleet_surface_sync {
             assert!(ext_js.contains("if (policy.trim())"), "{ext_js}");
             let pol = fs::read_to_string(dir.join("policy.md")).unwrap();
             if row["registry_id"] == "alpha" {
-                assert!(pol.contains("# Muro system"));
+                assert!(pol.contains("# Mukade system"));
             } else {
                 assert!(pol.trim().is_empty(), "{pol}");
             }

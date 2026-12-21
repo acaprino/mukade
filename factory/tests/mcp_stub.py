@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from muro.mcp_client import ChildServer
+from mukade.mcp_client import ChildServer
 
 WATCHDOG = 10
 SLEEPERS = "sleepers"  # file in tmp_path where the stub's long-lived processes write their pids

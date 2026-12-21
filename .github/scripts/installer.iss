@@ -1,4 +1,4 @@
-; The installer of a release, shared by Mukade, Xiox and Muro: the same file in each. Every file of release\
+; The installer of a release, shared across the suite. Every file of release\
 ; (release\installer\ aside) goes into the install folder, for the current user (no administrator rights: the programs
 ; write their data beside them, which a folder of Program Files would refuse). The uninstaller removes the files it
 ; installed and nothing else, so what a program made beside them (its data, logs, the webview's cache) stays.

@@ -289,11 +289,11 @@ pub fn program(name: &str, args: &[String]) {
 /// The command line that runs `command` when this build leaves it out: the chat and the remote
 /// endpoints are `mukade-chat`'s (the release builds `mukade` without them, so it stays small).
 /// `ask remote` and `models remote` go there too, from where they are recognised (`cli::ask`).
-/// Plugins and the package factory are always Muro's, the `muro` command line.
+/// The plugin CLI handles plugins and the package factory in every build.
 fn elsewhere(command: &str) -> Option<&'static str> {
     match command {
         "chat" | "endpoints" if cfg!(not(feature = "chat")) => Some("mukade-chat"),
-        "plugins" | "factory" => Some("muro"),
+        "plugins" | "factory" => Some("mukade-plugin-cli"),
         _ => None,
     }
 }
@@ -332,7 +332,7 @@ fn forward(program: &str, args: &[String]) -> Result<()> {
         // The one program that opens the vault: no other inherits its passphrase.
         crate::passphrase::hand_to(&mut command);
     }
-    if program == "muro" && args.first().is_some_and(|command| command == "factory") {
+    if program == "mukade-plugin-cli" && args.first().is_some_and(|command| command == "factory") {
         // The factory's help and errors name the command the person typed, `mukade factory`.
         command.env("MUKADE_FACTORY_CLI", "1");
     }

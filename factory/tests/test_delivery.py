@@ -16,10 +16,10 @@ import sys
 
 import pytest
 
-from muro import build_release, parse_capabilities
-from muro.delivery import (ALWAYS_ON_PER_SOURCE, always_on_limit, claude_code_hooks, codex_hooks,
+from mukade import build_release, parse_capabilities
+from mukade.delivery import (ALWAYS_ON_PER_SOURCE, always_on_limit, claude_code_hooks, codex_hooks,
                            validate_delivery)
-from muro.factory import harmonize_prompt, prepare_intake
+from mukade.factory import harmonize_prompt, prepare_intake
 
 ROOT = Path(__file__).resolve().parent.parent
 HOSTS = ("claude-code", "codex", "pi", "opencode", "hermes")
@@ -84,7 +84,7 @@ def _two_source_policy(size):
 
 def test_the_packaged_runtime_applies_the_same_proportional_budget(tmp_path, capsys):
     """The session command re-checks the text it prints; it must not keep the old fixed limit."""
-    from muro.runtime import runtime_main
+    from mukade.runtime import runtime_main
 
     (tmp_path / "delivery.json").write_text(json.dumps(_two_source_policy(2 * ALWAYS_ON_PER_SOURCE)), encoding="utf-8")
     assert runtime_main(["--package", str(tmp_path), "session-context"]) == 0
@@ -103,7 +103,7 @@ def test_hermes_registers_a_policy_longer_than_one_source_allowance_whole(tmp_pa
     neither could carry a two-source policy: it goes whole through the turn hook.
     """
     import importlib.util
-    from muro.hermes_adapter import write_hermes_adapter
+    from mukade.hermes_adapter import write_hermes_adapter
 
     policy = "\n\n".join(f"Rule {index}. " + "z" * 990 for index in range(2 * ALWAYS_ON_PER_SOURCE // 1000))[:2 * ALWAYS_ON_PER_SOURCE]
     (tmp_path / "skills").mkdir()
@@ -191,18 +191,18 @@ def test_hook_wirings_are_checked(over, message):
     assert any(message in error for error in errors), errors
 
 
-def test_a_package_without_the_document_registers_only_the_muro_system(portable_project, tmp_path):
+def test_a_package_without_the_document_registers_only_the_mukade_system(portable_project, tmp_path):
     # ADR-0016: nothing declared registers without delivery.json. ADR-0037 (owner, 2026-11-27): every release
-    # with a skill still injects the Muro system section, which says when to use those skills.
+    # with a skill still injects the Mukade system section, which says when to use those skills.
     release = build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
     assert not (release / "delivery.json").exists()
     for host in HOSTS:
         root = release / "adapters" / host
-        assert (root / "policy.md").read_text(encoding="utf-8").startswith("# Muro system: ")
+        assert (root / "policy.md").read_text(encoding="utf-8").startswith("# Mukade system: ")
         for filename in (".mcp.json", "mcp.json"):
             if (root / filename).is_file():
                 registration = json.loads((root / filename).read_text(encoding="utf-8"))
-                assert set(registration.get("mcpServers", registration.get("servers", {}))) == {"muro"}
+                assert set(registration.get("mcpServers", registration.get("servers", {}))) == {"mukade"}
     claude = json.loads((release / "adapters/claude-code/hooks/hooks.json").read_text(encoding="utf-8"))
     assert claude == {"modules": ["./policy.mjs"]}                 # the section, and no declared hook
     codex = json.loads((release / "adapters/codex/hooks/hooks.json").read_text(encoding="utf-8"))
@@ -216,7 +216,7 @@ def test_invalid_delivery_stops_the_build(portable_project, tmp_path):
     (portable_project / "delivery.json").write_text(json.dumps(doc(decisions=[])), encoding="utf-8")
     with pytest.raises(ValueError, match="Invalid delivery"):
         build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
-    assert not (tmp_path / "out" / "muro").exists()
+    assert not (tmp_path / "out" / "mukade").exists()
 
 
 TEXT = "Demo facts: this package verifies the requested test artifact."
@@ -237,11 +237,11 @@ def test_session_policy_is_a_native_claude_system_section_and_standalone_text(po
     assert not manifest.get("hooks")  # No second, transcript-context copy of the policy.
     assert (plugin_root / "hooks/policy.mjs").is_file()
     # The command the host will run, executed from outside the checkout with the placeholder resolved.
-    skill = plugin_root / "skills" / "muro"
-    printed = subprocess.run([sys.executable, str(skill / "muro.py"), "session-context"], cwd=tmp_path,
+    skill = plugin_root / "skills" / "mukade"
+    printed = subprocess.run([sys.executable, str(skill / "mukade.py"), "session-context"], cwd=tmp_path,
                              capture_output=True, text=True, encoding="utf-8", check=True).stdout
-    # The Muro system section first, then the declared text in its own words (ADR-0037).
-    assert printed.startswith("# Muro system: ") and printed.strip().endswith("\n" + TEXT)
+    # The Mukade system section first, then the declared text in its own words (ADR-0037).
+    assert printed.startswith("# Mukade system: ") and printed.strip().endswith("\n" + TEXT)
 
 
 def test_every_native_adapter_carries_its_declared_policy_and_registration(portable_project, tmp_path):
@@ -249,10 +249,10 @@ def test_every_native_adapter_carries_its_declared_policy_and_registration(porta
     release = build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
     for host in HOSTS:
         root = release / "adapters" / host
-        assert (root / "skills" / "muro" / "delivery.json").is_file()
+        assert (root / "skills" / "mukade" / "delivery.json").is_file()
         install = (root / "INSTALL.md").read_text(encoding="utf-8")
         policy = (root / "policy.md").read_text(encoding="utf-8")
-        assert policy.startswith("# Muro system: ") and policy.endswith("\n\n" + TEXT)
+        assert policy.startswith("# Mukade system: ") and policy.endswith("\n\n" + TEXT)
         assert "registers automatically" in install
         assert "does not register" not in install
         entrypoint = {"claude-code": "hooks/policy.mjs", "codex": "hooks/hooks.json",
@@ -260,14 +260,14 @@ def test_every_native_adapter_carries_its_declared_policy_and_registration(porta
         assert (root / entrypoint).is_file()
 
 
-def test_a_release_without_session_text_prints_only_the_muro_system(portable_project, tmp_path):
+def test_a_release_without_session_text_prints_only_the_mukade_system(portable_project, tmp_path):
     release = build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
-    skill = release / "adapters" / "codex" / "skills" / "muro"
-    done = subprocess.run([sys.executable, str(skill / "muro.py"), "session-context"], cwd=tmp_path,
+    skill = release / "adapters" / "codex" / "skills" / "mukade"
+    done = subprocess.run([sys.executable, str(skill / "mukade.py"), "session-context"], cwd=tmp_path,
                           capture_output=True, text=True, encoding="utf-8")
     policy = (release / "adapters" / "codex" / "policy.md").read_text(encoding="utf-8")
     assert done.returncode == 0 and done.stdout.strip() == policy.strip()
-    assert policy.startswith("# Muro system: ") and "Demo facts" not in policy
+    assert policy.startswith("# Mukade system: ") and "Demo facts" not in policy
 
 
 def test_an_active_source_hook_is_wired_with_the_plugin_root(portable_project, tmp_path):
@@ -295,7 +295,7 @@ def test_an_active_source_hook_is_wired_with_the_plugin_root(portable_project, t
     done = subprocess.run(hook["command"], shell=True, cwd=tmp_path,
                           env=dict(os.environ, CLAUDE_PLUGIN_ROOT=str(root)),
                           capture_output=True, text=True, encoding="utf-8", check=True)
-    assert json.loads(done.stdout) == [str(root) + "/skills/muro/scripts/demo/mark.py", "--quiet"]
+    assert json.loads(done.stdout) == [str(root) + "/skills/mukade/scripts/demo/mark.py", "--quiet"]
 
 
 def test_preparation_hands_the_delivery_prompt_and_the_current_decisions_to_the_host_ai(portable_project, tmp_path):
@@ -326,13 +326,13 @@ def test_a_wiring_may_carry_the_timeout_the_source_declares_for_its_hook():
     # taste-skill declares `timeout: 600` on its Stop hook: its finish gate runs two headless browsers (ADR-0026).
     document = hooked(event="Stop", timeout=600)
     assert errors_for(document, [Cap("x", [ACTIVE])]) == []
-    [group] = claude_code_hooks(document, "muro", "Muro")["hooks"]["Stop"]
+    [group] = claude_code_hooks(document, "mukade", "Mukade")["hooks"]["Stop"]
     assert group["hooks"][0]["timeout"] == 600
     codex = dict(document, hooks=[dict(document["hooks"][0], host="codex")])
-    [group] = codex_hooks(codex, "muro", "Muro")["hooks"]["Stop"]
+    [group] = codex_hooks(codex, "mukade", "Mukade")["hooks"]["Stop"]
     assert group["hooks"][0]["timeout"] == 600
     # Without the field nothing is written and the host's own default applies, as before.
-    [group] = claude_code_hooks(hooked(event="Stop"), "muro", "Muro")["hooks"]["Stop"]
+    [group] = claude_code_hooks(hooked(event="Stop"), "mukade", "Mukade")["hooks"]["Stop"]
     assert "timeout" not in group["hooks"][0]
 
 

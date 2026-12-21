@@ -35,12 +35,12 @@ impl Factory {
         &self.python
     }
 
-    /// The factory's folder: the one that holds `muro_build.py`.
+    /// The factory's folder: the one that holds `mukade_build.py`.
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /// The Python executable and the arguments that start `muro_build.py` with `args`: the factory's
+    /// The Python executable and the arguments that start `mukade_build.py` with `args`: the factory's
     /// launcher, which also answers the subcommands (`project ...`, `mcp`). Python runs in UTF-8
     /// mode, whatever the machine's locale: the factory prints JSON with its own characters.
     pub fn invocation(&self, args: &[String]) -> (String, Vec<String>) {
@@ -48,7 +48,7 @@ impl Factory {
             "-X".to_owned(),
             "utf8".to_owned(),
             self.root
-                .join("muro_build.py")
+                .join("mukade_build.py")
                 .to_string_lossy()
                 .into_owned(),
         ];
@@ -170,7 +170,7 @@ impl Factory {
         })
     }
 
-    /// `muro project info FILE --summary` (or the full info) through the cache folder.
+    /// `mukade factory project info FILE --summary` (or the full info) through the cache folder.
     pub fn project_info(&self, file: &Path, cache: &Path, summary: bool) -> Result<Value> {
         let mut args = vec![
             "project".to_owned(),

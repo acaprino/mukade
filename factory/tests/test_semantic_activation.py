@@ -9,18 +9,18 @@ import subprocess
 
 import pytest
 
-from muro import build_release, parse_capabilities
-from muro.state_location import state_directory
-from muro.adapters import _skill
-from muro.cli import main as cli_main
-from muro.core import validate_plugin_identity
-from muro.delivery import antigravity_hooks, claude_code_hooks
-from muro.evals import prepare_trigger_eval, score_trigger_eval, validate_trigger_cases
-from muro.hermes_adapter import write_hermes_adapter
-from muro.native_policy import write_opencode_adapter, write_pi_adapter
-from muro.runtime import Coordinator, runtime_main
-from muro.runtime_bundle import RUNTIME_ARCHIVE, write_runtime_bundle
-from muro.system_section import active_state_anchor, turn_reminder
+from mukade import build_release, parse_capabilities
+from mukade.state_location import state_directory
+from mukade.adapters import _skill
+from mukade.cli import main as cli_main
+from mukade.core import validate_plugin_identity
+from mukade.delivery import antigravity_hooks, claude_code_hooks
+from mukade.evals import prepare_trigger_eval, score_trigger_eval, validate_trigger_cases
+from mukade.hermes_adapter import write_hermes_adapter
+from mukade.native_policy import write_opencode_adapter, write_pi_adapter
+from mukade.runtime import Coordinator, runtime_main
+from mukade.runtime_bundle import RUNTIME_ARCHIVE, write_runtime_bundle
+from mukade.system_section import active_state_anchor, turn_reminder
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "package"
@@ -121,7 +121,7 @@ def test_prepare_trigger_eval_exposes_only_outer_surface_and_hides_expectations(
     ctx_doc = json.loads((out / "contexts.json").read_text(encoding="utf-8"))
     assert ctx_doc["runs"] == 3
     assert len(ctx_doc["cases"]) == 5
-    assert "# Muro system: Pressroom" in prompt
+    assert "# Mukade system: Pressroom" in prompt
     assert "Work in the current checkout." in prompt
     assert (
         "If the user explicitly requests an isolated checkout, use a Git worktree. "
@@ -265,7 +265,7 @@ def test_turn_reminder_and_active_state_anchor_helpers(tmp_path):
     caps = parse_capabilities(FIXTURE / "capabilities")
     entries = json.loads((FIXTURE / "entries.json").read_text(encoding="utf-8"))["entries"]
     line = turn_reminder(PLUGIN, caps, entries)
-    assert "Muro reminder (Pressroom):" in line
+    assert "Mukade reminder (Pressroom):" in line
     assert "pressroom-stories" in line and "multi-area: pressroom" in line
     assert turn_reminder(PLUGIN, [], entries) == ""
 
@@ -334,7 +334,7 @@ def test_runtime_step_and_turn_reminder_envelopes_with_state_anchor(tmp_path, mo
     claude_out = json.loads(capsys.readouterr().out)
     ctx_text = claude_out["hookSpecificOutput"]["additionalContext"]
     assert claude_out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
-    assert "Muro reminder (Pressroom):" in ctx_text
+    assert "Mukade reminder (Pressroom):" in ctx_text
     assert f"Active Pressroom map {step['map_id']}" in ctx_text
 
     # Antigravity PreInvocation envelope resolving project from stdin `cwd`.
@@ -342,15 +342,15 @@ def test_runtime_step_and_turn_reminder_envelopes_with_state_anchor(tmp_path, mo
     assert runtime_main(["--package", str(pkg), "turn-reminder", "--hook-event", "PreInvocation"]) == 0
     agy_out = json.loads(capsys.readouterr().out)
     msg = agy_out["injectSteps"][0]["systemMessage"]["systemMessage"]
-    assert "Muro reminder (Pressroom):" in msg
+    assert "Mukade reminder (Pressroom):" in msg
     assert f"Active Pressroom map {step['map_id']}" in msg
 
 
 def test_subprocess_hosts_register_turn_reminder_only_on_opt_in(portable_project, tmp_path):
-    assert claude_code_hooks(None, "muro", "Muro") is None
-    assert antigravity_hooks(None, "muro") is None
-    cc = claude_code_hooks(None, "muro", "Muro", turn_reminder=True)
-    agy = antigravity_hooks(None, "muro", turn_reminder=True)
+    assert claude_code_hooks(None, "mukade", "Mukade") is None
+    assert antigravity_hooks(None, "mukade") is None
+    cc = claude_code_hooks(None, "mukade", "Mukade", turn_reminder=True)
+    agy = antigravity_hooks(None, "mukade", turn_reminder=True)
     assert cc and "UserPromptSubmit" in cc["hooks"]
     assert agy and "PreInvocation" in agy
 
@@ -368,7 +368,7 @@ def test_subprocess_hosts_register_turn_reminder_only_on_opt_in(portable_project
     cc_opt = json.loads((opt_rel / "adapters" / "claude-code" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     agy_opt = json.loads((opt_rel / "adapters" / "antigravity" / "hooks.json").read_text(encoding="utf-8"))
     assert "UserPromptSubmit" in cc_opt["hooks"]
-    assert "PreInvocation" in agy_opt["muro"]
+    assert "PreInvocation" in agy_opt["mukade"]
 
 
 @pytest.mark.parametrize("bundled", (False, True), ids=("custom-runtime", "factory-runtime"))
@@ -378,7 +378,7 @@ def test_in_process_hosts_emit_turn_reminder_and_state_anchor(tmp_path, monkeypa
     subprocess.run(["git", "init", "--quiet", str(work)], check=True)
     subprocess.run(["git", "-C", str(work), "remote", "add", "origin", "../local-origin"], check=True)
     if bundled:
-        monkeypatch.delenv("MURO_STATE_HOME")
+        monkeypatch.delenv("MUKADE_STATE_HOME")
         git = ["git", "-C", str(work)]
         subprocess.run([*git, "-c", "user.name=Test", "-c", "user.email=test@example.com",
                         "commit", "--quiet", "--allow-empty", "-m", "Initial commit"], check=True)
@@ -399,7 +399,7 @@ def test_in_process_hosts_emit_turn_reminder_and_state_anchor(tmp_path, monkeypa
     }), encoding="utf-8")
 
     plugin = {"slug": "pressroom", "command": "pressroom", "name": 'Press "Room" {1}', "version": "1.0.0"}
-    reminder = "Muro reminder (Pressroom): invoke matching skill(s)."
+    reminder = "Mukade reminder (Pressroom): invoke matching skill(s)."
 
     # Pi in-process extension keeps static policy & reminder separate from dynamic anchor.
     pi_root = tmp_path / "pi"
@@ -416,10 +416,10 @@ const event = {systemPromptOptions: {sections: {}}};
 handlers.get('before_agent_start')(event);
 console.log(JSON.stringify(event.systemPromptOptions.sections));
 ''', str(pi_root))
-    assert pi_res["muro_policy_pressroom"] == "STATIC POLICY"
-    assert pi_res["muro_reminder_pressroom"] == reminder
-    assert f'Active Press "Room" {{1}} map {valid_map_id}' in pi_res["muro_anchor_pressroom"]
-    assert "INJECTED TASK TEXT" not in pi_res["muro_anchor_pressroom"]
+    assert pi_res["mukade_policy_pressroom"] == "STATIC POLICY"
+    assert pi_res["mukade_reminder_pressroom"] == reminder
+    assert f'Active Press "Room" {{1}} map {valid_map_id}' in pi_res["mukade_anchor_pressroom"]
+    assert "INJECTED TASK TEXT" not in pi_res["mukade_anchor_pressroom"]
 
     # OpenCode in-process plugin mutates event.system in-place without replacing the array reference.
     oc_root = tmp_path / "opencode"
@@ -455,11 +455,11 @@ console.log(JSON.stringify({sameRef: event.system === system, system: event.syst
     (h_root / "policy.md").write_text("STATIC POLICY", encoding="utf-8")
     hermes_skill = h_root / "skills" / "pressroom"
     if bundled:
-        write_runtime_bundle(ROOT / "muro", hermes_skill / RUNTIME_ARCHIVE)
+        write_runtime_bundle(ROOT / "mukade", hermes_skill / RUNTIME_ARCHIVE)
     else:
-        location = hermes_skill / "muro" / "state_location.py"
+        location = hermes_skill / "mukade" / "state_location.py"
         location.parent.mkdir()
-        location.write_bytes((ROOT / "muro" / "state_location.py").read_bytes())
+        location.write_bytes((ROOT / "mukade" / "state_location.py").read_bytes())
     write_hermes_adapter(h_root, plugin, True, reminder=reminder)
     spec = importlib.util.spec_from_file_location("hermes_rem_test", h_root / "__init__.py")
     mod = importlib.util.module_from_spec(spec)
@@ -485,7 +485,7 @@ console.log(JSON.stringify({sameRef: event.system === system, system: event.syst
     if bundled:
         # A package update at the same path while Hermes still has the old ZIP index.
         source = tmp_path / "next-runtime"
-        shutil.copytree(ROOT / "muro", source, ignore=shutil.ignore_patterns("vendor", "__pycache__"))
+        shutil.copytree(ROOT / "mukade", source, ignore=shutil.ignore_patterns("vendor", "__pycache__"))
         with (source / "core.py").open("a", encoding="utf-8") as module:
             module.write("\n# New package revision, moving subsequent ZIP members.\n")
         replacement = tmp_path / "replacement.zip"
@@ -516,7 +516,7 @@ def test_antigravity_pre_invocation_throttling_and_trigger_eval_directory_and_hi
     assert capsys.readouterr().out == ""
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(work), "invocationNum": 7})))
     assert runtime_main(["--package", str(pkg), "turn-reminder", "--hook-event", "PreInvocation"]) == 0
-    assert "Muro reminder (Pressroom):" in capsys.readouterr().out
+    assert "Mukade reminder (Pressroom):" in capsys.readouterr().out
 
     # Multi-run prepare_trigger_eval asks for independent sessions, and score_trigger_eval scores a run-*.json dir
     # while separating zero_load_count, wrong_skill_count, umbrella_hijack_count, and in_scope_any_trigger_rate.
@@ -562,10 +562,10 @@ def test_antigravity_pre_invocation_throttling_and_trigger_eval_directory_and_hi
 
 
 def test_trigger_eval_cases_wired_into_project_agent_factory_and_mcp(tmp_path):
-    from muro.agent import _TOP_LEVEL
-    from muro.factory import harmonize_prompt, review_prompt
-    from muro.mcp import call_tool
-    from muro.project import _PACKAGE_FILES
+    from mukade.agent import _TOP_LEVEL
+    from mukade.factory import harmonize_prompt, review_prompt
+    from mukade.mcp import call_tool
+    from mukade.project import _PACKAGE_FILES
 
     assert "trigger-eval-cases.json" in _PACKAGE_FILES
     assert "trigger-eval-cases.json" in _TOP_LEVEL

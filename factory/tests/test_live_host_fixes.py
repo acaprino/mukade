@@ -11,10 +11,10 @@ import shutil
 
 import pytest
 
-from muro import build_release, parse_capabilities, validate_capabilities_and_router
-from muro.core import parse_router
-from muro.routing import validate_stack
-from muro.runtime import Coordinator
+from mukade import build_release, parse_capabilities, validate_capabilities_and_router
+from mukade.core import parse_router
+from mukade.routing import validate_stack
+from mukade.runtime import Coordinator
 from routing_helpers import FIXTURE, copy_delivery, copy_prompts, proposed
 from test_cli import git
 from test_intake_only_paths import update
@@ -32,10 +32,10 @@ def test_release_never_ships_a_file_named_skill_md_below_a_skill_folder(portable
     release = build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
     for host in ("claude-code", "codex", "pi", "opencode", "hermes"):
         skills = release / "adapters" / host / "skills"
-        packaged = skills / "muro" / "scripts" / "demo"
+        packaged = skills / "mukade" / "scripts" / "demo"
         for original in ("SKILL.source.md", "skills/alpha/SKILL.source.md", ".claude/skills/beta/SKILL.source.md"):
             assert (packaged / original).is_file(), (host, original)     # the originals travel, under the other name
-        assert (skills / "muro" / "SKILL.md").is_file()                  # the one skill a host registers
+        assert (skills / "mukade" / "SKILL.md").is_file()                  # the one skill a host registers
         nested = [p for p in skills.rglob("SKILL.md") if p.parent.parent != skills]
         assert nested == [], (host, [str(p.relative_to(skills)) for p in nested[:5]])
     assert (release / "scripts" / "demo" / "skills" / "alpha" / "SKILL.source.md").is_file()
@@ -104,7 +104,7 @@ def test_a_bare_stack_word_gets_an_error_that_shows_the_accepted_form():
 def test_generated_skill_tells_the_host_to_submit_each_step_before_the_next(portable_project, tmp_path):
     release = build_release(portable_project / "sources.json", portable_project, tmp_path / "out")
     for host in ("claude-code", "codex", "pi", "opencode", "hermes"):
-        text = (release / "adapters" / host / "skills" / "muro" / "SKILL.md").read_text(encoding="utf-8")
+        text = (release / "adapters" / host / "skills" / "mukade" / "SKILL.md").read_text(encoding="utf-8")
         assert "`submit`" in text and "`remaining_steps`" in text
         assert "before starting any of its `remaining_steps`" in text
         assert "`--stack stack:css-only`" in text

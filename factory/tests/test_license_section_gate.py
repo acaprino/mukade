@@ -5,8 +5,8 @@ import subprocess
 
 import pytest
 
-from muro import build_release, check_sources
-from muro.sources import copyright_notices
+from mukade import build_release, check_sources
+from mukade.sources import copyright_notices
 from test_license_path_gate import make_repo, manifest
 from test_regressions import MIT
 

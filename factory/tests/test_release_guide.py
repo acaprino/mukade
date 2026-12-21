@@ -4,8 +4,8 @@ from html.parser import HTMLParser
 
 import pytest
 
-from muro import build_release
-from muro.runtime import Coordinator
+from mukade import build_release
+from mukade.runtime import Coordinator
 
 
 class GuideParser(HTMLParser):
@@ -65,24 +65,24 @@ def test_every_standalone_release_contains_the_same_current_guide(portable_proje
     assert 'cap-x' in parsed.ids
     assert not parsed.external_resources
     assert not parsed.event_attributes
-    assert '__MURO_' not in text
+    assert '__MUKADE_' not in text
     assert payload['graph_library']['name'] == 'Cytoscape.js'
     assert payload['graph_library']['version'] == '3.34.4'
     assert 'graph-library' in parsed.ids
     assert 'The Cytoscape Consortium' in text
     for host in ('claude-code', 'codex', 'pi', 'opencode', 'hermes'):
-        skill = release / 'adapters' / host / 'skills' / 'muro'
+        skill = release / 'adapters' / host / 'skills' / 'mukade'
         assert (skill / 'GUIDE.html').read_bytes() == guide.read_bytes()
         assert (skill / 'guide-examples.json').read_bytes() == (release / 'guide-examples.json').read_bytes()
         assert 'GUIDE.html' in (skill / 'SKILL.md').read_text(encoding='utf-8')
         assert 'GUIDE.html' in (release / 'adapters' / host / 'INSTALL.md').read_text(encoding='utf-8')
-        assert (skill / 'muro' / 'vendor' / 'cytoscape' / 'LICENSE').is_file()
+        assert (skill / 'mukade' / 'vendor' / 'cytoscape' / 'LICENSE').is_file()
 
 
 @pytest.mark.parametrize('filename', ['cytoscape.min.js', 'LICENSE'])
 def test_changed_vendored_library_or_license_blocks_release(portable_project, tmp_path, monkeypatch, filename):
     import shutil
-    from muro import guide
+    from mukade import guide
     vendor = tmp_path / 'vendor'
     shutil.copytree(guide.GRAPH_VENDOR, vendor)
     (vendor / filename).write_text('Unreviewed bytes', encoding='utf-8')
@@ -90,8 +90,8 @@ def test_changed_vendored_library_or_license_blocks_release(portable_project, tm
     out = tmp_path / 'release'
     with pytest.raises(ValueError, match='reviewed pin'):
         build_release(portable_project / 'sources.json', portable_project, out)
-    assert not (out / 'muro').exists()
-    assert not (out / '.muro.muro-build').exists()
+    assert not (out / 'mukade').exists()
+    assert not (out / '.mukade.mukade-build').exists()
 
 
 def test_next_release_regenerates_guide_instead_of_reusing_old_content(portable_project, tmp_path):
@@ -118,8 +118,8 @@ def test_next_release_regenerates_guide_instead_of_reusing_old_content(portable_
 
 
 def test_source_content_is_text_not_executable_html_or_template_instructions(portable_project):
-    from muro.guide import write_release_guide
-    payload = '</script><img src="https://example.invalid/leak" onerror="alert(1)"> __MURO_CONTENT__ & \u2028'
+    from mukade.guide import write_release_guide
+    payload = '</script><img src="https://example.invalid/leak" onerror="alert(1)"> __MUKADE_CONTENT__ & \u2028'
     cap = portable_project / 'capabilities' / 'x.md'
     content = cap.read_text(encoding='utf-8')
     content = content.replace('Verify the requested test artifact.', json.dumps(payload)[1:-1])
@@ -141,7 +141,7 @@ def test_source_content_is_text_not_executable_html_or_template_instructions(por
 
 def test_sources_registry_shows_where_each_source_comes_from(portable_project):
     # Owner, 2026-11-14: the registry of origins (name, starting version, link, licence) is visible in the guide.
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     manifest = json.loads((portable_project / 'sources.json').read_text(encoding='utf-8'))
     source = manifest['sources'][0]
     source.update(repo_url='https://github.com/example/demo.git', copyright='Copyright (c) 2026 Example <b>Author</b>')
@@ -163,16 +163,16 @@ def test_guide_failure_cannot_publish_a_partial_release(portable_project, tmp_pa
     def fail(*args):
         raise ValueError('Guide generation failed')
 
-    monkeypatch.setattr('muro.release.write_release_guide', fail)
+    monkeypatch.setattr('mukade.release.write_release_guide', fail)
     out = tmp_path / 'output'
     with pytest.raises(ValueError, match='Guide generation failed'):
         build_release(portable_project / 'sources.json', portable_project, out)
-    assert not (out / 'muro').exists()
-    assert not (out / '.muro.muro-build').exists()
+    assert not (out / 'mukade').exists()
+    assert not (out / '.mukade.mukade-build').exists()
 
 
 def test_new_domains_and_relationships_are_copied_without_semantic_inference(portable_project):
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     from routing_helpers import INTENTS
     cap = portable_project / 'capabilities' / 'y.md'
     cap.write_text('---\n' + INTENTS.replace('conflicts: []', 'conflicts: ["x"]') +
@@ -195,21 +195,21 @@ def test_new_domains_and_relationships_are_copied_without_semantic_inference(por
 
 
 def test_guide_digest_uses_packaged_notice_body_not_original_sources(portable_project):
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     cap = portable_project / 'capabilities' / 'x.md'
     content = cap.read_text(encoding='utf-8').replace('---\n## Sources',
-        '---\n<!-- Modified by Muro; see LICENSES and NOTICE.md. -->\n## Sources')
+        '---\n<!-- Modified by Mukade; see LICENSES and NOTICE.md. -->\n## Sources')
     cap.write_text(content, encoding='utf-8')
     manifest = json.loads((portable_project / 'sources.json').read_text(encoding='utf-8'))
 
     _, parsed = read_guide(write_release_guide(portable_project, manifest['plugin'], manifest['sources']))
 
     assert parsed.payload['catalog_digest'] == Coordinator(portable_project, portable_project / 'consumer').digest
-    assert 'Modified by Muro' in parsed.payload['capabilities'][0]['body']
+    assert 'Modified by Mukade' in parsed.payload['capabilities'][0]['body']
 
 
 def test_explicit_example_path_expands_only_declared_prerequisites(portable_project):
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     from routing_helpers import INTENTS
     cap = portable_project / 'capabilities' / 'y.md'
     cap.write_text('---\n' + INTENTS +
@@ -251,8 +251,8 @@ def test_missing_or_invalid_examples_block_release_without_partial_output(portab
     out = tmp_path / 'release'
     with pytest.raises((OSError, ValueError)):
         build_release(portable_project / 'sources.json', portable_project, out)
-    assert not (out / 'muro').exists()
-    assert not (out / '.muro.muro-build').exists()
+    assert not (out / 'mukade').exists()
+    assert not (out / '.mukade.mukade-build').exists()
 
 
 # --- The panel of API keys (owner, 2026-11-24: "questo va nella guida chiaramente") --------------------------------
@@ -359,14 +359,14 @@ def panel(root):
 
 
 def test_every_guide_string_exists_in_both_languages():
-    from muro import guide
+    from mukade import guide
     assert set(guide._I18N['en']) == set(guide._I18N['it'])
     assert all(guide._I18N[lang][name].strip() for lang in guide._I18N for name in guide._I18N[lang])
     assert any(name.startswith('keys_') for name in guide._I18N['en'])
 
 
 def test_the_panel_is_visible_at_once_in_the_page_and_not_in_the_collapsed_reference(portable_project):
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     manifest = declare_credentials(portable_project, KEYS)
     root = tree_of(write_release_guide(portable_project, manifest['plugin'], manifest['sources']))
     section = panel(root)
@@ -386,7 +386,7 @@ def test_the_panel_is_visible_at_once_in_the_page_and_not_in_the_collapsed_refer
 
 
 def test_the_panel_sets_the_first_three_ranks_apart_then_lists_every_key_in_order(portable_project):
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     manifest = declare_credentials(portable_project, KEYS)
     section = panel(tree_of(write_release_guide(portable_project, manifest['plugin'], manifest['sources'])))
     assert section.find('h2')[0].text() == 'API keys' and section.attrs['aria-labelledby'] == 'api-keys-title'
@@ -411,7 +411,7 @@ def test_the_panel_sets_the_first_three_ranks_apart_then_lists_every_key_in_orde
 
 
 def test_the_table_shows_what_each_key_unlocks_whether_it_is_required_and_who_uses_it(portable_project):
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     manifest = declare_credentials(portable_project, KEYS)
     section = panel(tree_of(write_release_guide(portable_project, manifest['plugin'], manifest['sources'])))
     cells = {row.find('td')[0].text(): [cell.text() for cell in row.find('td')] for row in section.find('tbody')[0].find('tr')}
@@ -425,7 +425,7 @@ def test_the_table_shows_what_each_key_unlocks_whether_it_is_required_and_who_us
 
 
 def test_a_panel_with_three_or_fewer_ranked_keys_has_no_second_list(portable_project):
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     manifest = declare_credentials(portable_project, [KEYS[3], KEYS[2]])
     section = panel(tree_of(write_release_guide(portable_project, manifest['plugin'], manifest['sources'])))
     assert [li.find('code')[0].text() for li in section.find('ol', **{'class': 'keys-first'})[0].find('li')] == [
@@ -439,7 +439,7 @@ def test_a_panel_with_three_or_fewer_ranked_keys_has_no_second_list(portable_pro
 
 
 def test_the_panel_follows_the_language_of_the_package(portable_project):
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     manifest = declare_credentials(portable_project, KEYS, language='it')
     section = panel(tree_of(write_release_guide(portable_project, manifest['plugin'], manifest['sources'])))
     assert section.find('h2')[0].text() == 'Chiavi API'
@@ -452,7 +452,7 @@ def test_the_panel_follows_the_language_of_the_package(portable_project):
 
 
 def test_the_text_of_a_credential_is_text_not_html_and_the_page_stays_self_contained(portable_project):
-    from muro.guide import write_release_guide
+    from mukade.guide import write_release_guide
     attack = '</td><img src="https://example.invalid/leak" onerror="alert(1)"><script>alert(1)</script> & "q"'
     manifest = declare_credentials(portable_project, [key('EXAMPLE_API_KEY', attack, attack, route=attack,
                                                           used_by={'tools': [attack]}, rank=1)])
@@ -464,7 +464,7 @@ def test_the_text_of_a_credential_is_text_not_html_and_the_page_stays_self_conta
 
 
 def test_the_strings_of_the_panel_stay_out_of_the_script_payload(portable_project):
-    from muro import guide
+    from mukade import guide
     manifest = declare_credentials(portable_project, KEYS)
     _, parsed = read_guide(guide.write_release_guide(portable_project, manifest['plugin'], manifest['sources']))
     # The panel is rendered into the page; the script reads none of its strings, and no credential reaches the data.
@@ -473,14 +473,14 @@ def test_the_strings_of_the_panel_stay_out_of_the_script_payload(portable_projec
 
 
 def test_a_package_without_credentials_gets_the_guide_it_always_had(portable_project, monkeypatch):
-    from muro import guide
+    from mukade import guide
     monkeypatch.setattr(guide, 'datetime', _Frozen)
     manifest = json.loads((portable_project / 'sources.json').read_text(encoding='utf-8'))
     page = guide.write_release_guide(portable_project, manifest['plugin'], manifest['sources'])
     plain = page.read_bytes()
     # None of the panel: not its markup, not its style, not its strings, in the page or in the data.
     absent = ('api-keys', 'keys-', 'API keys', 'Chiavi API', '.keys{')
-    assert not [marker for marker in absent if marker in plain.decode('utf-8')] and b'__MURO_' not in plain
+    assert not [marker for marker in absent if marker in plain.decode('utf-8')] and b'__MUKADE_' not in plain
     _, parsed = read_guide(page)
     assert set(parsed.payload['i18n']) == {name for name in guide._I18N['en'] if not name.startswith('keys_')}
     # An empty declaration declares nothing: no panel (its digest follows the delivery document, as it does for any key).
@@ -496,11 +496,11 @@ def test_the_placeholders_of_the_panel_add_no_byte_of_their_own_to_the_template(
     # Empty, a placeholder must leave the template as it was before the panel existed: it sits glued to the text
     # that was already there, with no space or line break of its own. Checked once against the base commit by a
     # byte comparison of whole pages (docs/verification/2026-11-24-keys-in-the-guide.md).
-    from muro import guide
+    from mukade import guide
     template = guide.GUIDE_TEMPLATE.read_text(encoding='utf-8')
-    assert template.count('__MURO_KEYS__') == 1 and template.count('__MURO_KEYS_STYLE__') == 1
-    assert '\n    __MURO_KEYS__<section class="graph only-js" id="graph-region"' in template
-    assert 'a{color:inherit}}__MURO_KEYS_STYLE__\n  </style>' in template
+    assert template.count('__MUKADE_KEYS__') == 1 and template.count('__MUKADE_KEYS_STYLE__') == 1
+    assert '\n    __MUKADE_KEYS__<section class="graph only-js" id="graph-region"' in template
+    assert 'a{color:inherit}}__MUKADE_KEYS_STYLE__\n  </style>' in template
 
 
 def test_a_release_with_credentials_carries_the_panel_in_every_host_copy(portable_project, tmp_path):
@@ -509,4 +509,4 @@ def test_a_release_with_credentials_carries_the_panel_in_every_host_copy(portabl
     guide = release / 'GUIDE.html'
     assert panel(tree_of(guide)).find('h2')[0].text() == 'API keys'
     for host in ('claude-code', 'codex', 'pi', 'opencode', 'hermes'):
-        assert (release / 'adapters' / host / 'skills' / 'muro' / 'GUIDE.html').read_bytes() == guide.read_bytes()
+        assert (release / 'adapters' / host / 'skills' / 'mukade' / 'GUIDE.html').read_bytes() == guide.read_bytes()

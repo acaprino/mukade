@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from muro.agent import _parse_files, _post_chat, _write_files, read_api_key, run_step
-from muro.installer import _marketplace_names, install_adapter
-from muro.scaffold import scaffold_package
+from mukade.agent import _parse_files, _post_chat, _write_files, read_api_key, run_step
+from mukade.installer import _marketplace_names, install_adapter
+from mukade.scaffold import scaffold_package
 from test_cli import git, make_repo, manifest_for, review_package
 from test_regressions import MIT
 
@@ -87,7 +87,7 @@ def test_scaffold_head_pin_when_asked(tmp_path):
 def test_scaffold_holds_the_commit_of_an_upstream_without_releases(tmp_path):
     """`static` takes the commit that is the upstream HEAD now and holds it: a later upstream commit stops the
     check of a package that follows the head, and leaves this one as it was."""
-    from muro.sources import check_sources
+    from mukade.sources import check_sources
 
     upstream = licensed_repo(tmp_path, tags=())
     held = scaffold_package(tmp_path / "held", str(upstream), slug=None, license_name="MIT",
@@ -119,7 +119,7 @@ def test_scaffold_without_releases_asks_which_way_and_takes_one(tmp_path):
 
 
 def test_baseline_reports_a_moved_pinned_tag_as_drifted(tmp_path):
-    from muro.baseline import baseline_report as report
+    from mukade.baseline import baseline_report as report
 
     root, first, head = make_repo(tmp_path, tags=["v1.0.0"])
     git(root, "tag", "-f", "v1.0.0", head)  # upstream force-moved the pinned tag
@@ -130,7 +130,7 @@ def test_baseline_reports_a_moved_pinned_tag_as_drifted(tmp_path):
 
 
 def test_baseline_reports_a_deleted_pinned_tag_as_drifted(tmp_path):
-    from muro.baseline import baseline_report as report
+    from mukade.baseline import baseline_report as report
 
     root, first, _ = make_repo(tmp_path, tags=["v1.0.0", "v1.1.0"])
     git(root, "tag", "-d", "v1.0.0")
@@ -143,7 +143,7 @@ def test_baseline_reports_a_deleted_pinned_tag_as_drifted(tmp_path):
 
 def mcp_exchange(requests):
     stdin = "".join(json.dumps(r) + "\n" for r in requests)
-    result = subprocess.run([sys.executable, "-m", "muro", "mcp"], input=stdin,
+    result = subprocess.run([sys.executable, "-m", "mukade", "mcp"], input=stdin,
                             capture_output=True, text=True, cwd=ROOT, timeout=120)
     assert result.returncode == 0, result.stderr
     return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
@@ -160,7 +160,7 @@ def test_mcp_initialize_list_and_call():
         {"jsonrpc": "2.0", "id": 5, "method": "nonsense/method"},
     ])
     by_id = {r.get("id"): r for r in replies}
-    assert by_id[1]["result"]["serverInfo"]["name"] == "muro"
+    assert by_id[1]["result"]["serverInfo"]["name"] == "mukade-factory"
     names = {t["name"] for t in by_id[2]["result"]["tools"]}
     assert {"validate", "prepare_intake", "init_package", "install_adapter", "baseline"} <= names
     assert by_id[3]["result"]["isError"] is False
@@ -214,7 +214,7 @@ def test_agent_review_writes_the_finding_file(tmp_path):
     finally:
         endpoint.close()
     assert code == 0 and endpoint.calls == 1
-    assert (root / ".muro" / "factory" / "review" / "REVIEW.md").read_text(encoding="utf-8").startswith("## holds")
+    assert (root / ".mukade" / "factory" / "review" / "REVIEW.md").read_text(encoding="utf-8").startswith("## holds")
 
 
 def test_agent_rejected_paths_get_a_repair_round(tmp_path):
@@ -229,7 +229,7 @@ def test_agent_rejected_paths_get_a_repair_round(tmp_path):
     finally:
         endpoint.close()
     assert code == 0 and endpoint.calls == 2
-    assert not (root / ".muro" / "factory" / "review" / "notes.txt").exists()
+    assert not (root / ".mukade" / "factory" / "review" / "notes.txt").exists()
 
 
 def test_agent_gives_up_after_rounds(tmp_path):
@@ -249,9 +249,10 @@ def test_post_chat_refuses_plain_http_off_localhost():
 
 
 def test_read_api_key_env_only(monkeypatch):
+    monkeypatch.delenv("MUKADE_API_KEY", raising=False)
     monkeypatch.delenv("MURO_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="MURO_API_KEY"):
+    with pytest.raises(ValueError, match="MUKADE_API_KEY"):
         read_api_key(None)
     monkeypatch.setenv("MY_KEY", "secret")
     assert read_api_key("MY_KEY") == "secret"
@@ -295,7 +296,7 @@ def test_agent_removes_stale_files_from_a_rejected_round(tmp_path):
 
 
 def test_captured_turns_a_parse_crash_into_a_repair_report():
-    from muro.cli import _captured
+    from mukade.cli import _captured
 
     def boom():
         raise ValueError("capabilities/x.md: missing YAML front matter (---)")
@@ -349,7 +350,7 @@ def test_opencode_existing_project_config_wins(tmp_path):
 
 
 def test_marketplace_already_added_is_tolerated(tmp_path, monkeypatch):
-    import muro.installer as installer_mod
+    import mukade.installer as installer_mod
 
     adapter = built_adapter(tmp_path, "claude-code")
     calls = []
@@ -372,7 +373,7 @@ def test_marketplace_already_added_is_tolerated(tmp_path, monkeypatch):
 
 
 def test_other_marketplace_failures_still_raise(tmp_path, monkeypatch):
-    import muro.installer as installer_mod
+    import mukade.installer as installer_mod
 
     adapter = built_adapter(tmp_path, "claude-code")
 
@@ -387,7 +388,7 @@ def test_other_marketplace_failures_still_raise(tmp_path, monkeypatch):
 
 def test_installer_antigravity_sets_userprofile_and_home(tmp_path, monkeypatch):
     # agy reads its home from USERPROFILE on Windows and HOME elsewhere (live run, 2026-11-28).
-    import muro.installer as installer_mod
+    import mukade.installer as installer_mod
 
     adapter = built_adapter(tmp_path, "antigravity")
     home = tmp_path / "home"
@@ -416,7 +417,7 @@ def test_installer_antigravity_sets_userprofile_and_home(tmp_path, monkeypatch):
 
 def test_installer_antigravity_refuses_a_home_where_agy_loads_nothing(tmp_path, monkeypatch):
     # Review of 2026-11-28: --home is the user home here, not the harness folder; `~/.gemini` gave `.gemini/.gemini`.
-    import muro.installer as installer_mod
+    import mukade.installer as installer_mod
 
     adapter = built_adapter(tmp_path, "antigravity")
 

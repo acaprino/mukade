@@ -6,7 +6,7 @@ Use **Plugin Synthesis** for a project assembled from multiple inputs. The facto
 
 ## Check the example without an AI account
 
-Run from the root of a Mukade checkout with `mukade` on PATH and `muro` in the same folder as `mukade` (`cargo build --locked` builds both), or use `muro factory` in place of `mukade factory`.
+Run from the root of a Mukade checkout with `mukade` on PATH and `mukade-plugin-cli` beside it. The helper also accepts `mukade-plugin-cli factory`.
 
 ```sh
 mukade factory validate --manifest factory/tests/fixtures/package/sources.json
@@ -49,11 +49,11 @@ Use `info --summary` for identity, counts and digest. Check for an `error` field
 | Trace one prompt | `simulate-prepare` produces the context. `simulate-check` validates a proposed decision. `simulate` calls an OpenAI-compatible endpoint and reports the resulting steps. |
 | Maintain a store | `migrate-store` prints a workflow patch. `release` writes the archive to the configured Git repository, where its workflow handles publication. [Migration guide](projects.md#move-an-existing-store) |
 
-Older [factory examples](../../factory/docs/cli.md) use the command prefix `muro`. Substitute `mukade factory`. The module names, archive metadata, MCP tool names and `MURO_*` variables retain their existing spelling.
+The [factory reference](../../factory/docs/cli.md) covers Python entry points, environment variables and compatibility with earlier projects.
 
 ## Command syntax
 
-Prefix each form with `muro factory` or `mukade factory`. Brackets mark optional arguments. Braces show choices. The factory uses its own adapter spellings such as `claude-code` and `deepseek`. Use `--help` on any command for parameter descriptions.
+Prefix each form with `mukade factory`. Brackets mark optional arguments. Braces show choices. The factory uses its own adapter spellings such as `claude-code` and `deepseek`. Use `--help` on any command for parameter descriptions.
 
 ```text
 validate [--manifest MANIFEST]

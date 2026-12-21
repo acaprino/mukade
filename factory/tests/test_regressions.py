@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from routing_helpers import INTENTS, ROUTER_HEADER, copy_prompts
 
-from muro import RouterRow, build_release, check_sources, parse_router, validate_capabilities_and_router
-from muro.routing import resolve_selection
+from mukade import RouterRow, build_release, check_sources, parse_router, validate_capabilities_and_router
+from mukade.routing import resolve_selection
 
 
 MIT = '''MIT License
@@ -141,11 +141,11 @@ def build_project(repo, tmp_path):
     (project / "ROUTER.md").write_text(ROUTER_HEADER + "| x | testing | — | — | x | testing.verify |\n", encoding="utf-8")
     copy_prompts(project)
     manifest = source(root, commit)
-    manifest["plugin"] = {"slug": "muro", "name": "Muro", "command": "muro", "version": "0.1.0"}
+    manifest["plugin"] = {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "0.1.0"}
     manifest["sources"][0]["copyright"] = "Copyright (c) 2026 Example"
     manifest["sources"][0]["intake"] = {"goal": "Extract deterministic test capability rules"}
     (project / "sources.json").write_text(json.dumps(manifest), encoding="utf-8")
-    shutil.copytree(Path(__file__).resolve().parent.parent / "muro", project / "muro",
+    shutil.copytree(Path(__file__).resolve().parent.parent / "mukade", project / "mukade",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     return project
 
@@ -161,7 +161,7 @@ def test_release_copies_verified_remote_license(build_project, tmp_path):
 
 
 def test_release_never_deletes_existing_output(build_project, tmp_path):
-    target = tmp_path / "output" / "muro"
+    target = tmp_path / "output" / "mukade"
     target.mkdir(parents=True)
     (target / "user-file.txt").write_text("keep", encoding="utf-8")
     with pytest.raises((ValueError, FileExistsError, RuntimeError)):
@@ -177,7 +177,7 @@ def test_unavailable_remote_aborts_before_release_output(build_project, tmp_path
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises((ValueError, RuntimeError)):
         build_release(manifest_path, build_project, tmp_path / "output")
-    assert not (tmp_path / "output" / "muro").exists()
+    assert not (tmp_path / "output" / "mukade").exists()
 
 
 def test_selected_file_with_disallowed_spdx_header_is_rejected(repo, tmp_path):
@@ -204,9 +204,9 @@ def test_selected_file_with_matching_spdx_header_in_a_comment_is_accepted(repo, 
 
 
 def test_reserved_slug_and_invalid_plugin_types_are_reported():
-    from muro import validate_plugin_identity
-    assert validate_plugin_identity({"slug": "help", "name": "Muro", "command": "muro", "version": "1"})
-    assert validate_plugin_identity({"slug": 10, "name": "Muro", "command": "muro", "version": "1"})
+    from mukade import validate_plugin_identity
+    assert validate_plugin_identity({"slug": "help", "name": "Mukade", "command": "mukade", "version": "1"})
+    assert validate_plugin_identity({"slug": 10, "name": "Mukade", "command": "mukade", "version": "1"})
 
 
 def test_apache_release_carries_license_notice_and_modification(repo, build_project, tmp_path):
@@ -224,7 +224,7 @@ def test_apache_release_carries_license_notice_and_modification(repo, build_proj
     result = build_release(manifest_path, build_project, tmp_path / "apache-output")
     assert (result / "LICENSES" / "demo.txt").read_bytes() == license_bytes
     assert "Example upstream Apache attribution" in (result / "NOTICE.md").read_text(encoding="utf-8")
-    assert "Modified by Muro" in (result / "capabilities" / "x.md").read_text(encoding="utf-8")
+    assert "Modified by Mukade" in (result / "capabilities" / "x.md").read_text(encoding="utf-8")
 
 
 def test_working_tree_license_changes_do_not_change_pinned_snapshot(repo, tmp_path):
@@ -242,18 +242,18 @@ def test_mit_license_with_added_restrictions_is_not_accepted(repo, tmp_path):
 
 
 def test_frontmatter_delimiters_inside_quoted_value_are_not_separators(tmp_path):
-    from muro import parse_capability
+    from mukade import parse_capability
     file = tmp_path / "x.md"
     file.write_text('---\n' + INTENTS + 'id: x\nrole: testing\nwhen: "intent:foo---bar"\nafter: []\noutputs: ["x"]\nchecks: ["ok"]\n---\n## Sources\nSource: demo\n', encoding="utf-8")
     assert parse_capability(file).when == "intent:foo---bar"
 
 
 def test_cli_build_and_existing_output_fail_safely(portable_project):
-    script = Path(__file__).resolve().parent.parent / "muro_build.py"
+    script = Path(__file__).resolve().parent.parent / "mukade_build.py"
     args = [sys.executable, str(script), "--manifest", str(portable_project / "sources.json"), "--build"]
     first = subprocess.run(args, capture_output=True, text=True)
     assert first.returncode == 0, first.stderr
-    target = portable_project / "dist" / "muro"
+    target = portable_project / "dist" / "mukade"
     (target / "user-file.txt").write_text("keep", encoding="utf-8")
     second = subprocess.run(args, capture_output=True, text=True)
     assert second.returncode != 0
@@ -270,10 +270,10 @@ def test_new_domain_roles_do_not_require_editing_python(tmp_path):
 
 
 def test_build_cannot_bypass_validation_with_stale_in_memory_rows(portable_project, tmp_path):
-    from muro import parse_capabilities
+    from mukade import parse_capabilities
     capabilities = parse_capabilities(portable_project / "capabilities")
     rows = parse_router(portable_project / "ROUTER.md")
     (portable_project / "ROUTER.md").write_text("bad router", encoding="utf-8")
     with pytest.raises(ValueError):
         build_release(portable_project / "sources.json", portable_project, tmp_path / "output", capabilities, rows)
-    assert not (tmp_path / "output" / "muro").exists()
+    assert not (tmp_path / "output" / "mukade").exists()

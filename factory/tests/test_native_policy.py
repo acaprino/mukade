@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from muro.native_policy import write_pi_adapter
+from mukade.native_policy import write_pi_adapter
 
 
 PLUGIN = {"slug": "paper-crane", "command": "crane", "name": "Paper Crane", "version": "1.2.3"}
@@ -21,7 +21,7 @@ def package(tmp_path, policy=True):
     (skill / "SKILL.md").write_text('---\nname: crane\ndescription: "Use when: creating a document."\n---\n\n# Crane\nRun the packaged coordinator.\n', encoding="utf-8")
     entry = root / "skills" / "crane-review"
     entry.mkdir()
-    (entry / "SKILL.md").write_text('---\nname: crane-review\ndescription: Use when reviewing a document.\n---\n\n# Review\nRun ../crane/muro.py.\n', encoding="utf-8")
+    (entry / "SKILL.md").write_text('---\nname: crane-review\ndescription: Use when reviewing a document.\n---\n\n# Review\nRun ../crane/mukade.py.\n', encoding="utf-8")
     if policy:
         (root / "policy.md").write_text(POLICY, encoding="utf-8", newline="")
     return root
@@ -74,7 +74,7 @@ console.log(JSON.stringify({events: [...handlers.keys()], snapshots}));
 
 
 def test_opencode_package_registers_skills_and_system_policy_for_each_request_kind(tmp_path):
-    from muro.native_policy import write_opencode_adapter
+    from mukade.native_policy import write_opencode_adapter
     root = package(tmp_path)
     write_opencode_adapter(root, PLUGIN, True)
     result = node(tmp_path, root, r'''
@@ -115,7 +115,7 @@ console.log(JSON.stringify({id: plugin.id, skills, kinds:[...hooks.keys()], snap
 
 
 def test_packages_without_policy_expose_skills_and_register_no_policy_handlers(tmp_path):
-    from muro.native_policy import write_opencode_adapter
+    from mukade.native_policy import write_opencode_adapter
     root = package(tmp_path, policy=False)
     write_pi_adapter(root, PLUGIN, False)
     manifest = json.loads((root / "package.json").read_text(encoding="utf-8"))
@@ -136,9 +136,9 @@ console.log(JSON.stringify({hooks, skills}));
 
 def test_pi_installed_loader_and_system_renderer_preserve_policy_across_runs(tmp_path):
     """Opt-in integration with an installed Pi distribution; no session, model call or config writes."""
-    host_root = os.environ.get("MURO_TEST_PI_ROOT")
+    host_root = os.environ.get("MUKADE_TEST_PI_ROOT")
     if not host_root:
-        pytest.skip("Set MURO_TEST_PI_ROOT to an installed pi-coding-agent distribution")
+        pytest.skip("Set MUKADE_TEST_PI_ROOT to an installed pi-coding-agent distribution")
     root = package(tmp_path)
     write_pi_adapter(root, PLUGIN, True)
     result = node(tmp_path, root, r'''

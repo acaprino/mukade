@@ -32,7 +32,7 @@ fn import_reviews_the_exact_list_and_its_instructions_without_taking_control_of_
     let commit = |token| {
         request(
             &data,
-            "import_muro",
+            "import_registry",
             json!({"directory":old,"include_ai":true,"revision":0,"confirm":token}),
         )
     };
@@ -61,5 +61,5 @@ fn import_reviews_the_exact_list_and_its_instructions_without_taking_control_of_
         fs::read_to_string(old.join("registry.json")).unwrap(),
         registry.to_string()
     );
-    assert!(request(&data, "import_muro", json!({"directory":old})).is_err());
+    assert!(request(&data, "import_registry", json!({"directory":old})).is_err());
 }

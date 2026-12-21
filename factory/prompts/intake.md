@@ -356,7 +356,7 @@ this step may use (its `reads`, its own earlier outputs and, within a map, the
 outputs no producer restricts). `<state_dir>/map.md` is the progress record, not
 an input. The body must state that the host does not edit `<state_dir>/map.md` or
 `<state_dir>/state.json`: the coordinator is their only writer. Never hardcode
-`.muro/` for a package slug or instruct a capability to write outputs into the map itself.
+`.mukade/` or the legacy `.muro/` for a package slug or instruct a capability to write outputs into the map itself.
 
 Reference an approved helper as `<package_root>/scripts/<source-id>/<path>`,
 where `<path>` is its selected path without the leading `skills/<source-id>/` or

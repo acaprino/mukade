@@ -1,6 +1,6 @@
 """Stage a private Windows Python and the factory into a fresh desktop resource folder.
 
-Muro ships no project and no package (owner decision of 2026-11-25): the folder holds the embedded Python, checked
+Mukade ships no project and no package (owner decision of 2026-11-25): the folder holds the embedded Python, checked
 against the SHA-256 recorded here, and a copy of the factory, and nothing else.
 This step needs the network for the Python archive, unless --archive names an already downloaded copy of it.
 """
@@ -35,15 +35,15 @@ def stage(out: Path, archive: bytes, root: Path) -> None:
     (out / "python" / "python313._pth").write_text("python313.zip\n.\n../factory\n", encoding="utf-8")
     factory = out / "factory"
     factory.mkdir()
-    for folder in ("muro", "prompts"):
+    for folder in ("mukade", "muro", "prompts"):
         shutil.copytree(root / folder, factory / folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    for name in ("muro_build.py", "README.md", "AGENTS.md"):
+    for name in ("mukade_build.py", "muro_build.py", "README.md", "AGENTS.md"):
         shutil.copy2(root / name, factory / name)
     shutil.copytree(root / "docs" / "adr", factory / "docs" / "adr")
     # Development builds have no release tag. The reusable workflow must come from this same commit.
     commit = os.environ.get("GITHUB_SHA", "")
     if re.fullmatch(r"[a-fA-F0-9]{40}", commit):
-        (factory / "muro" / "_store_ref.txt").write_text(commit, encoding="ascii")
+        (factory / "mukade" / "_store_ref.txt").write_text(commit, encoding="ascii")
     (out / "PROVENANCE.json").write_text(json.dumps({"python_url": PYTHON_URL, "sha256": PYTHON_SHA256}, indent=2), encoding="utf-8")
 
 def main() -> None:

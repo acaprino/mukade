@@ -112,7 +112,7 @@ pub fn request_with_projects(
     let mut receipts = load_receipts(data_dir, &registry)?;
     match action {
         "registry" => Ok(registry),
-        "import_muro" => migration::import(data_dir, &registry, &payload),
+        "import_registry" | "import_muro" => migration::import(data_dir, &registry, &payload),
         "scan" => {
             sync_status::invalidate_plan(data_dir, true)?;
             snapshot(data_dir, &registry, &receipts, true)
@@ -788,7 +788,7 @@ pub fn request_with_projects(
                     "Local source changed during adaptation"
                 );
                 for build in &mut merged {
-                    if build["origin"] == "muro"
+                    if crate::sources::is_adapted(build)
                         && adapters.iter().any(|a| a["path"] == build["path"])
                     {
                         build["adaptation_digest"] = json!(expected);
@@ -1279,7 +1279,7 @@ fn instructions_unchanged(root: &Path, plugin: &Value, expected: &Value) -> Resu
 /// The distributions of a plugin once an adaptation for the harness `asked` has built `adapters`
 /// (`harness`, `path`), in the order given. A harness takes the adapter when it is the one asked
 /// for, when the plugin has no distribution for it, or when its distribution is an earlier
-/// adaptation (`origin` `muro`); any other distribution, one found in the source or entered by a
+/// adaptation (`origin` `mukade`); any other distribution, one found in the source or entered by a
 /// person, is left as it is. The adapter replaces a distribution in its place and is added at the
 /// end otherwise. `revision` is the upstream revision the adaptation was made from and `digest` the
 /// custom instructions it read.
@@ -1296,11 +1296,11 @@ pub fn merged_distributions(
         let harness = &adapter["harness"];
         let existing = all.iter().position(|d| d["harness"] == *harness);
         let takes = harness.as_str() == Some(asked)
-            || existing.is_none_or(|at| all[at]["origin"] == "muro");
+            || existing.is_none_or(|at| crate::sources::is_adapted(&all[at]));
         if !takes {
             continue;
         }
-        let built = json!({"harness":harness,"path":adapter["path"],"version":version,"origin":"muro",
+        let built = json!({"harness":harness,"path":adapter["path"],"version":version,"origin":"mukade",
             "source_revision":revision,"custom_instructions_digest":digest});
         match existing {
             Some(at) => all[at] = built,
@@ -1671,7 +1671,7 @@ fn prepare(root: &Path, plugin: &Value, h: &str) -> Result<Value> {
         .find(|d| d["harness"] == h)
         .with_context(|| sources::missing(plugin, h))?;
     let custom = instructions::ensure_distribution(root, plugin, d)?;
-    if d["origin"] == "muro" {
+    if crate::sources::is_adapted(d) {
         if let Some(expected) = d["adaptation_digest"].as_str() {
             ensure!(
                 tree_hash(Path::new(str_field(plugin, "resolved_source")?))? == expected,
@@ -2622,7 +2622,7 @@ struct PreparedCandidate<'a> {
     repairing: bool,
     artifacts: Vec<Value>,
     version_is_current: bool,
-    muro_meta: Option<fleet::MuroPackageMeta>,
+    mukade_meta: Option<fleet::MukadePackageMeta>,
 }
 
 fn count_unmanaged_skills(
@@ -2825,14 +2825,14 @@ fn plan(
                     continue;
                 }
             };
-            let mut muro_meta = None;
+            let mut mukade_meta = None;
             for artifact in &artifacts {
                 if artifact["component"].is_null() {
                     let base_path = artifact["source_path"]
                         .as_str()
                         .or_else(|| artifact["path"].as_str());
                     if let Some(bp) = base_path {
-                        muro_meta = fleet::read_muro_package(Path::new(bp))?;
+                        mukade_meta = fleet::read_mukade_package(Path::new(bp))?;
                     }
                 }
             }
@@ -2884,7 +2884,7 @@ fn plan(
                 pid,
                 repairing,
                 version_is_current,
-                muro_meta,
+                mukade_meta,
                 artifacts,
             });
         }
@@ -2994,8 +2994,8 @@ fn plan(
             .iter()
             .map(|id| native::id_key(h, id))
             .collect();
-        let mut retained_muro: Vec<fleet::MuroPackageMeta> = Vec::new();
-        let mut retained_non_muro_skills = 0usize;
+        let mut retained_mukade: Vec<fleet::MukadePackageMeta> = Vec::new();
+        let mut retained_non_mukade_skills = 0usize;
         let mut retained_carrier_exists = false;
         for old in installed
             .iter()
@@ -3020,9 +3020,9 @@ fn plan(
                     if h != "codex" && fleet::installed_has_system_block(idir) {
                         retained_carrier_exists = true;
                     }
-                    retained_muro.push(disk_meta);
+                    retained_mukade.push(disk_meta);
                 } else if let Some(idir) = installed_dir {
-                    retained_non_muro_skills += artifact_skills(h, idir).map_or(0, |s| s.len());
+                    retained_non_mukade_skills += artifact_skills(h, idir).map_or(0, |s| s.len());
                 }
                 continue;
             }
@@ -3042,43 +3042,43 @@ fn plan(
                 {
                     let counted = artifact_skills("codex", idir).map_or(0, |s| s.len());
                     unmanaged_skills = unmanaged_skills.saturating_sub(counted);
-                    retained_muro.push(disk_meta);
+                    retained_mukade.push(disk_meta);
                 }
             }
         }
 
-        let mut updatable_muro: Vec<fleet::MuroPackageMeta> = candidates
+        let mut updatable_mukade: Vec<fleet::MukadePackageMeta> = candidates
             .iter()
             .filter(|cand| is_active_updatable_candidate(cand))
-            .filter_map(|cand| cand.muro_meta.clone())
+            .filter_map(|cand| cand.mukade_meta.clone())
             .collect();
-        updatable_muro.sort_by(|a, b| a.slug.cmp(&b.slug));
-        let updatable_muro_slugs: BTreeSet<String> =
-            updatable_muro.iter().map(|m| m.slug.clone()).collect();
+        updatable_mukade.sort_by(|a, b| a.slug.cmp(&b.slug));
+        let updatable_mukade_slugs: BTreeSet<String> =
+            updatable_mukade.iter().map(|m| m.slug.clone()).collect();
 
-        let mut active_muro = updatable_muro.clone();
-        for disk_meta in &retained_muro {
-            if !active_muro.iter().any(|m| m.slug == disk_meta.slug) {
-                active_muro.push(disk_meta.clone());
+        let mut active_mukade = updatable_mukade.clone();
+        for disk_meta in &retained_mukade {
+            if !active_mukade.iter().any(|m| m.slug == disk_meta.slug) {
+                active_mukade.push(disk_meta.clone());
             }
         }
-        active_muro.sort_by(|a, b| a.slug.cmp(&b.slug));
+        active_mukade.sort_by(|a, b| a.slug.cmp(&b.slug));
 
-        let non_muro_managed_skills: usize = candidates
+        let non_mukade_managed_skills: usize = candidates
             .iter()
-            .filter(|cand| is_active_updatable_candidate(cand) && cand.muro_meta.is_none())
+            .filter(|cand| is_active_updatable_candidate(cand) && cand.mukade_meta.is_none())
             .flat_map(|cand| cand.artifacts.iter())
             .filter_map(|a| a["path"].as_str())
             .map(|p| artifact_skills(h, Path::new(p)).map_or(0, |s| s.len()))
             .sum::<usize>()
-            + retained_non_muro_skills;
-        let unfolded_muro_skills: usize =
-            active_muro.iter().map(|m| m.unfolded_skill_count()).sum();
-        let folded = !active_muro.is_empty()
-            && (unfolded_muro_skills + non_muro_managed_skills + unmanaged_skills)
+            + retained_non_mukade_skills;
+        let unfolded_mukade_skills: usize =
+            active_mukade.iter().map(|m| m.unfolded_skill_count()).sum();
+        let folded = !active_mukade.is_empty()
+            && (unfolded_mukade_skills + non_mukade_managed_skills + unmanaged_skills)
                 > SKILL_SURFACE_WARNING_THRESHOLD;
 
-        let mut effective_muro: Vec<fleet::MuroPackageMeta> = updatable_muro
+        let mut effective_mukade: Vec<fleet::MukadePackageMeta> = updatable_mukade
             .into_iter()
             .map(|mut meta| {
                 if folded {
@@ -3087,36 +3087,36 @@ fn plan(
                 meta
             })
             .collect();
-        for disk_meta in retained_muro {
-            if !effective_muro.iter().any(|m| m.slug == disk_meta.slug) {
-                effective_muro.push(disk_meta);
+        for disk_meta in retained_mukade {
+            if !effective_mukade.iter().any(|m| m.slug == disk_meta.slug) {
+                effective_mukade.push(disk_meta);
             }
         }
-        effective_muro.sort_by(|a, b| a.slug.cmp(&b.slug));
-        let exposed_muro_skills: usize = effective_muro
+        effective_mukade.sort_by(|a, b| a.slug.cmp(&b.slug));
+        let exposed_mukade_skills: usize = effective_mukade
             .iter()
             .map(|m| m.exposed_skill_count(false))
             .sum();
-        if !active_muro.is_empty() {
+        if !active_mukade.is_empty() {
             fleet_folding.insert(
                 tid.to_owned(),
                 json!({
                     "folded": folded,
-                    "unfolded_muro_skills": unfolded_muro_skills,
-                    "exposed_muro_skills": exposed_muro_skills,
-                    "unmanaged_skills": unmanaged_skills + non_muro_managed_skills,
+                    "unfolded_mukade_skills": unfolded_mukade_skills,
+                    "exposed_mukade_skills": exposed_mukade_skills,
+                    "unmanaged_skills": unmanaged_skills + non_mukade_managed_skills,
                     "threshold": SKILL_SURFACE_WARNING_THRESHOLD,
                 }),
             );
         }
 
-        let system_block = fleet::fleet_system_block(&effective_muro, false);
-        let first_muro_slug = if retained_carrier_exists {
+        let system_block = fleet::fleet_system_block(&effective_mukade, false);
+        let first_mukade_slug = if retained_carrier_exists {
             None
         } else {
-            active_muro
+            active_mukade
                 .iter()
-                .find(|m| updatable_muro_slugs.contains(&m.slug))
+                .find(|m| updatable_mukade_slugs.contains(&m.slug))
                 .map(|m| m.slug.clone())
         };
 
@@ -3128,10 +3128,10 @@ fn plan(
                 && selected_plugin.is_none_or(|sel| sel == cand.pid)
                 && (!cand.version_is_current || cand.repairing);
             if (active_cand || updating_inactive_cand)
-                && let Some(meta) = &cand.muro_meta
+                && let Some(meta) = &cand.mukade_meta
             {
                 let is_carrier =
-                    active_cand && first_muro_slug.as_deref() == Some(meta.slug.as_str());
+                    active_cand && first_mukade_slug.as_deref() == Some(meta.slug.as_str());
                 let desired_policy = if h == "codex" {
                     String::new()
                 } else {
@@ -3140,7 +3140,7 @@ fn plan(
                 for artifact in &mut cand.artifacts {
                     if artifact["component"].is_null() {
                         let re_derived_stable = artifact["retained"] == true;
-                        *artifact = fleet::derive_muro_artifact(
+                        *artifact = fleet::derive_mukade_artifact(
                             root,
                             h,
                             cand.pid,
@@ -3207,7 +3207,7 @@ fn plan(
                 };
                 if h == "codex"
                     && codex_carrier_op.is_none()
-                    && cand.muro_meta.is_some()
+                    && cand.mukade_meta.is_some()
                     && artifact["component"].is_null()
                     && let Some(prev) = owned
                     && active_copy(prev)
@@ -3230,7 +3230,7 @@ fn plan(
 
                 let is_sibling_in_scoped_plan = selected_plugin.is_some_and(|sel| sel != cand.pid);
                 if is_sibling_in_scoped_plan {
-                    let needs_fleet_reconcile = cand.muro_meta.is_some()
+                    let needs_fleet_reconcile = cand.mukade_meta.is_some()
                         && owned.is_some()
                         && receipt["digest"].is_string()
                         && receipt["digest"] != artifact["digest"];
@@ -3295,7 +3295,7 @@ fn plan(
         }
 
         if h == "codex" {
-            let desired_codex_prompt = fleet::codex_system_prompt(&effective_muro, false);
+            let desired_codex_prompt = fleet::codex_system_prompt(&effective_mukade, false);
             match fleet::plan_codex_agents(
                 Path::new(str_field(target, "root")?),
                 &desired_codex_prompt,
@@ -3312,7 +3312,7 @@ fn plan(
                                 "kind": "update",
                                 "from_version": "",
                                 "to_version": "",
-                                "reason": "Remove Muro system block from Codex AGENTS.md",
+                                "reason": "Remove Mukade system block from Codex AGENTS.md",
                                 "codex_agents_cleanup": true,
                             }));
                         }
@@ -3339,7 +3339,7 @@ fn plan(
             .filter(|op| op["kind"] == "remove")
             .filter_map(|op| op["native_id"].as_str())
             .collect();
-        if !active_muro.is_empty() && !removed_native.is_empty() {
+        if !active_mukade.is_empty() && !removed_native.is_empty() {
             let removed_keys: BTreeSet<String> = removed_native
                 .iter()
                 .map(|id| native::id_key(h, id))
@@ -3364,8 +3364,8 @@ fn plan(
                 .map(|dir| artifact_skills(h, Path::new(dir)).map_or(0, |s| s.len()))
                 .sum();
             let skipping_removals_breaks_budget = !folded
-                && (unfolded_muro_skills
-                    + non_muro_managed_skills
+                && (unfolded_mukade_skills
+                    + non_mukade_managed_skills
                     + unmanaged_skills
                     + removed_skills)
                     > SKILL_SURFACE_WARNING_THRESHOLD;
@@ -4086,7 +4086,7 @@ fn reconcile_codex_agents_from_installed(
     observed_complete(&observed)?;
     let installed = observed["plugins"].as_array().context("plugins")?;
 
-    let mut active_muro: Vec<fleet::MuroPackageMeta> = Vec::new();
+    let mut active_mukade: Vec<fleet::MukadePackageMeta> = Vec::new();
     for entry in installed.iter().filter(|old| active_copy(old)) {
         let installed_dir = entry["path"]
             .as_str()
@@ -4108,9 +4108,9 @@ fn reconcile_codex_agents_from_installed(
             if let Some(bdir) = base_dir {
                 let idir = installed_dir.unwrap_or(bdir);
                 if let Some(disk_meta) = fleet::installed_meta_reflecting_disk(bdir, idir)?
-                    && !active_muro.iter().any(|m| m.slug == disk_meta.slug)
+                    && !active_mukade.iter().any(|m| m.slug == disk_meta.slug)
                 {
-                    active_muro.push(disk_meta);
+                    active_mukade.push(disk_meta);
                 }
             }
             continue;
@@ -4118,13 +4118,13 @@ fn reconcile_codex_agents_from_installed(
         if let Some(idir) = installed_dir
             && !fleet::has_codex_session_context_hook(idir)
             && let Some(disk_meta) = fleet::installed_meta_reflecting_disk(idir, idir)?
-            && !active_muro.iter().any(|m| m.slug == disk_meta.slug)
+            && !active_mukade.iter().any(|m| m.slug == disk_meta.slug)
         {
-            active_muro.push(disk_meta);
+            active_mukade.push(disk_meta);
         }
     }
-    active_muro.sort_by(|a, b| a.slug.cmp(&b.slug));
-    let prompt = fleet::codex_system_prompt(&active_muro, false);
+    active_mukade.sort_by(|a, b| a.slug.cmp(&b.slug));
+    let prompt = fleet::codex_system_prompt(&active_mukade, false);
     let codex_plan = fleet::plan_codex_agents(codex_root, &prompt)?;
     if codex_plan.needs_change {
         fleet::write_codex_agents_atomic(codex_root, codex_plan.desired_content.as_deref())?;
@@ -4389,7 +4389,7 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
                     .is_some_and(|ids| ids.iter().any(|id| id == target_id))
             {
                 bail!(
-                    "Confirm plugin removals on this harness so its Fleet Surface stays within the 15-skill budget and free of duplicate Muro system policies"
+                    "Confirm plugin removals on this harness so its Fleet Surface stays within the 15-skill budget and free of duplicate Mukade system policies"
                 );
             }
             if target["harness"] == "codex"

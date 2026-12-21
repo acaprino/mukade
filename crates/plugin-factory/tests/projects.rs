@@ -108,7 +108,7 @@ fn the_list_has_a_summary_for_each_project_in_order_and_one_bad_file_is_its_own_
     let good = home.file("good.mp", json!({"plugin":plugin("Good","good")}));
     let broken = home.file(
         "broken.mp",
-        json!({"error":"Not a Muro project file: it is not a zip archive"}),
+        json!({"error":"Not a Mukade project file: it is not a zip archive"}),
     );
     let gone = home.files.join("gone.mp");
     let other = home.file("other.mp", json!({"plugin":plugin("Other","other")}));
@@ -136,7 +136,7 @@ fn the_list_has_a_summary_for_each_project_in_order_and_one_bad_file_is_its_own_
     assert!(shown[0]["digest"].as_str().unwrap().len() == 64 && shown[0].get("error").is_none());
     assert_eq!(
         shown[1],
-        json!({"id":"broken","path":broken,"error":"Not a Muro project file: it is not a zip archive"})
+        json!({"id":"broken","path":broken,"error":"Not a Mukade project file: it is not a zip archive"})
     );
     assert!(
         shown[2]["error"]
@@ -221,12 +221,12 @@ fn a_project_that_the_factory_refuses_has_the_factorys_reason() {
     let home = Home::new();
     let file = home.file(
         "bad.mp",
-        json!({"error":"Not a Muro project file: records.json is missing"}),
+        json!({"error":"Not a Mukade project file: records.json is missing"}),
     );
     home.list(&[("bad", &file)]);
     assert_eq!(
         error_of(home.call("project", json!({"id":"bad"}))),
-        "Not a Muro project file: records.json is missing"
+        "Not a Mukade project file: records.json is missing"
     );
 }
 
@@ -296,11 +296,11 @@ fn another_file_with_the_same_slug_is_refused_and_so_is_anything_that_is_not_a_p
     );
     let invalid = home.file(
         "invalid.mp",
-        json!({"error":"Not a Muro project file: it is not a zip archive"}),
+        json!({"error":"Not a Mukade project file: it is not a zip archive"}),
     );
     assert_eq!(
         error_of(home.call("open_project", json!({"path":invalid}))),
-        "Not a Muro project file: it is not a zip archive"
+        "Not a Mukade project file: it is not a zip archive"
     );
     let cases = [
         ("no path", json!({})),
@@ -479,7 +479,7 @@ fn extract_refuses_what_it_cannot_do() {
             "not in your list",
         ),
         (
-            "a harness Muro does not build",
+            "a harness Mukade does not build",
             json!({"id":"demo","harness":"vim","folder":folder.clone()}),
             "No Mukade adapter for the harness vim",
         ),
@@ -926,22 +926,22 @@ fn env_present_says_whether_a_variable_is_set_and_never_what_it_holds() {
     let secret = "sk-live-0123456789abcdef";
     // SAFETY: names unique to this test; no other test reads them
     unsafe {
-        std::env::set_var("MURO_TEST_KEY_SET", secret);
-        std::env::set_var("MURO_TEST_KEY_EMPTY", "");
-        std::env::remove_var("MURO_TEST_KEY_UNSET");
+        std::env::set_var("MUKADE_TEST_KEY_SET", secret);
+        std::env::set_var("MUKADE_TEST_KEY_EMPTY", "");
+        std::env::remove_var("MUKADE_TEST_KEY_UNSET");
     }
     assert_eq!(
-        home.call("env_present", json!({"name":"MURO_TEST_KEY_SET"}))
+        home.call("env_present", json!({"name":"MUKADE_TEST_KEY_SET"}))
             .unwrap(),
         json!({"set":true})
     );
     assert_eq!(
-        home.call("env_present", json!({"name":"MURO_TEST_KEY_EMPTY"}))
+        home.call("env_present", json!({"name":"MUKADE_TEST_KEY_EMPTY"}))
             .unwrap(),
         json!({"set":false})
     );
     assert_eq!(
-        home.call("env_present", json!({"name":"MURO_TEST_KEY_UNSET"}))
+        home.call("env_present", json!({"name":"MUKADE_TEST_KEY_UNSET"}))
             .unwrap(),
         json!({"set":false})
     );
@@ -968,8 +968,8 @@ fn env_present_says_whether_a_variable_is_set_and_never_what_it_holds() {
 #[test]
 fn the_file_dialog_filter_is_read_as_a_name_and_extensions_and_nothing_else() {
     assert_eq!(
-        projects::dialog_filter("Muro project (*.mp)").unwrap(),
-        Some(("Muro project".to_owned(), vec!["mp".to_owned()]))
+        projects::dialog_filter("Mukade project (*.mp)").unwrap(),
+        Some(("Mukade project".to_owned(), vec!["mp".to_owned()]))
     );
     assert_eq!(
         projects::dialog_filter(" Images (*.png; *.JPG,*.jpeg) ").unwrap(),
@@ -988,15 +988,15 @@ fn the_file_dialog_filter_is_read_as_a_name_and_extensions_and_nothing_else() {
     assert_eq!(projects::dialog_filter("").unwrap(), None);
     assert_eq!(projects::dialog_filter("   ").unwrap(), None);
     for bad in [
-        "Muro project",
+        "Mukade project",
         "(*.mp)",
-        "Muro project (*.mp",
-        "Muro project ()",
-        "Muro project (mp)",
-        "Muro project (*.)",
-        "Muro project (*.m p3x\u{0}q)",
-        "Muro project (*.*)",
-        "Muro project (*.tar.gz)",
+        "Mukade project (*.mp",
+        "Mukade project ()",
+        "Mukade project (mp)",
+        "Mukade project (*.)",
+        "Mukade project (*.m p3x\u{0}q)",
+        "Mukade project (*.*)",
+        "Mukade project (*.tar.gz)",
         "x (*.mp) trailing",
         "Na\nme (*.mp)",
         "N (*.a1234567890)",
@@ -1116,10 +1116,10 @@ fn a_file_the_factory_refuses_leaves_no_unpack_in_the_cache() {
     let home = Home::new();
     let bad = home.file(
         "bad.mp",
-        json!({"error":"Not a Muro project file: it is hostile","unpacks":true}),
+        json!({"error":"Not a Mukade project file: it is hostile","unpacks":true}),
     );
     let error = error_of(home.call("open_project", json!({"path":bad})));
-    assert_eq!(error, "Not a Muro project file: it is hostile");
+    assert_eq!(error, "Not a Mukade project file: it is hostile");
     assert_eq!(
         calls(&home.factory).len(),
         1,
@@ -1135,7 +1135,7 @@ fn a_file_the_factory_refuses_leaves_no_unpack_in_the_cache() {
     home.list(&[("bad", &bad)]);
     assert_eq!(
         error_of(home.call("project", json!({"id":"bad"}))),
-        "Not a Muro project file: it is hostile"
+        "Not a Mukade project file: it is hostile"
     );
     assert_eq!(in_cache(&home), Vec::<String>::new());
     // a file that is fine keeps its unpack: it is what the next read reuses
@@ -1198,7 +1198,10 @@ fn a_start_removes_the_leftovers_older_than_a_day_and_nothing_younger() {
     home.list(&[("demo", &file)]);
     home.call("projects", json!({})).unwrap();
     let cache = projects::cache_dir(&home.data);
-    let (staging, other) = (cache.join(".muro-unpack-1a2b3c4d"), cache.join(".keep-me"));
+    let (staging, other) = (
+        cache.join(".mukade-unpack-1a2b3c4d"),
+        cache.join(".keep-me"),
+    );
     for folder in [&staging, &other] {
         fs::create_dir_all(folder).unwrap();
         fs::write(folder.join("x"), b"x").unwrap();
@@ -1234,7 +1237,7 @@ fn a_start_removes_the_leftovers_older_than_a_day_and_nothing_younger() {
     );
     assert!(
         other.is_dir(),
-        "only `.muro-unpack-*` is the factory's staging"
+        "only `.mukade-unpack-*` is the factory's staging"
     );
     assert!(
         cache.join(digest_of(&file)).is_dir(),

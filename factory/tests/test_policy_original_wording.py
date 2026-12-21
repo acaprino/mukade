@@ -1,6 +1,6 @@
 """Absorbed content is not altered, except for harmonization and coexistence (owner, 2026-11-12).
 
-"Non deve mai alterare il contenuto Muro, se non per garantire armonizzazione e
+"Non deve mai alterare il contenuto Mukade, se non per garantire armonizzazione e
 coesistenza in base ai suoi principi; solo in quel caso può riscriverne il contenuto."
 
 The factory's prompts state the rule. That a real package's permanent policy carries its sources in

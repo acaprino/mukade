@@ -174,7 +174,7 @@ Scope domain-specific clauses to the work they govern; do not make a broad
 package act as a single-domain assistant. The adapters add the text through
 their native system/developer instruction channels, never as a user request.
 
-The build puts a "Muro system" section before your session text in every
+The build puts a "Mukade system" section before your session text in every
 release with a skill: the package's skills with what each covers, and the rules
 to invoke them also inside a larger task and on later changes. Do not repeat it.
 Session text acts before any skill is chosen, so it decides whether the

@@ -525,10 +525,14 @@ mod tests {
         real_program(scratch, built_cli(), Launcher::serve)
     }
 
-    /// [`real`] with Muro's command line, `muro --serve`, which answers `plugins`.
-    fn real_muro(scratch: &Path) -> Cli {
-        let file = format!("muro{}", std::env::consts::EXE_SUFFIX);
-        real_program(scratch, built("muro", &file), Launcher::muro)
+    /// [`real`] with Mukade's command line, `mukade-plugin-cli --serve`, which answers `plugins`.
+    fn real_plugins(scratch: &Path) -> Cli {
+        let file = format!("mukade-plugin-cli{}", std::env::consts::EXE_SUFFIX);
+        real_program(
+            scratch,
+            built("mukade-plugin-cli", &file),
+            Launcher::plugins,
+        )
     }
 
     fn real_program(
@@ -577,10 +581,10 @@ mod tests {
     fn every_request_is_an_operation_of_the_command_line_with_its_arguments() {
         let scratch = Scratch::new("operations");
         let cli = real(&scratch.0);
-        let muro = real_muro(&scratch.0);
+        let plugins = real_plugins(&scratch.0);
         for (op, names) in REQUESTS {
-            // The plugin requests are Muro's (`AppState::command_line`).
-            let cli = if *op == "plugins" { &muro } else { &cli };
+            // The plugin requests are Mukade's (`AppState::command_line`).
+            let cli = if *op == "plugins" { &plugins } else { &cli };
             let args: serde_json::Map<String, Value> = names
                 .iter()
                 .map(|name| (name.to_string(), json!(true)))

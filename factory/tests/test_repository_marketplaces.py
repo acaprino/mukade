@@ -1,9 +1,9 @@
 """A package repository that publishes its release in a subfolder is a marketplace at its root.
 
-Owner, 2026-11-21: Muro (the desktop app) did not find a package from the address of its own
+Owner, 2026-11-21: Mukade (the desktop app) did not find a package from the address of its own
 repository, because the release sits in a folder of that repository and nothing at the
 root says where the plugin is. Claude Code and Codex find a plugin in a repository the same way:
-through their marketplace file at its root. `muro marketplace` writes those files, derived from
+through their marketplace file at its root. `mukade factory marketplace` writes those files, derived from
 the marketplaces the build already wrote in each adapter folder, so the format lives in one place.
 """
 import json
@@ -11,9 +11,9 @@ import shutil
 
 import pytest
 
-from muro import build_release
-from muro.adapters import MARKETPLACE_FILES, write_repository_marketplaces
-from muro.cli import main
+from mukade import build_release
+from mukade.adapters import MARKETPLACE_FILES, write_repository_marketplaces
+from mukade.cli import main
 
 
 def read(path):

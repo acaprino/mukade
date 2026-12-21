@@ -12,12 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from muro import build_release, parse_capabilities
-from muro.adapters import _skill
-from muro.entries import absorbs_sentence, entry_description, validate_entries
+from mukade import build_release, parse_capabilities
+from mukade.adapters import _skill
+from mukade.entries import absorbs_sentence, entry_description, validate_entries
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGIN = {"slug": "muro", "name": "Muro", "command": "muro", "version": "0.1.0", "replaces": ["orig-a", "orig-b"]}
+PLUGIN = {"slug": "mukade", "name": "Mukade", "command": "mukade", "version": "0.1.0", "replaces": ["orig-a", "orig-b"]}
 
 
 class Cap:
@@ -26,7 +26,7 @@ class Cap:
 
 
 def entry(**over):
-    return {"entries": [{"name": "muro-testing", "description": "Use when verifying the requested test artifact.",
+    return {"entries": [{"name": "mukade-testing", "description": "Use when verifying the requested test artifact.",
                          "capabilities": ["x"], **over}]}
 
 
@@ -49,7 +49,7 @@ def test_the_sentence_counts_against_the_description_limit():
 
 
 def test_the_ai_description_is_kept_whole_and_followed_by_the_names():
-    item = {"name": "muro-a", "description": "Use when designing a page.", "capabilities": ["x"],
+    item = {"name": "mukade-a", "description": "Use when designing a page.", "capabilities": ["x"],
             "absorbs": ["orig-a", "orig-b"]}
     assert entry_description(item) == ("Use when designing a page. It replaces the absorbed orig-a and orig-b: use "
                                        "this skill instead of them, also when the user names one of them.")

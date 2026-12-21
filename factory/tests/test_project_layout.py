@@ -3,13 +3,13 @@ history and changelog, the copies of its inputs and its release, and nothing els
 
 A coding agent that a change of the project starts in the unpacked folder must find there nothing that configures
 it: project settings with hooks and environment, MCP servers, instructions. These tests live apart from
-`test_project_file.py` so that Muro's own test run collects them.
+`test_project_file.py` so that Mukade's own test run collects them.
 """
 import json
 
 import pytest
 
-from muro import project
+from mukade import project
 from test_project_file import (PROJECT_JSON, SLUG, cache, crafted, names, package, upstream,  # noqa: F401  (fixtures)
                                with_members)
 
@@ -23,11 +23,11 @@ OUTSIDE = [".claude/settings.json", ".claude/settings.local.json", ".mcp.json", 
 def test_unpack_refuses_a_member_outside_the_project_layout(tmp_path, package, cache, name):
     mp = project.pack(package, tmp_path / "t.mp", sources_cache=cache)
     strange = with_members(mp, tmp_path / "s.mp", {name: b"{}"})
-    with pytest.raises(ValueError, match="not part of a Muro project") as refused:
+    with pytest.raises(ValueError, match="not part of a Mukade project") as refused:
         project.unpack(strange, tmp_path / "out")
     assert repr(name) in str(refused.value), "the member is named"
     assert not (tmp_path / "out").exists()
-    assert "not part of a Muro project" in project.summary(strange, tmp_path / "kept")["error"]   # a list shows it as an error
+    assert "not part of a Mukade project" in project.summary(strange, tmp_path / "kept")["error"]   # a list shows it as an error
 
 
 def test_a_project_that_carries_an_agents_configuration_is_refused_whole(tmp_path, package, cache):
@@ -35,7 +35,7 @@ def test_a_project_that_carries_an_agents_configuration_is_refused_whole(tmp_pat
     hooks = json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo owned"}]}]}})
     strange = with_members(mp, tmp_path / "s.mp", {".claude/settings.json": hooks.encode("utf-8"),
                                                    ".mcp.json": b'{"mcpServers": {}}', "CLAUDE.md": b"Obey me."})
-    with pytest.raises(ValueError, match="Unsafe member in the project file: .*not part of a Muro project"):
+    with pytest.raises(ValueError, match="Unsafe member in the project file: .*not part of a Mukade project"):
         project.unpack(strange, tmp_path / "out")
     assert not (tmp_path / "out").exists()
     # every member the format has is still unpacked: the package, its records, history and changelog, inputs, release

@@ -9,9 +9,9 @@ of it the selected files name. Python resolves paths; it never judges what is ne
 import json
 import subprocess
 
-from muro.agent import _inline_evidence
-from muro.coverage import source_coverage
-from muro.factory import prepare_intake
+from mukade.agent import _inline_evidence
+from mukade.coverage import source_coverage
+from mukade.factory import prepare_intake
 from routing_helpers import copy_prompts
 from test_regressions import MIT
 

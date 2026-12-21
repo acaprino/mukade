@@ -38,7 +38,7 @@
 //                                a cancel whatever the flag says, as the runtime does once the commit started; a cancel before that ends the run as `cancelled`, with the words of the phase it was in (below)
 //             staleDeletes (n)   the next n delete_project requests are refused as the registry refuses a stale revision, and the registry has moved on (its revision is one higher), so the page's retry carries a new one
 //             updatesError       project_updates fails with this message (an upstream that cannot be reached)
-//             Releasing (release_project, the runtime's `release` and the factory's `muro project release`): the fake reaches no repository, and what one would answer is these knobs'.
+//             Releasing (release_project, the runtime's `release` and the factory's `mukade factory project release`): the fake reaches no repository, and what one would answer is these knobs'.
 //             releaseError       the command refuses with this sentence (the version's tag belongs to another file, the repository cannot be reached, the push was refused)
 //             releaseHeld        the repository already holds this very file: nothing is pushed, and the answer says so
 //             releaseCaller      the repository has the workflow that calls Mukade's: no warning, and `init` adds nothing. Without it a release without `init` ends with the command's warning
@@ -84,7 +84,7 @@ function digestOf(seed) {
   return out;
 }
 
-// A small project in the shape of `muro project info`: three inputs, six choices, two records, two runs, the four prompts, two entries and four capabilities.
+// A small project in the shape of `mukade factory project info`: three inputs, six choices, two records, two runs, the four prompts, two entries and four capabilities.
 // Tasks 7 and 8 read the same data: the history, the records, the choices and the graph.
 function projectInfo(name, slug, { builtin = false } = {}) {
   const decisions = [
@@ -109,7 +109,7 @@ function projectInfo(name, slug, { builtin = false } = {}) {
     plugin: { name, slug, version: '0.5.0', description: `${name}, one plugin` },
     inputs, decisions,
     instructions: [{ path: 'house-style.md', text: 'Keep sentences short.\n' }],
-    records: [{ id: 'r1', date: '2026-11-10', subjects: ['design-taste'], text: 'One owner per output.', author: 'muro', binding: false }, { id: 'r2', date: '2026-11-12', subjects: ['office-docs'], text: 'Documents keep the source\'s limits.', author: 'you', binding: true }],
+    records: [{ id: 'r1', date: '2026-11-10', subjects: ['design-taste'], text: 'One owner per output.', author: 'mukade', binding: false }, { id: 'r2', date: '2026-11-12', subjects: ['office-docs'], text: 'Documents keep the source\'s limits.', author: 'you', binding: true }],
     history: [{ id: 'run-2', time: '2026-11-18T12:00:00Z', version: '0.5.0', status: 'completed', budget_usd: 2, engine: 'claude-code', pins: { 'taste-skill': 'v1.2.0' }, changelog: 'Moved taste-skill to v1.2.0.' }, { id: 'run-1', time: '2026-11-10T09:00:00Z', version: '0.4.0', status: 'completed', budget_usd: null, engine: null, pins: { 'taste-skill': 'v1.1.0' }, changelog: 'First harmonization.' }],
     changelog: '## 0.5.0\n\nMoved taste-skill to v1.2.0.\n', prompts: ['intake.md', 'harmonizer.md', 'delivery.md', 'classify.md'].map(file => ({ file, text: `# ${file}\n\nThe prompt.` })),
     graph: {
@@ -173,10 +173,10 @@ function scenarioData(scenario) {
     case 'recorded-ok': return { ...base, plugins: [package1()], installed: { t1: [installedPlugin('p1', 'Package', '2')] }, sync: recorded(0) };
     case 'recorded-errors': return { ...base, plugins: [package1()], installed: { t1: [installedPlugin('p1', 'Package', '2')] }, sync: recorded(0, { errors: 1 }) };
     case 'recorded-unseen': return { ...base, targets: [harnessTarget('t1', 'codex', 'Codex isolated test', { exclusive: true })], plugins: [package1()], installed: { t1: [installedPlugin('p1', 'Package', '2'), installedPlugin('old-snippets', 'old-snippets', '0.2.0', false)] }, sync: recorded(1) };
-    case 'projects': return { ...base, targets: [harnessTarget('t1', 'claude-code', 'Claude Code'), harnessTarget('t2', 'codex', 'Codex')], plugins: [plugin('commit-helper', 'commit-helper', ['t1', 't2'], [build('claude-code', '2.1.0')], { upstream_version: 'v2.1.0' })], installed: { t1: [installedPlugin('commit-helper', 'commit-helper', '2.1.0')], t2: [] }, found: [], projects: [{ id: 'sample', path: 'D:/Mukade/data/projects/sample.mp', adapters: ['claude-code', 'codex', 'opencode'], info: projectInfo('Sample', 'sample', { builtin: true }) }], settings: { ai: { engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MURO_API_KEY' } } };
+    case 'projects': return { ...base, targets: [harnessTarget('t1', 'claude-code', 'Claude Code'), harnessTarget('t2', 'codex', 'Codex')], plugins: [plugin('commit-helper', 'commit-helper', ['t1', 't2'], [build('claude-code', '2.1.0')], { upstream_version: 'v2.1.0' })], installed: { t1: [installedPlugin('commit-helper', 'commit-helper', '2.1.0')], t2: [] }, found: [], projects: [{ id: 'sample', path: 'D:/Mukade/data/projects/sample.mp', adapters: ['claude-code', 'codex', 'opencode'], info: projectInfo('Sample', 'sample', { builtin: true }) }], settings: { ai: { engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MUKADE_API_KEY' } } };
     case 'legacy-project': {
       const data = scenarioData('projects');
-      data.plugins.push(plugin('sample', 'Sample', ['t2'], [build('codex', '0.5.0', 'muro')], {
+      data.plugins.push(plugin('sample', 'Sample', ['t2'], [build('codex', '0.5.0', 'mukade')], {
         project: 'sample', source: 'D:/isolated/data/project-cache/old/release/sample',
       }));
       return data;
@@ -211,7 +211,7 @@ function scenarioData(scenario) {
 export function createTransport(scenario = 'default') {
   const data = scenarioData(scenario), calls = [];
   const flags = { rejectSave: false, rejectSettings: false, blockPlan: false, unreadable: false, brokenMarketplace: false, checkErrors: false, checkDelay: 0, planDelay: 0, applyDelay: 0, rejectApply: false, autostartUnsupported: false, instructionFiles: [], instructionStale: false, staleSettings: 0, pickPath: 'D:/Projects/extra/Notes.mp', noShellActions: false, rejectInstall: false, installLeavesTargets: false, simulate: 'selected', simulateDelay: 0, simulateError: '', bigGraph: false, emptyGraph: false, noEntries: false, oddNames: false, objectFields: false, projectChanged: false, planWarnings: [] };
-  const reg = { schema: 1, revision: 1, plugins: data.plugins, targets: data.targets, settings: { auto_sync: data.auto_sync, auto_install_update: true, auto_restore: true, auto_remove_unlisted: false, interval_minutes: 60, close_to_tray: true, agent: 'claude-code', python: 'python', factory_path: '', ai: { engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MURO_API_KEY' } } };
+  const reg = { schema: 1, revision: 1, plugins: data.plugins, targets: data.targets, settings: { auto_sync: data.auto_sync, auto_install_update: true, auto_restore: true, auto_remove_unlisted: false, interval_minutes: 60, close_to_tray: true, agent: 'claude-code', python: 'python', factory_path: '', ai: { engine: 'harness', harness: 'claude-code', harness_model: '', budget_usd: 0.5, api_base: 'https://api.openai.com/v1', model: '', api_key_env: 'MUKADE_API_KEY' } } };
   Object.assign(reg.settings, data.settings);   // a scenario may store settings of its own
   Object.assign(flags, { envSet: [], noEnvCheck: false, modelsError: '' });   // the knobs of the Settings AI section
   Object.assign(flags, { mcpOther: false, mcpError: '' });   // the knobs of Mukade's MCP server in a harness
@@ -457,7 +457,7 @@ export function createTransport(scenario = 'default') {
       if (!Array.isArray(subjects) || !subjects.every(s => typeof s === 'string' && s.trim())) throw new Error(`Record ${id}: subjects must be a list of names`);
       if (typeof record.text !== 'string' || !record.text.trim()) throw new Error(`Record ${id} needs a text`);
       if ([...record.text].length > 20000) throw new Error(`Record ${id} is longer than 20000 characters`);
-      if (record.author !== 'muro' && record.author !== 'you') throw new Error(`Record ${id}: the author is muro or you`);
+      if (record.author !== 'mukade' && record.author !== 'you') throw new Error(`Record ${id}: the author is mukade or you`);
       if (typeof record.binding !== 'boolean') throw new Error(`Record ${id}: binding must be true or false`);
       return { id, date: record.date, subjects: subjects.map(s => s.trim()), text: record.text.trim(), author: record.author, binding: record.binding };
     });
@@ -684,7 +684,7 @@ export function createTransport(scenario = 'default') {
     if (flags.holdRelease) await new Promise(done => { finishRelease = done; });
     if (p.digest !== entry.info.digest) throw new Error(CHANGED);
     const repo = entry.info.project.repository;
-    if (!repo) throw new Error('This project names no repository: give it one with `muro project edit --repository`');
+    if (!repo) throw new Error('This project names no repository: give it one with `mukade factory project edit --repository`');
     if (flags.releaseError) throw new Error(flags.releaseError);
     const { name, slug, version } = entry.info.plugin, file = `${slug}.mp`, tag = `${repo.tag_prefix}${version}`;
     const adds = init && !flags.releaseCaller, warning = init || flags.releaseCaller ? '' : ` ${NO_CALLER}`;
@@ -887,7 +887,7 @@ export function createTransport(scenario = 'default') {
         mutate(payload);
         if (payload.adopt) adopt(payload);
         const p = structuredClone(payload.plugin);
-        if (!seeded) { Object.assign(p, { upstream_version: 'v-native', upstream_revision: 'abc123' }); if (p.distributions[0]) Object.assign(p.distributions[0], { origin: 'muro', custom_instructions_digest: 'old-instructions' }); seeded = true; }
+        if (!seeded) { Object.assign(p, { upstream_version: 'v-native', upstream_revision: 'abc123' }); if (p.distributions[0]) Object.assign(p.distributions[0], { origin: 'mukade', custom_instructions_digest: 'old-instructions' }); seeded = true; }
         const at = reg.plugins.findIndex(x => x.id === p.id);
         if (at >= 0) reg.plugins[at] = p; else reg.plugins.push(p);
         return bump();

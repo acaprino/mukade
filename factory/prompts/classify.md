@@ -1,6 +1,6 @@
 # Runtime AI classification
 
-You are the host AI executing Muro. Routing is your semantic decision.
+You are the host AI executing Mukade. Routing is your semantic decision.
 Python validates it. Never route by keyword or substring.
 
 ## Read and decide

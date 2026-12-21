@@ -7,10 +7,10 @@ import sys
 
 import pytest
 
-from muro.core import parse_router, validate_capabilities_and_router
-from muro.guide import write_release_guide
-from muro.release import build_release
-from muro.runtime import Coordinator
+from mukade.core import parse_router, validate_capabilities_and_router
+from mukade.guide import write_release_guide
+from mukade.release import build_release
+from mukade.runtime import Coordinator
 from routing_helpers import ROUTER_HEADER, response
 from test_release_guide import read_guide
 
@@ -49,7 +49,7 @@ def test_empty_catalog_still_fails_without_explicit_permission():
 
 def test_policy_only_package_validates_through_the_cli(policy_project, tmp_path):
     result = subprocess.run(
-        [sys.executable, str(ROOT / "muro_build.py"), "--manifest", str(policy_project / "sources.json"), "--validate"],
+        [sys.executable, str(ROOT / "mukade_build.py"), "--manifest", str(policy_project / "sources.json"), "--validate"],
         cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
     )
     assert result.returncode == 0, result.stderr
@@ -58,7 +58,7 @@ def test_policy_only_package_validates_through_the_cli(policy_project, tmp_path)
 @pytest.mark.parametrize("missing_directory", [False, True])
 def test_policy_only_release_has_no_fabricated_capability(policy_project, tmp_path, missing_directory):
     project = tmp_path / "default-runtime-project"
-    shutil.copytree(policy_project, project, ignore=shutil.ignore_patterns("muro"))
+    shutil.copytree(policy_project, project, ignore=shutil.ignore_patterns("mukade"))
     if missing_directory:
         (project / "capabilities").rmdir()
     release = build_release(project / "sources.json", project, tmp_path / "release")
@@ -78,12 +78,12 @@ def test_policy_only_release_has_no_fabricated_capability(policy_project, tmp_pa
         assert list((skill / "capabilities").iterdir()) == []
         assert (skill / "GUIDE.html").read_bytes() == (release / "GUIDE.html").read_bytes()
         for _ in range(2):
-            result = subprocess.run([sys.executable, str(skill / "muro.py"), "session-context"], cwd=tmp_path,
+            result = subprocess.run([sys.executable, str(skill / "mukade.py"), "session-context"], cwd=tmp_path,
                                     capture_output=True, text=True, encoding="utf-8")
             assert result.returncode == 0, result.stderr
             assert result.stdout.strip() == POLICY
         result = subprocess.run(
-            [sys.executable, str(skill / "muro.py"), "plan", "--task", "Make the requested change", "--compact", "--brief"],
+            [sys.executable, str(skill / "mukade.py"), "plan", "--task", "Make the requested change", "--compact", "--brief"],
             cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
         )
         assert result.returncode == 0, result.stderr
@@ -93,7 +93,7 @@ def test_policy_only_release_has_no_fabricated_capability(policy_project, tmp_pa
         decision_path = tmp_path / "no-match.json"
         decision_path.write_text(json.dumps(response(request, [], "no_match")), encoding="utf-8")
         result = subprocess.run(
-            [sys.executable, str(skill / "muro.py"), "plan", "--task", "Make the requested change",
+            [sys.executable, str(skill / "mukade.py"), "plan", "--task", "Make the requested change",
              "--classification", str(decision_path)],
             cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
         )

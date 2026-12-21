@@ -12,8 +12,8 @@ pub struct Inner {
     cli: Cli,
     /// `mukade-chat --serve`: the chat's requests (`chat_*`) are its own.
     chat: Cli,
-    /// `muro --serve`: the plugin requests (`plugins`) are Muro's.
-    muro: Cli,
+    /// `mukade-plugin-cli --serve`: the plugin requests (`plugins`) are Mukade's.
+    plugins: Cli,
     /// `vago`, the harness finder, run once per request.
     finder: crate::vago::Cli,
     writes: Mutex<Writes>,
@@ -23,11 +23,11 @@ pub struct Inner {
 pub struct AppState(Arc<Inner>);
 
 impl AppState {
-    pub fn new(cli: Cli, chat: Cli, muro: Cli) -> Self {
+    pub fn new(cli: Cli, chat: Cli, plugins: Cli) -> Self {
         Self(Arc::new(Inner {
             cli,
             chat,
-            muro,
+            plugins,
             finder: crate::vago::Cli::beside_this_program(),
             writes: Mutex::new(Writes::default()),
         }))
@@ -48,13 +48,13 @@ impl AppState {
         self.0.finder.clone()
     }
 
-    /// The command line that answers `op`: the chat's for `chat_*`, Muro's for `plugins`,
+    /// The command line that answers `op`: the chat's for `chat_*`, Mukade's for `plugins`,
     /// Mukade's for the rest.
     fn command_line(&self, op: &str) -> &Cli {
         if op.starts_with("chat_") {
             &self.0.chat
         } else if op == "plugins" {
-            &self.0.muro
+            &self.0.plugins
         } else {
             &self.0.cli
         }
@@ -272,13 +272,13 @@ mod tests {
         let state = AppState::new(
             refusing("mukade"),
             refusing("mukade-chat"),
-            refusing("muro"),
+            refusing("mukade-plugin-cli"),
         );
         let asked = |op: &str| state.ask(op, serde_json::json!({})).unwrap_err().message;
         assert_eq!(asked("chat_status"), "mukade-chat");
         assert_eq!(asked("chat_write"), "mukade-chat");
         assert_eq!(asked("sessions"), "mukade");
-        assert_eq!(asked("plugins"), "muro");
+        assert_eq!(asked("plugins"), "mukade-plugin-cli");
         // `harness_inventory` names no chat: it is Mukade's, though both programs could answer it.
         assert_eq!(asked("harness_inventory"), "mukade");
         let Err(RequestError::BeforeSend(error)) =

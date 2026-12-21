@@ -6,17 +6,17 @@ cannot quietly break it. They prove nothing about a real package or about an AI'
 """
 import json
 
-from muro import check_sources, parse_capabilities, parse_router, validate_plugin_identity
-from muro import guide
-from muro.state_location import state_directory
-from muro.cli import main
-from muro.core import validate_capabilities_and_router
-from muro.commands import name_errors as command_name_errors
-from muro.custom_instructions import provenance_ids
-from muro.delivery import load_delivery, session_text, validate_delivery
-from muro.entries import load_entries, validate_entries
-from muro.evals import CASES_FILE, prepare_eval, validate_cases
-from muro.runtime import Coordinator
+from mukade import check_sources, parse_capabilities, parse_router, validate_plugin_identity
+from mukade import guide
+from mukade.state_location import state_directory
+from mukade.cli import main
+from mukade.core import validate_capabilities_and_router
+from mukade.commands import name_errors as command_name_errors
+from mukade.custom_instructions import provenance_ids
+from mukade.delivery import load_delivery, session_text, validate_delivery
+from mukade.entries import load_entries, validate_entries
+from mukade.evals import CASES_FILE, prepare_eval, validate_cases
+from mukade.runtime import Coordinator
 from routing_helpers import FIXTURE, copy_fixture, response
 
 FILES = {"ROUTER.md", "capabilities", "custom-instructions", "delivery.json", "entries.json", "eval-cases.json",
@@ -37,7 +37,7 @@ def test_the_fixture_holds_its_files_and_nothing_a_test_left_behind():
     # A test that writes in the fixture itself (a state folder, a workbench) breaks every test after it:
     # tests write in a copy (`copy_fixture`).
     assert {path.name for path in FIXTURE.iterdir()} == FILES
-    assert not (FIXTURE / "prompts").exists() and not (FIXTURE / "muro").exists()   # the factory's are used
+    assert not (FIXTURE / "prompts").exists() and not (FIXTURE / "mukade").exists()   # the factory's are used
 
 
 def test_capabilities_and_router_are_valid_and_name_registered_sources():
@@ -54,7 +54,7 @@ def test_the_manifest_and_the_plugin_identity_are_valid_without_a_remote():
     document = manifest()
     plugin = document["plugin"]
     assert validate_plugin_identity(plugin) == []
-    assert plugin["slug"] != "muro" and plugin["command"] == plugin["slug"]   # the state folder takes the slug
+    assert plugin["slug"] != "mukade" and plugin["command"] == plugin["slug"]   # the state folder takes the slug
     assert check_sources(document, FIXTURE, offline_pins=True) == []
     assert {source["id"]: (source["pin"], source.get("release")) for source in document["sources"]} == {
         "editorial-desk": ("release", "v2.1.0"), "scroll-stories": ("head", None)}

@@ -1,5 +1,8 @@
 # Architecture decision records
 
+The plugin factory is part of Mukade. Earlier decisions retain their original wording.
+For current paths, commands and aliases, use the [factory reference](../cli.md).
+
 One record per version of a decision: ADR-NNNN-<slug>.md, then ADR-NNNN-vN-<slug>.md.
 A record is Proposed when the interview produces it, Accepted when the user
 approves its text, Superseded when a later version or another Accepted record
@@ -77,7 +80,7 @@ the text. This manual note is outside the historical generated index.
 ## Factory and package separation amendment
 
 [ADR-0011 — The factory is separate from the packages it builds](ADR-0011-factory-separate-from-its-packages.md)
-records the owner's 2026-11-10 correction: Muro is only the factory; the unified
+records the owner's 2026-11-10 correction: the factory is separate from the packages it builds; the unified
 skills are a separate package, with `examples/marionette/` as the example plugin;
 dependencies are judged at runtime, with no manifest gate. Proposed: the decisions
 are the owner's, the wording is not separately approved. This manual note is
@@ -197,16 +200,16 @@ outside the historical generated index.
 ## Factory CLI
 
 [ADR-0021 — One factory CLI executable, with review and baseline commands](ADR-0021-factory-cli-executable.md)
-makes `muro <command>` (also `python -m muro`) the interface. The legacy flags
-run the same command functions. `muro review` prepares the decisions
-re-examination, and `muro baseline` reports pins against upstreams read-only.
+makes `mukade factory <command>` (also `python -m mukade`) the interface. The legacy flags
+run the same command functions. `mukade factory review` prepares the decisions
+re-examination, and `mukade factory baseline` reports pins against upstreams read-only.
 Proposed: the wording is not separately approved. This manual note is outside
 the historical generated index.
 
 ## Agentic CLI
 
 [ADR-0022 — The CLI runs the AI-owned steps itself](ADR-0022-agentic-cli-mcp-and-absorb.md)
-adds `muro mcp`, `muro agent`, `muro init`, `muro install` and `muro absorb`.
+adds `mukade factory mcp`, `mukade factory agent`, `mukade factory init`, `mukade factory install` and `mukade factory absorb`.
 Python still validates and never classifies, merges or reviews. Proposed: the
 wording is not separately approved. This manual note is outside the historical
 generated index.
@@ -214,7 +217,7 @@ generated index.
 ## Desktop registry
 
 [ADR-0023 — A desktop registry alongside the factory](ADR-0023-global-desktop-registry.md)
-records the native portable Tauri app and its `muroctl`/`mukade` command-line
+records the native portable Tauri app and its `mukade plugins` and `mukade factory` command-line
 tools; Mukade is its latest release, never a build of it (owner's rule of
 2026-11-29). They manage harness instances and a desired plugin registry with
 reviewable sync plans, and adapt sources through the factory with a real host
@@ -295,7 +298,7 @@ implementation choices, not separately approved.
 
 Manual note outside the generated index: [ADR-0033 — A package's own MCP server,
 decided with the owner at harmonization](ADR-0033-package-mcp-server.md) records
-the owner's request of 2026-11-23 that Muro ask, at harmonization, what to do
+the owner's request of 2026-11-23 that Mukade ask, at harmonization, what to do
 with the MCP servers a source ships. One answer is a package server named for the
 package, whose tools are declared in `delivery.json` and either forward to a tool
 of an absorbed server or run an absorbed command. The build refuses it without
@@ -310,9 +313,9 @@ plugin store built from its project file](ADR-0034-project-stores.md) records th
 owner's model of 2026-11-25 ("l'mp contiene tutto", "un push dell'mp scatena una
 nuova release", "non repository aperte o scompattate"): a project is one `.mp`
 file, its repository holds that file and the store generated from it, and a push
-of the file is a release. Muro owns the repository-side build as one reusable
+of the file is a release. Mukade owns the repository-side build as one reusable
 workflow, `.github/workflows/project-store.yml`, which a store calls pinned to a
-Muro ref. Proposed: the model is the owner's; the workflow, its rules and the text
+Mukade ref. Proposed: the model is the owner's; the workflow, its rules and the text
 are not separately approved. The workflow has not run on GitHub.
 
 ## Extracting one harness
@@ -331,7 +334,7 @@ result, on every turn, without talk of its mechanics](ADR-0037-natural-use.md) r
 the owner's correction of 2026-11-27 ("non stai usando marionette al massimo", "l'uso
 non è naturale e soddisfacente"): classification sized to the result, the first call
 naming every area, follow-ups classified again, approval in the classification call,
-the boundary between session text and the capabilities it reaches, and the Muro system
+the boundary between session text and the capabilities it reaches, and the Mukade system
 section every plugin with a skill injects (amending ADR-0016).
 
 Manual note outside the generated index: [ADR-0040: Runs of a project that spend
@@ -350,7 +353,7 @@ under `docs/papers/2026-12-01-skill-harmonization-and-routing.md`: `outputs`/`re
 in `brief` catalog entries, nearest-neighbor contrast with uniform `entries.json`
 and near-miss evals, compact 1–2 sentence body-to-metadata fidelity with output JSON
 shapes, explicit `when <condition> →` branches in merged capabilities, and
-non-blocking `warnings`/`overlaps` in Muro Sync `plan` for `plugin.replaces`
+non-blocking `warnings`/`overlaps` in Mukade Sync `plan` for `plugin.replaces`
 collisions and enabled competing originals. Proposed: implemented at the owner's
 request; the text is not separately approved.
 
@@ -359,7 +362,7 @@ anti-black-hole discovery, turn-local reminders, and harness skill-surface budge
 records the four Jump-1 activation interventions derived from the 20-paper survey
 under `docs/papers/2026-12-01-semantic-skill-activation-and-triggering.md` and
 confirmed by the owner on 2026-12-01: optional multi-run `trigger-eval-cases.json`
-(`muro eval --trigger --runs N`), anti-black-hole umbrella narrowing and prompt
+(`mukade factory eval --trigger --runs N`), anti-black-hole umbrella narrowing and prompt
 rules, concise turn-local reminders (always-on in-process for Pi/OpenCode/Hermes,
 opt-in `plugin.turn_reminder` for Claude Code/Antigravity) with `state_anchor`,
 and non-blocking Sync `surface_warnings` above 15 exposed skills per harness.
@@ -378,8 +381,8 @@ the text is not separately approved.
 
 [ADR-0009](ADR-0009-pin-mode-per-source.md) has an amendment of 2026-12-04: an upstream with no release or tag, or
 whose newest release lacks what the package uses, is held at the commit that was read (`pin: static`) and moves by a
-reviewed re-pin; `head` is for a source the owner asks to follow commit by commit. `muro init` takes `--static`,
-`muro baseline` says where the upstream of a held source is, and `muro repin --to` and the desktop's Move pin move a
+reviewed re-pin; `head` is for a source the owner asks to follow commit by commit. `mukade factory init` takes `--static`,
+`mukade factory baseline` says where the upstream of a held source is, and `mukade factory repin --to` and the desktop's Move pin move a
 held source to a commit that is named.
 Proposed: the rule is the owner's; the text is not separately approved.
 
@@ -392,12 +395,12 @@ separately approved.
 
 Manual note outside the generated index: [ADR-0045: Fleet Surface synchronization, uniform Umbrella Folding,
 managed Codex AGENTS, and symptom-trigger harmonization](ADR-0045-fleet-surface-sync-and-symptom-triggers.md)
-records the owner decisions of 2026-12-09: deterministic zero-LLM **Fleet Surface** compilation in Muro Sync
+records the owner decisions of 2026-12-09: deterministic zero-LLM **Fleet Surface** compilation in Mukade Sync
 with one deduplicated **Fleet System Block** and cross-domain co-invocation rule per harness (delivered via a
-managed `<!-- muro:system:begin --> ... <!-- muro:system:end -->` section in `<CODEX_HOME>/AGENTS.md` on Codex
-without redundant `session-context` hooks, and on the alphabetically first active Muro plugin on Claude Code,
+managed `<!-- mukade:system:begin --> ... <!-- mukade:system:end -->` section in `<CODEX_HOME>/AGENTS.md` on Codex
+without redundant `session-context` hooks, and on the alphabetically first active Mukade plugin on Claude Code,
 Antigravity, Pi, OpenCode and Hermes), uniform **Umbrella Folding** into derived staged artifacts above 15
-model-visible skills without mutating `.mp` archives or `project-cache`, multi-plugin `muro eval --trigger --fleet`
+model-visible skills without mutating `.mp` archives or `project-cache`, multi-plugin `mukade factory eval --trigger --fleet`
 evaluation, and user-symptom trigger harmonization/review rules. Proposed: decisions are the owner's; the text
 is not separately approved.
 

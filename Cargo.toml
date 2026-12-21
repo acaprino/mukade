@@ -58,8 +58,8 @@ mukade-model-registry = { path = "crates/model-registry", optional = true }
 [features]
 # The local chat service (MCP server and client, HTTP, async runtime). The session readers and
 # writers need none of it: `default-features = false` keeps their small dependency set.
-# Plugins and plugin projects are Muro's (`crates/muro`, `crates/muro-core`): `mukade plugins …` and
-# `mukade factory …` are handed to the `muro` beside this program.
+# Plugins and plugin projects are Mukade's (`crates/plugin-cli`, `crates/plugin-core`): `mukade plugins …` and
+# `mukade factory …` are handed to the `mukade-plugin-cli` beside this program.
 default = ["chat", "remote"]
 chat = ["dep:rmcp", "dep:tokio", "dep:tokio-util", "dep:axum", "dep:reqwest", "dep:subtle", "dep:futures-util"]
 # A room member that is a remote model (`mukade chat remote`). It needs the chat service.
@@ -85,12 +85,12 @@ name = "mukade"
 path = "src/bin/mukade.rs"
 
 [workspace]
-members = ["crates/model-registry", "crates/plugin-factory", "crates/plugin-registry", "crates/muro-core", "crates/muro", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
-default-members = [".", "crates/vago-core", "crates/vago", "crates/muro-core", "crates/muro"]
+members = ["crates/model-registry", "crates/plugin-factory", "crates/plugin-registry", "crates/plugin-core", "crates/plugin-cli", "crates/vago-core", "crates/vago", "crates/mukade-chat", "apps/desktop/src-tauri"]
+default-members = [".", "crates/vago-core", "crates/vago", "crates/plugin-core", "crates/plugin-cli"]
 resolver = "3"
 
 # The CLI stays the default build: `cargo build` and `cargo test` never pull the desktop app's
-# dependencies. `muro` is built with it: `mukade plugins` and `mukade factory` run the `muro` beside it. The desktop app builds with npm (docs/desktop.md).
+# dependencies. `mukade-plugin-cli` is built with it: `mukade plugins` and `mukade factory` run the `mukade-plugin-cli` beside it. The desktop app builds with npm (docs/desktop.md).
 
 # The programs are files that are copied around (the release's four stay in one folder): small and
 # fast matter more than build time.

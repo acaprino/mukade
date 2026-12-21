@@ -60,7 +60,7 @@ fn main() {
     let state = state::AppState::new(
         cli::Cli::beside_this_program(),
         cli::Cli::chat_beside_this_program(),
-        cli::Cli::muro_beside_this_program(),
+        cli::Cli::plugins_beside_this_program(),
     );
     tauri::Builder::default()
         .plugin(plugin())

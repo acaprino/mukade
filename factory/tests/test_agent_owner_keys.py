@@ -1,4 +1,4 @@
-"""An unattended step (`muro agent`, so `muro absorb`) has no owner to ask: it may not write or change the two keys
+"""An unattended step (`mukade factory agent`, so `mukade factory absorb`) has no owner to ask: it may not write or change the two keys
 that record the owner's answer about a package server, `package_server` and `server_choice` of `delivery.json`.
 
 Python only compares the keys with the file as it was before the step; it never decides what they should hold.
@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from muro.agent import run_step
+from mukade.agent import run_step
 
 DECLARATION = {"name": "pack", "children": [], "tools": [{"name": "lookup"}]}
 CHOICE = {"asked_on": "2026-11-23", "answer": "one server", "given_on": {"sources": {"demo": "abc1234"}, "shown": ["lookup"]}}
@@ -22,7 +22,7 @@ class Model:
 
     def __init__(self, monkeypatch, *answers):
         self.answers, self.requests = list(answers), []
-        monkeypatch.setattr("muro.agent._post_chat", self.post)
+        monkeypatch.setattr("mukade.agent._post_chat", self.post)
 
     def post(self, api_base, api_key, model, messages):
         self.requests.append(copy.deepcopy(messages))

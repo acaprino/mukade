@@ -27,7 +27,7 @@ def main(repository: Path, out: Path, variant: str) -> None:
     sys.path[:0] = [str(repository), str(repository / "tests")]
     sys.modules["pytest"] = _Pytest()
     import test_project_file as fixtures
-    from muro import project
+    from mukade import project
 
     work = out / "work"
     if not work.exists():

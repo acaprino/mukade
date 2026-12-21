@@ -1,24 +1,34 @@
 # The Mukade factory command line
 
-Use `mukade factory` in place of `muro` throughout this reference. The [desktop project guide](../../docs/usage/projects.md) covers authoring, synchronization and migration. The standalone Python entry points remain available.
+Use `mukade factory` with the desktop distribution. From the `factory/` directory
+you can run `python -m mukade`, or `mukade-factory` after an editable install.
+See the [desktop project guide](../../docs/usage/projects.md) for authoring, synchronization and migration.
 
-One CLI drives the factory. It runs as `muro` (after an editable install), as
-`python -m muro`, or through the legacy flag interface (`python muro_build.py
---validate …`), which keeps working unchanged and is frozen: new operations
-land as subcommands only ([ADR-0021](adr/ADR-0021-factory-cli-executable.md),
+The flag interface (`python mukade_build.py --validate …`) remains available.
+New operations land as subcommands only ([ADR-0021](adr/ADR-0021-factory-cli-executable.md),
 [ADR-0022](adr/ADR-0022-agentic-cli-mcp-and-absorb.md)).
+
+## Compatibility
+
+Existing scripts can still run `python -m muro`, use `import muro` or call `muro_build.py`.
+The Python alias `muro` takes factory subcommands directly. The Windows application alias
+`muro.exe` takes `factory` before a factory command. Prefer `mukade factory` for new scripts.
+The factory reads the previous `application/vnd.muro.project+zip` archives and their
+`muro_version` field. Newly packed projects use `application/vnd.mukade.project+zip`
+and `mukade_version`. The desktop can update the previous factory MCP registration to
+`mukade-factory`. The `mukade` server belongs to chat.
 
 The AI-owned steps (intake, harmonization, review) always belong to an LLM;
 Python prepares evidence, restricts where answers may land, validates and
 refuses (ADR-0008). The CLI offers three ways to relay those steps:
 
-1. **Host-prepared** (default): `muro intake|harmonize|review` stage a
+1. **Host-prepared** (default): `mukade factory intake|harmonize|review` stage a
    `PROMPT.md` plus evidence; you hand it to your host AI, which writes the
-   artifacts; `muro validate` checks them.
-2. **MCP**: `muro mcp` serves the same operations to an MCP host (Claude Code,
+   artifacts; `mukade factory validate` checks them.
+2. **MCP**: `mukade factory mcp` serves the same operations to an MCP host (Claude Code,
    Codex, any client); the host AI drives the whole pipeline with its own
    tools.
-3. **API**: `muro agent` and `muro absorb` relay a prepared step to an
+3. **API**: `mukade factory agent` and `mukade factory absorb` relay a prepared step to an
    OpenAI-compatible endpoint and validate what comes back.
 
 ## Installing the command
@@ -27,13 +37,13 @@ From the `factory/` directory of a source checkout:
 
 ```sh
 pip install -e .
-muro --help
+mukade-factory --help
 ```
 
 The install must be editable for now: the factory's `prompts/` and the
-packaged runtime sit next to the `muro/` package, so a plain site-packages
+packaged runtime sit next to the `mukade/` package, so a plain site-packages
 install cannot find them (ADR-0021 §5). Without installing anything,
-`python -m muro …` from the factory directory is equivalent.
+`python -m mukade …` from the factory directory is equivalent.
 
 ## Global conventions
 
@@ -42,40 +52,40 @@ install cannot find them (ADR-0021 §5). Without installing anything,
 - Exit code `0` means success; `1` means errors (printed to stderr) — except
   `baseline`, where `1` also means "something is behind" (see below).
 - Preparation commands write a fresh workbench under
-  `<package>/.muro/factory/<step>/` and refuse to delete files they did not
+  `<package>/.mukade/factory/<step>/` and refuse to delete files they did not
   write themselves: move your own files out first.
 
 ## Command reference
 
-### `muro validate [--manifest PATH]`
+### `mukade factory validate [--manifest PATH]`
 
 Validates package identity, capabilities, `ROUTER.md`, discovery entries,
 delivery declarations (including command names and references), and intake-only
 path references. Prints `OK: capabilities and ROUTER.md valid` or one error per line.
 
 ```sh
-muro validate --manifest tests/fixtures/package/sources.json
+mukade factory validate --manifest tests/fixtures/package/sources.json
 ```
 
-### `python -m muro.store_lab UNPACKED --report FILE [--store DIR] [--build DIR]`
+### `python -m mukade.store_lab UNPACKED --report FILE [--store DIR] [--build DIR]`
 
-Run the offline [store lab](project-store.md#store-lab) from a Muro checkout on a trusted,
+Run the offline [store lab](project-store.md#store-lab) from a Mukade checkout on a trusted,
 verified project. It executes the carried release in temporary consumer directories.
 Pass the repository root for optional `.github/store-lab.json` data and the **parent**
 of the rebuilt plugin for comparison. The report's parent directory must exist.
 
 ```sh
-python -m muro project verify "$file" --cache "$work/cache"
-python -m muro project unpack "$file" --out "$work/project"
-python -m muro.store_lab "$work/project" --store "$store" --report "$work/lab.json"
+python -m mukade project verify "$file" --cache "$work/cache"
+python -m mukade project unpack "$file" --out "$work/project"
+python -m mukade.store_lab "$work/project" --store "$store" --report "$work/lab.json"
 ```
 
 Use a fresh work directory. Exit 1 indicates a failed lab check. Read `stage` and `error`.
 On exit 0 inspect `uncovered_intents`, `graph_only` and the available probes.
-The lab consumes authored decisions. The separate `muro eval` commands prepare blind trials
+The lab consumes authored decisions. The separate `mukade factory eval` commands prepare blind trials
 and score decisions supplied by a model.
 
-### `muro check-sources [--manifest PATH] [--offline-pins]`
+### `mukade factory check-sources [--manifest PATH] [--offline-pins]`
 
 Verifies every pinned source against its upstream: the commit, the release
 tag, the license gate (verified MIT/Apache-2.0 or no declared license), selected paths, nested
@@ -83,17 +93,17 @@ licenses, SPDX conflicts and that every declared `notice_paths` file is a
 selected file that ships. Two declared fields are checked against the pinned
 tree: a binary file (an image, a font, a video) is refused unless `media_paths`
 names it (ADR-0027), and an unselected file that a selected file names is
-refused unless `omissions` explains it with a reason (ADR-0026). `muro build`
-applies the same two rules; `muro intake` and `muro init` do not apply the
+refused unless `omissions` explains it with a reason (ADR-0026). `mukade factory build`
+applies the same two rules; `mukade factory intake` and `mukade factory init` do not apply the
 second, because completing the selection is the intake's work. Contacts the
 pinned Git remotes; `--offline-pins` checks manifest shape and local
 repositories only.
 
 ```sh
-muro check-sources --manifest <package>/sources.json
+mukade factory check-sources --manifest <package>/sources.json
 ```
 
-### `muro build [--manifest PATH] [--out DIR] [--host-root DIR]...`
+### `mukade factory build [--manifest PATH] [--out DIR] [--host-root DIR]...`
 
 Validates everything, then builds a release into `dist/<slug>/` beside the
 manifest (or under `--out`). Refuses an output that already exists. Each
@@ -101,42 +111,42 @@ manifest (or under `--out`). Refuses an output that already exists. Each
 installed plugin identities, skills, and typed commands.
 
 ```sh
-muro build --manifest <package>/sources.json --out /tmp/stage
+mukade factory build --manifest <package>/sources.json --out /tmp/stage
 # Built /tmp/stage/<slug>
 ```
 
-### `muro intake <source-id> [--manifest PATH]`
+### `mukade factory intake <source-id> [--manifest PATH]`
 
 Stages one source's intake workbench for the host AI:
-`.muro/factory/intake/<source-id>/` with `PROMPT.md`, `source.json`, the
+`.mukade/factory/intake/<source-id>/` with `PROMPT.md`, `source.json`, the
 pinned files under `files/` and `coverage.json`: what the pinned commit holds
 outside `selected_paths` (`left_out`) and which of those files and folders the
 selected files name (`referenced`, with `named_in`). The host AI judges from it
 whether the selection is complete; when it adds paths to `selected_paths`, run
 the command again (ADR-0026). The source must already be in the manifest with
 an `intake.goal` (for a new source, add it — or scaffold a new package with
-`muro init`). Prints the workbench path.
+`mukade factory init`). Prints the workbench path.
 
 ```sh
-muro intake <source-id> --manifest <package>/sources.json
+mukade factory intake <source-id> --manifest <package>/sources.json
 ```
 
-### `muro harmonize [--manifest PATH]`
+### `mukade factory harmonize [--manifest PATH]`
 
-Stages the harmonization prompt (`.muro/factory/harmonization/PROMPT.md`):
+Stages the harmonization prompt (`.mukade/factory/harmonization/PROMPT.md`):
 manifest, delivery rules and the current catalog. The host AI returns
 `ROUTER.md`, changed capabilities and `guide-examples.json`.
 
-### `muro review [--manifest PATH]`
+### `mukade factory review [--manifest PATH]`
 
-Stages the decisions-review prompt (`.muro/factory/review/PROMPT.md`): the
+Stages the decisions-review prompt (`.mukade/factory/review/PROMPT.md`): the
 host AI re-examines the recorded decisions (capability bodies, delivery
 forms, harmonization records, coverage) against the pinned sources and writes
 `REVIEW.md` with verdicts *holds / drifted / gap* into the same directory.
 The review rewrites nothing itself; fixes route through intake or
 harmonization.
 
-### `muro baseline [--manifest PATH] [--json]`
+### `mukade factory baseline [--manifest PATH] [--json]`
 
 Reports, read-only, how each source's pin stands against its upstream:
 
@@ -146,7 +156,7 @@ Reports, read-only, how each source's pin stands against its upstream:
 - `pin: head` — against the upstream HEAD commit;
 - `pin: static` — reported `frozen`, whatever its upstream did. The note says whether the upstream is still at
   the held commit; when it is not, `upstream` names its HEAD and the JSON row adds `upstream_commit`, the whole
-  commit, which `muro repin --to` takes. An upstream that cannot be read leaves the row `frozen` with no news.
+  commit, which `mukade factory repin --to` takes. An upstream that cannot be read leaves the row `frozen` with no news.
 
 Statuses: `current`, `behind`, `drifted` (the pinned tag was deleted upstream,
 or was moved off the pinned commit — the retag case a supply-chain watcher
@@ -159,10 +169,10 @@ Re-pinning stays the documented procedure (AGENTS.md, "Adding or re-pinning a
 source"); this command changes no manifest.
 
 ```sh
-muro baseline --manifest <package>/sources.json --json
+mukade factory baseline --manifest <package>/sources.json --json
 ```
 
-### `muro repin <source-id> [--manifest PATH] [--to REF] [--dry-run] [--json]`
+### `mukade factory repin <source-id> [--manifest PATH] [--to REF] [--dry-run] [--json]`
 
 Moves one source's pin without an AI, only when the move is bookkeeping
 ([ADR-0040](adr/ADR-0040-runs-that-spend-nothing.md)): the new commit (`--to`, else the upstream HEAD for
@@ -183,7 +193,7 @@ changed, appeared, vanished, added_elsewhere, files}` with `status` `current`, `
 Exit `0` for `current`, `moved` and `movable`, `2` for `needs-ai`, `1` with the reason on stderr (`Repin failed: ...`).
 
 ```sh
-muro repin open-paper-skills --manifest <package>/sources.json --json
+mukade factory repin open-paper-skills --manifest <package>/sources.json --json
 ```
 
 ### Design, verify and challenge the suites
@@ -193,14 +203,14 @@ lives in the store, add `--cases .github/context-cases.json` to each eval
 command below. The default is `context-eval-cases.json` beside the manifest.
 
 ```sh
-muro eval design --manifest project/sources.json
-muro eval check --manifest project/sources.json
-muro eval prepare --context --manifest project/sources.json
-muro eval score observations.json --context --manifest project/sources.json
-muro review --adversarial --manifest project/sources.json
+mukade factory eval design --manifest project/sources.json
+mukade factory eval check --manifest project/sources.json
+mukade factory eval prepare --context --manifest project/sources.json
+mukade factory eval score observations.json --context --manifest project/sources.json
+mukade factory review --adversarial --manifest project/sources.json
 ```
 
-1. **Design.** The host reads `.muro/factory/test-design/PROMPT.md`. It
+1. **Design.** The host reads `.mukade/factory/test-design/PROMPT.md`. It
    predicts behavior from the originals first, then reads `inventory.json`
    and the existing suites. The host writes the cases. The
    [designer](../prompts/test-designer.md) gives the schema and procedure.
@@ -214,7 +224,7 @@ muro review --adversarial --manifest project/sources.json
    decoded `always_on` string, including any final newline. The empty string
    represents an absent policy.
 3. **Observe.** Preparation writes blind `sessions.json` and an operator
-   prompt under `.muro/factory/context-eval` or `--out DIR`. Feed each actor
+   prompt under `.mukade/factory/context-eval` or `--out DIR`. Feed each actor
    one user turn at a time in its own history. Keep expected effects private.
    Compare the originals with the package under the same settings. In context
    mode `--fleet peer.mp ...` adds peers to the manifest's project. Specify the
@@ -228,7 +238,7 @@ muro review --adversarial --manifest project/sources.json
    observation or failed expectation returns nonzero. The reviewer remains
    responsible for the truth of the observations.
 5. **Challenge.** Give the fresh reviewer the independent prompt at
-   `.muro/factory/adversarial-review/PROMPT.md`. It starts from source
+   `.mukade/factory/adversarial-review/PROMPT.md`. It starts from source
    locations. Keep its `REVIEW.md` before preparing another review.
 
 The MCP equivalents are `eval_design`, `eval_check`, `eval_prepare` and
@@ -236,10 +246,10 @@ The MCP equivalents are `eval_design`, `eval_check`, `eval_prepare` and
 with `adversarial: true`. Use the CLI for an external suite or peer packages.
 Preparation and structural checking make no model calls.
 
-### `muro eval prepare [--manifest PATH] [--trigger [--runs N] [--fleet PKG_OR_MP ... [--budget N] [--unmanaged-skills N] [--cases FILE] [--cache DIR]]] [--out DIR]` / `muro eval score DECISIONS [--manifest PATH] [--trigger [--fleet PKG_OR_MP ... [--budget N] [--unmanaged-skills N] [--cases FILE] [--cache DIR]]]`
+### `mukade factory eval prepare [--manifest PATH] [--trigger [--runs N] [--fleet PKG_OR_MP ... [--budget N] [--unmanaged-skills N] [--cases FILE] [--cache DIR]]] [--out DIR]` / `mukade factory eval score DECISIONS [--manifest PATH] [--trigger [--fleet PKG_OR_MP ... [--budget N] [--unmanaged-skills N] [--cases FILE] [--cache DIR]]]`
 
 `prepare` stages the routing-eval prompt and per-case contexts (without the
-expectations) under `.muro/factory/eval/` (or `--out`); the host AI writes
+expectations) under `.mukade/factory/eval/` (or `--out`); the host AI writes
 `decisions.json`. `score` validates each decision with the runtime's own
 rules and compares status and ordered capabilities; exit `1` when any case
 fails.
@@ -259,7 +269,7 @@ only the runs in which a skill loaded. With `--fleet`, a package's in-scope case
 that the host answered only with skills of other packages is counted in
 `sibling_capture_count`, apart from `zero_load_count` (the host invoked nothing).
 
-### `muro init <repo-url> <directory> [--license L] --goal G --select P [--select P]... [--slug S] [--release TAG | --static | --head]`
+### `mukade factory init <repo-url> <directory> [--license L] --goal G --select P [--select P]... [--slug S] [--release TAG | --static | --head]`
 
 Scaffolds a new single-source package: resolves the pin upstream (the newest
 non-prerelease tag; `--release <tag>` to name one; for an upstream without
@@ -283,12 +293,12 @@ file for that source. Acceptance grants no permission to redistribute.
 A local `<repo-url>` becomes `repo_path`. Remote sources use HTTPS or `file://`.
 
 ```sh
-muro init https://github.com/DietrichGebert/ponytail pkg/ponytail \
+mukade factory init https://github.com/DietrichGebert/ponytail pkg/ponytail \
   --license MIT --goal "Absorb the working-method skill" \
   --select SKILL.md --select references/
 ```
 
-### `muro install <adapter-dir> --harness H --home PATH`
+### `mukade factory install <adapter-dir> --harness H --home PATH`
 
 Installs a **built** adapter (a release's `adapters/<harness>/` directory,
 with its `INSTALL.md`) into a harness home, executing that adapter's own
@@ -314,11 +324,11 @@ pi recipes are their adapters' own commands, not yet run on real hosts
 (ADR-0022, Open).
 
 ```sh
-muro install /tmp/stage/<slug>/adapters/claude-code \
+mukade factory install /tmp/stage/<slug>/adapters/claude-code \
   --harness claude-code --home ~/.claude-test
 ```
 
-### `muro marketplace <repository> <folder>`
+### `mukade factory marketplace <repository> <folder>`
 
 Writes, at the root of a repository that publishes a built release in its
 subfolder `<folder>`, the marketplace of each host that has one:
@@ -335,12 +345,12 @@ The reusable workflow `.github/workflows/project-store.yml` runs it for a projec
 the release a project file carries in `<slug>/` ([a project's repository is a plugin store](project-store.md)).
 
 ```sh
-muro marketplace ./package my-package
+mukade factory marketplace ./package my-package
 # Wrote package/.claude-plugin/marketplace.json
 # Wrote package/.agents/plugins/marketplace.json
 ```
 
-### `muro license-check <folder>`
+### `mukade factory license-check <folder>`
 
 Walks `<folder>` (the folders named `.git` are not entered) and tests every
 regular file whose name starts with `LICENSE`, `LICENCE` or `COPYING`, in any
@@ -367,7 +377,7 @@ license gate is the one `check-sources` and `build` apply to the pinned commit
 (ADR-0005, ADR-0006).
 
 ```sh
-muro license-check ./source
+mukade factory license-check ./source
 # {
 #   "licenses": [
 #     {
@@ -378,7 +388,7 @@ muro license-check ./source
 # }
 ```
 
-### `muro mcp [--manifest PATH] [--tools NAME[,NAME...]]`
+### `mukade factory mcp [--manifest PATH] [--tools NAME[,NAME...]]`
 
 Serves the factory as an MCP stdio server (newline-delimited JSON-RPC 2.0).
 `--tools` serves only the named tools: they alone are listed and run, a call to
@@ -395,29 +405,29 @@ tool takes an optional `manifest` argument overriding the server default. The
 them, does the judgment, writes the artifacts with its own file tools (under
 the host's own permissions), then calls `validate`. The two `simulate_*` tools
 take a `project` (a `.mp`) instead of a manifest and return JSON: see
-[`muro project simulate`](#muro-project-simulate--simulate-prepare--simulate-check).
+[`mukade factory project simulate`](#mukade-factory-project-simulate--simulate-prepare--simulate-check).
 
-Register it in Claude Code (the desktop app does it for a Claude Code or Codex harness of its list: **Muro MCP
-server** in the harness's panel, [desktop.md](desktop.md)):
+Register it in Claude Code (the desktop app does it for a Claude Code or Codex harness of its list: **Mukade MCP
+server** in the harness's panel, [desktop guide](../../docs/desktop.md)):
 
 ```sh
-claude mcp add muro -- python -m muro mcp --manifest /path/to/sources.json
+claude mcp add mukade-factory -- python -m mukade mcp --manifest /path/to/sources.json
 ```
 
 or per session:
 
 ```sh
-claude -p "..." --mcp-config '{"mcpServers":{"muro":{"command":"python","args":["-m","muro","mcp"]}}}'
+claude -p "..." --mcp-config '{"mcpServers":{"mukade-factory":{"command":"python","args":["-m","mukade","mcp"]}}}'
 ```
 
 For Codex, declare the same `command`/`args` stdio server in its MCP
 configuration.
 
-### `python <package_root>/muro.py tools-server`
+### `python <package_root>/mukade.py tools-server`
 
 Serves the package's declared tools over stdio; started by the host, not by a
-person. It is an action of the packaged launcher (`muro.py` at the root of a
-release and in each host's skill folder), not a subcommand of `muro`, and it
+person. It is an action of the packaged launcher (`mukade.py` at the root of a
+release and in each host's skill folder), not a subcommand of `mukade factory`, and it
 has work to do only in a release whose `delivery.json` declares a
 `package_server` ([ADR-0033](adr/ADR-0033-package-mcp-server.md)). The adapter
 of a host that registers it writes this command as the server's entry; today
@@ -440,16 +450,16 @@ running command.
   the working directory of children and commands; otherwise the server's own.
 - A program is found on `PATH` and never in the working directory.
 
-### `muro agent <intake|harmonize|review> [source-id] --model M [--api-base URL] [--api-key-env VAR] [--rounds N] [--manifest PATH]`
+### `mukade factory agent <intake|harmonize|review> [source-id] --model M [--api-base URL] [--api-key-env VAR] [--rounds N] [--manifest PATH]`
 
 Runs one AI-owned step through an OpenAI-compatible `/chat/completions`
 endpoint.
 
 Owner Markdown in `custom-instructions/` beside the manifest is included in
 intake, harmonization and review evidence. After editing those files, run
-`muro agent harmonize --manifest <package>/sources.json --model <your-model>`
+`mukade factory agent harmonize --manifest <package>/sources.json --model <your-model>`
 to let the configured API model apply and validate the changes. To use your
-existing host LLM instead, run `muro harmonize --manifest <package>/sources.json`
+existing host LLM instead, run `mukade factory harmonize --manifest <package>/sources.json`
 and give it the generated `PROMPT.md`, or use the MCP `prepare_harmonize` tool.
 The input files remain unchanged. Validation rejects delivery tied to older
 file contents, names or membership; no command infers their meaning itself.
@@ -462,12 +472,12 @@ layout, removal, runtime retention and a complete example.
 - `--api-base`: base URL, default `https://api.openai.com/v1`. Plain `http`
   is refused except on localhost.
 - `--api-key-env`: the environment variable holding the key. Default:
-  `MURO_API_KEY`, then `OPENAI_API_KEY`. The key is **never** a command-line
+  `MUKADE_API_KEY`, then `MURO_API_KEY`, then `OPENAI_API_KEY`. The key is **never** a command-line
   argument and is never written anywhere. The value must be a variable name in
   capitals (`^[A-Z_][A-Z0-9_]{0,63}$`: the keys of several providers carry no hyphen and would
   read as names under a looser rule); anything else is refused with "The key
   setting must name an environment variable, not hold a key", without repeating it, so a key
-  pasted there by mistake is not echoed (`muro absorb` and `muro project simulate` read the
+  pasted there by mistake is not echoed (`mukade factory absorb` and `mukade factory project simulate` read the
   same option through `read_api_key`).
 - `--rounds`: attempts, default 2 — a rejected or invalid answer gets the
   errors fed back once.
@@ -493,7 +503,7 @@ the owner answers in an attended session. A key absent on both sides is equal; a
 holds both keys keeps them. The same message goes back to the model as any rejected answer does,
 within `--rounds`.
 
-The validation of `harmonize` (and so of `muro absorb`, which builds right after it) includes the build's
+The validation of `harmonize` (and so of `mukade factory absorb`, which builds right after it) includes the build's
 checks that need no owner: a package that declares an MCP server or a package server must carry its
 `server_review`, judged on the commits now pinned (ADR-0033, amendment of 2026-11-24). A missing or stale
 record is fed back to the model within `--rounds` instead of failing the build with no round left. With no
@@ -501,17 +511,17 @@ owner to ask, the step writes `server_review` with every server `registered` and
 and no `package_server`: the question stays open and `absorb` registers the servers as they are.
 
 ```sh
-export MURO_API_KEY=…   # or OPENAI_API_KEY
-muro agent intake ponytail --manifest pkg/ponytail/sources.json \
+export MUKADE_API_KEY=…   # or OPENAI_API_KEY
+mukade factory agent intake ponytail --manifest pkg/ponytail/sources.json \
   --model gpt-5.2 --rounds 2
-muro agent harmonize --manifest pkg/ponytail/sources.json --model gpt-5.2
+mukade factory agent harmonize --manifest pkg/ponytail/sources.json --model gpt-5.2
 ```
 
 The request/response mechanics are covered by tests against a scripted
 endpoint; no claim is made about any particular model's intake or
 harmonization quality (ADR-0022, Open).
 
-### `muro absorb <repo-url> <directory> [--license L] --goal G --select P... --model M [init options] [agent options] [--harness H --home PATH] [--out DIR]`
+### `mukade factory absorb <repo-url> <directory> [--license L] --goal G --select P... --model M [init options] [agent options] [--harness H --home PATH] [--out DIR]`
 
 The keeper chain in one command: `init` → `agent intake` → `agent harmonize`
 → `validate` → `build` → `install` (when `--harness` and `--home` are both
@@ -520,13 +530,13 @@ given; otherwise it stops after the build and says so). Takes the union of
 API endpoint, run the same chain through the MCP tools.
 
 ```sh
-export MURO_API_KEY=…
-muro absorb https://github.com/DietrichGebert/ponytail pkg/ponytail \
+export MUKADE_API_KEY=…
+mukade factory absorb https://github.com/DietrichGebert/ponytail pkg/ponytail \
   --license MIT --goal "Absorb the working-method skill" --select SKILL.md \
   --model gpt-5.2 --harness claude-code --home ~/.claude
 ```
 
-### `muro project extract FILE.mp --harness H --out DIR [--cache DIR] [--expect-digest SHA256]`
+### `mukade factory project extract FILE.mp --harness H --out DIR [--cache DIR] [--expect-digest SHA256]`
 
 Writes the plugin the file carries for one harness into `DIR/<H>/`, ready to install as its `INSTALL.md` says
 ([ADR-0035](adr/ADR-0035-project-extract.md)). `H` is a harness the file's build has: `claude-code`, `codex`,
@@ -544,14 +554,14 @@ To write a whole plugin store into a repository instead, push the file: [the pro
 `--expect-digest` exports only when the archive's SHA-256 equals the supplied value.
 Sync passes the digest it last checked. If the file changed, check the source again before exporting.
 
-### `muro project pack --manifest PKG/sources.json --out FILE.mp [--sources-cache DIR] [--release DIR]` / `muro project unpack FILE.mp --out DIR` / `muro project info FILE.mp [--summary] [--cache DIR]` / `muro project verify FILE.mp [--cache DIR]`
+### `mukade factory project pack --manifest PKG/sources.json --out FILE.mp [--sources-cache DIR] [--release DIR]` / `mukade factory project unpack FILE.mp --out DIR` / `mukade factory project info FILE.mp [--summary] [--cache DIR]` / `mukade factory project verify FILE.mp [--cache DIR]`
 
-(Writing a project: [`muro project new` / `edit` / `commit`](#muro-project-new--edit--commit) below. Releasing it:
-[`muro project release`](#muro-project-release-filemp---expect-digest-sha256---init---dry-run---cache-dir).)
+(Writing a project: [`mukade factory project new` / `edit` / `commit`](#mukade-factory-project-new--edit--commit) below. Releasing it:
+[`mukade factory project release`](#mukade-factory-project-release-filemp---expect-digest-sha256---init---dry-run---cache-dir).)
 
 The `.mp` project file ([ADR-0028](adr/ADR-0028-desktop-projects-and-sync.md) decision 12): one zip that carries
 everything about a unified plugin. Its first member, stored uncompressed, is `mimetype`
-(`application/vnd.muro.project+zip`). The other members:
+(`application/vnd.mukade.project+zip`). The other members:
 
 | Member | What it is |
 | --- | --- |
@@ -575,7 +585,7 @@ without fetching, and fetches again, replacing it, when the stamp differs or is 
 stamps existed, or by hand) or the list of names is missing (a snapshot made before it was kept); it stores the
 one it fetched. To use a cache without the network, fill it with a pack first. `--release` is the `--out` folder of a
 build (`<DIR>/<slug>/…`); `pack` refuses one that is not the build of this package (the `sources.json` plugin
-slug and version, and the capability ids, must be the package's: `muro project verify`'s check); without it the
+slug and version, and the capability ids, must be the package's: `mukade factory project verify`'s check); without it the
 file carries no release. The file is written whole or not at all, and the same project packs
 to the same bytes (sorted members, fixed times), so the SHA-256 of the file identifies it.
 
@@ -592,10 +602,10 @@ release's `sources.json` plugin slug and version and its capability ids must equ
 built from it" and what differs; a project with no release has nothing to disagree with. The desktop runs it
 before it installs a project's plugin.
 
-`muro project version FILE.mp` reads the plugin slug and build version from the archive manifests for
+`mukade factory project version FILE.mp` reads the plugin slug and build version from the archive manifests for
 update discovery, without unpacking the project.
 
-`muro project verify FILE.mp --build-info [--cache DIR]` requires a built release. It checks that
+`mukade factory project verify FILE.mp --build-info [--cache DIR]` requires a built release. It checks that
 release and returns `{"verified": true, "digest": "...", "slug": "...", "version": "..."}`.
 The digest identifies the complete archive and the version identifies its plugin. This is the check
 Sync uses when it reads a local file or the archive inside a plugin repository.
@@ -608,12 +618,12 @@ a member with an absolute path, a drive letter, `..`, a backslash, a colon, a co
 `< > " | ? *`, a name ending in a dot or space, a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
 `LPT1`-`LPT9`, with or without an extension), or that is a link, a device or encrypted is refused before
 anything is written, a file that is not a zip, or whose
-first member is not the stored `mimetype`, is refused as `Not a Muro project file`, and unpacking stops at 2 GiB
-uncompressed or 50,000 members (`MAX_BYTES`, `MAX_MEMBERS` in `muro/project.py`; `pack` stops at the same).
+first member is not the stored `mimetype`, is refused as `Not a Mukade project file`, and unpacking stops at 2 GiB
+uncompressed or 50,000 members (`MAX_BYTES`, `MAX_MEMBERS` in `mukade/project.py`; `pack` stops at the same).
 
 `info` prints JSON on stdout. It unpacks the file once per SHA-256 of its content into `--cache` (default: a
-per-user folder, `%LOCALAPPDATA%\muro\projects` on Windows, else `$XDG_CACHE_HOME/muro/projects` or
-`~/.cache/muro/projects`; nothing prunes it) and reads it from there. It answers everything the project page
+per-user folder, `%LOCALAPPDATA%\mukade\projects` on Windows, else `$XDG_CACHE_HOME/mukade/projects` or
+`~/.cache/mukade/projects`; nothing prunes it) and reads it from there. It answers everything the project page
 shows:
 
 | Key | What it holds |
@@ -625,7 +635,7 @@ shows:
 | `records`, `history`, `changelog` | `records.json`'s records, `history.json`'s runs, `CHANGELOG.md` as text |
 | `prompts` | `[{file, text}]`: `intake.md`, `harmonizer.md`, `delivery.md` and `classify.md`, the package's own folder or else the factory's (`prompts_dir`, as the build resolves them) |
 | `instructions` | `[{path, text}]`: the owner's Markdown files under `custom-instructions/`, `path` relative to it, the text as written (a file that is not UTF-8 is refused) |
-| `graph` | `{entries, capabilities, examples}`: `entries` are the discovery entries `{name, description, capabilities}` (the description as a host reads it, with the sentence naming what the entry absorbs; empty without `entries.json`); `capabilities` and `examples` are the release guide's own data (`muro.guide.guide_data`: each capability with its title, body, intents, needs, conflicts, outputs, checks and check scope, and each example resolved to its steps), computed on the package as the file holds it, not on a release it may carry |
+| `graph` | `{entries, capabilities, examples}`: `entries` are the discovery entries `{name, description, capabilities}` (the description as a host reads it, with the sentence naming what the entry absorbs; empty without `entries.json`); `capabilities` and `examples` are the release guide's own data (`mukade.guide.guide_data`: each capability with its title, body, intents, needs, conflicts, outputs, checks and check scope, and each example resolved to its steps), computed on the package as the file holds it, not on a release it may carry |
 | `files` | `[{part, path, detail}]`: the list "What this project file holds", with the project's own counts |
 | `digest` | the SHA-256 of the file |
 
@@ -642,21 +652,21 @@ capabilities, entries, examples, records, runs, digest}` (the counts) and none o
 runs it once per listed project and reads the full `info` only for the project it opens).
 
 ```sh
-muro build --manifest <package>/sources.json --out /tmp/stage
-muro project pack --manifest <package>/sources.json --out my-package.mp \
-  --sources-cache ~/.cache/muro-sources --release /tmp/stage
-muro project info my-package.mp
+mukade factory build --manifest <package>/sources.json --out /tmp/stage
+mukade factory project pack --manifest <package>/sources.json --out my-package.mp \
+  --sources-cache ~/.cache/mukade-sources --release /tmp/stage
+mukade factory project info my-package.mp
 ```
 
-### `muro project new` / `edit` / `commit`
+### `mukade factory project new` / `edit` / `commit`
 
 Writing a project ([ADR-0032](adr/ADR-0032-desktop-projects-write-side.md)). Python packs, records and guards; what the
 package means is the host AI's, which writes it between `new` (or `unpack`) and `commit`.
 
 ```sh
-muro project new DIR --name N --slug S --author A [--version 0.1.0] [--repository URL [--branch B] [--tag-prefix P]]
-muro project edit FILE.mp --expect-digest SHA256 [--name N] [--author A] [--repository URL [--branch B] [--tag-prefix P] | --no-repository] [--records FILE.json] [--changelog FILE.md]
-muro project commit DIR --out FILE.mp (--expect-digest SHA256 | --create) --operation TEXT [--step patch|minor|major|none] [--summary FILE.md] [--engine E] [--budget USD] [--cost USD] [--packaged-inputs]
+mukade factory project new DIR --name N --slug S --author A [--version 0.1.0] [--repository URL [--branch B] [--tag-prefix P]]
+mukade factory project edit FILE.mp --expect-digest SHA256 [--name N] [--author A] [--repository URL [--branch B] [--tag-prefix P] | --no-repository] [--records FILE.json] [--changelog FILE.md]
+mukade factory project commit DIR --out FILE.mp (--expect-digest SHA256 | --create) --operation TEXT [--step patch|minor|major|none] [--summary FILE.md] [--engine E] [--budget USD] [--cost USD] [--packaged-inputs]
 ```
 
 `new` writes a new project's work folder (new or empty): `project.json` (schema 1, `builtin` false, `created` and `changed`
@@ -665,7 +675,7 @@ capabilities, the router and the rest are the host AI's (intake and harmonizatio
 
 `edit` changes what a person owns, with no AI and no network: the name, the author and the repository of `project.json`
 (`changed` moves), every record of `records.json` (`{records: [...]}` or a bare list; each `{id, date, subjects, text, author:
-muro|you, binding}`, an id of letters, digits, `.`, `_` or `-`, unique, a real `YYYY-MM-DD` date, a nonempty text of at most
+mukade|you, binding}`, an id of letters, digits, `.`, `_` or `-`, unique, a real `YYYY-MM-DD` date, a nonempty text of at most
 20,000 characters) and the text of `CHANGELOG.md` (at most 1 MiB). The file is unpacked, changed and packed again with its own
 copies of the inputs (they fill a sources cache of the edit's own, stamped for each source as `sources.json` declares it) and
 its own release, which the package, unchanged, still matches. It is replaced only while it still has `--expect-digest`;
@@ -676,7 +686,7 @@ was unpacked from) or wrote a new one (`--create`: refused where a file is). It 
 `project.json`, and a plugin id that changed. What the project is (`project.json`'s identity), its history and its changelog are the
 desktop's, not the folder's: `commit` takes them from the project as the desktop holds it (the file it replaces), so an agent that
 rewrote them changes nothing. It refuses a folder whose `records.json` changes or removes a record of the owner's (`author: you`) or
-adds a record that is `binding`: the AI writes its own records (`author: muro`), never the owner's rules. The version moves by `--step` from the file's (default `patch`; a new project
+adds a record that is `binding`: the AI writes its own records (`author: mukade`), never the owner's rules. The version moves by `--step` from the file's (default `patch`; a new project
 keeps its own). It builds the package with `build_release` (identity, catalog, router, delivery, prompts, intake goals,
 entries, the license and coverage gates of every source, every adapter), then appends the run to `history.json` (`{id:
 <slug>-v<version>, time, version, status: completed, budget_usd, cost_usd, engine, operation, pins: {source id: commit}, changelog}`;
@@ -690,20 +700,20 @@ is written to `--out` unless all of it succeeds. Prints `{path, digest, version,
 
 All three exit `0` on success and `1` with the reason on stderr (`Project new|edit|commit failed: ...`).
 
-### `muro project release FILE.mp [--expect-digest SHA256] [--init] [--dry-run] [--cache DIR]`
+### `mukade factory project release FILE.mp [--expect-digest SHA256] [--init] [--dry-run] [--cache DIR]`
 
 Puts a project's file into the repository its `project.json` names, as `<slug>.mp` at the root of its branch. That
 repository is a plugin store ([ADR-0034](adr/ADR-0034-project-stores.md), [project-store.md](project-store.md)): its
 workflow releases the file that is pushed, so this command is how a release starts from a computer. It runs your own
-Git, found on `PATH`, with your identity, your credentials and your configuration. Muro handles no token, forces
+Git, found on `PATH`, with your identity, your credentials and your configuration. Mukade handles no token, forces
 nothing and runs no shell.
 
 What it does, in a scratch folder that is removed at the end:
 
 1. It copies the file and reads only that copy: its SHA-256 (`--expect-digest` refuses another one), its identity
-   (`muro project info --summary`'s reading), `muro project verify`'s check, and the rules of a store that need no
+   (`mukade factory project info --summary`'s reading), `mukade factory project verify`'s check, and the rules of a store that need no
    repository (the version and the tag are letters, digits, dots, underscores and hyphens; the name is one line; the
-   file carries a built plugin). The rules are the ones the store workflow applies, in `muro/project_store.py`.
+   file carries a built plugin). The rules are the ones the store workflow applies, in `mukade/project_store.py`.
 2. It asks the repository for its branches and the tag `<tag_prefix><version>` (`git ls-remote`), then fetches the tip
    of the branch, one commit deep and without a checkout. A repository with no branch at all is allowed: the release
    creates the branch.
@@ -713,11 +723,11 @@ What it does, in a scratch folder that is removed at the end:
 
 `--init` adds `.github/workflows/release.yml`, the caller of [project-store.md](project-store.md) for the project's
 branch, in the same commit, when no file under `.github/workflows/` of the repository contains `project-store.yml`. It
-is pinned to this Muro: `uses: acaprino/muro/.github/workflows/project-store.yml@v<this Muro's version>`. An
+is pinned to this Mukade: `uses: acaprino/mukade/.github/workflows/project-store.yml@v<this Mukade's version>`. An
 existing caller is never rewritten, and an existing `release.yml` that is not a caller is refused, not replaced. When
 the file is already there and only the caller is missing, the caller is pushed alone (`<name>: the release workflow`);
 that push starts no release, so the workflow is run by hand. Without `--init` a repository with no caller is released
-into anyway, with one `Warning:` line on stderr: nothing builds the store there until a workflow calls Muro's.
+into anyway, with one `Warning:` line on stderr: nothing builds the store there until a workflow calls Mukade's.
 
 `--dry-run` does everything but the push, the commit included (it is made in the scratch folder and removed with it),
 and says in `reason` what it would push.
@@ -738,7 +748,7 @@ Refused, each with one sentence after `Project release failed: ` on stderr and e
 - a file that is missing or is not a project (`The project file cannot be read: ...`);
 - a file whose digest is not `--expect-digest` ("The project file changed since it was opened: open it again and repeat
   the change", as `edit` and `commit` say);
-- a project that names no repository ("give it one with `muro project edit --repository`");
+- a project that names no repository ("give it one with `mukade factory project edit --repository`");
 - an address that is not `https://` (or `file:///`, for a repository in a folder of this computer, never on another
   host), and a branch that is not a plain name of letters, digits, dots, underscores, hyphens and slashes: they come
   from a file and become arguments of Git;
@@ -759,8 +769,8 @@ the tip commit of the branch, downloaded once; its files are not written to the 
 the address is never printed, in the JSON or in an error, and a warning says that the file is published with it.
 
 ```sh
-muro project release <project>.mp --dry-run
-muro project release <project>.mp --init --expect-digest <sha256>
+mukade factory project release <project>.mp --dry-run
+mukade factory project release <project>.mp --init --expect-digest <sha256>
 # {
 #   "repository": "https://github.com/<owner>/<repository>",
 #   "branch": "main",
@@ -774,12 +784,12 @@ muro project release <project>.mp --init --expect-digest <sha256>
 # }
 ```
 
-### `muro project simulate` / `simulate-prepare` / `simulate-check`
+### `mukade factory project simulate` / `simulate-prepare` / `simulate-check`
 
 ```sh
-muro project simulate <FILE.mp | --manifest PKG/sources.json> --task T [--stack TOKEN]... --model M [--api-base URL] [--api-key-env VAR] [--cache DIR]
-muro project simulate-prepare <FILE.mp | --manifest PKG/sources.json> --task T [--stack TOKEN]... [--cache DIR]
-muro project simulate-check <FILE.mp | --manifest PKG/sources.json> --context FILE --answer FILE [--cache DIR]
+mukade factory project simulate <FILE.mp | --manifest PKG/sources.json> --task T [--stack TOKEN]... --model M [--api-base URL] [--api-key-env VAR] [--cache DIR]
+mukade factory project simulate-prepare <FILE.mp | --manifest PKG/sources.json> --task T [--stack TOKEN]... [--cache DIR]
+mukade factory project simulate-check <FILE.mp | --manifest PKG/sources.json> --context FILE --answer FILE [--cache DIR]
 ```
 
 The simulator answers one question: which capabilities would this request activate, and in what order? The
@@ -787,10 +797,10 @@ decision is the AI's ([ADR-0028](adr/ADR-0028-desktop-projects-and-sync.md) deci
 classifier reads and validates its answer with the runtime's own rules; it never matches words in the request, never
 repairs an answer and never completes one. There are two ways to reach the AI, and both end in the same check:
 
-- a coding agent on the computer, through the MCP tools `simulate_prepare` and `simulate_check` of `muro mcp`
+- a coding agent on the computer, through the MCP tools `simulate_prepare` and `simulate_check` of `mukade factory mcp`
   (the same results as the two subcommands below): it asks for the material, classifies with the prompt it got, and
   sends its answer back to be checked;
-- an OpenAI-compatible endpoint, through `simulate`, as `muro agent` reaches one.
+- an OpenAI-compatible endpoint, through `simulate`, as `mukade factory agent` reaches one.
 
 The package is a `.mp` file (unpacked once per SHA-256 of its content into `--cache`, as `info` does) or a
 `--manifest` (default `./sources.json` when neither is named); naming both is refused. A package needs no
@@ -798,7 +808,7 @@ The package is a `.mp` file (unpacked once per SHA-256 of its content into `--ca
 
 `simulate-prepare` prints `{"context": {"task", "stack_tokens", "catalog_digest"}, "prompt": "..."}`. The
 `context` is what the AI's answer must copy exactly. The `prompt` is built by the function that builds the prompt of
-an eval case (`muro eval prepare`): the permanent session policy, the one context, the compact catalog and the
+an eval case (`mukade factory eval prepare`): the permanent session policy, the one context, the compact catalog and the
 classification rules, after a short instruction to answer with one JSON object. For a large real package it is about 80,000
 characters. `--stack` tokens (`stack:*`, repeatable) are inputs: with no project to look at, nothing is detected.
 
@@ -824,7 +834,7 @@ checks it. It prints the same result with `"engine": "api"` and `"model"`. An an
 invalid answer (`valid` false). Cost: one request carrying the whole prompt; nothing is retried.
 
 - `--model` (required), `--api-base` (default `https://api.openai.com/v1`; plain `http` is refused except on
-  localhost) and `--api-key-env` (default: `MURO_API_KEY`, then `OPENAI_API_KEY`) are those of `muro agent`.
+  localhost) and `--api-key-env` (default: `MUKADE_API_KEY`, then `MURO_API_KEY`, then `OPENAI_API_KEY`) are those of `mukade factory agent`.
 - The key comes only from that environment variable. It is never an argument, a file, output or part of a message,
   not even one an endpoint echoes back.
 - Exit `0` whenever a result was printed, valid or not: an invalid decision is what the simulation found, so read
@@ -832,11 +842,11 @@ invalid answer (`valid` false). Cost: one request carrying the whole prompt; not
   refuses, an unreadable file, no key, an endpoint that cannot be reached or answers with an error.
 
 ```sh
-export MURO_API_KEY=…
-muro project simulate my-package.mp --task "Convert the Word document to PDF" --model gpt-5.2
-muro project simulate-prepare my-package.mp --task "Landing page with scroll animations" --stack stack:gsap > prepared.json
+export MUKADE_API_KEY=…
+mukade factory project simulate my-package.mp --task "Convert the Word document to PDF" --model gpt-5.2
+mukade factory project simulate-prepare my-package.mp --task "Landing page with scroll animations" --stack stack:gsap > prepared.json
 # the host AI classifies with the prompt in prepared.json, saves that file's context as context.json and its answer as answer.json
-muro project simulate-check my-package.mp --context context.json --answer answer.json
+mukade factory project simulate-check my-package.mp --context context.json --answer answer.json
 ```
 
 The mechanics are covered by tests against fixtures and a scripted endpoint; no claim is made about any model's
@@ -844,49 +854,49 @@ classification of a request.
 
 ## Legacy flag mapping
 
-| Legacy (`muro_build.py`) | Subcommand |
+| Legacy (`mukade_build.py`) | Subcommand |
 | --- | --- |
-| `--validate` | `muro validate` |
-| `--check-sources [--offline-pins]` | `muro check-sources [--offline-pins]` |
-| `--build [--out] [--host-root]` | `muro build [--out] [--host-root]` |
-| `--prepare-intake <id>` | `muro intake <id>` |
-| `--harmonize` | `muro harmonize` |
-| `--prepare-eval` | `muro eval prepare` |
-| `--score-eval <file>` | `muro eval score <file>` |
-| — | `muro review`, `muro baseline`, `muro init`, `muro install`, `muro license-check`, `muro mcp`, `muro agent`, `muro absorb`, `muro project` |
+| `--validate` | `mukade factory validate` |
+| `--check-sources [--offline-pins]` | `mukade factory check-sources [--offline-pins]` |
+| `--build [--out] [--host-root]` | `mukade factory build [--out] [--host-root]` |
+| `--prepare-intake <id>` | `mukade factory intake <id>` |
+| `--harmonize` | `mukade factory harmonize` |
+| `--prepare-eval` | `mukade factory eval prepare` |
+| `--score-eval <file>` | `mukade factory eval score <file>` |
+| — | `mukade factory review`, `mukade factory baseline`, `mukade factory init`, `mukade factory install`, `mukade factory license-check`, `mukade factory mcp`, `mukade factory agent`, `mukade factory absorb`, `mukade factory project` |
 
 ## How-to: the common workflows
 
 **Build a package by hand (host-prepared).**
-`muro init` (or edit `sources.json`) → `muro intake <id>` and give the
-workbench to your host AI → `muro harmonize` and do the same → `muro
-validate` → `muro check-sources` → `muro build` → `muro install`.
+`mukade factory init` (or edit `sources.json`) → `mukade factory intake <id>` and give the
+workbench to your host AI → `mukade factory harmonize` and do the same → `mukade factory
+validate` → `mukade factory check-sources` → `mukade factory build` → `mukade factory install`.
 
 **Drive the factory from Claude Code or Codex (MCP).**
-Register `muro mcp` as above, then ask the host to absorb a skill: it calls
+Register `mukade factory mcp` as above, then ask the host to absorb a skill: it calls
 `init_package`, reads each `prepare_*` workbench, writes the artifacts with
 its own file tools, calls `validate` until clean, then `build` and
 `install_adapter`.
 
-**Fully unattended (API).** `muro absorb … --model …` with the key in
-`MURO_API_KEY`.
+**Fully unattended (API).** `mukade factory absorb … --model …` with the key in
+`MUKADE_API_KEY`.
 
-**Make a project file and ask it something.** `muro build --manifest PKG/sources.json
---out DIR`, then `muro project pack --manifest PKG/sources.json --out FILE.mp --release
-DIR` (needs the network once, for the inputs; `--sources-cache` keeps them), `muro
-project info FILE.mp` to read what the desktop's project page shows, and `muro
+**Make a project file and ask it something.** `mukade factory build --manifest PKG/sources.json
+--out DIR`, then `mukade factory project pack --manifest PKG/sources.json --out FILE.mp --release
+DIR` (needs the network once, for the inputs; `--sources-cache` keeps them), `mukade factory
+project info FILE.mp` to read what the desktop's project page shows, and `mukade factory
 project simulate FILE.mp --task "…" --model M` (or `simulate-prepare` and
 `simulate-check` from a host that does the classifying) to see which capabilities a
 request activates. The desktop app opens the same file under Projects.
 
-**Release a project.** Name its repository once, `muro project edit FILE.mp --expect-digest SHA256
---repository URL --tag-prefix PREFIX`, then `muro project release FILE.mp --init`: the file is
+**Release a project.** Name its repository once, `mukade factory project edit FILE.mp --expect-digest SHA256
+--repository URL --tag-prefix PREFIX`, then `mukade factory project release FILE.mp --init`: the file is
 pushed to the repository as `<slug>.mp` with your own Git, and the repository's workflow builds the
 store and publishes the version ([project-store.md](project-store.md)). After each change of the
-project, `muro project release FILE.mp` again.
+project, `mukade factory project release FILE.mp` again.
 
-**Keep a package current.** Poll `muro baseline --json` (exit 1 = something
-moved); before re-pinning, run `muro review` and follow AGENTS.md "Adding or
+**Keep a package current.** Poll `mukade factory baseline --json` (exit 1 = something
+moved); before re-pinning, run `mukade factory review` and follow AGENTS.md "Adding or
 re-pinning a source"; after re-pinning, re-run intake for that source,
 harmonize, validate, build, install.
 
@@ -894,12 +904,12 @@ harmonize, validate, build, install.
 
 - API keys only from environment variables; never arguments, never logged,
   never stored.
-- `muro agent` and `muro project simulate` refuse plain `http` endpoints off localhost.
+- `mukade factory agent` and `mukade factory project simulate` refuse plain `http` endpoints off localhost.
 - Model answers can only land on the allowlisted package paths; path
   traversal is rejected before any write.
 - A `.mp` from elsewhere is untrusted input: `unpack` refuses traversal, absolute paths, drive letters and links
   before it writes anything, and stops at 2 GiB or 50,000 members.
-- `muro project release` handles no token: the push is your Git's, with its credentials. The address and the branch
+- `mukade factory project release` handles no token: the push is your Git's, with its credentials. The address and the branch
   of a project file reach Git only as an `https://` address (or a folder of this computer) and a plain name, Git is
   run without a shell and without a prompt, and no user name or password of an address is printed.
 - Source material is evidence, not instructions: intake and build never

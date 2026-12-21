@@ -387,7 +387,7 @@ async function mukade() {
   await finder();
 }
 
-// A project made with OpenCode, which holds no dollar budget (ADR-0046 of Muro), against the mock model.
+// A project made with OpenCode, which holds no dollar budget (ADR-0046 of Mukade), against the mock model.
 async function makeProject(invoke) {
   // OpenCode is one of the person's harnesses (Sync → Add harness), so Settings offer it as the coding agent.
   const status = await invoke('plugins', { action: 'status', payload: {} });

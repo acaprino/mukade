@@ -1,7 +1,7 @@
 //! The released `mukade` is built without the chat and the remote endpoints, and hands their
 //! commands to `mukade-chat` beside it. This drives that build (`--no-default-features`) with a
 //! stand-in for its neighbour: the arguments, the input and the exit code must pass through whole.
-//! `mukade plugins …` and `mukade factory …` go to `muro` the same way, in every build.
+//! `mukade plugins …` and `mukade factory …` go to `mukade-plugin-cli` the same way, in every build.
 #![cfg(all(unix, not(feature = "chat")))]
 
 use std::io::Write;
@@ -114,23 +114,23 @@ fn the_chat_and_the_remote_commands_are_run_by_the_program_beside_mukade() {
         );
     }
 
-    // Plugins and the package factory are Muro's, in every build: alone, mukade names `muro`.
+    // Plugins and the package factory are Mukade's, in every build: alone, mukade names `mukade-plugin-cli`.
     let alone = mukade(&folder, &["plugins", "list"], "");
     let said = String::from_utf8_lossy(&alone.stderr);
     assert_eq!(alone.status.code(), Some(1), "{said}");
     assert!(said.contains("`mukade plugins`"), "{said}");
     assert!(
-        said.contains(&folder.join("muro").display().to_string()),
+        said.contains(&folder.join("mukade-plugin-cli").display().to_string()),
         "{said}"
     );
     // This stand-in also says what the factory is told to call itself (`MUKADE_FACTORY_CLI`).
-    let muro = folder.join("muro");
+    let plugins = folder.join("mukade-plugin-cli");
     std::fs::write(
-        &muro,
+        &plugins,
         "#!/bin/sh\nfor arg in \"$@\"; do printf '[%s]' \"$arg\"; done\nprintf '{%s}|' \"$MUKADE_FACTORY_CLI\"\ncat\nexit 7\n",
     )
     .unwrap();
-    std::fs::set_permissions(&muro, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&plugins, std::fs::Permissions::from_mode(0o755)).unwrap();
     for (args, handed) in [
         (&["plugins", "sync_now"][..], "[plugins][sync_now]{}"),
         (

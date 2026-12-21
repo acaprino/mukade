@@ -102,7 +102,7 @@ function RecordDialog({ id, info, records, target, open, onClose }: Props & { op
       open={open}
       onOpenChange={next => { if (!next && !edit.sending) onClose(); }}
       title={adding ? 'Add a record' : `Edit the record of ${record?.date ?? 'the project'}`}
-      description={`Why the project is the way it is. A binding record is a rule the next harmonization has to follow.${record?.author === 'muro' ? ' Mukade wrote this record: if you change its words it becomes yours.' : ''}`}
+      description={`Why the project is the way it is. A binding record is a rule the next harmonization has to follow.${record?.author === 'mukade' ? ' Mukade wrote this record: if you change its words it becomes yours.' : ''}`}
       footer={(
         <>
           <Button variant="outline" disabled={edit.sending} onClick={onClose}>Cancel</Button>

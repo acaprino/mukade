@@ -181,7 +181,7 @@ and without `--no-tools`. It uses the harnesses the runner installed (`--install
 
 ## Cross-application lifecycle
 
-On Linux, with Python 3.11+, Node 24, npm, Git and uv, put the suite repositories next to each other. Build the CLIs with `cargo build -p mukade -p vago -p muro` in Mukade: `mukade plugins` runs the `muro` beside `mukade`. From Mukade run:
+On Linux, with Python 3.11+, Node 24, npm, Git and uv, put the suite repositories next to each other. Build the CLIs with `cargo build -p mukade -p vago -p mukade-plugin-cli` in Mukade: `mukade plugins` runs the `mukade-plugin-cli` beside `mukade`. From Mukade run:
 
 ```sh
 python3 tests/live/lifecycle.py --latest --sigrid ../sigrid \
