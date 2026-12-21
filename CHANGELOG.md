@@ -3,6 +3,13 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.20
+
+- **Plugin workflows** now lists the goals saved for each harness profile. Search by goal, skill or shortcut. Filter by **Paused** to see which workflows need attention and why.
+- Open a goal to edit its exclusion and reorder its steps by dragging, using the keyboard or choosing **Move up**. Preview the instructions before approving changes.
+- Package projects open with a searchable list of capabilities. Choose an input to see what it contributes. Switch to **Decision graph** to trace dependencies without losing the selected example or running a simulation again.
+- The desktop uses Sigrid 0.0.65. The guides and architecture decisions now separate profile workflows, plugin installation and package authoring.
+
 ## 0.1.19
 
 - Open a trusted collection in **Plugin workflows** to add its sources and its own coordinator to **Sync**. Mukade installs eligible items on enabled profiles and shows what changed or needs attention.
