@@ -1,12 +1,12 @@
 import * as React from 'react';
-import { Badge, Button, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Heading, Icon, Page, Select, Split, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text } from '@acaprino/sigrid/primitives';
-import { NativeWorkflows } from './sync/NativeWorkflows.tsx';
-import { Dialog, Empty, FormField } from '@acaprino/sigrid/components';
+import { Badge, Button, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Heading, Icon, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text } from '@acaprino/sigrid/primitives';
+import { Dialog, Empty } from '@acaprino/sigrid/components';
+import { Panel } from '@acaprino/sigrid/layout';
 import type { ProjectFile, ProjectInfo, ProjectSummary, Snapshot } from '../types.ts';
 import { useRegistry } from '../registry.tsx';
 import { useProject } from '../state/useProject.tsx';
 import { useFocusKept, useNotify } from '@acaprino/sigrid/shell';
-import { message, unknownTo } from '../format.ts';
+import { message, plural, unknownTo } from '../format.ts';
 import { Workspace } from './project/Workspace.tsx';
 import { DeleteDialog, atRevision, nameOf } from './project/write/DeleteDialog.tsx';
 import { GatedButton, JobCard } from './project/write/JobCard.tsx';
@@ -21,13 +21,12 @@ const fileOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 const filesKey = (projects: readonly ProjectFile[]): string =>
   projects.map(p => JSON.stringify([p.id, p.path])).sort().join('\n');
 
-/** Plugin workflows shows native goals by profile and a separate list of package projects. The list reads `projects`, a project `project {id}`; a file is added through the
+/** The Projects section of Plugins: the package projects (.mp). The list reads `projects`, a project `project {id}`; a file is added through the
  * shell's file dialog (`pick_file`, then `open_project`) and taken off the list with `remove_project` (the entry only, never the file). A new project is made by an AI run
  * (`NewProjectDialog`, followed by the job card above the list) and a project is deleted, file and all, after asking (`DeleteDialog`). The open project is the
  * session's (`state/project.ts`): leaving the tab, or a reload, brings it back. */
-export function Projects() {
+export function Projects({ onAiSettings }: { onAiSettings(): void }) {
   const { request, snapshot } = useRegistry();
-  const [profile, choose] = React.useState('');
   const project = useProject();
   const leave = React.useRef(project.leave);
   leave.current = project.leave;
@@ -85,21 +84,18 @@ export function Projects() {
     lastListRead.current = null;
     project.close();
   }} />;
-  return <ProjectList list={list} error={error} loadList={loadList} showOpened={showOpened} profile={profile} choose={choose} />;
+  return <ProjectList list={list} error={error} loadList={loadList} showOpened={showOpened} onAiSettings={onAiSettings} />;
 }
 
 // ---------- the list ----------
-function ProjectList({ list, error, loadList, showOpened, profile, choose }: {
-  profile: string;
-  choose(id: string): void;
+function ProjectList({ list, error, loadList, showOpened, onAiSettings }: {
+  onAiSettings(): void;
   list: ProjectSummary[] | null;
   error: string | null;
   loadList(): Promise<void>;
   showOpened(project: ProjectSummary): Promise<void>;
 }) {
   const { request, snapshot, adopt, reload } = useRegistry();
-  const profiles = snapshot?.registry.targets.filter(t => t.enabled) ?? [];
-  const target = profiles.find(t => t.id === profile) ?? profiles[0];
   const project = useProject();
   const notify = useNotify();
   const { blocked, running } = useJobs();
@@ -111,7 +107,7 @@ function ProjectList({ list, error, loadList, showOpened, profile, choose }: {
   const [deletion, setDeletion] = React.useState<{ open: boolean; target: ProjectSummary | null }>({ open: false, target: null });
   const [rebuilding, setRebuilding] = React.useState<{ open: boolean; target: ProjectSummary | null }>({ open: false, target: null });
   const newButton = React.useRef<HTMLButtonElement>(null);
-  /** The heading of the page: where focus goes when the button it was on is gone (a project deleted) or off (a run started). */
+  /** The heading of the list: where focus goes when the button it was on is gone (a project deleted) or off (a run started). */
   const heading = React.useRef<HTMLHeadingElement>(null);
   const latest = React.useRef(snapshot);
   latest.current = snapshot;
@@ -162,13 +158,13 @@ function ProjectList({ list, error, loadList, showOpened, profile, choose }: {
   }
 
   const empty = list !== null && !list.length;
-  const newProject = <Button variant="outline" ref={newButton} disabled={busy !== null} disabledReason={busy ?? undefined} onClick={() => setMaking(true)}><Icon name="plus" />New project…</Button>;
-  const openButton = noPicker ? null : <Button variant="outline" loading={opening !== null && !opening.projectId}
+  const newProject = <Button variant={empty ? 'default' : 'outline'} size={empty ? undefined : 'sm'} ref={newButton} disabled={busy !== null} disabledReason={busy ?? undefined} onClick={() => setMaking(true)}><Icon name="plus" />New project…</Button>;
+  const openButton = noPicker ? null : <Button variant="outline" size="sm" loading={opening !== null && !opening.projectId}
     disabled={!!opening?.projectId} loadingText="Opening the project file…" onClick={() => void openFile()}>Open project file…</Button>;
   let body: React.ReactNode;
   if (list === null && error) body = <Empty title="Could not read plugin projects" description={error} action={<Button variant="outline" onClick={() => void loadList()}>Try again</Button>} />;
   else if (list === null) body = <Text as="p" variant="muted" role="status">Reading the projects…</Text>;
-  else if (!list.length) body = <Empty title="No plugin projects yet" description="Open a .mp file to maintain an existing package. Native workflows work without a project." action={newProject} />;
+  else if (!list.length) body = <Empty title="No plugin projects yet" description="Make one plugin out of several with an AI run, or open a .mp file to maintain an existing package. Workflows need no project." action={newProject} />;
   else body = (
     <Table aria-label="Plugin projects">
       <TableHeader>
@@ -203,24 +199,19 @@ function ProjectList({ list, error, loadList, showOpened, profile, choose }: {
   const asked = removal.target, installed = !!asked && !!snapshot?.registry.plugins.some(x => x.project === asked.id || x.native_project === asked.id);
   const rebuildTarget = rebuilding.target;
   return (
-    <Page>
-      <Heading ref={heading} tabIndex={-1} level={1}>Plugin workflows</Heading>
-      {target ? <Column gap="md">
-        <FormField label="Harness profile">
-          <Select options={profiles.map(t => ({ label: t.name, value: t.id }))} value={target.id} onValueChange={choose} />
-        </FormField>
-        <NativeWorkflows key={target.id} target={target} overview />
-      </Column> : <Text variant="muted">Add or enable a harness in Plugins to organize installed plugins.</Text>}
-      <Split>
-        <Heading level={2}>Package projects (.mp)</Heading>
-        <Cluster>
-          {openButton}
-          {empty ? null : newProject}
-        </Cluster>
-      </Split>
-      <Text variant="note">Opening a collection adds its original skills to Sync and installs them on enabled profiles.</Text>
-      <JobCard projectId={null} />
-      {body}
+    <Panel title="Projects" subtitle={list?.length ? plural(list.length, 'project') : undefined} actions={(
+      <Cluster gap="sm">
+        <Button variant="ghost" size="sm" title="The assistant that makes and changes projects, and its budget" onClick={onAiSettings}><Icon name="sliders" />AI settings</Button>
+        {openButton}
+        {empty ? null : newProject}
+      </Cluster>
+    )}>
+      <Column gap="md" pad="lg">
+        <Heading ref={heading} tabIndex={-1} level={3} size="small">Package projects (.mp)</Heading>
+        <Text variant="note">Opening a collection adds its original skills to the Library and installs them on enabled profiles.</Text>
+        <JobCard projectId={null} />
+        {body}
+      </Column>
       <NewProjectDialog open={making} onOpenChange={setMaking} listed={list ?? []} restoreFocusTo={newButton} focusAfterStart={heading} />
       {rebuildTarget?.digest ? (
         <RebuildDialog
@@ -252,7 +243,7 @@ function ProjectList({ list, error, loadList, showOpened, profile, choose }: {
           focusAfter={heading}
         />
       ) : null}
-    </Page>
+    </Panel>
   );
 }
 

@@ -3,12 +3,12 @@
 // the binding, the key caps, the palette and the foot's key list. Pure, so tests/keys.test.ts checks
 // the table without a window.
 //
-// Not here: the views of the title bar (Sessions, Chat, Harnesses: the shell's «Go to» commands),
+// Not here: the views of the title bar (Sessions, Chat, Harnesses, Plugins: the shell's «Go to» commands),
 // Ctrl+K (the palette), Ctrl+F (the search of the view) and F6 (the next region), which are the
 // shell's; light, dark and the system's look (the palette's); the arrows, Home, End, Page Up, Page
 // Down, Enter and Space, which belong to the focused list, tree or reader.
 
-/** Where a command is available: always, with a session selected, with the reader open, in the chat, in an open room, or on the
+/** Where a command is available: always, with a session selected, with its conversation shown, in the chat, in an open room, or on the
  *  Harnesses page. */
 export type Place = 'always' | 'session' | 'reader' | 'chat' | 'room' | 'harnesses';
 
@@ -19,6 +19,9 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'search-everything', title: 'Search rooms, members, messages and sessions', keys: 'Ctrl+Shift+F', view: 'always' },
   { id: 'chat', title: 'Chat, or back to the sessions', keys: 'C', view: 'always' },
   { id: 'harnesses', title: 'Harnesses, or back to the sessions', keys: 'M', view: 'always' },
+  { id: 'plugin-workflows', title: 'Go to plugin workflows', view: 'always' },
+  { id: 'plugin-projects', title: 'Go to plugin projects', view: 'always' },
+  { id: 'plugin-activity', title: 'Go to plugin activity', view: 'always' },
   { id: 'settings', title: 'Settings', keys: 'Ctrl+,', view: 'always' },
   { id: 'scan', title: 'Scan folder', keys: 'O', view: 'always' },
   { id: 'import', title: 'Import document', keys: 'I', view: 'always' },
@@ -28,8 +31,8 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'export-as', title: 'Export session as…', view: 'session' },
   { id: 'resume', title: 'Resume session in a terminal', keys: 'Shift+R', view: 'session' },
   { id: 'start-in', title: 'Start another harness in the session’s folder', keys: 'S', view: 'session' },
-  { id: 'open-reader', title: 'Open transcript', view: 'session' },
-  { id: 'details', title: 'Show or hide the details of the session', keys: 'D', view: 'session' },
+  { id: 'open-reader', title: 'Open the conversation', view: 'session' },
+  { id: 'details', title: 'Overview or conversation', keys: 'D', view: 'session' },
   { id: 'turns', title: 'Last turns or all turns', keys: 'T', view: 'reader' },
   { id: 'reader-down', title: 'Reader: scroll down', keys: 'J', view: 'reader' },
   { id: 'reader-up', title: 'Reader: scroll up', keys: 'K', view: 'reader' },
@@ -48,19 +51,18 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'stop-service', title: 'Stop the chat service', view: 'chat' },
   { id: 'check-updates', title: 'Check the harnesses for updates', keys: 'U', view: 'harnesses' },
   { id: 'copy-details', title: 'Show or hide the details of the copy', keys: 'D', view: 'harnesses' },
-  { id: 'back', title: 'Back: leave the field, close the reader, go back a column', keys: 'Escape', view: 'always' },
+  { id: 'back', title: 'Back: leave the field, the tab or the session', keys: 'Escape', view: 'always' },
   { id: 'keys', title: 'Keyboard shortcuts', keys: 'Shift+?', view: 'always' },
 ];
 
-export type FooterPlace = 'sessions' | 'reader' | 'chat' | 'harnesses' | 'plugins' | 'projects' | 'help';
+export type FooterPlace = 'sessions' | 'reader' | 'chat' | 'harnesses' | 'plugins' | 'help';
 
 /** The commands the foot lists, per place, before the shell's own keys (Ctrl+F, Ctrl+K, F6): ids of the registry. */
 export const FOOTER: Record<FooterPlace, string[]> = {
-  sessions: ['hop', 'export', 'resume', 'search-everything'],
-  reader: ['turns', 'reader-top', 'reader-bottom', 'hop'],
-  chat: ['chat-feed', 'chat-graph', 'chat-swarm', 'new-room', 'launch'],
+  sessions: ['hop', 'details'],
+  reader: ['turns', 'details'],
+  chat: ['new-room', 'launch'],
   plugins: [],
-  projects: [],
   help: ['help-center'],
-  harnesses: ['scan', 'reload', 'check-updates', 'copy-details'],
+  harnesses: ['check-updates', 'copy-details'],
 };

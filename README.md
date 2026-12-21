@@ -168,7 +168,7 @@ Ask the lead to address a specific task to the worker by name. A worker signals 
 
 ### Build once and sync across harnesses
 
-Open **Plugin workflows**, select the harness and choose **Configure**. Review the suggested goals or add your own. Choose **Preview instructions** and **Approve and save**. For Codex, run **Check now**, review and apply the plan, then start a new session. See [native workflows](docs/usage/projects.md) for other hosts and existing `.mp` projects.
+Open **Plugins → Workflows**, select the harness and choose **Configure**. Review the suggested goals or add your own. Choose **Preview instructions** and **Approve and save**. For Codex, run **Check now** in **Library**, review and apply the plan, then start a new session. See [native workflows](docs/usage/projects.md) for other hosts and existing `.mp` projects.
 
 Use [Mukade’s plugin commands](docs/usage/plugin-cli.md) to work with the same plugins, profiles and projects as the desktop. Keep `mukade-plugin-cli` beside `mukade`.
 

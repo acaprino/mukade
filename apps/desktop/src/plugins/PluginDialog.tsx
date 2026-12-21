@@ -217,10 +217,10 @@ export function PluginFields({ ids, form, onChange, problems, targets, saved, so
       </FormField>
       <Column gap="sm" role="group" aria-labelledby={fieldId(ids, 'targets')}>
         <Text variant="strong" id={fieldId(ids, 'targets')}>Install on</Text>
-        <Text as="p" variant="note">Select where you want this plugin. After saving, install it from its row in Plugins.</Text>
+        <Text as="p" variant="note">Select where you want this plugin. After saving, install it from its row in the Library.</Text>
         {targets.length ? targets.map(t => (
           <Checkbox key={t.id} id={fieldId(ids, `target-${t.id}`)} label={t.name} checked={form.targets.includes(t.id)} onCheckedChange={on => toggle(t.id, on === true)} />
-        )) : <Text as="p" variant="muted">No harness yet. Add one in Plugins.</Text>}
+        )) : <Text as="p" variant="muted">No harness yet. Add one in the Library.</Text>}
       </Column>
       <Fold label="Updates and builds" open={advanced || !!problems.pinned || !!problems.builds} onToggle={() => onAdvanced(!advanced)}>
         <Column gap="sm">

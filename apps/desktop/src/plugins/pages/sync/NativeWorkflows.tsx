@@ -121,7 +121,7 @@ function Editor({ data, draft, edit, busy, selected, select }: {
 
 function delivery(data: Preview): string {
   return data.delivery === 'managed'
-    ? 'In Plugins, choose Check now and apply the reviewed changes. Start a new Codex session.'
+    ? 'In the Library, choose Check now and apply the reviewed changes. Start a new Codex session.'
     : `Connect a compatible SessionStart hook to mukade plugins session_start --input <file> with target_id “${data.target_id}” in the JSON file. Hook setup is manual.`;
 }
 

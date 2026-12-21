@@ -48,7 +48,7 @@ A clipped preview or a stream cannot be imported. Export again without either op
 
 ## Ask and models
 
-If **Ask** is unavailable in the reader, check for an installed harness with ephemeral sessions and full tool suppression. See [Ask about a session](../desktop.md#ask-about-a-session).
+If **Ask** is unavailable for a session, check for an installed harness with ephemeral sessions and full tool suppression. See [Ask about a session](../desktop.md#ask-about-a-session).
 
 - **No model list.** Check `models` in `mukade harnesses --json`. A harness can answer without providing a list. A direct endpoint can support generation without a discovery route. Try a documented deployment ID.
 - **Unexpected provider.** Check the profile, model and provider together. `remote` means API access, even for localhost. Confirm the URL and the server's own forwarding settings before sending private text.

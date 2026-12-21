@@ -61,6 +61,7 @@ async function sources(c: Controller, scope: Scope) {
           reader.jumpTo = entry.id;
           c.switchView('sessions');
           c.setTab('conversation');
+          c.state.sessionOpen = true;
           c.touch();
         },
       }) });

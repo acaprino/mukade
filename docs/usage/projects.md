@@ -4,9 +4,9 @@
 
 ## Choose the right view
 
-- **Plugin workflows** lists saved goals for the selected profile. Each row shows the skills in order, any shortcut or exclusion and whether the goal is active. Select a row to edit it.
-- **Plugins** shows which sources a profile receives and what Sync will change.
-- **Package projects (.mp)** opens a searchable **List** of the combined package's capabilities. Switch to **Decision graph** to trace prerequisites and conflicts.
+- **Plugins → Workflows** lists saved goals for the selected profile. Each row shows the skills in order, any shortcut or exclusion and whether the goal is active. Select a row to edit it.
+- **Plugins → Library** shows which sources a profile receives and what Sync will change.
+- **Plugins → Projects** opens a package project (`.mp`) as a searchable **List** of the combined package's capabilities. Switch to **Decision graph** to trace prerequisites and conflicts.
 
 For example, one profile can use **Review → Redesign** while another excludes the redesign plugin. The second profile loses the collection's two-step goal on sync. Both still show the same package graph.
 
@@ -14,7 +14,7 @@ To inspect an archive without enrolling it, run `mukade factory project info FIL
 
 ## Open a collection
 
-1. In **Plugin workflows**, choose **Open project file…** or select the name of a listed collection. Only open collections you trust. Opening a multi-input `.mp`, a project with native metadata or an archive beside `native-sources.json` requests installation of eligible skills on enabled profiles.
+1. In **Plugins → Projects**, choose **Open project file…** or select the name of a listed collection. Only open collections you trust. Opening a multi-input `.mp`, a project with native metadata or an archive beside `native-sources.json` requests installation of eligible skills on enabled profiles.
 2. Read the result. **Plugins in Sync** counts enrolled sources and the project's coordinator. **Changes applied** counts verified changes across profiles. An unchanged collection can show zero changes. The project list shows installation errors and contributions that need attention.
 3. Start a new harness session and ask for the result in your own words. For example, “People get lost before they can pay.” The project's plugin supplies a short index of goals and the skill that coordinates the steps. If the harness asks for permission, review the plugin's hook. The skill is also discoverable by description. Use **Configure** to review or edit the goals for one profile.
 
@@ -22,38 +22,38 @@ The coordinator uses the plugin name and command declared by the project. Its ac
 
 The archive supplies the pinned inputs. A collection can include `native-sources.json` and `native-workflows.json`. Older projects can keep the pair beside the archive. Without a map, Mukade discovers skills in the input copies. Without a workflow file, it uses eligible skill descriptions. **Check now** and automatic sync pick up changes. The full command and configuration examples are in the [CLI guide](plugin-cli.md#native-collections).
 
-For a single skill folder or a plugin selected from a marketplace, use **Plugins**. Mukade keeps the available native formats and prepares missing ones from portable skills. An upstream executable hook, an external server or an always-on instruction can require separate setup. Manual-only items stay out of automatic workflows. OpenCode and Hermes omit them from generated adapters.
+For a single skill folder or a plugin selected from a marketplace, use **Library**. Mukade keeps the available native formats and prepares missing ones from portable skills. An upstream executable hook, an external server or an always-on instruction can require separate setup. Manual-only items stay out of automatic workflows. OpenCode and Hermes omit them from generated adapters.
 
 ## Configure a profile manually
 
-Choose an enabled harness profile in **Plugin workflows**. The first eight goals appear immediately. Choose **Show all** to expand a longer list, or search all goals by description, exclusion, skill or shortcut.
+Choose an enabled harness profile in **Plugins → Workflows**. The first eight goals appear immediately. Choose **Show all** to expand a longer list, or search all goals by description, exclusion, skill or shortcut.
 
 Select **Paused** to find goals with a missing, disabled or changed skill. Each affected row explains what to check. Use **Refresh** after changing an installation outside Mukade. **Active** means the installed skills match the saved approval. Delivery to a running session depends on the harness.
 
-1. Select the goal you want to edit, or choose **Configure** for a new goal or session rule. The harness inspector in **Plugins** also offers **Configure**.
+1. Select the goal you want to edit, or choose **Configure** for a new goal or session rule. The harness inspector in **Library** also offers **Configure**.
 2. Choose **Draft with AI** and describe your goal in your own words, or leave it blank to organize available skills. Check the exact text before choosing **Send once**. This optional request uses an installed assistant with tools disabled. The provider may retain the text and charge for the request. Use **Back** from the preview to edit. For local suggestions from descriptions, choose **Use suggested goals** or **New goal** instead. For example, “People get lost before they can pay” can lead to a screen review and a checkout redesign, in that order. Use **Skip when** for “They only want to read a receipt.” A shortcut such as `checkout` is optional.
 3. Use **Add step** to choose installed skills from any plugin. Drag a step by its handle or choose **Move up**. With the handle focused, press **Space**, move with the arrow keys and press **Space** again. Under **Session rules**, select trusted, self-contained instructions that apply to every message. For example, add `i-have-adhd` there alone. Remove any suggested goal for that skill first. Manual commands and native hook events are listed separately.
 4. Choose **Preview instructions**. The registry checks the whole profile. Restore or replace unavailable steps and rules, or remove them from the draft. Read any changed skills and the instructions that will guide the assistant, especially permanent rules. Choose **Approve and save**. This stores the bindings for this profile and creates no plugin.
-5. For Codex, run **Check now** in **Plugins**, inspect the changes, apply them and open a fresh session. Other hosts need a compatible [SessionStart hook](plugin-cli.md#native-workflows) configured separately.
+5. For Codex, run **Check now** in **Library**, inspect the changes, apply them and open a fresh session. Other hosts need a compatible [SessionStart hook](plugin-cli.md#native-workflows) configured separately.
 
 Ask for the result in your own words. The model decides what fits. A workflow shortcut is a cue for the model or the `dispatch` API. It does not register a new slash command with the harness. A missing, disabled or changed skill pauses the affected workflow at the next resolution. Review the missing step or remove it. Sync Codex again after changes because its instructions are a snapshot. To clear a profile, remove its goals and rules, approve the empty preview and sync.
 
 ## Package projects (.mp)
 
-Use this section to open, maintain or export a package. Native workflows need no project.
+Use **Plugins → Projects** to open, maintain or export a package. Native workflows need no project.
 
 The package editor and its original build remain available for projects that need a single combined distribution. Opening a collection leaves that build and any existing installation intact.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/synthesis-dark.png">
-  <img src="../assets/screenshots/synthesis-light.png" alt="New project in Plugin workflows, with the plugin ID, author, destination and Inputs field.">
+  <img src="../assets/screenshots/synthesis-light.png" alt="New project in Projects, with the plugin ID, author, destination and Inputs field.">
 </picture>
 
 ## From inputs to an installed build
 
 ### 1. Choose the authoring agent
 
-Open **Plugin workflows → AI settings**. Choose an installed, signed-in Claude Code, OpenCode or Hermes Agent. [Harnesses](managing-harnesses.md) shows the active executable. Claude Code supports a maximum budget in USD. OpenCode and Hermes have no dollar cap here.
+Open **Plugins → Projects → AI settings**. Choose an installed, signed-in Claude Code, OpenCode or Hermes Agent. [Harnesses](managing-harnesses.md) shows the active executable. Claude Code supports a maximum budget in USD. OpenCode and Hermes have no dollar cap here.
 
 > [!WARNING]
 > The authoring agent can read files, run commands and incur charges. Use trusted sources. Review each license and the rights you need before distributing the result. A missing license recorded as `NOASSERTION` grants no permission by itself.

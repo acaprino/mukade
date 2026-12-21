@@ -31,7 +31,7 @@ const tree: TreeNode[] = [
     guide('what-travels', 'Transfer options'), leaf('reading-large-sessions.md', 'Large sessions'),
     guide('work-and-handoff', 'Work & handoff'), guide('ask-and-models', 'Ask & models'), guide('model-registry', 'Model registry'),
     guide('remote-models', 'APIs & local servers'), guide('mcp-vision', 'MCP & images'),
-    guide('managing-harnesses', 'Install & update'), guide('projects', 'Plugin workflows'),
+    guide('managing-harnesses', 'Install & update'), guide('projects', 'Workflows & projects'),
   ]),
   group('Swarm', [guide('swarm', 'Roles and permissions'), guide('chat', 'Chat rooms'), guide('chat-remote', 'Remote agents')]),
   guide('troubleshooting', 'Troubleshooting'),

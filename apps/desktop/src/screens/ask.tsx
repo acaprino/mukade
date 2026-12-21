@@ -25,7 +25,7 @@ export function Ask({ thread, transcript }: { thread: Questions; transcript: Tra
   }
   const review = (text: string) => thread.review(selected.id, selected.display, text, context);
   return (
-    <Column fill pad="md" gap="sm">
+    <Column fill pad="lg" gap="sm">
       <Cluster gap="sm">
         <Select aria-label="Answer with" disabled={thread.busy} value={selected.id} renderMark={option => <HarnessMark harness={option.value} />}
           options={choices.map(one => ({ value: one.id, label: one.display }))}

@@ -5,21 +5,22 @@
 import { useCommand } from '@acaprino/sigrid/assemblies';
 import type { Controller } from '../controller.ts';
 import { COMMANDS, type Place } from '../keys.ts';
-import { selectedRow } from '../state.ts';
+import { selectedRow, shownTab } from '../state.ts';
 
-/** Escape, when no dialog, field or list answered it: leave the field, then Raw to Conversation, then close the reader. */
+/** Escape, when no dialog, field or list answered it: leave the field, then Raw and Ask for the conversation, then the conversation for
+ *  the overview and the list (where the two take turns, the list at once). */
 function back(c: Controller): void {
   const active = document.activeElement;
   if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) { active.blur(); return; }
   const s = c.state;
   // An inspector that is a drawer closes with Escape from anywhere, as the shell's own does with the focus in it.
   if (!c.docked && s.view === 'chat' && c.chat.membersOpen === true) { c.chat.setMembersOpen(null); return; }
-  if (!c.docked && s.view === 'sessions' && s.detailOpen === true) { c.setDetailOpen(null); return; }
   if (!c.docked && s.view === 'harnesses' && c.finder.detailsOpen) { c.finder.setDetailsOpen(false); return; }
-  const reader = s.reader;
-  if (s.view === 'sessions' && reader) {
-    if (reader.tab !== 'conversation') c.setTab('conversation'); else c.closeReader(true);
-  }
+  if (s.view !== 'sessions') return;
+  const tab = shownTab(s);
+  if (tab === 'raw' || tab === 'ask') c.setTab('conversation');
+  else if (c.singlePane) { if (s.sessionOpen) c.setSessionOpen(false); }
+  else if (tab === 'conversation') { c.setTab('overview'); c.focusList(); }
 }
 
 function runners(c: Controller): Record<string, () => void> {
@@ -30,6 +31,9 @@ function runners(c: Controller): Record<string, () => void> {
     'search-everything': () => c.open({ kind: 'search' }),
     chat: () => c.chooseView(s.view === 'chat' ? 'sessions' : 'chat'),
     harnesses: () => c.chooseView(s.view === 'harnesses' ? 'sessions' : 'harnesses'),
+    'plugin-workflows': () => { c.setPluginSection('workflows'); c.chooseView('plugins'); },
+    'plugin-projects': () => { c.setPluginSection('projects'); c.chooseView('plugins'); },
+    'plugin-activity': () => { c.setPluginSection('activity'); c.chooseView('plugins'); },
     settings: () => c.open({ kind: 'settings' }),
     scan: () => { void c.scanFolder(); },
     import: () => c.importDocument(),
@@ -39,8 +43,8 @@ function runners(c: Controller): Record<string, () => void> {
     'export-as': () => { void c.exportSelected(true); },
     resume: () => { const row = selectedRow(s); if (row && s.installation !== null) void c.resume(s.installation, row.id); },
     'start-in': () => c.startIn(),
-    'open-reader': () => { void c.openReader(); },
-    details: () => c.setDetailOpen(!(s.detailOpen ?? (c.docked && s.reader?.tab !== 'ask'))),
+    'open-reader': () => c.openSession(),
+    details: () => c.toggleOverview(),
     turns: () => { void c.toggleTurns(); },
     'reader-down': () => c.readerKeys?.by(60),
     'reader-up': () => c.readerKeys?.by(-60),
@@ -71,7 +75,7 @@ export function useMukadeCommands(c: Controller): void {
   const places: Record<Place, boolean> = {
     always: true,
     session: s.view === 'sessions' && selectedRow(s) !== undefined,
-    reader: s.view === 'sessions' && s.reader !== null && s.reader.tab === 'conversation',
+    reader: s.view === 'sessions' && s.reader !== null && shownTab(s) === 'conversation',
     chat: s.view === 'chat',
     room: s.view === 'chat' && chat.running && chat.hasRoom,
     harnesses: s.view === 'harnesses',
@@ -101,7 +105,7 @@ export function useMukadeCommands(c: Controller): void {
     useCommand({
       id: spec.id,
       label: spec.title,
-      group: spec.view === 'always' ? 'Mukade' : spec.view === 'session' || spec.view === 'reader' ? 'Session' : spec.view === 'harnesses' ? 'Harnesses' : 'Chat',
+      group: spec.id.startsWith('plugin-') ? 'Plugins' : spec.view === 'always' ? 'Mukade' : spec.view === 'session' || spec.view === 'reader' ? 'Session' : spec.view === 'harnesses' ? 'Harnesses' : 'Chat',
       keys: spec.keys,
       when: places[spec.view] && (extra[spec.id] ?? true) && c.dialog === null,
       run: run[spec.id] ?? (() => {}),

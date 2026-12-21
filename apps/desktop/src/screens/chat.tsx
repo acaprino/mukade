@@ -8,11 +8,10 @@ import { FormField } from '@acaprino/sigrid/components';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { GROUPS, activeMentions, activeTask, canReceive, eventLine, instructions, memberNameRefusal, recipientRefusal, type Group } from '../chatmodel.ts';
 import { CHAT_VIEWS, type ChatController, type ChatViewId } from '../chatcontroller.ts';
-import type { Controller } from '../controller.ts';
 import { plural } from '../tree.ts';
 import type { Room } from '../types.ts';
 import { Swarm } from './swarm.tsx';
-import { conversation, EventList, Feed, Graph } from './chatviews.tsx';
+import { conversation, EventList, Feed, Graph, RoomState } from './chatviews.tsx';
 import { useController, useStore } from './hooks.ts';
 import { HarnessMark } from './mark.tsx';
 
@@ -197,9 +196,8 @@ function Join({ chat, room }: { chat: ChatController; room: Room }) {
   return (
     <form onSubmit={(event) => { event.preventDefault(); void chat.join(room); }}>
       <Column gap="sm">
-        <Text variant="muted">To write here, the window joins the room as a member of its own; what it sends reaches the agents as yours.</Text>
-        <Cluster gap="md" align="end">
-          <FormField label="Name" error={chat.writeText && !chat.mine[room.room_id] ? chat.writeText : refusal ?? undefined}>
+        <Cluster gap="sm" align="end">
+          <FormField label="Join to write, as" error={chat.writeText && !chat.mine[room.room_id] ? chat.writeText : refusal ?? undefined}>
             <Input value={chat.joinName} autoComplete="off" spellCheck={false} onChange={(event) => chat.setJoin(event.target.value)} />
           </FormField>
           <ToggleGroup aria-label="Role" value={chat.joinRole} onValueChange={(role) => chat.setJoin(chat.joinName, role as 'peer' | 'lead')}>
@@ -208,7 +206,7 @@ function Join({ chat, room }: { chat: ChatController; room: Room }) {
           </ToggleGroup>
           <Button type="submit" variant="default" loading={chat.busy === 'joining'} loadingText="Joining…">Join</Button>
         </Cluster>
-        <Text variant="muted">{chat.joinRole === 'lead' ? 'A lead’s message to a worker is an instruction the worker answers.' : 'A peer reads and writes to everyone or to chosen members.'}</Text>
+        <Text variant="muted">What you send reaches the agents as yours. {chat.joinRole === 'lead' ? 'A lead’s message to a worker is an instruction the worker answers.' : 'A peer reads and writes to everyone or to chosen members.'}</Text>
       </Column>
     </form>
   );
@@ -230,7 +228,7 @@ function Footer({ chat, room }: { chat: ChatController; room: Room }) {
 }
 
 /** The menu of the room: close it, or reopen and delete it, and stop the service. */
-function RoomMenu({ c, chat, room }: { c: Controller; chat: ChatController; room: Room }) {
+function RoomMenu({ chat, room }: { chat: ChatController; room: Room }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -243,8 +241,6 @@ function RoomMenu({ c, chat, room }: { c: Controller; chat: ChatController; room
         {room.closed_at ? <DropdownMenuItem disabled={chat.busy !== null} onSelect={() => void chat.deleteRoom(room)}>Delete the room…</DropdownMenuItem> : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={chat.busy !== null} onSelect={() => chat.stopService()}>Stop the service…</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => c.open({ kind: 'search' })}>Search everything</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => c.open({ kind: 'new-room' })}>New room…</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -278,7 +274,8 @@ export function ChatScreen() {
   }
   const shown = replay ? chat.shown() : swarm ? [] : conversation(chat);
   const selected = chat.selected();
-  const pending = tasks.filter(activeTask).at(-1);
+  const active = tasks.filter(activeTask);
+  const pending = active.at(-1);
   const mine = chat.mine[room.room_id];
   const host = chat.members.find(m => m.member_id === mine?.member_id && m.host && !m.left_at);
   const choices = (
@@ -299,9 +296,18 @@ export function ChatScreen() {
   const showTools = narrow || filtering || replay || chat.status?.message || chat.error || (chat.busy && chat.busy !== 'sending');
   const short = narrow || (compact && !swarm);
   return (
-    <Panel title={room.name} subtitle={narrow ? undefined : swarm ? 'Agent roles' : plural(shown.length, replay ? 'event' : 'message', replay ? 'events' : 'messages')}
+    <Panel title={room.name} subtitle={(
+      <Cluster gap="xs">
+        <RoomState chat={chat} room={room} count={narrow || swarm ? undefined : plural(shown.length, replay ? 'event' : 'message', replay ? 'events' : 'messages')} />
+      </Cluster>
+    )}
       actions={(
         <Cluster gap="sm">
+          {active.length && !room.closed_at ? (
+            <Button variant="ghost" size="sm" title="Show the oldest instruction still waiting" onClick={() => chat.replay(active[0].event.event_id)}>
+              <Icon name="history" />{active.length} pending
+            </Button>
+          ) : null}
           {!narrow ? choices : null}
           {swarm ? host ? <Text variant="soft">{host.name} · host</Text> : null : (
             <>
@@ -311,7 +317,7 @@ export function ChatScreen() {
           )}
           <Button variant="outline" size={short ? 'icon-sm' : 'sm'} disabled={!!room.closed_at} aria-label="Launch agent"
             title="Launch an agent in a new terminal" onClick={() => c.open({ kind: 'launch' })}><Icon name="code" />{short ? null : 'Launch agent'}</Button>
-          <RoomMenu c={c} chat={chat} room={room} />
+          <RoomMenu chat={chat} room={room} />
         </Cluster>
       )}
       tools={showTools ? (

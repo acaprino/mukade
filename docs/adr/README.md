@@ -16,8 +16,8 @@ history without granting new approvals.
 | Which files can routing change? | [0012 · Immutable originals and a separate coordinator](ADR-0012-immutable-plugin-sources.md) | Proposed |
 | What can Sync replace or remove? | [0014 · Plans, ownership, cleanup and recovery](ADR-0014-plugin-sync-and-recovery.md) | Proposed |
 
-**Which view answers the question?** Use **Plugin workflows** for a profile's goals, ordered
-skills and reasons for suspension. Use **Plugins** for installations and pending changes.
+**Which view answers the question?** Use **Plugins → Workflows** for a profile's goals, ordered
+skills and reasons for suspension. Use **Plugins → Library** for installations and pending changes.
 Each package project opens with a [capability list](../../factory/docs/adr/ADR-0028-desktop-projects-and-sync.md).
 Switch to **Decision graph** for dependencies. The same archive can yield different active
 workflows on two profiles.

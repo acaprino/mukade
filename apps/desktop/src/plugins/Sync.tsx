@@ -2,21 +2,16 @@
 import * as React from 'react';
 import {
   Button,
-  Card,
   Cluster,
   Column,
-  Count,
   Badge,
-  Input,
   Checkbox,
-  Heading,
   Icon,
-  Section,
-  Separator,
   Split,
   Text,
 } from '@acaprino/sigrid/primitives';
-import { Disclosure, Empty, Note } from '@acaprino/sigrid/components';
+import { Disclosure, Empty, Note, SearchField } from '@acaprino/sigrid/components';
+import { Panel } from '@acaprino/sigrid/layout';
 import { invoke, inTauri } from '../api.ts';
 import type { Snapshot } from './types.ts';
 import { filterPlugins, stamp, harnessWarnings, syncHeadline, unlisted } from './model.ts';
@@ -29,14 +24,13 @@ import { ReviewSheet } from './ReviewSheet.tsx';
 import { PluginDialog } from './PluginDialog.tsx';
 import { AddPluginDialog } from './AddPluginDialog.tsx';
 import { AddHarnessDialog } from './AddHarnessDialog.tsx';
-import { Activity } from './pages/activity/Activity.tsx';
 import { Unlisted } from './Unlisted.tsx';
 
 import { HarnessInspector } from './HarnessInspector.tsx';
 import { registryWrite } from './registryWrite.ts';
 import { useNotify } from '@acaprino/sigrid/shell';
 
-export function PluginStatus() {
+function PluginStatus() {
   const { snapshot } = useRegistry();
   const { plan } = useSync();
   if (!snapshot) return null;
@@ -70,8 +64,9 @@ function StartAtLogin({ background }: { background: boolean }) {
 }
 
 export type SyncEntry = { pluginId: string } | { source: string; name: string };
-export function PluginsScreen({ field, entry, onEntered }: { entry?: SyncEntry; onEntered(): void; field: React.RefObject<HTMLInputElement | null> }) {
-  const { snapshot, reload, request, error } = useRegistry();
+/** The plugins to keep up to date and where: what the last check found and what to do about it, then the list, then how it syncs by itself. */
+export function Library({ field, entry, onEntered }: { entry?: SyncEntry; onEntered(): void; field: React.RefObject<HTMLInputElement | null> }) {
+  const { snapshot, reload, request } = useRegistry();
   const { plan, adopt, busy } = useSync();
   const notify = useNotify();
   const [saving, setSaving] = React.useState(false);
@@ -93,25 +88,7 @@ export function PluginsScreen({ field, entry, onEntered }: { entry?: SyncEntry; 
   React.useEffect(() => {
     void reload();
   }, [reload]);
-  if (error)
-    return (
-      <Column gap="md" pad="lg">
-        <Note tone="error" title="Could not read the plugin list">
-          {error}
-        </Note>
-        <Cluster>
-          <Button variant="outline" onClick={() => void reload()}>
-            Retry
-          </Button>
-        </Cluster>
-      </Column>
-    );
-  if (!snapshot)
-    return (
-      <Column pad="xl">
-        <Text role="status">Reading your plugins…</Text>
-      </Column>
-    );
+  if (!snapshot) return null;
   const { plugins, targets, settings, revision } = snapshot.registry;
   const rows = filterPlugins(plugins, query, 'all', snapshot, plan);
   const outsideList = unlisted(snapshot, plan);
@@ -126,110 +103,99 @@ export function PluginsScreen({ field, entry, onEntered }: { entry?: SyncEntry; 
       setSaving(false);
     }
   }
+  const options = [
+    settings.auto_install_update !== false && 'installs updates',
+    settings.auto_restore !== false && 'restores copies',
+    settings.watch_local && 'watches files',
+    settings.background_sync && 'in the tray',
+  ].filter(Boolean);
+  const addPlugin = () => { setProject(undefined); setAddingPlugin(true); };
   return (
-    <Column gap="xl" pad="xl">
-      <Split>
-        <Column gap="xs">
-          <Heading level={1}>Plugins</Heading>
-          <Text variant="muted">Choose which plugins to keep up to date on each harness.</Text>
-        </Column>
-        <Cluster>
-          <Button variant="outline" onClick={() => setAddingHarness(true)}>
-            <Icon name="plus" />
-            Add harness
-          </Button>
-          <Button variant={plugins.length ? 'outline' : 'default'} onClick={() => { setProject(undefined); setAddingPlugin(true); }}>
-            <Icon name="plus" />
-            Add plugin
-          </Button>
-        </Cluster>
-      </Split>
-      <Checkbox
-        id={checkId}
-        label="Sync my list on startup and every hour while Mukade is open"
-        checked={settings.auto_sync}
-        disabled={saving || busy}
-        onCheckedChange={on => void setAutomatic(on === true)}
-      />
-      {settings.auto_sync ? (
-        <Column gap="sm">
-          <Checkbox id={checkId + '-updates'} label="Install and update selected plugins"
-            checked={settings.auto_install_update !== false} disabled={saving || busy}
-            onCheckedChange={on => void setAutomatic(true, undefined, { auto_install_update: on === true })} />
-          <Checkbox id={checkId + '-restore'} label="Restore missing or disabled managed copies"
-            checked={settings.auto_restore !== false} disabled={saving || busy}
-            onCheckedChange={on => void setAutomatic(true, undefined, { auto_restore: on === true })} />
-          <Checkbox id={checkId + '-watch'} label="Also sync when local .mp files or harness settings change"
-            checked={!!settings.watch_local} disabled={saving || busy}
-            onCheckedChange={on => void setAutomatic(true, undefined, { watch_local: on === true })} />
-          <Checkbox id={checkId + '-tray'} label="Keep syncing in the system tray when I close the window. Use Quit Mukade to stop."
-            checked={!!settings.background_sync} disabled={saving || busy} onCheckedChange={on => void setAutomatic(true, on === true)} />
-        </Column>
-      ) : null}
-      <StartAtLogin background={settings.auto_sync && !!settings.background_sync} />
-      {settings.removal_policy === 'immediate' || settings.removal_policy === 'remove' ? (
+    <Panel
+      title="Library"
+      subtitle={`${rows.length === plugins.length ? '' : `${rows.length} of `}${plural(plugins.length, 'plugin')} · ${plural(targets.length, 'harness', 'harnesses')}`}
+      actions={(
         <Cluster gap="sm">
-          <Text variant="note">{settings.removal_policy === 'immediate' ? 'Sync can automatically remove unlisted plugins on opted-in profiles.' : 'Unlisted plugins are proposed for removal on opted-in profiles.'}</Text>
-          <Button size="sm" variant="outline" disabled={saving || busy} onAction={async () => {
-            try { adopt(await registryWrite(request, revision, 'set_removal_policy', { mode: 'keep' })); }
-            catch (e) { notify(message(e), { kind: 'error' }); await reload(); }
-          }}>Keep unlisted plugins</Button>
+          <Button variant="outline" size="sm" onClick={() => setAddingHarness(true)}><Icon name="plus" />Add harness</Button>
+          <Button variant="outline" size="sm" onClick={addPlugin}><Icon name="plus" />Add plugin</Button>
         </Cluster>
-      ) : null}
-      <Column gap="md" aria-live="polite">
-        <Found snapshot={snapshot} />
-      </Column>
-      <Card pad="lg" gap="md">
-        <Section
-          title="Your plugins"
-          icon={<Icon name="package" />}
-          end={<Count value={rows.length} label={rows.length === 1 ? 'plugin' : 'plugins'} />}
-          gap="md"
-        >
-          <Input
-            ref={field}
-            aria-label="Filter plugins"
-            placeholder="Filter by plugin or source"
-            value={query}
-            onChange={event => setQuery(event.currentTarget.value)}
+      )}
+      tools={<SearchField ref={field} aria-label="Filter plugins" placeholder="Filter by plugin or source" value={query} onValueChange={setQuery} />}
+    >
+      <Column gap="lg" pad="lg">
+        {targets.length || plugins.length ? <Split><PluginStatus /><SyncActions /></Split> : null}
+        <Column gap="md" aria-live="polite">
+          <Found snapshot={snapshot} />
+        </Column>
+        {settings.removal_policy === 'immediate' || settings.removal_policy === 'remove' ? (
+          <Cluster gap="sm">
+            <Text variant="note">{settings.removal_policy === 'immediate' ? 'Sync can automatically remove unlisted plugins on opted-in profiles.' : 'Unlisted plugins are proposed for removal on opted-in profiles.'}</Text>
+            <Button size="sm" variant="outline" disabled={saving || busy} onAction={async () => {
+              try { adopt(await registryWrite(request, revision, 'set_removal_policy', { mode: 'keep' })); }
+              catch (e) { notify(message(e), { kind: 'error' }); await reload(); }
+            }}>Keep unlisted plugins</Button>
+          </Cluster>
+        ) : null}
+        {rows.length ? (
+          <SyncTable
+            rows={rows}
+            snapshot={snapshot}
+            onOpenPlugin={(id, opener) => {
+              pluginOpener.current = opener;
+              setPlugin({ id, open: true });
+            }}
+            onOpenHarness={openHarness}
           />
-          <Separator decorative />
-          {rows.length ? (
-            <SyncTable
-              rows={rows}
-              snapshot={snapshot}
-              onOpenPlugin={(id, opener) => {
-                pluginOpener.current = opener;
-                setPlugin({ id, open: true });
-              }}
-              onOpenHarness={openHarness}
-            />
-          ) : (
-            <Empty
-              title={plugins.length ? 'No matching plugins' : 'Your list is empty'}
-              description={
-                plugins.length
-                  ? 'Try another plugin or source.'
-                  : 'Add a plugin from a Git repository, a store or a folder on this computer.'
-              }
-            />
-          )}
-          {!rows.length && targets.length ? (
-            <Cluster>
-              {targets.map(t => (
-                <Button key={t.id} variant="outline" onClick={() => openHarness(t.id)}>
-                  {t.name}
-                </Button>
-              ))}
-            </Cluster>
-          ) : null}
-          {plugins.length && !targets.length ? <Text variant="note">Add a harness to install the plugins in your list.</Text> : null}
-        </Section>
-      </Card>
-      {outsideList.length ? <Unlisted snapshot={snapshot} items={outsideList} /> : null}
-      <Disclosure label="Activity">
-        <Activity />
-      </Disclosure>
+        ) : plugins.length ? (
+          <Empty title="No matching plugins" description="Try another plugin or source." action={<Button variant="outline" onClick={() => setQuery('')}>Show all plugins</Button>} />
+        ) : !targets.length ? (
+          <Empty title="First, add a harness" description="Choose the coding agent to keep up to date. Then add the plugins you want on it."
+            action={<Button onClick={() => setAddingHarness(true)}><Icon name="plus" />Add harness</Button>} />
+        ) : (
+          <Empty title="Now add a plugin" description={`${nameList(targets.map(t => t.name))} ${targets.length > 1 ? 'are' : 'is'} ready. Take a plugin from a Git repository, a store or a folder on this computer.`}
+            action={<Button onClick={addPlugin}><Icon name="plus" />Add plugin</Button>} />
+        )}
+        {!rows.length && targets.length ? (
+          <Cluster justify="center">
+            {targets.map(t => (
+              <Button key={t.id} variant="outline" size="sm" onClick={() => openHarness(t.id)}>
+                {t.name}
+              </Button>
+            ))}
+          </Cluster>
+        ) : null}
+        {plugins.length && !targets.length ? <Text variant="note">Add a harness to install the plugins in your list.</Text> : null}
+        {outsideList.length ? <Unlisted snapshot={snapshot} items={outsideList} /> : null}
+        {targets.length || plugins.length || settings.auto_sync ? (
+          <Disclosure label="Automatic sync" summaryWhen="always" summary={settings.auto_sync ? ['On, every hour', ...options].join(' · ') : 'Off'}>
+            <Column gap="sm">
+              <Checkbox
+                id={checkId}
+                label="Sync my list on startup and every hour while Mukade is open"
+                checked={settings.auto_sync}
+                disabled={saving || busy}
+                onCheckedChange={on => void setAutomatic(on === true)}
+              />
+              {settings.auto_sync ? (
+                <>
+                  <Checkbox id={checkId + '-updates'} label="Install and update selected plugins"
+                    checked={settings.auto_install_update !== false} disabled={saving || busy}
+                    onCheckedChange={on => void setAutomatic(true, undefined, { auto_install_update: on === true })} />
+                  <Checkbox id={checkId + '-restore'} label="Restore missing or disabled managed copies"
+                    checked={settings.auto_restore !== false} disabled={saving || busy}
+                    onCheckedChange={on => void setAutomatic(true, undefined, { auto_restore: on === true })} />
+                  <Checkbox id={checkId + '-watch'} label="Also sync when local .mp files or harness settings change"
+                    checked={!!settings.watch_local} disabled={saving || busy}
+                    onCheckedChange={on => void setAutomatic(true, undefined, { watch_local: on === true })} />
+                  <Checkbox id={checkId + '-tray'} label="Keep syncing in the system tray when I close the window. Use Quit Mukade to stop."
+                    checked={!!settings.background_sync} disabled={saving || busy} onCheckedChange={on => void setAutomatic(true, on === true)} />
+                </>
+              ) : null}
+              <StartAtLogin background={settings.auto_sync && !!settings.background_sync} />
+            </Column>
+          </Disclosure>
+        ) : null}
+      </Column>
       {harness ? (
         <HarnessInspector
           targetId={harness}
@@ -252,7 +218,7 @@ export function PluginsScreen({ field, entry, onEntered }: { entry?: SyncEntry; 
       ) : null}
       <AddPluginDialog project={project} open={addingPlugin} onOpenChange={setAddingPlugin} />
       <AddHarnessDialog open={addingHarness} onOpenChange={setAddingHarness} />
-    </Column>
+    </Panel>
   );
 }
 
@@ -348,7 +314,7 @@ function planNote(snapshot: Snapshot, sync: ReturnType<typeof useSync>): React.R
   );
 }
 
-export function SyncActions() {
+function SyncActions() {
   const { snapshot } = useRegistry();
   const sync = useSync();
   // The button whose request runs, so it says it waits and keeps the focus.

@@ -1,6 +1,6 @@
 # Mukade plugin factory
 
-For [workflows using installed plugins](../docs/usage/projects.md), open **Plugin workflows**. The factory remains available for package projects and `.mp` archives.
+For [workflows using installed plugins](../docs/usage/projects.md), open **Plugins → Workflows**. The factory remains available for package projects and `.mp` archives.
 
 Mukade builds a plugin from pinned sources and the decisions of the host AI. Use
 `mukade factory --help` or run `python mukade_build.py --help` here with Python 3.10+ and Git.
