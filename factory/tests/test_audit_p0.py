@@ -41,6 +41,7 @@ def test_validator_rejects_a_hardcoded_dot_mukade_path_under_another_slug(tmp_pa
     broken_caps = [parse_capability(leaked) if c.id == "newsletter-edition" else c for c in caps]
     errs = validate_capabilities_and_router(broken_caps, rows, plugin_slug="pressroom")
     assert any(".mukade/" in e for e in errs)
+    assert any(".mukade/" in e for e in validate_capabilities_and_router(broken_caps, rows, plugin_slug="muro"))
     assert validate_capabilities_and_router(broken_caps, rows, plugin_slug="mukade") == []
 
 

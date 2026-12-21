@@ -296,6 +296,21 @@ fn a_harness_runs_without_the_variable_the_ai_key_is_read_from() {
             .collect::<Vec<_>>(),
         ["OPENAI_API_KEY"]
     );
+    for name in ["MUKADE_API_KEY", "MURO_API_KEY"] {
+        let profile = simulate::harness_command(
+            "codex",
+            vec![],
+            Path::new("."),
+            &json!({"api_key_env":name}),
+        );
+        for alias in ["MUKADE_API_KEY", "MURO_API_KEY"] {
+            assert!(
+                profile
+                    .get_envs()
+                    .any(|(key, value)| key == alias && value.is_none())
+            );
+        }
+    }
     let none = simulate::harness_command("codex", vec![], Path::new("."), &json!({}));
     assert_eq!(none.get_envs().count(), 0);
 }

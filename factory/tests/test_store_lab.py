@@ -97,8 +97,8 @@ def test_old_launcher_and_generated_policy_are_replayed_without_weakening_public
         for path in (hosts / host / "policy.md", hosts / host / "rules/AGENTS.md"):
             if path.exists():
                 policy = path.read_text(encoding="utf-8").replace("# Mukade system:", "# Muro system:", 1)
-                path.write_text(policy.replace("built with Mukade.", "built with Muro.", 1), encoding="utf-8", newline="
-")
+                path.write_text(policy.replace("built with Mukade.", "built with Muro.", 1),
+                                encoding="utf-8", newline="\n")
     command = hosts / "claude-code/skills/tester-check/SKILL.md"
     command.write_text(command.read_text(encoding="utf-8").replace("/mukade.py", "/muro.py"), encoding="utf-8")
     assert check(tmp_path, root)["status"] == "passed"

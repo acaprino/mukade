@@ -600,12 +600,13 @@ def validate_capabilities_and_router(
         if packaged:
             errors.append(f"Capability {cap.id}: {packaged.group(0)} is a packaged helper; packaged source skills are "
                           "stored as SKILL.source.md, so refer to that name")
-    if plugin_slug is not None and plugin_slug not in ("mukade", "muro"):
+    if plugin_slug is not None:
         for cap in capabilities:
-            if ".mukade/" in cap.body or ".muro/" in cap.body:
-                errors.append(
-                    f"Capability {cap.id}: hardcodes .mukade/ path for plugin slug '{plugin_slug}'; use <state_dir>/ or recorded_outputs"
-                )
+            for slug in ("mukade", "muro"):
+                if plugin_slug != slug and f".{slug}/" in cap.body:
+                    errors.append(
+                        f"Capability {cap.id}: hardcodes .{slug}/ path for plugin slug '{plugin_slug}'; use <state_dir>/ or recorded_outputs"
+                    )
     seen: set[str] = set()
     for c in capabilities:
         errors.extend(f"Capability {c.id}: {error}" for error in validate_intents(c.intents))

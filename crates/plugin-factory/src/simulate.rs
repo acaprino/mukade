@@ -308,7 +308,14 @@ pub fn harness_command(
     let mut command = std::process::Command::new(program);
     command.args(args).current_dir(work);
     if let Some(name) = ai["api_key_env"].as_str().filter(|name| !name.is_empty()) {
-        command.env_remove(name);
+        if matches!(name, "MUKADE_API_KEY" | "MURO_API_KEY") {
+            // Both names can remain set while a profile is being upgraded.
+            command
+                .env_remove("MUKADE_API_KEY")
+                .env_remove("MURO_API_KEY");
+        } else {
+            command.env_remove(name);
+        }
     }
     command
 }
