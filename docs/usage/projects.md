@@ -1,10 +1,20 @@
 # Plugin workflows
 
-[Desktop](../desktop.md#plugin-synthesis) · [Install and sync](plugins.md) · [Synthesis CLI](plugin-cli.md#plugin-synthesis) · [Factory commands](factory.md) · [Registry import](#import-an-older-registry)
+[Desktop](../desktop.md#plugin-workflows) · [Install and sync](plugins.md) · [Synthesis CLI](plugin-cli.md#plugin-synthesis) · [Factory commands](factory.md) · [Registry import](#import-an-older-registry)
+
+## Choose the right view
+
+- **Plugin workflows** lists saved goals for the selected profile. Each row shows the skills in order, any shortcut or exclusion and whether the goal is active. Select a row to edit it.
+- **Plugins** shows which sources a profile receives and what Sync will change.
+- **Package projects (.mp)** opens a searchable **List** of the combined package's capabilities. Switch to **Decision graph** to trace prerequisites and conflicts.
+
+For example, one profile can use **Review → Redesign** while another excludes the redesign plugin. The second profile loses the collection's two-step goal on sync. Both still show the same package graph.
+
+To inspect an archive without enrolling it, run `mukade factory project info FILE.mp`. Opening a trusted collection in the app can install plugins.
 
 ## Open a collection
 
-1. In **Plugin workflows**, choose **Open project file…** or select the name of a listed collection. Only open collections you trust. Opening a multi-input `.mp` or one with a native source map installs eligible skills on enabled profiles.
+1. In **Plugin workflows**, choose **Open project file…** or select the name of a listed collection. Only open collections you trust. Opening a multi-input `.mp`, a project with native metadata or an archive beside `native-sources.json` requests installation of eligible skills on enabled profiles.
 2. Read the result. **Plugins in Sync** counts enrolled sources and the project's coordinator. **Changes applied** counts verified changes across profiles. An unchanged collection can show zero changes. The project list shows installation errors and contributions that need attention.
 3. Start a new harness session and ask for the result in your own words. For example, “People get lost before they can pay.” The project's plugin supplies a short index of goals and the skill that coordinates the steps. If the harness asks for permission, review the plugin's hook. The skill is also discoverable by description. Use **Configure** to review or edit the goals for one profile.
 
@@ -16,10 +26,14 @@ For a single skill folder or a plugin selected from a marketplace, use **Plugins
 
 ## Configure a profile manually
 
-1. Open **Plugin workflows** and select an enabled harness profile. Choose **Configure**. The same control is available in the harness inspector in **Plugins**.
+Choose an enabled harness profile in **Plugin workflows**. The first eight goals appear immediately. Choose **Show all** to expand a longer list, or search all goals by description, exclusion, skill or shortcut.
+
+Select **Paused** to find goals with a missing, disabled or changed skill. Each affected row explains what to check. Use **Refresh** after changing an installation outside Mukade. **Active** means the installed skills match the saved approval. Delivery to a running session depends on the harness.
+
+1. Select the goal you want to edit, or choose **Configure** for a new goal or session rule. The harness inspector in **Plugins** also offers **Configure**.
 2. Choose **Draft with AI** and describe your goal in your own words, or leave it blank to organize available skills. Check the exact text before choosing **Send once**. This optional request uses an installed assistant with tools disabled. The provider may retain the text and charge for the request. Use **Back** from the preview to edit. For local suggestions from descriptions, choose **Use suggested goals** or **New goal** instead. For example, “People get lost before they can pay” can lead to a screen review and a checkout redesign, in that order. Use **Skip when** for “They only want to read a receipt.” A shortcut such as `checkout` is optional.
-3. Use **Add step** to choose installed skills from any plugin. **Move up** changes the order. Under **Session rules**, select trusted, self-contained instructions that apply to every message. For example, add `i-have-adhd` there alone. Remove any suggested goal for that skill first. Manual commands and native hook events are listed separately.
-4. Choose **Preview instructions**. Read the text that will guide the assistant, especially any permanent rules. Choose **Approve and save**. This stores the bindings for this profile and creates no plugin.
+3. Use **Add step** to choose installed skills from any plugin. Drag a step by its handle or choose **Move up**. With the handle focused, press **Space**, move with the arrow keys and press **Space** again. Under **Session rules**, select trusted, self-contained instructions that apply to every message. For example, add `i-have-adhd` there alone. Remove any suggested goal for that skill first. Manual commands and native hook events are listed separately.
+4. Choose **Preview instructions**. The registry checks the whole profile. Restore or replace unavailable steps and rules, or remove them from the draft. Read any changed skills and the instructions that will guide the assistant, especially permanent rules. Choose **Approve and save**. This stores the bindings for this profile and creates no plugin.
 5. For Codex, run **Check now** in **Plugins**, inspect the changes, apply them and open a fresh session. Other hosts need a compatible [SessionStart hook](plugin-cli.md#native-workflows) configured separately.
 
 Ask for the result in your own words. The model decides what fits. A workflow shortcut is a cue for the model or the `dispatch` API. It does not register a new slash command with the harness. A missing, disabled or changed skill pauses the affected workflow at the next resolution. Review the missing step or remove it. Sync Codex again after changes because its instructions are a snapshot. To clear a profile, remove its goals and rules, approve the empty preview and sync.
@@ -32,7 +46,7 @@ The package editor and its original build remain available for projects that nee
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/synthesis-dark.png">
-  <img src="../assets/screenshots/synthesis-light.png" alt="New project in Plugin Synthesis, with the plugin ID, author, destination and Inputs field.">
+  <img src="../assets/screenshots/synthesis-light.png" alt="New project in Plugin workflows, with the plugin ID, author, destination and Inputs field.">
 </picture>
 
 ## From inputs to an installed build
@@ -64,10 +78,12 @@ Start the run. The agent analyzes each input and proposes how its capabilities s
 
 An `.mp` archive keeps the pinned inputs, package, instructions, records, history, tests and built variants. Back it up before changing it. Open an existing archive with **Open project file…**. Removing a project from the list leaves the file on disk. **Delete** removes the file.
 
+In **List**, search for a capability, discovery entry or intent. Open a row for its details. **Decision graph** uses the same selected input, example or simulation. Switching views keeps the result and runs no new request.
+
 | Panel | What to inspect |
 | --- | --- |
-| **Inputs** | Select each source to highlight the capabilities that came from it. Check its pin and owner instructions. Look for sources whose contribution is missing or unexpectedly broad. |
-| **Examples** | Select a recorded request. Follow the numbered path on the graph. Expand an entry or select a capability to inspect details without losing the path. |
+| **Inputs** | Select a source to filter the list to its capabilities or highlight them on the graph. Check its pin and owner instructions. Use **Show all** in the list to clear the selection. |
+| **Examples** | Select a recorded request. Read the ordered steps and their reasons. The numbers on the list and graph refer to the same steps. Inspect a capability without losing the path. |
 | **Records** | Review decisions and their rationale. Mark a decision binding only when later revisions must obey it. |
 | **Runs** | Compare prior runs and outcomes. Use the job card and **Activity** for a failure or cancellation. |
 

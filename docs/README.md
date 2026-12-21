@@ -11,7 +11,7 @@ Open **Help** or press **F1** in the desktop app to search the bundled guides of
 | Sessions | Find a saved conversation, copy it to another agent or export it for another computer. | [Find and inspect](usage/finding-sessions.md) · [Move and resume](usage/moving-sessions.md) · [Transfer options](usage/what-travels.md) |
 | Chat | Put agents in a room and follow messages and assignments. | [Local rooms](usage/chat.md) · [Remote members](usage/chat-remote.md) |
 | Harnesses | Find copies, inspect shared profiles and preview maintenance. | [Install and maintain](usage/managing-harnesses.md) · [Vago CLI](usage/vago.md) |
-| Plugin Synthesis | Create a plugin, reopen a plugin project or rebuild an adapter. | [Projects and migration](usage/projects.md) · [Factory CLI](usage/factory.md) |
+| Plugin workflows | Configure goals, ordered skills and session rules for a profile. Open or build package projects. | [Profile setup](usage/projects.md#configure-a-profile-manually) · [Projects and migration](usage/projects.md) · [Factory CLI](usage/factory.md) |
 | Plugins | Choose which profiles receive a plugin and when to apply changes. | [Review and sync](usage/plugins.md) |
 
 For a specific agent, use the [harness guides](usage/harnesses/README.md). If a chat has no local transcript, [continue from its Git workspace](usage/work-and-handoff.md).

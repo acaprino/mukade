@@ -89,7 +89,7 @@ Mukade handles no token: the push uses the credentials your Git already has. A c
 
 The desktop app does the same from the workspace of an open project: **Release…**, which runs this command through the
 runtime's `release_project` and has one switch for `--init`. It is described in
-[the desktop guide](desktop.md#changing-a-project).
+[the project guide](../../docs/usage/projects.md#5-choose-where-it-goes).
 
 ## What a push does
 
