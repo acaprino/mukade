@@ -17,8 +17,42 @@ export interface Preview {
   changed_steps: Record<string, string>;
   suggestions: Goal[];
   routes: Routes;
-  active: { warnings: string[]; prompt: string; covered_policies: Record<string, string> };
+  active: Routes & { warnings: string[]; prompt: string; covered_policies: Record<string, string> };
   review: string;
+}
+
+/** Use the registry's resolved IDs for status. Keep saved goals in order even when a step disappeared. */
+export function workflowRows(data: Preview) {
+  const active = new Set(data.active.intents.map(item => item.id));
+  const counts = new Map<string, number>();
+  for (const { name } of Object.values(data.catalog.skills)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return data.routes.intents.map(goal => {
+    const steps = goal.steps.map(key => {
+      const skill = data.catalog.skills[key];
+      if (!skill) return key.split('/skills/').at(-1) || key;
+      return counts.get(skill.name) === 1 ? skill.name : `${skill.name} (${skill.plugin})`;
+    });
+    let reason = '';
+    if (!active.has(goal.id)) {
+      const unavailable = goal.steps.find(key => !data.catalog.skills[key] || data.catalog.skills[key].explicit_only);
+      reason = unavailable
+        ? data.catalog.skills[unavailable]?.explicit_only
+          ? `${unavailable} requires manual invocation. Choose a different step.`
+          : `${unavailable} is missing or disabled. Restore it or change the step.`
+        : 'A skill changed. Review its instructions before approving it again.';
+    }
+    return { goal, steps, reason };
+  });
+}
+
+export type WorkflowFilter = 'all' | 'active' | 'paused';
+export function filterWorkflows(rows: ReturnType<typeof workflowRows>, query: string, filter: WorkflowFilter) {
+  const needle = query.trim().toLowerCase();
+  return rows.filter(({ goal, steps, reason }) => {
+    if (filter !== 'all' && filter !== (reason ? 'paused' : 'active')) return false;
+    return !needle || [goal.goal, goal.command, goal.exclude, ...goal.steps, ...steps]
+      .some(value => value.toLowerCase().includes(needle));
+  });
 }
 
 export function availableSuggestions(routes: Routes, suggestions: Goal[]): Goal[] {

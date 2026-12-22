@@ -1,96 +1,57 @@
 ---
 adr_id: ADR-0012
 version: 1
-title: Declared data flow (reads) and AI-judged conditional prerequisites (needs)
+title: "Keep prerequisites, conflicts and data flow distinct"
 status: Proposed
 author: Alfio Caprino
-scope:
-  paths:
-    - muro/core.py
-    - muro/routing.py
-    - muro/guide.py
-    - muro/guide.html
-    - prompts
-  modules: []
-  domains:
-    - factory
-    - routing
-    - release
-governs_symbols: []
-depends_on: []
 created_from_task: data-flow-and-conditional-prerequisites
 proposed_on: 2026-11-10
 proposed_at_sha: 77b7a76
 accepted_on: null
 accepted_at_sha: null
-last_verified_sha: null
-retired_on: null
-retired_reason: null
-supersedes: []
-superseded_by: null
-changes: []
+scope:
+  paths:
+    - mukade/core.py
+    - mukade/routing.py
+    - mukade/runtime.py
+    - mukade/guide.py
+    - prompts/harmonizer.md
+  domains: [routing, coordinator, data-flow]
+depends_on: [ADR-0003]
 ---
 
-# ADR-0012: Declared data flow (`reads`) and AI-judged conditional prerequisites (`needs`)
+# Factory ADR-0012 — Keep prerequisites, conflicts and data flow distinct
+
+[Proposed](README.md)
 
 ## Context
 
-Owner feedback of 2026-11-10 on the release guide: the graph should be dynamic
-("che si possa draggare e muovere") and help to understand the data flow; data
-flows "dipendono dai processi e non sono validi sempre", so "di base non mostrerei
-nulla, solo se si seleziona un processo/intento". On subordination: "a noi
-servirebbe" a conditional one, "sempre con LLM che ne stabilisce la logica, in
-base alla sua sensibilità". Labels: "le etichette generate devono essere 5
-parole al massimo".
-
-`after` holds for every task. The Marionette catalog had removed all `after`
-edges because none was true every time, which left one real rule in prose only:
-Figma Design needs the landing strategy, but only for a new landing page.
+A design step might always follow a brief, require research only for a new product, or reuse a
+previous result when available. Treating every dependency as mandatory would add unnecessary
+work and could overwrite a verified result.
 
 ## Decision
 
-Two optional capability frontmatter fields, both authored by the harmonizing AI:
+The model declares each relation in the catalog. The resolver enforces the declared meaning.
 
-- `reads: ["<output key>"]` — outputs of other capabilities used when recorded.
-  Information only: it never adds a step. Python checks that each key is
-  produced by another capability.
-- `needs: [{"capability","label","when","reason"}]` — a prerequisite that holds
-  only when `when` is true. `when` is plain language for another AI; `label`
-  summarizes it in at most 5 words for the graph.
+| Field | Effect |
+| --- | --- |
+| `after` | Require the named prerequisite before this capability. The resolver can expand it. |
+| `needs` | The model judges each condition for the task and records a reason either way. When it applies, explicitly select the prerequisite first. Keep its graph label to five words or fewer. |
+| `conflicts` | Refuse incompatible capabilities even across different roles. Reject competing variants and conflicting ownership before execution. |
+| `outputs` | Give each key one producer. Qualify results of repeated instances by step ID. |
+| `reads` | Allow reuse of a different producer's saved key. It neither schedules nor orders work. The producer's own keys are implicit. |
 
-At runtime the classifying AI judges every `needs` of each capability it
-selects and returns, inside that selection,
-`"needs": [{"requires","applies","reason"}]`. Python never reads `when`. It
-rejects a classification that leaves a declared `needs` unjudged or unreasoned,
-judges one that is not declared, or says `applies: true` without selecting the
-required capability before the dependent one. Validation also rejects `needs`
-towards an unknown capability, an alternative of the same role, a conflict, an
-existing `after`, and cycles across `after` and `needs`.
-
-The guide: nodes are draggable. Blue arrows are `after`. Orange dashed arrows
-are `needs`, always visible, labelled with `label`; a click shows the full
-condition. Green arrows are `reads`, hidden in the base view: solid inside a
-chosen example path where the producer precedes the reader, dashed around the
-capabilities of a chosen intent. Data-flow labels show three keys at most.
+Check references, cycles and ambiguous repeated prerequisites. A conditional prerequisite binds
+to a specific instance when several are available. Keep the conditions and data flow in capability
+metadata. The router table remains a compact index.
 
 ## Consequences
 
-- A selection that declares no `needs` keeps the previous three fields, so
-  earlier classifications of such capabilities stay valid. The catalog digest
-  changes, so stored maps need a new classification.
-- Python does not add a conditional prerequisite on its own: the AI selects it
-  with its own intent and reason. A wrong judgment is the AI's; Python only
-  guarantees that a judgment exists and that the plan respects it.
-- `ROUTER.md` keeps six columns; `reads` and `needs` live in frontmatter and in
-  the runtime catalog.
+A catalog graph can show possible relationships. Only a validated selection gives a particular
+path. An edge cannot establish permission to invoke a tool. A missing declaration can still cause
+a semantic conflict, so review shared artifacts and side effects during harmonization.
 
-The decisions are the owner's; this wording is not separately approved.
-
-## Amendment note of 2026-12-12: `reads` also scopes handoffs
-
-`reads` is no longer information only. Since ADR-0043 ("2026-12-12 · Scope of
-recorded outputs" and its amendment), it also decides which saved outputs reach
-a consumer across requests, and which outputs of a producer that declares
-`restricted_handoff: true` it receives inside a map. A capability's own outputs
-count as read without being listed, and listing one stays refused. `reads` is
-still never a prerequisite: it adds no step and orders none.
+[Conditional cases](../../tests/test_conditional_needs.py) ·
+[Saved values and writer lock](ADR-0043-coordinator-transport-and-state.md) ·
+[Package views](ADR-0028-desktop-projects-and-sync.md)

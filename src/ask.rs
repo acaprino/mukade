@@ -1630,6 +1630,7 @@ pub(crate) struct ResolvedRemote {
     pub key_env: Option<String>,
     /// The saved profile's key, when it lives in the vault.
     pub key: Option<crate::chat::remote::profile::Secret>,
+    pub context_window: Option<u32>,
     pub max_output: Option<u32>,
     pub output_field: Option<crate::chat::remote::OutputField>,
     /// The saved profile's fields for every request body.
@@ -1703,6 +1704,7 @@ pub(crate) fn resolve_remote_target(
                 model: Some(profile.model.clone()),
                 key_env: profile.key_env.clone(),
                 key: profile.key.clone(),
+                context_window: Some(profile.context_window),
                 max_output: Some(profile.max_output),
                 output_field: profile.output_field,
                 extra_body: profile.extra_body.clone(),
@@ -1731,6 +1733,7 @@ pub(crate) fn resolve_remote_target(
                 model: None,
                 key_env: key_env.map(str::to_string),
                 key: None,
+                context_window: None,
                 max_output: None,
                 output_field: None,
                 extra_body: None,
@@ -1827,6 +1830,29 @@ impl LoopProgress {
     }
 }
 
+/// Replace a tool's answer that takes more than the `room` left in the context window with a note
+/// to the model, so that the next request still fits.
+#[cfg(feature = "remote")]
+fn keep_within(
+    room: &mut u64,
+    result: &mut crate::chat::remote::ToolResult,
+    record: &mut RemoteToolCall,
+) {
+    use crate::chat::remote::context::estimate;
+    let tokens = estimate(&result.content);
+    let note = format!(
+        "Error: the tool ran, but its answer takes about {tokens} tokens and this conversation has \
+         room for {room}. Ask for less, or answer with what you have."
+    );
+    // Holding back an answer shorter than the note would save nothing.
+    if tokens > *room && note.len() < result.content.len() {
+        result.content = note;
+        record.is_error = true;
+        record.error = Some(result.content.clone());
+    }
+    *room = room.saturating_sub(estimate(&result.content));
+}
+
 #[cfg(feature = "remote")]
 async fn run_mcp_loop(
     model: &crate::chat::remote::Model,
@@ -1840,6 +1866,7 @@ async fn run_mcp_loop(
     use crate::chat::remote::TurnOutcome;
     use crate::chat::remote::mcp::with_deadline_or_cancel;
 
+    let mut told_full = false;
     loop {
         let outcome =
             with_deadline_or_cancel(deadline, cancel, "remote request", model.step(conversation))
@@ -1914,11 +1941,27 @@ async fn run_mcp_loop(
                         "the model attempted to pass a configured credential in a tool call and the run was withheld",
                     ));
                 }
+                // The tokens the answers of this round may add. Unknown without a window or a count.
+                let mut room =
+                    conversation
+                        .budget
+                        .zip(usage.prompt_tokens)
+                        .map(|(budget, read)| {
+                            budget.saturating_sub(read + usage.completion_tokens.unwrap_or(0))
+                        });
+                let full = room == Some(0);
+                if full && told_full {
+                    return Err(AskError::new(
+                        ErrorKind::Answer,
+                        "the tool answers filled the model's context window and the model kept calling tools",
+                    ));
+                }
+                told_full = full;
                 progress.rounds += 1;
                 let mut results = Vec::with_capacity(calls.len());
                 for call in &calls {
                     let mut images = Vec::new();
-                    let (result, record) = pool
+                    let (mut result, mut record) = pool
                         .call_with_images(
                             call,
                             deadline,
@@ -1926,6 +1969,9 @@ async fn run_mcp_loop(
                             conversation.vision.as_ref().map(|_| &mut images),
                         )
                         .await?;
+                    if let Some(room) = &mut room {
+                        keep_within(room, &mut result, &mut record);
+                    }
                     progress.calls.push(record);
                     if let Some(vision) = &mut conversation.vision {
                         with_deadline_or_cancel(
@@ -2069,6 +2115,9 @@ pub(crate) async fn ask_remote_cancellable(
         .variant
         .as_ref()
         .filter(|v| v.reference.model == model_id);
+    let context_window = resolved
+        .context_window
+        .filter(|_| resolved.model.as_deref() == Some(model_id.as_str()));
     let mode = plan::schema_mode(opts, resolved.protocol, resolved.schema_mode, variant)?;
     let warnings = variant
         .map(|v| plan::warnings(v, opts, max_tokens))
@@ -2155,6 +2204,13 @@ pub(crate) async fn ask_remote_cancellable(
             .map_err(map_provider_error)
         {
             Ok(mut conversation) => {
+                conversation.budget = context_window.map(|window| {
+                    crate::chat::remote::context::history_budget(
+                        "",
+                        window,
+                        max_tokens.unwrap_or(0),
+                    )
+                });
                 if opts.vision {
                     conversation.vision = Some(crate::chat::remote::vision::Vision::new(
                         opts.max_vision_bytes.unwrap_or(MAX_VISION_BYTES),

@@ -1,5 +1,6 @@
 // Browser development only. No configuration or source is read from the machine.
 import type { Operation, Plan, Plugin, Snapshot, Target } from './types.ts';
+import type { Preview, Routes } from './pages/sync/workflows.ts';
 
 const pi: Target = { id: 'pi', name: 'Pi', harness: 'pi', root: '/example/.pi/agent', executable: 'pi', enabled: true };
 const state: Snapshot = {
@@ -9,6 +10,32 @@ const state: Snapshot = {
   sync: { last_check: null, last_sync: null, revision: null, pending: null, blockers: null, errors: null, targets: {} },
 };
 const { registry, sync } = state;
+const workflows = new Map<string, Routes>();
+let reviewed: Preview | undefined;
+
+// Each mock installation contributes a single sample skill. All edits live only in this browser tab.
+function workflowPreview(id: string, draft?: Routes): Preview {
+  const target = registry.targets.find(t => t.id === id && t.enabled);
+  if (!target) throw new Error('Choose an enabled profile.');
+  const installed = state.inventory.find(i => i.target_id === id)?.plugins ?? [];
+  const skills: Preview['catalog']['skills'] = {};
+  const suggestions = installed.map(p => {
+    const key = `${p.id}/skills/${p.id}`;
+    skills[key] = { plugin: p.id, name: p.name, description: `Use ${p.name}`, explicit_only: false };
+    return { id: p.id, goal: `Use ${p.name}`, exclude: '', command: '', steps: [key] };
+  });
+  const routes = draft ?? workflows.get(id) ?? { policies: [], intents: [] };
+  const policies = routes.policies.filter(key => skills[key]);
+  const intents = routes.intents.filter(g => g.goal.trim() && g.steps.length && g.steps.every(key => skills[key]));
+  if (draft && (policies.length !== routes.policies.length || intents.length !== routes.intents.length)) {
+    throw new Error('Check each goal and choose installed skills.');
+  }
+  return {
+    target_id: id, revision: registry.revision, delivery: target.harness === 'codex' ? 'managed' : 'hook',
+    catalog: { skills, hooks: {} }, suggestions, routes, authoring: '', changed_steps: {}, review: crypto.randomUUID(),
+    active: { intents, policies, warnings: [], covered_policies: {}, prompt: JSON.stringify({ policies, intents }, null, 2) },
+  };
+}
 const now = () => String(Math.floor(Date.now() / 1000));
 function plan(): Plan {
   const operations: Operation[] = [];
@@ -35,6 +62,17 @@ export function previewPlugins(action: string, args: Record<string, unknown>) {
   const plugin = args.plugin as Plugin;
   const row = registry.plugins.find(p => p.id === args.id);
   switch (action) {
+    case 'orchestration': {
+      const preview = workflowPreview(String(args.target_id), args.routes as Routes | undefined);
+      if (args.routes) reviewed = structuredClone(preview);
+      return structuredClone(preview);
+    }
+    case 'save_orchestration':
+      if (!reviewed || reviewed.review !== args.confirm || reviewed.target_id !== args.target_id ||
+        reviewed.revision !== registry.revision || args.revision !== registry.revision) throw new Error('Review these workflows again.');
+      workflows.set(reviewed.target_id, reviewed.routes);
+      reviewed = undefined;
+      break;
     case 'projects':
     case 'jobs': return [];
     case 'models': return { models: [] };
@@ -60,6 +98,7 @@ export function previewPlugins(action: string, args: Record<string, unknown>) {
         state.inventory.push({ target_id: target.id, plugins: [], complete: true, supported: true, error: null });
       break;
     case 'remove_target':
+      workflows.delete(String(args.id));
       registry.targets = registry.targets.filter(t => t.id !== args.id);
       state.inventory = state.inventory.filter(i => i.target_id !== args.id);
       break;

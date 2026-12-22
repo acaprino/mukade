@@ -25,7 +25,7 @@ export function Ask({ thread, transcript }: { thread: Questions; transcript: Tra
   }
   const review = (text: string) => thread.review(selected.id, selected.display, text, context);
   return (
-    <Column fill pad="md" gap="sm">
+    <Column fill pad="lg" gap="sm">
       <Cluster gap="sm">
         <Select aria-label="Answer with" disabled={thread.busy} value={selected.id} renderMark={option => <HarnessMark harness={option.value} />}
           options={choices.map(one => ({ value: one.id, label: one.display }))}
@@ -44,14 +44,14 @@ export function Ask({ thread, transcript }: { thread: Questions; transcript: Tra
           messages={thread.messages} label="Ask about this session" placeholder="Ask about this session…" maxLength={QUESTION_LIMIT}
           draft={thread.draft} onDraftChange={value => { thread.draft = value; thread.touch(); }}
           busy={thread.busy} onSend={review}
-          empty={<Empty title="Ask about this session" description="Review the excerpt before each question. Replies and feedback stay in this reader until you close it." />}
+          empty={<Empty title="Ask about this session" description="Review the excerpt before each question. Replies and feedback stay in this window until you close it." />}
           onRetry={thread.busy ? undefined : message => {
             const previous = thread.messages[thread.messages.indexOf(message) - 1];
             if (previous?.from === 'user') review(previous.text);
           }}
           onVote={(message, vote) => {
             thread.vote(message.id, vote);
-            c.report(vote ? 'Feedback kept in this reader only' : 'Feedback removed');
+            c.report(vote ? 'Feedback kept in this window only' : 'Feedback removed');
           }}
           suggestions={thread.busy || thread.messages.length ? [] : [
             { id: 'handoff', label: 'Draft a handoff note' }, { id: 'tests', label: 'Which tests passed?' }, { id: 'open', label: 'List open questions' },
@@ -59,8 +59,9 @@ export function Ask({ thread, transcript }: { thread: Questions; transcript: Tra
           tools={<Text variant="note">{inTauri ? 'No tools' : 'Browser preview'} · {context.length.toLocaleString()} characters</Text>}
         />
       )}
-      {pending ? (
-        <Dialog open title="Review question" width="lg" onOpenChange={open => { if (!open) thread.cancel(); }}>
+      {/* Kept in the page while it is closed, so that it gives the focus back to the question. */}
+      <Dialog open={pending !== null} title="Review question" width="lg" onOpenChange={open => { if (!open) thread.cancel(); }}>
+        {pending ? (
           <Column gap="md">
             <Text variant="strong" pre>{pending.question}</Text>
             <Disclosure label="Exact text to send" summary={pending.prompt.length.toLocaleString() + ' characters'}>
@@ -72,8 +73,8 @@ export function Ask({ thread, transcript }: { thread: Questions; transcript: Tra
               note={inTauri ? 'Only this request is authorized.' : 'Browser preview. No request goes to a provider.'}
               allowLabel="Send once" denyLabel="Edit question" onAllow={() => void thread.send(api.askSession)} onDeny={() => thread.cancel()} />
           </Column>
-        </Dialog>
-      ) : null}
+        ) : null}
+      </Dialog>
     </Column>
   );
 }

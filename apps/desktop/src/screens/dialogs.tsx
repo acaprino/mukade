@@ -142,8 +142,8 @@ function StartIn({ c, keyOf, row }: { c: Controller; keyOf: string; row: Session
 function Keys({ c }: { c: Controller }) {
   const commands = useCommands().filter((command) => command.keys);
   const lists: [string, string][] = [
-    ['↑ ↓ · J K', 'move in the list of sessions; in the reader, scroll'], ['Home · End · Page Up · Page Down', 'first · last · by ten in the list; page in the reader'],
-    ['Enter', 'open the transcript of the selected session'], ['Space', 'fold a parent session'], ['Esc', 'close the top layer, leave a field, close the reader'],
+    ['↑ ↓ · J K', 'move in the list of sessions; in the conversation, scroll'], ['Home · End · Page Up · Page Down', 'first · last · by ten in the list; page in the conversation'],
+    ['Enter', 'open the conversation of the selected session'], ['Space', 'fold a parent session'], ['Esc', 'close the top layer, leave a field, go back from the conversation to the overview and the list'],
     ['F6 · Shift+F6', 'next · previous region'], ['Enter in the composer', 'send; Shift+Enter is a new line'],
   ];
   return (

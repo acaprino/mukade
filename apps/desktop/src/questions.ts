@@ -1,4 +1,4 @@
-// One thread per open reader. The exact prompt is frozen for review even if the session updates.
+// One thread for each session, kept by the window. The exact prompt is frozen for review even if the session updates.
 import type { ChatMessage } from '@acaprino/sigrid/assemblies';
 import { Store } from './store.ts';
 import type { EntryView } from './types.ts';

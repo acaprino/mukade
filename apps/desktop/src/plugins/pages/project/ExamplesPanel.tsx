@@ -151,11 +151,11 @@ export function ExamplesPanel({ data, onChosen }: ExamplesPanelProps) {
     if (!on) onChosen();
   }
 
-  if (!data.caps.length) return <Empty title="No decision graph" description="This project’s plugin has no capabilities to choose between, so there is nothing to simulate." />;
+  if (!data.caps.length) return <Empty title="No capabilities" description="This project’s plugin has no capabilities to choose between, so there is nothing to simulate." />;
   return (
     <Column gap="xl">
       <Section level={3} title="Try a request" icon={<Icon name="ai" />}>
-        <FormField id={boxId} label="Request to simulate" help="Write it as you would to your coding agent: the graph shows which branch it activates, and in what order." error={sim.error || undefined}>
+        <FormField id={boxId} label="Request to simulate" help="Try a request to see which capabilities it selects and in what order." error={sim.error || undefined}>
           <Textarea rows={3} value={sim.task} aria-describedby={explain ? noteId : undefined} onChange={e => project.patchSim({ task: e.currentTarget.value, error: '' })} />
         </FormField>
         <Cluster>
@@ -212,7 +212,7 @@ function Result({ outcome: o, known, onCapability, onClear }: { outcome: Outcome
       {asked}
       <Text as="p" variant="strong">The AI’s answer was not a valid decision</Text>
       {o.errors.length ? <Sentences items={o.errors} /> : <Text as="p" variant="note">No reason was given.</Text>}
-      <Text as="p" variant="note">Nothing from it is shown on the graph.</Text>
+      <Text as="p" variant="note">No steps were selected.</Text>
       {o.who ? <Text as="p" variant="note">{whoLine(o.who)}</Text> : null}
       {clear}
     </Card>

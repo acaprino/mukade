@@ -5,7 +5,17 @@ import type { Questions } from './questions.ts';
 import type { Found, Installation, SessionRow, Transcript } from './types.ts';
 import { visible, type Place } from './tree.ts';
 
-export type ViewId = 'sessions' | 'chat' | 'harnesses' | 'plugins' | 'projects' | 'help';
+/** The four places of the title bar, and Help, which is a tool of the bar and not a place. */
+export type ViewId = 'sessions' | 'chat' | 'harnesses' | 'plugins' | 'help';
+
+/** What the pane of the selected session shows. */
+export type SessionTab = 'overview' | 'conversation' | 'raw' | 'ask';
+
+/** The sections of Harnesses: three filters of the installed copies, and one card for each harness. */
+export type HarnessSection = 'all' | 'attention' | 'portable' | 'overview';
+
+/** The sections of Plugins. */
+export type PluginSection = 'library' | 'workflows' | 'projects' | 'activity';
 
 export interface ReaderState {
   key: string;
@@ -13,7 +23,8 @@ export interface ReaderState {
   transcript: Transcript | null;
   /** 0: every turn. */
   turns: number;
-  tab: 'conversation' | 'raw' | 'ask';
+  /** A read is running: the first one, or another turn range with the turns read before still shown. */
+  reading: boolean;
   jumpTo?: string;
   questions: Questions;
   /** The entry the Raw tab shows. */
@@ -27,8 +38,12 @@ export type ReadState = { kind: 'loading' | 'ready' } | { kind: 'error'; message
 
 export interface State {
   view: ViewId;
-  /** The details of the selected session: the person's choice, or null for what the width says (docked: open; a drawer: closed). */
-  detailOpen: boolean | null;
+  /** The person's choice for every session they go through: read it with `shownTab`, which knows the sessions that cannot be read. */
+  sessionTab: SessionTab;
+  /** Where the list and the session take turns (a narrow window), the session has the place. */
+  sessionOpen: boolean;
+  harnessSection: HarnessSection;
+  pluginSection: PluginSection;
   installations: Installation[];
   installation: string | null;
   inventoryRead: ReadState;
@@ -57,7 +72,10 @@ export interface State {
 export function createState(): State {
   return {
     view: 'sessions',
-    detailOpen: null,
+    sessionTab: 'overview',
+    sessionOpen: false,
+    harnessSection: 'all',
+    pluginSection: 'library',
     installations: [],
     installation: null,
     inventoryRead: { kind: 'loading' },
@@ -85,6 +103,11 @@ export function currentInstallation(state: State): Installation | undefined {
 
 export function selectedRow(state: State): SessionRow | undefined {
   return state.rows.find((row) => row.id === state.selected);
+}
+
+/** The tab the pane shows: a session that cannot be read has its overview only. */
+export function shownTab(state: State): SessionTab {
+  return selectedRow(state)?.unreadable ? 'overview' : state.sessionTab;
 }
 
 /** What the session list shows: the folder's rows as a tree, filtered by the search, less the folded parents' children. */

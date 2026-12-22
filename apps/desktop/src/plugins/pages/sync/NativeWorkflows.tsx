@@ -1,5 +1,7 @@
 import * as React from 'react';
-import { Button, Cluster, Column, Heading, Input, Select, Text, Textarea } from '@acaprino/sigrid/primitives';
+import { Button, Cell, Cluster, Column, Heading, Input, Select, Text, Textarea } from '@acaprino/sigrid/primitives';
+import { ReorderList } from '@acaprino/sigrid/reorder';
+import { WorkflowList } from './WorkflowList.tsx';
 import { api } from '../../../api.ts';
 import type { HarnessView } from '../../../types.ts';
 import { Dialog, Disclosure, FormField, Note, PermissionRequest, SettingRow } from '@acaprino/sigrid/components';
@@ -19,28 +21,50 @@ function Steps({ data, draft, intent, change }: {
   const [picked, pick] = React.useState('');
   const key = options.find(item => item.value === picked)?.value ?? options[0]?.value;
   const keys = intent?.steps ?? draft.policies;
+  const full = keys.length >= (intent ? 25 : 64);
+  const label = (name: string) => {
+    const skill = data.catalog.skills[name];
+    return skill ? `${skill.name} · ${skill.plugin}` : name;
+  };
   return (
     <Column gap="sm">
-      {keys.map((name, i) => (
-        <SettingRow key={name} label={`${i + 1}. ${name}`} description={data.catalog.skills[name]?.description || undefined}
-          control={<Cluster gap="xs">
-            {i > 0 ? <Button type="button" size="sm" variant="outline" aria-label={`Move ${name} earlier`} onClick={() => change(moveEarlier(keys, name))}>Move up</Button> : null}
-            <Button type="button" size="sm" variant="outline" aria-label={`Remove ${name}`} onClick={() => change(keys.filter(k => k !== name))}>Remove</Button>
-          </Cluster>} />
-      ))}
-      {key ? (
+      {intent ? <Heading level={4} size="small">Steps in order</Heading> : null}
+      {keys.length ? (
+        <ReorderList aria-label={intent ? 'Workflow steps' : 'Session rules'} items={keys} itemId={name => name} itemName={label} onReorder={change}>
+          {name => {
+            const i = keys.indexOf(name);
+            const skill = data.catalog.skills[name];
+            return <>
+              <Cell grow>
+                <Column gap="xs">
+                  <Text variant="strong" title={name}>{i + 1}. {label(name)}</Text>
+                  {!skill || skill.explicit_only
+                    ? <Text tone="danger">{skill ? 'Manual only' : 'Missing or disabled'}</Text>
+                    : skill.description ? <Text variant="note">{skill.description}</Text> : null}
+                </Column>
+              </Cell>
+              <Cluster gap="xs">
+                {keys.length > 1 ? <Button type="button" size="sm" variant="ghost" disabled={i === 0} aria-label={`Move ${name} earlier`} onClick={() => change(moveEarlier(keys, name))}>Move up</Button> : null}
+                <Button type="button" size="sm" variant="outline" aria-label={`Remove ${name}`} onClick={() => change(keys.filter(k => k !== name))}>Remove</Button>
+              </Cluster>
+            </>;
+          }}
+        </ReorderList>
+      ) : intent ? <Text variant="note">Choose the first skill for this goal.</Text> : null}
+      {full ? <Text variant="note">{intent ? 'A workflow can have up to 25 steps.' : 'A profile can have up to 64 session rules.'}</Text> : key ? (
         <Cluster>
           <Select aria-label={intent ? 'Next skill' : 'Session policy'} options={options} value={key} onValueChange={pick} />
           <Button type="button" variant="outline" onClick={() => change([...keys, key])}>{intent ? 'Add step' : 'Add policy'}</Button>
         </Cluster>
       ) : null}
-      {key && data.catalog.skills[key]?.description ? <Text variant="note">{data.catalog.skills[key].description}</Text> : null}
+      {!full && key && data.catalog.skills[key]?.description ? <Text variant="note">{data.catalog.skills[key].description}</Text> : null}
     </Column>
   );
 }
 
-function Editor({ data, draft, edit, busy }: { data: Preview; draft: Routes; edit(routes: Routes): void; busy: boolean }) {
-  const [selected, select] = React.useState('');
+function Editor({ data, draft, edit, busy, selected, select }: {
+  data: Preview; draft: Routes; edit(routes: Routes): void; busy: boolean; selected: string; select(id: string): void;
+}) {
   if (busy) return <Text role="status">Reading the current skills…</Text>;
   const goal = draft.intents.find(item => item.id === selected) ?? draft.intents[0];
   const suggestions = availableSuggestions(draft, data.suggestions);
@@ -97,7 +121,7 @@ function Editor({ data, draft, edit, busy }: { data: Preview; draft: Routes; edi
 
 function delivery(data: Preview): string {
   return data.delivery === 'managed'
-    ? 'In Plugins, choose Check now and apply the reviewed changes. Start a new Codex session.'
+    ? 'In the Library, choose Check now and apply the reviewed changes. Start a new Codex session.'
     : `Connect a compatible SessionStart hook to mukade plugins session_start --input <file> with target_id “${data.target_id}” in the JSON file. Hook setup is manual.`;
 }
 
@@ -139,17 +163,24 @@ function Author({ data, draft, send, back, busy }: { data: Preview; draft: Route
   );
 }
 
-export function NativeWorkflows({ target, dirty = false }: { target: Target; dirty?: boolean }) {
+export function NativeWorkflows({ target, dirty = false, overview = false }: { target: Target; dirty?: boolean; overview?: boolean }) {
   const { request } = useRegistry();
   const { adopt } = useSync();
   const notify = useNotify();
   const [data, setData] = React.useState<Preview | null>(null);
   const [draft, edit] = React.useState<Routes | null>(null);
+  const [selected, select] = React.useState('');
   const [author, setAuthor] = React.useState(false);
   const [review, setReview] = React.useState<Preview | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, fail] = React.useState('');
   const disabled = dirty || !target.enabled;
+  function configure(preview: Preview, goalId = ''): void {
+    fail('');
+    select(goalId);
+    setData(preview);
+    edit(preview.routes);
+  }
   function close(): void {
     setAuthor(false);
     setData(null);
@@ -178,7 +209,7 @@ export function NativeWorkflows({ target, dirty = false }: { target: Target; dir
         const result = await request<Preview>('orchestration', { target_id: target.id, ...(routes ? { routes } : {}) });
         if (data && result.revision !== data.revision) throw new Error('The saved profile changed. Reopen workflows to review the latest version.');
         if (draft) { edit(result.routes); setReview(result); setAuthor(false); }
-        else { setData(result); edit(result.routes); }
+        else configure(result);
       }
     } catch (e) { fail(message(e)); }
     finally { setBusy(false); }
@@ -186,9 +217,9 @@ export function NativeWorkflows({ target, dirty = false }: { target: Target; dir
   const problem = error ? <RefusalLine>{error}</RefusalLine> : null;
   return (
     <Column gap="xs">
-      <SettingRow label="Native workflows"
+      {overview ? <WorkflowList targetId={target.id} configure={configure} /> : <SettingRow label="Native workflows"
         description={dirty ? 'Save the harness first.' : !target.enabled ? 'Enable this profile first.' : 'Match requests to installed skills and choose rules for every session.'}
-        control={<Button type="button" loading={!data && busy} disabled={disabled} onClick={() => void run()}>Configure…</Button>} />
+        control={<Button type="button" loading={!data && busy} disabled={disabled} onClick={() => void run()}>Configure…</Button>} />}
       {!data ? problem : null}
       {data && draft ? (
         <Dialog drawer open onOpenChange={open => { if (!open && !busy) close(); }}
@@ -216,7 +247,7 @@ export function NativeWorkflows({ target, dirty = false }: { target: Target; dir
                 <Textarea readOnly mono rows={14} value={review.active.prompt || 'No additional native text is needed for this selection.'} />
               </FormField>
             </> : author ? <Author busy={busy} data={data} draft={draft} send={(harness, prompt) => void run({ harness, prompt })} back={() => { setAuthor(false); fail(''); }} />
-              : <Editor busy={busy} data={data} draft={draft} edit={edit} />}
+              : <Editor busy={busy} data={data} draft={draft} edit={edit} selected={selected} select={select} />}
             {problem}
           </Column>
         </Dialog>

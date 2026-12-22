@@ -117,6 +117,8 @@ pub struct Conversation {
     options: ChatOptions,
     history: ToolHistory,
     pub(crate) vision: Option<super::vision::Vision>,
+    /// The tokens it may take in the model's context window, when the window is known.
+    pub(crate) budget: Option<u64>,
 }
 
 enum ToolHistory {
@@ -938,6 +940,7 @@ impl Model {
             request,
             options,
             vision: None,
+            budget: None,
         })
     }
 

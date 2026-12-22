@@ -1,7 +1,7 @@
 [package]
 name = "mukade-plugin-core"
 description = "Mukade plugin library: plugin sources, target profiles and sync, and plugin projects with their package factory."
-version = "0.1.19"
+version = "0.1.23"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/acaprino/mukade"

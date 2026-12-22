@@ -6,7 +6,7 @@ Put a planner in Claude Code and a tester in Pi. Both keep their own terminal, t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/chat-dark.png">
-  <img src="../assets/screenshots/chat-light.png" alt="The Chat view with sample messages, participants and two assignments.">
+  <img src="../assets/screenshots/chat-light.png" alt="The Swarm view of a sample room, with four agents, a task in progress and the role of the selected agent.">
 </picture>
 
 ## Start a review

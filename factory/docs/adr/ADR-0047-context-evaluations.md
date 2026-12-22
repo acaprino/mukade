@@ -1,80 +1,68 @@
 ---
 adr_id: ADR-0047
 version: 1
-title: Verify intent boundaries and session behavior separately
+title: "Evaluate discovery, intent boundaries and session behavior separately"
 status: Proposed
 author: Codex
-scope:
-  paths: [muro/context_eval.py, muro/factory.py, muro/store_lab.py, prompts/test-designer.md, prompts/adversarial-review.md]
-  modules: [muro.context_eval, muro.factory, muro.store_lab]
-  domains: [projects, ai, verification]
-governs_symbols: [test_design_prompt, adversarial_prompt, inspect_suites]
-depends_on: [ADR-0008, ADR-0017, ADR-0034, ADR-0037, ADR-0045]
 created_from_task: context-and-intent-evaluations
 proposed_on: 2026-12-17
 accepted_on: null
+scope:
+  paths:
+    - mukade/context_eval.py
+    - mukade/evals.py
+    - mukade/fleet.py
+    - mukade/factory.py
+    - mukade/store_lab.py
+    - prompts/test-designer.md
+    - prompts/adversarial-review.md
+  domains: [projects, ai, verification]
+depends_on: [ADR-0003, ADR-0008, ADR-0014, ADR-0017, ADR-0034]
 ---
 
-# ADR-0047. Verify intent boundaries and session behavior separately
+# Factory ADR-0047 — Evaluate discovery, intent boundaries and session behavior separately
 
-Implemented locally on 2026-12-17. The owner requested clear harmonization
-instructions, generated intent and context tests and an adversarial review
-prompt. The format and compatibility choices below are proposed implementation
-details. The text awaits separate approval.
+[Proposed](README.md)
 
-## Problem
+## Context
 
-A catalog can route every intent correctly while an added sentence limits a
-default to requests that name it. All original lines can still be present.
-A rebuilt adapter can also ship the correct policy file while registering a
-different native rule. An offline replay from expected decisions cannot detect
-a host ignoring its session instructions.
+A host can miss the right skill even if the package routes every request correctly once invoked.
+A session rule can keep all the original sentences yet acquire a condition that turns a default
+into an opt-in. Replaying a known route cannot reveal either failure.
 
 ## Decision
 
-The host AI derives a test matrix from the original installation conditions
-before consulting current gold. It owns semantic judgments. The harmonizer
-receives the test design protocol on every preparation. Both desktop authoring
-prompts direct the host to the designer and the coverage check. Before the
-first pack a verified intake matching the manifest supplies source evidence. A standalone author
-can work one source at a time from the manifest and a separate inventory. An
-independent reviewer gets source locations without the current answers.
+Start from original installation conditions, verified intake and pinned evidence. Have the host
+predict expected behavior before reading any existing answers. Give an independent reviewer
+source locations and the [adversarial review prompt](../../prompts/adversarial-review.md).
+Use [the designer](../../prompts/test-designer.md) to write three complementary suites.
 
-A project may carry `context-eval-cases.json` beside its two routing suites.
-Its contrasts name an intent and two distinct routing requests. The positive
-requires that intent in every permitted answer. The negative excludes it in
-every answer. The author explains why they are neighbors. Session cases
-reference original text, the delivered rule and an ordered conversation. A
-hash covers the complete reviewed policy, including all added conditions.
-It guards against unreviewed drift. The reviewer must still check the initial
-meaning and every deliberate update.
+| Question | Suite | Evidence |
+| --- | --- | --- |
+| Did the host load the right skill? | `trigger-eval-cases.json` | Blind requests, repeated runs, correct activation and abstention. Use `--fleet` to catch selection of a sibling package and test the actual set of exposed skills. |
+| Did the package choose the right work? | `eval-cases.json` | Blind routing decisions checked by the runtime against acceptable statuses, ordered capabilities, branches and refusals. |
+| Did context change the result? | `context-eval-cases.json` | Paired requests at intent boundaries and multi-turn sessions citing an original source and the delivered policy. |
 
-Strict checking requires explicit routes, intent boundaries, conditional
-branches, refusal cases, activation coverage and at least one positive
-observation target for each session source. Mixed packages link both an
-invocation and an abstention to session turns. The store lab checks native
-rule bytes and the long-policy registration without executing a package hook.
-The offline report always leaves observed behavior open.
+For a contrast, every accepted answer on the positive side must include the intent. Every
+answer on the near miss must exclude it. Explain why the two requests are close. Hash the entire
+reviewed policy, including added conditions. Use `eval check` to expose coverage gaps. For mixed
+packages, connect both invocation and abstention to session turns.
 
-The host conducts two separate runs on fresh histories. A reviewer judges the
-verbatim responses and records evidence, whether the rule applied and whether
-the specific expectation held. The scorer checks completeness, turn order,
-linked skill activations, the catalog, original references and the tested
-surface, including folding. It relies on reported observations and cannot
-authenticate transcripts or prove a host ran. A simulation stays a simulation.
-
-## Compatibility
-
-Older projects can still be opened and replayed. A store can maintain
-`.github/context-cases.json` independently while its workflow uses an earlier
-factory. Use the updated factory to evaluate that file explicitly. An old
-workflow continues to run its own existing checks. Move the suite into the
-project once every reader understands the new member. No test cases or
-transcripts are injected into session text.
+Compare originals and package in two fresh histories with matching settings. Present one turn
+at a time without the desired effects. Record exact replies, skills, evidence and the reviewer's
+judgment of both rule application and outcome. Score in order against the tested catalog and
+the same fleet settings. Repeat on either side of the threshold where entries fold into a
+single skill. Label simulation and live observation separately.
 
 ## Consequences
 
-The [commands](../cli.md) let authors review unclassified gaps, prepare blind
-sessions and challenge the tests with isolated mutations. Semantic fidelity,
-native loading, unobserved skill calls and long-session effects still need
-independent evidence. See [verification](../verification/2026-12-17-context-evaluations.md).
+A scorer can reject missing evidence or a stale digest. It cannot authenticate a transcript.
+The [store lab](ADR-0034-project-stores.md) checks carried code, policy bytes and registration
+offline. Live host loading and behavior still require observation.
+
+Keep older archives readable. A store can maintain `.github/context-cases.json` externally until
+its readers support the new member. Evaluate it explicitly with a compatible factory. Keep cases
+and transcripts out of delivered instructions.
+
+[Evaluation commands](../cli.md#design-verify-and-challenge-the-suites) ·
+[Context cases](../../tests/test_context_eval.py) · [Store lab cases](../../tests/test_store_lab.py)

@@ -426,6 +426,74 @@ fn opening_a_native_project_enrolls_and_syncs_originals_without_duplicates() {
 }
 
 #[test]
+fn opening_a_collection_replaces_the_single_package_of_the_same_archive() {
+    let Some(repository) = repository() else {
+        return;
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let file = pack(&repository, root, "native");
+    let (data, profile) = (root.join("data"), root.join("profile"));
+    add_sync_source(
+        &data,
+        &repository,
+        &profile,
+        file.to_str().unwrap(),
+        "head",
+        "",
+    );
+    let call = |action: &str, payload: Value| request(&data, action, payload).unwrap();
+    let sync = || {
+        let checked = call("check", json!({}));
+        call("apply", json!({"plan_id":checked["plan"]["id"]}))
+    };
+    let installed = || {
+        let config = fs::read(profile.join("opencode.json")).unwrap();
+        let config: Value = serde_json::from_slice(&config).unwrap();
+        config["plugins"].as_array().unwrap().clone()
+    };
+    let selected = || {
+        let rows = call("registry", json!({}));
+        let rows = rows["plugins"].as_array().unwrap();
+        let package = rows.iter().find(|p| p["id"] == "sync-example").unwrap();
+        package["targets"].clone()
+    };
+    assert_eq!(sync()["applied"], 1);
+    let package = installed()[0].clone();
+
+    // The original and the coordinator are there, and the package of the same name is not.
+    let opened = call("open_project", json!({"path":file}));
+    assert_eq!(opened["native"]["applied"], 2, "{opened}");
+    let notice = json!("tester replaces its single package on OpenCode.");
+    let told = |answer: &Value| {
+        let warnings = answer["native"]["warnings"].as_array().unwrap();
+        warnings.contains(&notice)
+    };
+    assert!(told(&opened), "{opened}");
+    assert_eq!(installed().len(), 2);
+    assert!(!installed().contains(&package));
+    assert_eq!(selected(), json!([]));
+    let plan = call("check", json!({}))["plan"].clone();
+    assert_eq!(plan["blockers"], json!([]), "{plan}");
+    assert_eq!(plan["overlaps"], json!([]), "{plan}");
+    assert_eq!(plan["operations"], json!([]), "{plan}");
+    let reopened = call("open_project", json!({"path":file}));
+    assert_eq!(reopened["native"]["applied"], 0, "{reopened}");
+    assert!(!told(&reopened), "{reopened}");
+
+    // A package the person selects again and installs is theirs: opening uninstalls nothing.
+    let revision = call("registry", json!({}))["revision"].clone();
+    call(
+        "select_plugin_target",
+        json!({"revision":revision,"id":"sync-example","target_id":"oc"}),
+    );
+    assert_eq!(sync()["applied"], 1);
+    call("open_project", json!({"path":file}));
+    assert_eq!(installed().len(), 3);
+    assert_eq!(selected(), json!(["oc"]));
+}
+
+#[test]
 fn a_real_project_is_listed_read_installed_made_stale_and_simulated() {
     let Some(repository) = repository() else {
         return;

@@ -45,8 +45,11 @@ async function sources(c: Controller, scope: Scope) {
     id: 'topic:' + i, group: 'Help', title: topic.command ?? topic.heading, detail: pages.get(topic.path)!.name,
     open: () => {
       const location = topic.path + topic.anchor;
-      if (c.openTopic) c.openTopic(location, topic.command);
-      else { c.helpPage = location; c.helpCommand = topic.command; c.chooseView('help'); }
+      // Help opened once stays in the page and is told; its first visit starts from these.
+      c.helpPage = location;
+      c.helpCommand = topic.command;
+      c.openTopic?.(location, topic.command);
+      if (c.state.view !== 'help') c.chooseView('help');
     },
   }) }));
   const reader = c.state.reader;
@@ -57,10 +60,12 @@ async function sources(c: Controller, scope: Scope) {
         id: 'turn:' + entry.id, group: 'Open conversation', title: document.text.slice(0, 160) || entry.kind,
         detail: (reader.transcript?.title ?? reader.id) + ' · ' + shortTime(entry.time),
         open: () => {
-          if (c.state.reader !== reader) return;
-          reader.jumpTo = entry.id;
+          const now = c.state.reader;
+          if (now?.key !== reader.key || now.id !== reader.id) return;
+          now.jumpTo = entry.id;
           c.switchView('sessions');
           c.setTab('conversation');
+          c.state.sessionOpen = true;
           c.touch();
         },
       }) });

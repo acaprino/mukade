@@ -162,9 +162,9 @@ export function OperationHistory() {
   const c = useController();
   return (
     <>
-      <Button variant="outline" size="sm" onAction={async () => {
+      <Button variant="ghost" size="icon-sm" aria-label="History" title="Installs, updates and removals made here" onAction={async () => {
         try { setEntries((await api.finderHistory()).entries); } catch (e) { c.report(errorText(e), true); }
-      }}><Icon name="history" />History</Button>
+      }}><Icon name="history" /></Button>
       <Dialog open={entries !== null} onOpenChange={open => { if (!open) setEntries(null); }} title="Harness history" drawer>
         {entries?.length ? (
           <ItemList aria-label="Recent maintenance">

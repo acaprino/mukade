@@ -60,6 +60,25 @@ export const targetsOf = (decisions: ProjectDecision[], input: string): string[]
 /** The inputs whose decisions target a capability: where it comes from. A decision that names no input is no one's. */
 export const sourcesOf = (decisions: ProjectDecision[], capability: string): string[] => [...new Set(decisions.filter(d => typeof d.source === 'string' && d.source !== '' && strings(d.targets).includes(capability)).map(d => d.source))];
 
+/** Preserve catalog order. Empty input targets mean no matches, while null means no input selected. */
+export function capabilityRows(data: ProjectData, targets: readonly string[] | null, query: string) {
+  const wanted = targets && new Set(targets);
+  const needle = query.trim().toLowerCase();
+  const entries = new Map<string, string[]>();
+  for (const entry of data.entries) {
+    for (const id of entry.capabilities) {
+      const names = entries.get(id) ?? [];
+      names.push(entry.name);
+      entries.set(id, names);
+    }
+  }
+  return data.caps.filter(cap => !wanted || wanted.has(cap.id)).map(cap => ({
+    cap, names: entries.get(cap.id) ?? [],
+  })).filter(({ cap, names }) => !needle ||
+    [cap.title, cap.id, cap.role, ...names, ...cap.intents.flatMap(i => [i.id, i.description])]
+      .some(value => value.toLowerCase().includes(needle)));
+}
+
 /** What an input became, by form, in the words of the interface: only the forms that are used. */
 export function becameParts(input: ProjectInput): string[] {
   const n = (input.became ?? {}) as Partial<ProjectInput['became']>;

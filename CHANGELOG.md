@@ -3,6 +3,32 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.23
+
+- Opening a collection in **Plugins → Projects** no longer leaves you with two plugins of the same name. If **Sync** had already installed the collection's single package on a profile, the original plugins and their coordinator replace it there, without asking first. A notice names the profiles.
+- The replaced package stays in **Library** with no profile selected, so you can choose it again.
+- If a profile already has both copies, Mukade keeps them and warns about the duplicate. Remove the one you do not want.
+
+## 0.1.22
+
+- `mukade ask remote --mcp` with a saved profile no longer fails with "the provider answered HTTP 400" when the answers of the tools together outgrow the model's context window. An answer that does not fit is replaced by a note that asks the model for less, and the run goes on with what it has read. If the window is full and the model keeps calling tools, the run stops and says why.
+
+## 0.1.21
+
+- The window has four places: **Sessions**, **Chat**, **Harnesses** and **Plugins**. Search everything, Settings and Help are at the end of the title bar.
+- A session opens beside the list with the tabs **Overview**, **Conversation**, **Raw** and **Ask**. **Resume** and **Hop** stay in the same position. The conversation keeps its place and its search while you use another tab, and your questions in **Ask** stay with their session until you close the window.
+- **Plugins** brings together **Library** (your plugin list), **Workflows**, **Projects** and **Activity**. In **Harnesses**, the filters and **By harness** are in the sidebar.
+- In a narrow window the list and the open session take turns. Choose **Sessions** to go back to the list. To fold or unfold the subagents of a session, use the Left and Right arrow keys.
+- Following a live session no longer moves you away from the search result you are reading. **Reload** keeps your place in the list.
+- The desktop uses Sigrid 0.0.66.
+
+## 0.1.20
+
+- **Plugin workflows** now lists the goals saved for each harness profile. Search by goal, skill or shortcut. Filter by **Paused** to see which workflows need attention and why.
+- Open a goal to edit its exclusion and reorder its steps by dragging, using the keyboard or choosing **Move up**. Preview the instructions before approving changes.
+- Package projects open with a searchable list of capabilities. Choose an input to see what it contributes. Switch to **Decision graph** to trace dependencies without losing the selected example or running a simulation again.
+- The desktop uses Sigrid 0.0.65. The guides and architecture decisions now separate profile workflows, plugin installation and package authoring.
+
 ## 0.1.19
 
 - Open a trusted collection in **Plugin workflows** to add its sources and its own coordinator to **Sync**. Mukade installs eligible items on enabled profiles and shows what changed or needs attention.
