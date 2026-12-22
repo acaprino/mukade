@@ -4447,8 +4447,8 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-sigrid"
-version = "0.0.65"
-source = "git+https://github.com/acaprino/sigrid?tag=v0.0.65#1eb9375afb732c8176c8be998030a5d94c29443c"
+version = "0.0.66"
+source = "git+https://github.com/acaprino/sigrid?tag=v0.0.66#c078976bfcc4249c99a85654165ec42fa3e6e9ed"
 dependencies = [
  "raw-window-handle",
  "serde",
