@@ -1,5 +1,5 @@
 # mukade/__init__.py
-__version__ = "0.1.21"
+__version__ = "0.1.22"
 
 from .core import (
     validate_plugin_identity,
