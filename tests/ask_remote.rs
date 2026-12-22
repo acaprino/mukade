@@ -3451,6 +3451,137 @@ async fn ask_remote_mcp_tool_loop_with_strict_schema_on_openai_and_anthropic() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// One answer of the model that calls `lookup` once per key, after reading `prompt_tokens`.
+fn lookup_calls(keys: &[&str], prompt_tokens: u64) -> Value {
+    let calls: Vec<Value> = keys
+        .iter()
+        .enumerate()
+        .map(|(at, key)| {
+            json!({
+                "id": format!("call_{prompt_tokens}_{at}"),
+                "type": "function",
+                "function": {"name": "lookup", "arguments": json!({"key": key}).to_string()}
+            })
+        })
+        .collect();
+    json!({
+        "id": "chatcmpl-calls",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "mock-model",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "", "tool_calls": calls},
+            "finish_reason": "tool_calls"
+        }],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": 100,
+            "total_tokens": prompt_tokens + 100
+        }
+    })
+}
+
+#[tokio::test]
+async fn ask_remote_mcp_keeps_tool_answers_within_the_profiles_context_window() {
+    let (mock_llm, llm_base) = Mock::start().await;
+    let (mock_mcp, mcp_url) = MockMcp::start(None, None).await;
+    let dir = scratch("cli-mcp-window");
+    let data = dir.join("data");
+    let added = run_cli(
+        &data,
+        &[
+            "endpoints",
+            "add",
+            "small",
+            "--protocol",
+            "openai-chat",
+            "--base-url",
+            &llm_base,
+            "--model",
+            "mock-model",
+            "--context-window",
+            "8192",
+            "--max-output",
+            "1024",
+        ],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(added.status.code(), Some(0), "{added:?}");
+    let ask = async |model: &str| {
+        run_cli(
+            &data,
+            &[
+                "ask",
+                "remote",
+                "--endpoint",
+                "small",
+                "--model",
+                model,
+                "--mcp",
+                &mcp_url,
+                "--json",
+                "Look things up",
+            ],
+            &[],
+            None,
+        )
+        .await
+    };
+    let told = |seen: &Recorded, at: usize| {
+        let messages = seen.body["messages"].as_array().unwrap();
+        let tools: Vec<&Value> = messages.iter().filter(|m| m["role"] == "tool").collect();
+        tools[at]["content"].as_str().unwrap().to_string()
+    };
+    // The mock answers `value:<key>`, and a digit is a token.
+    let long = "7".repeat(5_000);
+
+    // 1. An answer that does not fit is held back; a short one of the same round is delivered.
+    mock_llm.script(200, lookup_calls(&[&long, "alpha"], 3_000));
+    mock_llm.script(200, chat_answer("done with alpha"));
+    let fits = ask("mock-model").await;
+    assert_eq!(fits.status.code(), Some(0), "{fits:?}");
+    let report = json_out(&fits);
+    assert_eq!(report["text"], "done with alpha");
+    assert_eq!(report["tool_calls"][0]["is_error"], true);
+    assert_eq!(report["tool_calls"][1]["is_error"], false);
+    let seen = mock_llm.seen();
+    assert!(told(&seen[1], 0).starts_with("Error: the tool ran, but its answer takes about"));
+    assert_eq!(told(&seen[1], 1), "value:alpha");
+
+    // 2. A full window still takes a short answer once. A model that calls again is stopped before
+    // its tools run, and the report says why.
+    let ran = mock_mcp.calls().len();
+    mock_llm.script(200, lookup_calls(&["alpha"], 7_000));
+    mock_llm.script(200, lookup_calls(&["alpha"], 7_100));
+    let full = ask("mock-model").await;
+    assert_eq!(full.status.code(), Some(4), "{full:?}");
+    let report = json_out(&full);
+    assert_eq!(report["tool_rounds"], 1);
+    assert!(
+        report["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("filled the model's context window"),
+        "{report}"
+    );
+    assert_eq!(mock_mcp.calls().len(), ran + 1);
+    assert_eq!(told(mock_llm.seen().last().unwrap(), 0), "value:alpha");
+
+    // 3. The profile's window says nothing of another model: its answers are never held back.
+    mock_llm.script(200, lookup_calls(&[&long], 7_000));
+    mock_llm.script(200, chat_answer("read it all"));
+    let other = ask("other-model").await;
+    assert_eq!(other.status.code(), Some(0), "{other:?}");
+    assert_eq!(
+        told(mock_llm.seen().last().unwrap(), 0),
+        format!("value:{long}")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn ask_remote_mcp_stdio_child_process_and_max_tool_rounds_and_duplicates() {
     let (mock_llm, llm_base) = Mock::start().await;
