@@ -3,6 +3,15 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.21
+
+- The window has four places: **Sessions**, **Chat**, **Harnesses** and **Plugins**. Search everything, Settings and Help are at the end of the title bar.
+- A session opens beside the list with the tabs **Overview**, **Conversation**, **Raw** and **Ask**. **Resume** and **Hop** stay in the same position. The conversation keeps its place and its search while you use another tab, and your questions in **Ask** stay with their session until you close the window.
+- **Plugins** brings together **Library** (your plugin list), **Workflows**, **Projects** and **Activity**. In **Harnesses**, the filters and **By harness** are in the sidebar.
+- In a narrow window the list and the open session take turns. Choose **Sessions** to go back to the list. To fold or unfold the subagents of a session, use the Left and Right arrow keys.
+- Following a live session no longer moves you away from the search result you are reading. **Reload** keeps your place in the list.
+- The desktop uses Sigrid 0.0.66.
+
 ## 0.1.20
 
 - **Plugin workflows** now lists the goals saved for each harness profile. Search by goal, skill or shortcut. Filter by **Paused** to see which workflows need attention and why.
