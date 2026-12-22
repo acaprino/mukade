@@ -618,10 +618,11 @@ def test_a_protected_branch_without_the_store_publishes_nothing_and_says_what_is
     assert missing <= {line.split("\t")[-1] for line in done.stdout.splitlines()}
 
 
-def test_a_second_attempt_after_the_tag_arrived_asks_for_a_new_run_and_not_for_a_pull_request(publishing):
+def test_a_second_attempt_after_the_tag_arrived_asks_for_a_new_run_and_not_for_a_pull_request(publishing, monkeypatch):
     publishing.bring_the_store()
     publishing.protect()
     assert publishing.run().returncode == 0
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00Z")    # within one second it would be the same tag
     done = publishing.run()
     assert done.returncode == 1
     assert "Run the workflow by hand" in done.stdout and "pull request" not in done.stdout
