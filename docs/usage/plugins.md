@@ -2,7 +2,7 @@
 
 [Set up native workflows](projects.md) · [Manage installations](managing-harnesses.md) · [Command line](#command-line) · [Standalone CLI and payloads](plugin-cli.md#plugin-management)
 
-The **Plugins** grid answers two questions. Each row says **which plugin** to follow. Each column says **which profile** should receive it. A selected cell connects the two. For example, one plugin can follow a pinned version on both a Codex work profile and a portable Pi profile while leaving a personal profile alone.
+The grid in **Plugins → Library** answers two questions. Each row says **which plugin** to follow. Each column says **which profile** should receive it. A selected cell connects the two. For example, one plugin can follow a pinned version on both a Codex work profile and a portable Pi profile while leaving a personal profile alone.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/plugins-dark.png">

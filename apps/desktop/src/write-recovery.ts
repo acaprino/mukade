@@ -11,7 +11,8 @@ let dismissal: Promise<void> = Promise.resolve();
 export class WriteWatch {
   private terminalId: number | undefined;
 
-  constructor(private readonly report: (message: string) => void) {}
+  private readonly report: (message: string) => void;
+  constructor(report: (message: string) => void) { this.report = report; }
 
   /** Tells Rust the result was seen, so that the operation is forgotten; the next write waits for it. */
   acknowledge(): Promise<void> {

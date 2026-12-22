@@ -1,6 +1,6 @@
 [package]
 name = "mukade-desktop"
-version = "0.1.20"
+version = "0.1.21"
 edition = "2024"
 description = "Desktop app for the harness sessions manager: browse, hop, export, import, resume and read the chat"
 license = "Apache-2.0"
@@ -23,7 +23,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 vago-core = { path = "../../../crates/vago-core" }
 # The window the apps of the suite share, as a Tauri plugin: its material and theme, glass, Snap Layouts, the guard, WebView2 recovery,
 # its place, the title and the taskbar. The tag is the one @acaprino/sigrid has in package.json; tauri is pinned to 2.12.5.
-tauri-plugin-sigrid = { git = "https://github.com/acaprino/sigrid", tag = "v0.0.65", features = ["shell"] }
+tauri-plugin-sigrid = { git = "https://github.com/acaprino/sigrid", tag = "v0.0.66", features = ["shell"] }
 tauri = { version = "=2.12.5", features = ["tray-icon"] }
 tauri-plugin-dialog = "=2.8.4"
 serde = { version = "1", features = ["derive"] }

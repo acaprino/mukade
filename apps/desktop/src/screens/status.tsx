@@ -1,17 +1,16 @@
-// The status row: what the window says (a badge and a sentence) and the job that runs. One live region: the shell reads it when the
-// phrase changes. The counts of the stores are at its end.
-import { Badge, Spacer, Text } from '@acaprino/sigrid/primitives';
+// The line at the start of the foot: the job that runs, what the window last said, or what the stores hold when there is nothing to
+// say. One live region: a screen reader hears the phrase when it changes.
+import { Badge, Text } from '@acaprino/sigrid/primitives';
 import type { State } from '../state.ts';
 
-export function Status({ state }: { state: State }) {
-  const working = state.job !== null;
-  const failed = !working && state.statusError;
+/** `phase`: what an AI run of a plugin project is doing, while no job of the window runs. */
+export function StatusLine({ state, phase }: { state: State; phase?: string }) {
+  const job = state.job ?? phase;
+  const failed = !job && state.statusError;
   return (
     <>
-      <Badge tone={working ? 'info' : failed ? 'danger' : 'success'}>{working ? 'Working' : failed ? 'Error' : 'Ready'}</Badge>
-      <Text truncate>{state.job ?? state.status}</Text>
-      <Spacer />
-      <Text variant="muted">{state.counts}</Text>
+      {job ? <Badge tone="info">Working</Badge> : failed ? <Badge tone="danger">Error</Badge> : null}
+      <Text role="status" truncate>{job ?? (state.status === 'Ready' && state.counts ? state.counts : state.status)}</Text>
     </>
   );
 }

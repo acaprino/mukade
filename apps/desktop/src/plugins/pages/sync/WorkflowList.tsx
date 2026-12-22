@@ -1,6 +1,6 @@
 /** Read the profile without opening an editor, starting an AI request or applying changes. */
 import * as React from 'react';
-import { Badge, Button, Cell, Cluster, Column, Heading, Loading, Skeleton, Split, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
+import { Badge, Button, Cell, Cluster, Column, Loading, Skeleton, Split, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { Disclosure, ItemList, ItemRow, Note, SearchField } from '@acaprino/sigrid/components';
 import { useRegistry } from '../../registry.tsx';
 import { message, plural } from '../../format.ts';
@@ -41,10 +41,7 @@ export function WorkflowList({ targetId, configure }: {
   return (
     <Column gap="md">
       <Split>
-        <Cluster>
-          <Heading level={2}>Native workflows</Heading>
-          {data ? <Text variant="note" role="status">{rows.length - paused} active · {paused} paused</Text> : null}
-        </Cluster>
+        <Text variant="note" role="status">{data ? `${rows.length - paused} active · ${paused} paused` : ''}</Text>
         <Cluster gap="sm">
           <Button variant="outline" disabled={loading} onClick={() => retry(n => n + 1)}>Refresh</Button>
           <Button disabled={!data} onClick={() => data && configure(data)}>Configure…</Button>
@@ -55,7 +52,7 @@ export function WorkflowList({ targetId, configure }: {
       {data && rows.length === 0 ? (
         <Text variant="soft">{Object.values(data.catalog.skills).some(skill => !skill.explicit_only)
           ? 'Choose Configure to match a goal to installed skills. You can also add rules for every session.'
-          : 'No automatic skills available. Install or enable a plugin in Plugins, then refresh.'}</Text>
+          : 'No automatic skills available. Install or enable a plugin in the Library, then refresh.'}</Text>
       ) : null}
       {data && rows.length > 0 ? (
         <>

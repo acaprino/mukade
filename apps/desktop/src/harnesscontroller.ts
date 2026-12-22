@@ -18,7 +18,8 @@ export class HarnessController extends Store {
   private stopped = false;
   private refreshing: Promise<void> | null = null;
 
-  constructor(private readonly app: Controller) { super(); }
+  private readonly app: Controller;
+  constructor(app: Controller) { super(); this.app = app; }
 
   /** The page was opened: it reads the binaries once. */
   async show(): Promise<void> {

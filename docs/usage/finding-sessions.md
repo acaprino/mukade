@@ -6,9 +6,9 @@ Start with the program and profile that produced the conversation. The same agen
 
 ## In Sessions
 
-Select an installation, then a project or **All**. The filter matches titles, IDs and folders. Expand a parent to see related sessions. **Details** shows the recorded folder and location, parent and child relationships, Git work and any linked chat rooms. Select a relative in **Lineage** to follow it. **In rooms** takes you to the corresponding member.
+Select an installation, then a project or **All**. The filter matches titles, IDs and folders. Expand a parent to see related sessions. **Overview** shows the recorded folder, the location under **Technical details**, parent and child relationships, Git work and any linked chat rooms. Select a relative in **Lineage** to follow it. **In rooms** takes you to the corresponding member.
 
-Use **Open transcript** for the conversation and **Raw** for the saved records behind an entry. Expand a tool to see its input or result. **T** switches the turn range. **Reload** refreshes the stores. A live conversation can change while you are reading it.
+Use the **Conversation** tab to read it and **Raw** for the saved records behind an entry. Expand a tool to see its input or result. **T** switches the turn range. **Reload** refreshes the stores. A live conversation can change while you are reading it.
 
 ## `mukade harnesses`
 
@@ -36,7 +36,7 @@ mukade detect 'D:\Agents\team\agent'
 
 Scan searches below a directory and reports stores, evidence and nearby executables. It skips links and common dependency, build and system directories. The default depth is eight levels. If `truncated` is true, narrow the starting folder or increase the depth. Use the specific store path if a parent has several matches.
 
-The desktop's **Scan folder** also registers portable copies through Vago. The session CLI's `scan` only locates installations. [Register or forget a portable copy](vago.md).
+The desktop's **Scan folder** (**+** above the list of sessions, or **Scan** in Harnesses) also registers portable copies through Vago. The session CLI's `scan` only locates installations. [Register or forget a portable copy](vago.md).
 
 ## `mukade list`
 
