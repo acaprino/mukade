@@ -44,14 +44,15 @@ function AgentPermissions({ member, chat, room, links, narrow }: {
   const status = memberState(member);
   const unanswered = chat.unanswered.get(member.member_id);
   const reply = unanswered ? <Text tone="warning">No reply to #{unanswered.event_id} after 1 min</Text> : null;
-  const approval = editable && proposed && proposed !== member.role ? (
-    <Dialog open title="Review permissions" onOpenChange={open => { if (!open) propose(null); }}>
+  // Kept in the page while it is closed, so that it gives the focus back.
+  const approval = editable ? (
+    <Dialog open={proposed !== null && proposed !== member.role} title="Review permissions" onOpenChange={open => { if (!open) propose(null); }}>
       <PermissionRequest
-        title={'Change ' + member.name + ' from ' + title(member.role) + ' to ' + title(proposed) + '?'}
+        title={'Change ' + member.name + ' from ' + title(member.role) + ' to ' + title(selected) + '?'}
         target={room.name + ' · ' + mine.name + ' (host)'} reason={details}
         note="This changes future permissions in this room. Earlier messages and assignments stay in the replay."
-        allowLabel={'Apply ' + title(proposed)} denyLabel="Cancel" onDeny={() => propose(null)}
-        onAllow={() => { propose(null); void chat.setRole(member, proposed); }}
+        allowLabel={'Apply ' + title(selected)} denyLabel="Cancel" onDeny={() => propose(null)}
+        onAllow={() => { propose(null); void chat.setRole(member, selected); }}
       />
     </Dialog>
   ) : null;
@@ -100,7 +101,9 @@ function AgentPermissions({ member, chat, room, links, narrow }: {
 }
 
 export function Swarm({ chat, room }: { chat: ChatController; room: Room }) {
-  const narrow = useMedia('(width < 900px)');
+  // Where the map (490) and the permissions (324) do not fit side by side, the permissions go under the map.
+  const [panes, setPanes] = useState<1 | 2>(2);
+  const narrow = panes === 1;
   const tiny = useMedia('(width < 550px)');
   const [picked, pick] = useState<string | null>(null);
   const graph = useRef<GraphCanvasHandle>(null);
@@ -161,9 +164,9 @@ export function Swarm({ chat, room }: { chat: ChatController; room: Room }) {
       <Column pad="sm"><GraphLegend aria-label="Relationships" entries={Object.values(styles)} /></Column>
     </Column>
   );
-  if (narrow) return <Column fill>{map}{detail}</Column>;
   return (
-    <SplitPane defaultSize={window.innerWidth - 328} onSizeChange={fit} minStart={490} minEnd={324}
-      startLabel="Agent map" endLabel="Agent permissions" label="Resize map" start={map}>{detail}</SplitPane>
+    <SplitPane defaultSize={window.innerWidth - 584} onSizeChange={fit} onPanesChange={setPanes} minStart={490} minEnd={324}
+      startLabel={narrow ? 'Agent map and permissions' : 'Agent map'} endLabel="Agent permissions" label="Resize map"
+      start={<Column fill>{map}{narrow ? detail : null}</Column>}>{narrow ? null : detail}</SplitPane>
   );
 }

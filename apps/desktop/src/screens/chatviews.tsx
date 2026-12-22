@@ -1,6 +1,6 @@
 // Messages stay plain text. The replay and its graph use the same event selection and filter.
 import { useEffect, useMemo, useRef } from 'react';
-import { AvatarGroup, CopyButton, Empty, ItemRow, Message, ResponseFeedback } from '@acaprino/sigrid/components';
+import { CopyButton, Empty, ItemRow, Message, ResponseFeedback } from '@acaprino/sigrid/components';
 import { GraphCanvas, GraphLegend, type GraphEdge, type GraphLegendEntry, type GraphNode } from '@acaprino/sigrid/graph';
 import { VirtualConversation, type VirtualConversationHandle } from '@acaprino/sigrid/virtual';
 import { Badge, Button, Cluster, Column, Icon, Spacer, Text } from '@acaprino/sigrid/primitives';
@@ -9,7 +9,8 @@ import {
   activeTask, actorOf, eventLine, rolesThrough, type Instruction, instructions, linesUpTo, mentionRanges, presentAt, recipientsOf, segments, type Segment,
 } from '../chatmodel.ts';
 import { clockTime, shortTime } from '../time.ts';
-import type { ChatEvent, Member } from '../types.ts';
+import { plural } from '../tree.ts';
+import type { ChatEvent, Member, Room } from '../types.ts';
 import { HarnessMark, logoOf } from './mark.tsx';
 
 const nameOf = (id: string | null, members: Member[]): string => members.find((member) => member.member_id === id)?.name ?? id ?? 'someone';
@@ -106,22 +107,15 @@ export function Feed({ chat, shown, tasks }: { chat: ChatController; shown: Chat
   );
 }
 
-export function RoomStatus({ chat, compact }: { chat: ChatController; compact: boolean }) {
-  const at = chat.view === 'graph' ? chat.selected()?.timestamp : undefined;
-  const members = chat.members.filter(m => at ? m.joined_at <= at && (!m.left_at || m.left_at > at) : !m.left_at);
-  const pending = useMemo(() => instructions(chat.events, chat.members).filter(activeTask), [chat.events, chat.members]);
+/** Beside the name of the room: whether it is live, closed or played back, and who is (or was) in it. `count`: how much of it the view shows. */
+export function RoomState({ chat, room, count }: { chat: ChatController; room: Room; count?: string }) {
   const replay = chat.view === 'graph';
+  const at = replay ? chat.selected()?.timestamp : undefined;
+  const members = chat.members.filter(m => at ? m.joined_at <= at && (!m.left_at || m.left_at > at) : !m.left_at);
   return (
     <>
-      {chat.current()?.closed_at ? <Badge>Closed</Badge> : replay ? <Badge tone="info">Replay</Badge> : <Badge tone="success">Live</Badge>}
-      {!compact ? <AvatarGroup label="Room members" size="xs" max={3} items={members.map(m => ({ name: m.name, src: logoOf(m.harness) }))} /> : null}
-      <Text truncate>{members.length} {members.length === 1 ? 'member' : 'members'}</Text>
-      <Spacer />
-      {pending.length && !chat.current()?.closed_at ? (
-        <Button variant="ghost" size="sm" onClick={() => chat.replay(pending[0].event.event_id)}>
-          <Icon name="history" />{pending.length} pending · #{pending[0].event.event_id}
-        </Button>
-      ) : null}
+      {room.closed_at ? <Badge variant="secondary">Closed</Badge> : replay ? <Badge tone="info">Replay</Badge> : <Badge tone="success">Live</Badge>}
+      {plural(members.length, 'member', 'members')}{count ? ` · ${count}` : ''}
     </>
   );
 }

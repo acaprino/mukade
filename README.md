@@ -63,7 +63,7 @@ Press **Ctrl+Shift+F** for [offline multilingual search](docs/desktop.md#multili
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/session-handoff-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/session-handoff-light.png">
-  <img src="docs/assets/screenshots/session-handoff-light.png" alt="Mukade showing a Claude Code conversation, the input to an Agent call, its result and the Hop action.">
+  <img src="docs/assets/screenshots/session-handoff-light.png" alt="The session list beside a Claude Code conversation, with its Overview, Conversation, Raw and Ask tabs and the Resume and Hop actions.">
 </picture>
 
 <sub>Sessions · Desktop preview using the repository’s <a href="fixtures/claude_code/subagents/">sample Claude Code conversation</a>.</sub>
@@ -74,7 +74,7 @@ Press **Ctrl+Shift+F** for [offline multilingual search](docs/desktop.md#multili
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/chat-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/chat-light.png">
-  <img src="docs/assets/screenshots/chat-light.png" alt="Sample room showing messages, a graph of agent interactions and two assignments.">
+  <img src="docs/assets/screenshots/chat-light.png" alt="The Swarm view of a sample room: a lead, a worker, a peer and an observer, the messages between them and the role of the selected agent.">
 </picture>
 
 [Start a room](docs/usage/chat.md) · [Invite a model](docs/usage/chat-remote.md)
@@ -109,7 +109,7 @@ Press **F1** to search the offline manual. Try the same [local search](docs/desk
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/harnesses-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/harnesses-light.png">
-  <img src="docs/assets/screenshots/harnesses-light.png" alt="Example inventory with active programs, missing copies and profile locations.">
+  <img src="docs/assets/screenshots/harnesses-light.png" alt="Example inventory with active programs, installed versions, missing copies and the size of each home.">
 </picture>
 
 The preview uses sample paths and versions. [Inspect your installations](docs/usage/vago.md).
@@ -168,7 +168,7 @@ Ask the lead to address a specific task to the worker by name. A worker signals 
 
 ### Build once and sync across harnesses
 
-Open **Plugin workflows**, select the harness and choose **Configure**. Review the suggested goals or add your own. Choose **Preview instructions** and **Approve and save**. For Codex, run **Check now**, review and apply the plan, then start a new session. See [native workflows](docs/usage/projects.md) for other hosts and existing `.mp` projects.
+Open **Plugins → Workflows**, select the harness and choose **Configure**. Review the suggested goals or add your own. Choose **Preview instructions** and **Approve and save**. For Codex, run **Check now** in **Library**, review and apply the plan, then start a new session. See [native workflows](docs/usage/projects.md) for other hosts and existing `.mp` projects.
 
 Use [Mukade’s plugin commands](docs/usage/plugin-cli.md) to work with the same plugins, profiles and projects as the desktop. Keep `mukade-plugin-cli` beside `mukade`.
 

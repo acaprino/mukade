@@ -31,7 +31,7 @@ const tree: TreeNode[] = [
     guide('what-travels', 'Transfer options'), leaf('reading-large-sessions.md', 'Large sessions'),
     guide('work-and-handoff', 'Work & handoff'), guide('ask-and-models', 'Ask & models'), guide('model-registry', 'Model registry'),
     guide('remote-models', 'APIs & local servers'), guide('mcp-vision', 'MCP & images'),
-    guide('managing-harnesses', 'Install & update'), guide('projects', 'Plugin workflows'),
+    guide('managing-harnesses', 'Install & update'), guide('projects', 'Workflows & projects'),
   ]),
   group('Swarm', [guide('swarm', 'Roles and permissions'), guide('chat', 'Chat rooms'), guide('chat-remote', 'Remote agents')]),
   guide('troubleshooting', 'Troubleshooting'),
@@ -68,10 +68,8 @@ export default function Help() {
     setHistory([...history.slice(0, position + 1), { location: next, command: example }]);
     setPosition(position + 1);
   };
-  useEffect(() => {
-    c.openTopic = open;
-    return () => { c.openTopic = undefined; };
-  });
+  // Kept while Help is out of sight: a topic chosen elsewhere opens in it.
+  useEffect(() => { c.openTopic = open; });
   const follow = (href: string) => {
     const target = linkTarget(path, href, paths);
     if (target?.local) open(target.local);
