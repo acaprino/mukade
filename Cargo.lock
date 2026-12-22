@@ -2359,7 +2359,7 @@ dependencies = [
 
 [[package]]
 name = "mukade"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2399,7 +2399,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-chat"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "embed-resource",
  "mukade",
@@ -2408,7 +2408,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-desktop"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "libc",
  "process-wrap",
@@ -2435,7 +2435,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-plugin-cli"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "embed-resource",
  "mukade-plugin-core",
@@ -2445,7 +2445,7 @@ dependencies = [
 
 [[package]]
 name = "mukade-plugin-core"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "mukade-plugin-factory",
@@ -5087,7 +5087,7 @@ dependencies = [
 
 [[package]]
 name = "vago"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -5105,7 +5105,7 @@ dependencies = [
 
 [[package]]
 name = "vago-core"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "libc",
  "process-wrap",
