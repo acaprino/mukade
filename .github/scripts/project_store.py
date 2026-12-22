@@ -85,10 +85,14 @@ def changelog_entry(text: str, name: str, version: str) -> str:
     return "\n".join(lines[headings[0]:end]).strip()
 
 
-def release_notes(entry: str, *, file_name: str, sha256: str, repository: str, commit: str, mukade: str) -> str:
-    """The notes of a release: the changelog entry and one line that says where the release comes from."""
-    return (f"{entry}\n\nReleased from `{file_name}` (SHA-256 `{sha256}`) as pushed to {repository} at commit "
-            f"`{commit}`; the store was written by Mukade at commit `{mukade}`.\n")
+def release_notes(entry: str, *, file_name: str, sha256: str, repository: str, mukade: str) -> str:
+    """The notes of a release: the changelog entry and one line that says where the release comes from.
+
+    The line leaves out the pushed commit: a pull request that brings the store cannot know it, and its notes must be
+    the ones the release writes. The tag leads to that commit.
+    """
+    return (f"{entry}\n\nReleased from `{file_name}` (SHA-256 `{sha256}`) of {repository}; "
+            f"the store was written by Mukade at commit `{mukade}`.\n")
 
 
 # --- the workflow's side -----------------------------------------------------------------------------
@@ -164,8 +168,8 @@ def _run_notes(args: argparse.Namespace) -> int:
     text = (args.unpacked / "CHANGELOG.md").read_text(encoding="utf-8")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(release_notes(changelog_entry(text, args.name, args.version), file_name=args.file,
-                                      sha256=args.sha256, repository=args.calling, commit=args.commit,
-                                      mukade=args.mukade), encoding="utf-8", newline="\n")
+                                      sha256=args.sha256, repository=args.calling, mukade=args.mukade),
+                        encoding="utf-8", newline="\n")
     return 0
 
 
@@ -195,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("notes", help="Write the release notes from the top entry of the project's changelog")
     p.add_argument("--unpacked", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    for option in ("name", "version", "file", "sha256", "calling", "commit"):
+    for option in ("name", "version", "file", "sha256", "calling"):
         p.add_argument(f"--{option}", required=True)
     p.add_argument("--mukade", "--muro", required=True)
     args = parser.parse_args(argv)

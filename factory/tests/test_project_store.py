@@ -1,15 +1,19 @@
 """A project's repository is a plugin store built from its `.mp` file (ADR-0034, docs/project-store.md).
 
-The reusable workflow `.github/workflows/project-store.yml` runs only on GitHub, so these tests prove two things
-and no more: the functions that read and decide, on small project files packed by the factory, and what the
-workflow's text promises (how it is called, what its token may do, which Mukade it runs). The rules are the
-factory's (`mukade/project_store.py`) and are reached here through `.github/scripts/project_store.py`, as the
-workflow reaches them. Nothing here proves a run.
+The reusable workflow `.github/workflows/project-store.yml` runs only on GitHub, so these tests prove three things
+and no more: the functions that read and decide, on small project files packed by the factory; the two steps that
+write the store and push it, run on a repository of this computer; and what the workflow's text promises (how it is
+called, what its token may do, which Mukade it runs). The rules are the factory's (`mukade/project_store.py`) and are
+reached here through `.github/scripts/project_store.py`, as the workflow reaches them. Nothing here proves a run.
 """
 import importlib.util
 import json
+import os
 import re
 import shutil
+import subprocess
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -257,10 +261,10 @@ def test_text_under_no_heading_is_given_the_name_and_the_version():
 
 def test_the_notes_end_with_one_line_that_says_where_the_release_comes_from():
     notes = store.release_notes("# Tester 0.1.0\n\nFirst.", file_name="tester.mp", sha256=A, repository=CALLING,
-                                commit="c" * 40, mukade="d" * 40)
+                                mukade="d" * 40)
     entry, provenance = notes.rstrip("\n").rsplit("\n\n", 1)
     assert entry == "# Tester 0.1.0\n\nFirst." and notes.endswith(".\n") and "\n" not in provenance
-    for part in ("`tester.mp`", A, CALLING, "c" * 40, "d" * 40):
+    for part in ("`tester.mp`", A, CALLING, "d" * 40):
         assert part in provenance
 
 
@@ -366,8 +370,7 @@ def test_notes_writes_the_top_entry_and_the_provenance(stored, tmp_path):
     unpacked = project.unpack(stored[1], tmp_path / "unpacked")
     out = tmp_path / "repository" / "releases" / "tester-v0.1.0.md"
     assert store.main(["notes", "--unpacked", str(unpacked), "--out", str(out), "--name", "Tester", "--version", "0.1.0",
-                       "--file", "tester.mp", "--sha256", A, "--calling", CALLING, "--commit", "c" * 40,
-                       "--mukade", "d" * 40]) == 0
+                       "--file", "tester.mp", "--sha256", A, "--calling", CALLING, "--mukade", "d" * 40]) == 0
     written = out.read_bytes().decode("utf-8")
     assert written.startswith(TOP_ENTRY + "\n\nReleased from `tester.mp`") and "\r" not in written
     assert "0.0.9" not in written and "d" * 40 in written
@@ -506,3 +509,129 @@ def test_the_store_is_what_the_file_carries_and_only_generated_paths_are_committ
     for asset in ('"$assets/$FILE"', '"$assets/$SLUG-$VERSION.zip"', '"$name.sha256"'):
         assert asset in run
     assert "does not start the caller again" in TEXT and "starts no workflow" in TEXT and "touches no *.mp file" in TEXT
+
+
+# --- the steps that write the store, run on a repository of this computer ---------------------------------
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory, upstream, cache):
+    """The fixture project's file with a whole build of it, which the marketplaces need."""
+    root = tmp_path_factory.mktemp("built")
+    unpacked = project.unpack(packed(root, upstream, cache, release=False)[1], root / "unpacked")
+    assert store.main(["build-packaged", "--unpacked", str(unpacked), "--out", str(root / "staged")]) == 0
+    return project.pack(root / "pkg", root / f"{SLUG}.mp", sources_cache=cache, release_dir=root / "staged")
+
+
+@pytest.fixture
+def publishing(built, tmp_path, monkeypatch):
+    """A store on GitHub, played by a bare repository. `run` starts the two steps of `publish` in a new clone, `finish`
+    the one that makes the release, with a `gh` that only leaves a trace."""
+    if os.name == "nt" or not shutil.which("bash"):
+        pytest.skip("the steps are written for the shell of a Linux runner")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    remote, clones, commands, called = tmp_path / "remote.git", iter(range(9)), tmp_path / "bin", tmp_path / "called"
+    commands.mkdir()
+    for name, line in {"python": f'exec "{sys.executable}" "$@"', "gh": f'touch "{called}"'}.items():
+        (commands / name).write_text(f"#!/bin/sh\n{line}\n")
+        (commands / name).chmod(0o755)
+    project.unpack(built, tmp_path / "project")
+
+    def git(*args, cwd=remote):
+        return subprocess.run(["git", "-c", "user.name=A person", "-c", "user.email=person@example.com", *args], cwd=cwd,
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def clone():
+        folder = tmp_path / f"clone-{next(clones)}"
+        git("clone", "--quiet", "--depth=1", "--no-tags", remote.as_uri(), str(folder), cwd=tmp_path)   # as the runner does
+        return folder
+
+    def start(folder, *steps):
+        script = "\n".join(shell(PUBLISH.split(f"- name: {step}\n")[1].split("\n      - ")[0]) for step in steps)
+        return subprocess.run(["bash", "-e", "-c", script], cwd=folder, capture_output=True, text=True, env={
+            **os.environ, "PATH": os.pathsep.join((str(commands), os.environ["PATH"])),
+            "PYTHONPATH": str(ROOT), "MUKADE_ROOT": str(ROOT), "STORE": str(SCRIPT), "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_REPOSITORY": CALLING, "GITHUB_REF_NAME": "main", "GITHUB_SHA": git("rev-parse", "HEAD", cwd=folder),
+            "FILE": built.name, "SHA256": project.digest(built), "SLUG": SLUG, "NAME": "Tester", "VERSION": "0.1.0",
+            "TAG": "tester-v0.1.0"})
+
+    def finish():
+        called.unlink(missing_ok=True)
+        return start(clone(), "The GitHub release"), called.exists()
+
+    def merge(folder):
+        git("add", "--all", "--force", cwd=folder)
+        git("commit", "--quiet", "--message", "Merge a pull request", cwd=folder)
+        git("push", "--quiet", "origin", "main", cwd=folder)
+
+    def bring_the_store(edited=None):
+        folder = clone()
+        start(folder, "The store, from the file").check_returncode()
+        if edited:
+            (folder / edited).write_text("edited", encoding="utf-8")
+        merge(folder)
+
+    def protect():
+        """The rule that asks for a pull request: nobody pushes to `main`. A tag passes."""
+        hook = remote / "hooks" / "update"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text('#!/bin/sh\n[ "$1" != refs/heads/main ] || { echo "Use a pull request" >&2; exit 1; }\n')
+        hook.chmod(0o755)
+
+    git("init", "--quiet", "--bare", "--initial-branch=main", str(remote), cwd=tmp_path)
+    first = clone()
+    shutil.copy(built, first)
+    merge(first)
+    return SimpleNamespace(git=git, bring_the_store=bring_the_store, protect=protect, finish=finish,
+                           release=tmp_path / "project" / "release",
+                           run=lambda: start(clone(), "The store, from the file", "Commit and tag"))
+
+
+def test_a_branch_that_takes_pushes_gets_the_store_and_the_tag_together(publishing):
+    before = publishing.git("rev-parse", "main")
+    done = publishing.run()
+    assert done.returncode == 0, done.stderr
+    assert publishing.git("rev-parse", "main", "main^") == publishing.git("rev-parse", "tester-v0.1.0^{commit}") + f"\n{before}"
+    changed = publishing.git("diff", "--name-only", before, "main").splitlines()
+    assert {".claude-plugin/marketplace.json", "releases/tester-v0.1.0.md", "tester/GUIDE.html"} <= set(changed)
+    assert "tester.mp" not in changed
+
+
+def test_a_store_that_a_pull_request_brought_gets_only_the_tag(publishing):
+    publishing.bring_the_store()
+    publishing.protect()
+    merged = publishing.git("rev-parse", "main")
+    done = publishing.run()
+    assert done.returncode == 0, done.stderr
+    assert publishing.git("rev-parse", "main", "tester-v0.1.0^{commit}").splitlines() == [merged, merged]
+
+
+def test_a_protected_branch_without_the_store_publishes_nothing_and_says_what_is_missing(publishing):
+    publishing.protect()
+    before = publishing.git("rev-parse", "main")
+    done = publishing.run()
+    assert done.returncode == 1
+    assert publishing.git("rev-parse", "main") == before and publishing.git("tag", "--list") == ""
+    assert "::error::" in done.stdout and "bring the files below" in done.stdout
+    missing = {"releases/tester-v0.1.0.md"} | {file.relative_to(publishing.release).as_posix()
+                                               for file in publishing.release.rglob("*") if file.is_file()}
+    assert missing <= {line.split("\t")[-1] for line in done.stdout.splitlines()}
+
+
+def test_a_second_attempt_after_the_tag_arrived_asks_for_a_new_run_and_not_for_a_pull_request(publishing, monkeypatch):
+    publishing.bring_the_store()
+    publishing.protect()
+    assert publishing.run().returncode == 0
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00Z")    # within one second it would be the same tag
+    done = publishing.run()
+    assert done.returncode == 1
+    assert "Run the workflow by hand" in done.stdout and "pull request" not in done.stdout
+
+
+def test_a_release_holds_the_store_of_the_file_also_when_a_person_made_the_tag(publishing):
+    publishing.bring_the_store()
+    assert publishing.finish()[1]
+    publishing.bring_the_store(edited="tester/GUIDE.html")
+    done, released = publishing.finish()
+    assert done.returncode == 1 and not released
+    assert "::error::" in done.stdout and "tester/GUIDE.html" in done.stdout
