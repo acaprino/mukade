@@ -42,7 +42,9 @@ Ask for the result in your own words. The model decides what fits. A workflow sh
 
 Use **Plugins → Projects** to open, maintain or export a package. Native workflows need no project.
 
-The package editor and its original build remain available for projects that need a single combined distribution. Opening a collection leaves that build and any existing installation intact.
+The package editor and its original build remain available for projects that need a single combined distribution. Opening a collection leaves that build in the archive.
+
+If Sync already installed that combined distribution on a profile, opening the collection replaces it there with the original plugins and their coordinator. The result has a notice that names the profiles. The package stays in **Library** with no profile selected. If a profile already has both copies, Mukade keeps them and warns about the duplicate. Remove the one you do not want.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/synthesis-dark.png">

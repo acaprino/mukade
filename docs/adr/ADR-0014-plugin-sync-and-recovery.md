@@ -60,7 +60,8 @@ Protect host defaults such as Codex `INSTALLED_BY_DEFAULT` entries.
 | `immediate` | Permit automatic cleanup on a successful full sync for the profiles included in the opt-in. |
 
 New profiles need their own consent. Local file checks and
-[opening a collection](ADR-0011-native-project-sync.md) do not authorize cleanup. A full
+[opening a collection](ADR-0011-native-project-sync.md) do not authorize cleanup. The one copy an
+explicit open replaces is the collection's own single package. A full
 `sync_now` can run even when scheduled checks are off.
 
 ## Consequences

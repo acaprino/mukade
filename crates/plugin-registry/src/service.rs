@@ -1205,8 +1205,11 @@ fn load_receipts(root: &Path, registry: &Value) -> Result<Value> {
     Ok(receipts)
 }
 
-fn receipt_key(target_id: &str, plugin_id: &str) -> String {
-    serde_json::to_string(&[target_id, plugin_id]).expect("Two IDs serialize to JSON")
+/// The key of a plugin's receipt on a target, or of the separate package (`component`) it installs there.
+fn receipt_key(target_id: &str, plugin_id: &str, component: Option<&str>) -> String {
+    let mut parts = vec![target_id, plugin_id];
+    parts.extend(component);
+    serde_json::to_string(&parts).expect("IDs serialize to JSON")
 }
 fn receipt_for<'a>(
     receipts: &'a Value,
@@ -1297,7 +1300,7 @@ fn adopt_installation(
     );
     let mut receipt = adopted_receipt(target_id, plugin, entry)?;
     receipt["profile"] = json!(profile_identity(target));
-    let key = receipt_key(target_id, plugin_id);
+    let key = receipt_key(target_id, plugin_id, None);
     let all = receipts.as_object_mut().context("receipts")?;
     // A legacy delimiter key for this pair goes, as at an install.
     all.retain(|_, r| {
@@ -4149,11 +4152,7 @@ fn put_install_receipt(
     let plugin_id = str_field(op, "plugin_id")?;
     let artifact = &op["artifact"];
     let component = artifact["component"].as_str();
-    let key = if let Some(part) = component {
-        serde_json::to_string(&[target_id, plugin_id, part])?
-    } else {
-        receipt_key(target_id, plugin_id)
-    };
+    let key = receipt_key(target_id, plugin_id, component);
     receipts
         .as_object_mut()
         .context("receipts")?

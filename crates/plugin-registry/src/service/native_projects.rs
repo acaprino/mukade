@@ -351,6 +351,73 @@ fn filter_coordinator(
     Ok(())
 }
 
+/// An explicit open replaces the single package built from the same archive. The coordinator has its
+/// name: a host would keep two plugins called the same, or block both where only one copy fits.
+/// The profile leaves the package and its receipt passes to the coordinator, so the install that
+/// follows replaces that copy. Returns the names of the profiles that changed.
+fn take_over_package(
+    root: &Path,
+    reg: &mut Value,
+    slug: &str,
+    file: &Path,
+    coordinator: &Value,
+) -> Result<Vec<String>> {
+    let pid = str_field(coordinator, "id")?;
+    let wanted = coordinator["targets"].as_array().context("targets")?;
+    let archive = projects::same_file(&file.to_string_lossy());
+    let mut receipts = load_receipts(root, reg)?;
+    let mut taken = vec![];
+    for package in reg["plugins"].as_array_mut().context("plugins")? {
+        let same_archive = package["project"] == slug
+            || package["source"]
+                .as_str()
+                .is_some_and(|source| projects::same_file(source) == archive);
+        if !package["native_project"].is_null() || !same_archive {
+            continue;
+        }
+        let old = str_field(package, "id")?.to_owned();
+        let targets = package["targets"]
+            .as_array_mut()
+            .context("plugin targets")?;
+        let mut kept = vec![];
+        for target in std::mem::take(targets) {
+            let tid = target.as_str().context("plugin target")?;
+            // shortcut: two copies already installed stay until the person removes one, extend this
+            // when opening a collection may also uninstall.
+            let both = [pid, old.as_str()]
+                .iter()
+                .all(|id| receipt_for(&receipts, tid, id, None).is_some());
+            if both || !wanted.contains(&target) {
+                kept.push(target);
+                continue;
+            }
+            let all = receipts.as_object_mut().context("receipts")?;
+            for (key, mut receipt) in std::mem::take(all) {
+                let key = if receipt["target_id"] == tid && receipt["plugin_id"] == old {
+                    receipt["plugin_id"] = json!(pid);
+                    receipt_key(tid, pid, receipt["component"].as_str())
+                } else {
+                    key
+                };
+                all.insert(key, receipt);
+            }
+            taken.push(target);
+        }
+        *targets = kept;
+    }
+    if !taken.is_empty() {
+        // Ownership goes first. If the registry is not saved after it, opening again completes the change.
+        write(&root.join("receipts.json"), &receipts)?;
+    }
+    Ok(reg["targets"]
+        .as_array()
+        .context("targets")?
+        .iter()
+        .filter(|target| taken.contains(&target["id"]))
+        .map(|target| text(&target["name"]))
+        .collect())
+}
+
 /// Commit the whole verified set and its workflow ownership in one registry write.
 /// A subsequent host error leaves the enrolled rows available for ordinary sync/recovery.
 pub fn save_native_project(
@@ -498,7 +565,15 @@ pub fn save_native_project(
             )?;
         }
     }
-    let mut changed = false;
+    // A background refresh leaves the package where the person selected it.
+    let replaced = match plugins
+        .iter()
+        .find(|p| p["native_source"] == "_coordinator")
+    {
+        Some(coordinator) if install => take_over_package(root, &mut reg, slug, file, coordinator)?,
+        _ => vec![],
+    };
+    let mut changed = !replaced.is_empty();
     for plugin in plugins {
         if !reg["plugins"]
             .as_array()
@@ -515,6 +590,12 @@ pub fn save_native_project(
         reg["native_projects"][slug] = state;
         sync_status::invalidate_plan(root, true)?;
         save_registry(root, &mut reg)?;
+    }
+    if !replaced.is_empty() {
+        warnings.push(format!(
+            "{slug} replaces its single package on {}.",
+            name_list(&replaced)
+        ));
     }
     let applied = if install
         && !ids.is_empty()

@@ -51,6 +51,10 @@ the choices each user made locally.
    full inventory for ownership conflicts. [Scoped apply](../../crates/plugin-registry/src/service/native_projects.rs)
    skips removals and replacements requiring confirmation. A host failure leaves the enrollment
    available for recovery.
+   A registry row built from the same archive is the collection's single package and has the
+   coordinator's name. On an explicit open, hand its selected profiles and receipts to the coordinator,
+   so scoped apply replaces that copy. A background refresh leaves the package selected. When both
+   copies are already installed on a profile, keep both and report the duplicate.
 4. On subsequent checks, reconsider the archive, external configuration and profile selection.
    Update only routes still owned by the collection. Respect removed rows, deselected targets
    and goals that the user edited or deleted. Keep [session rules](ADR-0010-native-plugin-orchestration.md)
@@ -61,7 +65,8 @@ the choices each user made locally.
 Enrollment can make portable skills and goal descriptions available to enabled profiles.
 Conversion cannot approve permanent instructions, run upstream hooks or register arbitrary
 servers. Omit manual-only items where the host cannot enforce explicit invocation. Explain
-unsupported contributions. Leave the existing package build and prior installations intact.
+unsupported contributions. Leave the existing package build intact. Leave prior installations intact
+too, except the collection's own single package.
 See the [export and Sync targets](../../factory/docs/adr/ADR-0028-desktop-projects-and-sync.md#export-one-host).
 
 ## Consequences
