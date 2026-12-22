@@ -3,6 +3,10 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.22
+
+- `mukade ask remote --mcp` with a saved profile no longer fails with "the provider answered HTTP 400" when the answers of the tools together outgrow the model's context window. An answer that does not fit is replaced by a note that asks the model for less, and the run goes on with what it has read. If the window is full and the model keeps calling tools, the run stops and says why.
+
 ## 0.1.21
 
 - The window has four places: **Sessions**, **Chat**, **Harnesses** and **Plugins**. Search everything, Settings and Help are at the end of the title bar.

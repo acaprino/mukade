@@ -73,6 +73,7 @@ Recognizable PNG or JPEG data embedded in text, schemas or JSON can be withheld 
 | Transport | 16 MiB per SDK stdio line, HTTP JSON body or SSE event, including applicable framing |
 | Single image | Static PNG or JPEG, 4 MiB before base64, 4,096 pixels per side, 8,388,608 pixels total. One complete file with no trailing bytes. PNG decoder budget 8 MiB. JPEG maximum 32 scans. |
 | One tool result | Four images and 256 KiB for text, captions and structured JSON together |
+| Context window | With a saved profile and its own model, Mukade measures the answers of each round against `--context-window` and the tokens the provider reported. An answer that does not fit is replaced by an error that asks the model for less, and its entry in `tool_calls` has `is_error`. If the window is already full, a model that keeps calling tools stops the run (exit 4). The measure is an upper estimate and does not count images. |
 | One model round | Eight images and 8 MiB of file bytes across calls |
 | Whole run | `--max-vision-bytes` defaults to 134,217,728 and can only be reduced to a positive integer. `--max-tool-rounds` defaults to 20 and allows at most 200. The ask deadline includes validation and provider calls. |
 
