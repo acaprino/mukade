@@ -9,47 +9,38 @@ defaults:
   run:
     shell: powershell
 jobs:
-  scollegata:
+  progetto:
     runs-on: windows-2025
-    timeout-minutes: 6
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: |
+          $t = Get-Date
+          git clone -q --branch develop https://github.com/acaprino/mukade.git "$HOME\Lavoro\mukade"
+          "clone $([int]((Get-Date) - $t).TotalSeconds) s"
+          cd "$HOME\Lavoro\mukade"; $t = Get-Date
+          npm.cmd ci
+          "npm ci exit $LASTEXITCODE, $([int]((Get-Date) - $t).TotalSeconds) s"
+          Test-Path node_modules\playwright-core
+  claude:
+    runs-on: windows-2025
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: a disconnected session comes back to the console
-        run: |
-          New-Item -ItemType Directory -Force "$env:ProgramFiles\VmTest" | Out-Null
-          Copy-Item .github\prova-vm\*.ps1 "$env:ProgramFiles\VmTest"
-          $pw = ConvertTo-SecureString 'aB3x9Z!qqq77' -AsPlainText -Force
-          New-LocalUser tester -Password $pw | Out-Null
-          .github\prova-vm\accesso-automatico.ps1 -Password $pw
-          # The task as registered, watching this runner's own user.
-          $t = Get-ScheduledTask 'VmTest torna alla console'
-          $t.Actions[0].Arguments = $t.Actions[0].Arguments -replace 'tester$', $env:USERNAME
-          $t | Set-ScheduledTask -User SYSTEM | Out-Null
-          query session
-          $p = Start-Process powershell -PassThru -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File .github\prova-vm\prova-schermo.ps1 -Minuti 0.9 -OgniSecondi 3 -Uscita out'
-          Start-Sleep 8
-          "--- disconnect $(Get-Date -Format T)"
-          tsdiscon (Get-Process -Id $PID).SessionId
-          Start-Sleep 3
-          query session
-          Start-Sleep 18
-          "--- after $(Get-Date -Format T)"
-          query session
-          Get-Content "$env:ProgramFiles\VmTest\torna-console.log"
-          $p.WaitForExit(60000) | Out-Null
-          Get-Content out\*.csv
-          exit 0
-  attiva:
-    runs-on: windows-2025
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v4
-      - name: first activation up to the sign-in
-        run: |
-          $w = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
-          Set-ItemProperty $w AutoAdminLogon '1'; Set-ItemProperty $w DefaultUserName $env:USERNAME
-          $p = Start-Process powershell -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File .github\prova-vm\attiva.ps1'
-          $p.WaitForExit(150000) | Out-Null
-          Get-Content o.txt, e.txt | Select-Object -Last 60
-          & "$HOME\.local\bin\claude.exe" --version
+      - run: |
+          # attiva.ps1 from step 3 on, without the browser sign-in.
+          $ErrorActionPreference = 'Stop'
+          $claude = "$HOME\.local\bin\claude.exe"
+          $t = Get-Date
+          if (-not (Test-Path $claude)) { Invoke-RestMethod -UseBasicParsing https://claude.ai/install.ps1 | Invoke-Expression }
+          "install $([int]((Get-Date) - $t).TotalSeconds) s"
+          & $claude --version
+          & $claude auth status | Out-Null
+          "auth status exit $LASTEXITCODE"
+          $p = Start-Process powershell -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File .github\prova-vm\avvia-claude.ps1 -Progetto $PWD"
+          $p.WaitForExit(25000) | Out-Null
+          Get-Content o.txt, e.txt
+          New-Item -ItemType Directory -Force "$HOME\Lavoro" | Out-Null
+          if (-not $p.HasExited) { "loop still alive, as it should"; Stop-Process $p -Force }
           exit 0
