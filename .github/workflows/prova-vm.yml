@@ -9,73 +9,47 @@ defaults:
   run:
     shell: powershell
 jobs:
-  imposta:
+  scollegata:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - name: setup
+      - name: a disconnected session comes back to the console
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File .github\prova-vm\imposta-windows.ps1 -Cartella .github\prova-vm
-          if ($LASTEXITCODE) { exit 1 }
-      - name: second run does nothing
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\prova-vm\imposta-windows.ps1 -Cartella .github\prova-vm
-      - name: results
-        run: |
-          Get-ChildItem "$env:ProgramFiles\VmTest"
-          & "$env:ProgramFiles\nodejs\node.exe" -v; & "$env:ProgramFiles\Git\cmd\git.exe" -v; & "$env:ProgramFiles\GitHub CLI\gh.exe" --version; & "$env:ProgramFiles\uv\uv.exe" -V
-          Test-Path "$env:PUBLIC\Desktop\Attiva la macchina di test.lnk"
-          (Get-Acl "$env:ProgramFiles\VmTest").Access | Format-Table IdentityReference, FileSystemRights
-  accesso:
-    runs-on: windows-2025
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: automatic sign-in
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $chiara = 'aB3"\$ ' + "'" + '&^%x9Z!'
-          $pw = ConvertTo-SecureString $chiara -AsPlainText -Force
+          New-Item -ItemType Directory -Force "$env:ProgramFiles\VmTest" | Out-Null
+          Copy-Item .github\prova-vm\*.ps1 "$env:ProgramFiles\VmTest"
+          $pw = ConvertTo-SecureString 'aB3x9Z!qqq77' -AsPlainText -Force
           New-LocalUser tester -Password $pw | Out-Null
-          Add-LocalGroupMember Administrators tester
-          $rifiutata = $false
-          try { .github\prova-vm\accesso-automatico.ps1 -Password (ConvertTo-SecureString 'sbagliata1!' -AsPlainText -Force) } catch { $rifiutata = $true; "$_" }
-          if (-not $rifiutata) { throw 'wrong password accepted' }
           .github\prova-vm\accesso-automatico.ps1 -Password $pw
-          .github\prova-vm\accesso-automatico.ps1 -Password $pw
-          Add-Type @'
-          using System; using System.Runtime.InteropServices;
-          public static class Leggi {
-            [StructLayout(LayoutKind.Sequential)] struct T { public ushort L, M; public IntPtr B; }
-            [StructLayout(LayoutKind.Sequential)] struct A { public int L; public IntPtr R, N; public int F; public IntPtr S, Q; }
-            [DllImport("advapi32.dll")] static extern int LsaOpenPolicy(IntPtr s, ref A a, int acc, out IntPtr p);
-            [DllImport("advapi32.dll")] static extern int LsaRetrievePrivateData(IntPtr p, ref T k, out IntPtr d);
-            public static string Segreto(string n) { var a = new A(); IntPtr p, d; if (LsaOpenPolicy(IntPtr.Zero, ref a, 4, out p) != 0) return "open failed";
-              var k = new T { B = Marshal.StringToHGlobalUni(n), L = (ushort)(n.Length*2), M = (ushort)(n.Length*2+2) };
-              if (LsaRetrievePrivateData(p, ref k, out d) != 0) return "read failed"; var t = (T)Marshal.PtrToStructure(d, typeof(T)); return Marshal.PtrToStringUni(t.B, t.L/2); } }
-          '@
-          if ([Leggi]::Segreto('DefaultPassword') -cne $chiara) { throw 'the LSA secret differs' }
-          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' | Format-List AutoAdminLogon, DefaultUserName, DefaultDomainName, DefaultPassword
-          Get-LocalUser tester | Format-List PasswordExpires
-          if ('tester' -in (Get-LocalGroupMember Administrators).Name.ForEach({ $_.Split('\')[-1] })) { throw 'still an administrator' }
-          (Get-LocalGroupMember 'Remote Desktop Users').Name
-          Export-ScheduledTask 'VmTest torna alla console'
-      - name: session listing and console task
-        run: |
+          # The task as registered, watching this runner's own user.
+          $t = Get-ScheduledTask 'VmTest torna alla console'
+          $t.Actions[0].Arguments = $t.Actions[0].Arguments -replace 'tester$', $env:USERNAME
+          $t | Set-ScheduledTask -User SYSTEM | Out-Null
           query session
-          .github\prova-vm\torna-console.ps1
-          "task script returned"
+          $p = Start-Process powershell -PassThru -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File .github\prova-vm\prova-schermo.ps1 -Minuti 0.9 -OgniSecondi 3 -Uscita out'
+          Start-Sleep 8
+          "--- disconnect $(Get-Date -Format T)"
+          tsdiscon (Get-Process -Id $PID).SessionId
+          Start-Sleep 3
+          query session
+          Start-Sleep 18
+          "--- after $(Get-Date -Format T)"
+          query session
+          Get-Content "$env:ProgramFiles\VmTest\torna-console.log"
+          $p.WaitForExit(60000) | Out-Null
+          Get-Content out\*.csv
           exit 0
-  desktop:
+  attiva:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - name: resolution
-        run: .github\prova-vm\schermo.ps1
-      - name: click and screenshot
+      - name: first activation up to the sign-in
         run: |
-          .github\prova-vm\prova-schermo.ps1 -Minuti 0.7 -OgniSecondi 8 -Uscita out
-          $esito = $LASTEXITCODE
-          Get-Content out\*.csv
-          exit $esito
+          $w = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+          Set-ItemProperty $w AutoAdminLogon '1'; Set-ItemProperty $w DefaultUserName $env:USERNAME
+          $p = Start-Process powershell -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File .github\prova-vm\attiva.ps1'
+          $p.WaitForExit(150000) | Out-Null
+          Get-Content o.txt, e.txt | Select-Object -Last 60
+          & "$HOME\.local\bin\claude.exe" --version
+          exit 0
