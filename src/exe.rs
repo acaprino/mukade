@@ -183,6 +183,45 @@ fn probe_version(program: &Path) -> Option<String> {
     first_version(&out).or_else(|| first_version(&err))
 }
 
+/// Spawn with the requested standard streams but without inheriting another copy
+/// of the caller's handles. Windows can pass on every inheritable handle in addition
+/// to the child's own stdin, stdout and stderr. A background service that keeps even
+/// one copy of a writer prevents a caller collecting the output from seeing EOF.
+/// Apply this at both hops of the portable CLI's chat start, including the launcher
+/// that forwards to mukade-chat. Restore the original flags immediately after spawn.
+#[cfg(windows)]
+pub(crate) fn spawn_without_stdio_aliases(
+    command: &mut Command,
+) -> std::io::Result<std::process::Child> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{
+        GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation,
+    };
+    let ours: [HANDLE; 3] = [
+        std::io::stdin().as_raw_handle(),
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ];
+    let mut cleared = Vec::new();
+    for handle in ours {
+        let mut flags = 0u32;
+        // SAFETY: the handles are this process's own standard handles, valid for its lifetime;
+        // a null or invalid one makes the calls fail, and it is then left alone.
+        let inheritable = !handle.is_null()
+            && unsafe { GetHandleInformation(handle, &mut flags) } != 0
+            && flags & HANDLE_FLAG_INHERIT != 0;
+        if inheritable && unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } != 0 {
+            cleared.push(handle);
+        }
+    }
+    let child = command.spawn();
+    for handle in cleared {
+        // SAFETY: as above; this restores the flag the handle had.
+        unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+    }
+    child
+}
+
 /// The pure ordering of [`resolve`], kept separate so the precedence is testable without a
 /// process environment.
 #[cfg(test)]

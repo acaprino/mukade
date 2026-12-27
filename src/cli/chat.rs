@@ -1934,6 +1934,7 @@ fn run_endpoints(command: &Endpoints, out: &mut dyn Write) -> Result<(), ChatErr
                     .and_then(crate::chat::remote::plan::SystemMode::parse),
             }
             .checked()?;
+            endpoint.check_request_fields()?;
             let mut value = shown(name, &endpoint);
             if row.is_some() {
                 value["origins"] = json!({

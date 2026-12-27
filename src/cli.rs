@@ -355,7 +355,15 @@ fn foreground(mut command: std::process::Command) -> Result<()> {
         #[cfg(windows)]
         ignore_console_breaks();
         // No job object: `chat start` leaves a service that must outlive this process.
-        let status = command.status().with_context(|| {
+        #[cfg(windows)]
+        let result = if command.get_args().take(2).eq(["chat", "start"]) {
+            crate::exe::spawn_without_stdio_aliases(&mut command).and_then(|mut child| child.wait())
+        } else {
+            command.status()
+        };
+        #[cfg(not(windows))]
+        let result = command.status();
+        let status = result.with_context(|| {
             format!("could not run {}", command.get_program().to_string_lossy())
         })?;
         std::process::exit(status.code().unwrap_or(1))

@@ -2,7 +2,7 @@
 //! signatures on the first call and drops summaries. Keep the original ordered
 //! steps only for the lifetime of this tool loop. Never replay a provider body.
 use super::super::vision::{Vision, json_contains_image};
-use super::{Context, Model, ProviderError, ToolResult, TurnRole};
+use super::{ChatRequest, ChatRole, Model, ProviderError, ToolResult};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
@@ -31,16 +31,20 @@ pub(super) struct History {
 }
 
 impl History {
-    pub(super) fn new(context: &Context) -> Self {
-        let input = context
-            .turns
+    // Replay the first request as sent. The original context predates the
+    // prepended system message, which can include structured output instructions.
+    pub(super) fn new(request: &ChatRequest) -> Self {
+        let input = request
+            .messages
             .iter()
-            .map(|turn| {
-                let kind = match turn.role {
-                    TurnRole::User => "user_input",
-                    TurnRole::Assistant => "model_output",
+            .map(|message| {
+                let kind = match message.role {
+                    ChatRole::User => "user_input",
+                    ChatRole::Assistant => "model_output",
+                    _ => unreachable!("only text turns precede the first tool call"),
                 };
-                json!({"type":kind, "content":[{"type":"text","text":turn.text}]})
+                let text = message.content.joined_texts().unwrap_or_default();
+                json!({"type":kind, "content":[{"type":"text","text":text}]})
             })
             .collect();
         Self {
@@ -147,4 +151,24 @@ fn text_parts(value: &Value) -> bool {
             .iter()
             .all(|p| p["type"] == "text" && p["text"].is_string())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use genai::chat::ChatMessage;
+
+    #[test]
+    fn replay_keeps_prepended_instructions_on_only_the_first_user_turn() {
+        let request = ChatRequest::new(vec![
+            ChatMessage::user("first"),
+            ChatMessage::assistant("answer"),
+            ChatMessage::user("second"),
+        ]);
+        let request = super::super::prepended_system(request, "system");
+        let body = History::new(&request).continuation(None);
+        assert_eq!(body["input"][0]["content"][0]["text"], "system\n\nfirst");
+        assert_eq!(body["input"][1]["type"], "model_output");
+        assert_eq!(body["input"][2]["content"][0]["text"], "second");
+    }
 }

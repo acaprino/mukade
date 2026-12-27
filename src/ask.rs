@@ -1692,6 +1692,7 @@ pub(crate) fn resolve_remote_target(
             };
             let profiles = Endpoints::load(&dir).map_err(map_chat_error)?;
             let profile = profiles.get(name).map_err(map_chat_error)?;
+            profile.check_request_fields().map_err(map_chat_error)?;
             Ok(ResolvedRemote {
                 endpoint_name: Some(name.to_string()),
                 variant: profile
