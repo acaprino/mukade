@@ -62,11 +62,16 @@ fn launch_in_terminal(
 }
 
 /// A terminal client opens or attaches to its own terminal. It never uses the serve pipes.
+/// Reap the spawned launcher asynchronously so long-lived `mukade serve` sessions do not
+/// accumulate zombie terminal children on Unix.
 fn spawn_terminal_client(mut command: Command) -> Result<(), String> {
-    detached_stdio(&mut command)
+    let mut child = detached_stdio(&mut command)
         .spawn()
-        .map(|_| ())
-        .map_err(|error| format!("{}: {error}", command.get_program().to_string_lossy()))
+        .map_err(|error| format!("{}: {error}", command.get_program().to_string_lossy()))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 fn detached_stdio(command: &mut Command) -> &mut Command {

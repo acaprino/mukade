@@ -77,7 +77,7 @@ export function Maintenance({ item }: { item: InstallationRecord }) {
       setConfirmation('');
     } finally {
       try {
-        if (review) await Promise.all([c.finder.refresh(), c.harnesses.refresh(), inventoryUpdated ? undefined : c.loadInventory()]);
+        if (review) await Promise.all([c.finder.refresh(), c.harnesses.refresh(), inventoryUpdated ? undefined : c.loadInventory(true)]);
       } finally {
         setBusy(false);
       }

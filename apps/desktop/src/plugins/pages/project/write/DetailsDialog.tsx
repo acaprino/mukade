@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { Button, Cluster, Column, Input, Text, Textarea } from '@acaprino/sigrid/primitives';
-import { Dialog, FormField, Note } from '@acaprino/sigrid/components';
+import { Dialog, FormField } from '@acaprino/sigrid/components';
 import type { ProjectInfo, ProjectRepository } from '../../../types.ts';
+import { NotSaved } from '../../../errors.tsx';
 import { text } from '../../../model.ts';
 import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from '../../../registry.tsx';
@@ -16,11 +17,6 @@ import { useJobs } from './useJobs.tsx';
 
 /** Why the page offers no edit of this project: an AI run is changing it, and the runtime refuses an edit meanwhile. Null when nothing is. */
 export const useBlocked = (id: string): string | null => useJobs().blocked(id);
-
-/** What the runtime refused, or the page could not send, shown as it was said: a box in the window that failed, with a word that says it besides the colour. */
-export function NotSaved({ text: said }: { text: string }) {
-  return <Note tone="error" title="Not saved">{said}</Note>;
-}
 
 /** An edit by hand of the project `id`, on the file `info` shows. */
 export interface EditApi {

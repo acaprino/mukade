@@ -23,6 +23,32 @@ use crate::roots::StoreRoots;
 
 pub use clip::{Clip, Clipped, Clipping, MIN_STRING_BYTES, STREAM_FROM_BYTES, clip_session};
 
+/// Whether `path` is surely not there: an error asking (a folder that cannot be read) is not
+/// taken for absence, so it is still reported by the open that follows.
+pub(super) fn does_not_exist(path: &std::path::Path) -> bool {
+    matches!(path.try_exists(), Ok(false))
+}
+
+/// Run `work`, once more when it failed the way a read-only reader of a WAL database fails during
+/// a checkpoint (`SQLITE_IOERR`, `SQLITE_BUSY`).
+pub(super) fn sqlite_with_retry<T>(work: impl Fn() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    use rusqlite::ErrorCode::{DatabaseBusy, SystemIoFailure};
+    match work() {
+        Err(error)
+            if error.chain().any(|cause| {
+                cause
+                    .downcast_ref::<rusqlite::Error>()
+                    .and_then(|e| e.sqlite_error_code())
+                    .is_some_and(|code| matches!(code, DatabaseBusy | SystemIoFailure))
+            }) =>
+        {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            work()
+        }
+        other => other,
+    }
+}
+
 /// Peek at the files at `indexes`, side by side when there are many: a cold disk answers several
 /// reads at once faster than one after another.
 fn peek_many(

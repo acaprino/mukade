@@ -364,8 +364,18 @@ fn backup(bus_dir: &Path, harness: &str, original: &[u8]) -> Result<(), ChatErro
 }
 
 /// Replace the file with `text`, unless it changed since `original` was read.
+/// Resolves any symlink at `path` first so dotfile symlinks are preserved, and creates staged
+/// files with owner-only (`0o600`) permissions on Unix so bearer tokens are never world-readable.
 fn publish(path: &Path, original: Option<&[u8]>, text: &str) -> Result<(), ChatError> {
-    let now = match std::fs::read(path) {
+    let target = crate::portable::resolve_write_path(path)
+        .map_err(|_| io_failure("Cannot resolve", path))?;
+    let existing_meta = match std::fs::metadata(&target) {
+        Ok(meta) if meta.is_file() => Some(meta),
+        Ok(_) => return Err(io_failure("Not a regular file", path)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return Err(io_failure("Cannot read", path)),
+    };
+    let now = match std::fs::read(&target) {
         Ok(bytes) => Some(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return Err(io_failure("Cannot read", path)),
@@ -379,7 +389,7 @@ fn publish(path: &Path, original: Option<&[u8]>, text: &str) -> Result<(), ChatE
             ),
         ));
     }
-    let folder = path
+    let folder = target
         .parent()
         .ok_or_else(|| io_failure("No folder for", path))?;
     std::fs::create_dir_all(folder).map_err(|_| io_failure("Cannot create the folder of", path))?;
@@ -389,14 +399,32 @@ fn publish(path: &Path, original: Option<&[u8]>, text: &str) -> Result<(), ChatE
     ));
     let written = (|| {
         use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temporary)?;
+        #[cfg(unix)]
+        if let Some(meta) = &existing_meta {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let mode = meta.mode() & 0o777;
+            // Preserve stricter owner-only modes (e.g. 0o400) while clamping group/other access off.
+            let restricted = if mode & 0o077 == 0 && mode & 0o700 != 0 {
+                mode
+            } else {
+                0o600
+            };
+            file.set_permissions(std::fs::Permissions::from_mode(restricted))?;
+        }
+        #[cfg(not(unix))]
+        let _ = &existing_meta;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&temporary, path)
+        std::fs::rename(&temporary, &target)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&temporary);
@@ -514,4 +542,41 @@ pub fn disconnect(
     known.remove(harness);
     save_records(bus_dir, &known)?;
     Ok(report("disconnected", harness, target, None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publish_refuses_concurrent_modifications_and_writes_atomically() {
+        let dir = crate::scratch::dir("chat-connect-publish");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("mcp.json");
+        publish(&file, None, "{\"v\":1}\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"v\":1}\n");
+        let conflict = publish(&file, Some(b"{\"v\":0}\n"), "{\"v\":2}\n").unwrap_err();
+        assert_eq!(conflict.code, "configuration_conflict");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"v\":1}\n");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let mode = std::fs::metadata(&file).unwrap().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+
+            let link = dir.join("linked-mcp.json");
+            std::os::unix::fs::symlink(&file, &link).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+            publish(&link, Some(b"{\"v\":1}\n"), "{\"v\":2}\n").unwrap();
+            assert!(
+                std::fs::symlink_metadata(&link)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"v\":2}\n");
+            assert_eq!(std::fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
+        }
+    }
 }

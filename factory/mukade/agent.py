@@ -175,7 +175,9 @@ def _catalog_files(root: Path) -> dict[str, bytes]:
     for name in ("capabilities", "prompts"):
         if (root / name).is_symlink():
             raise ValueError(f"Cannot stage a linked {name} directory")
-    paths = [root / name for name in (*_TOP_LEVEL, "sources.json", "prompts/classify.md")]
+    paths = [root / name for name in (*_TOP_LEVEL, "sources.json")]
+    if (root / "prompts").is_dir():
+        paths.extend(sorted((root / "prompts").glob("*.md")))
     paths.extend((root / "capabilities").glob("*.md"))
     result = {}
     for path in paths:

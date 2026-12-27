@@ -9,6 +9,8 @@ pub mod finder;
 pub mod home;
 pub mod marker;
 pub mod versions;
+#[cfg(windows)]
+pub mod windows_job;
 
 use serde::Serialize;
 

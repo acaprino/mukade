@@ -91,6 +91,13 @@ function Window() {
 
   const reading = view === 'sessions' && s.reader?.transcript && shownTab(s) === 'conversation';
   const showProject = view === 'plugins' && s.pluginSection === 'projects';
+  const leaveProject = useRef(project.leave);
+  leaveProject.current = project.leave;
+  const wasProject = useRef(false);
+  useEffect(() => {
+    if (wasProject.current && !showProject) leaveProject.current();
+    wasProject.current = showProject;
+  }, [showProject]);
   const search: Record<ViewId, (() => void) | undefined> = {
     // The turns of the conversation, when it is on screen and the person is not in the list; else the list, brought back where the session has its place.
     sessions: () => {

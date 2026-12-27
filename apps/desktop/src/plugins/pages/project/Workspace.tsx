@@ -84,7 +84,6 @@ export function Workspace({ info, file }: { info: ProjectInfo; file: string | nu
   const chosen = () => setDrawer(false);
   // An edit by hand waits only for a run of this project.
   const editBusy = jobs.blocked(view.id);
-  const busy = busyReason(jobs.running) ?? editBusy;
   const upgrade = exporterUpgrade(info);
   const missing = upgrade.missing.map(h => harnessNames[h] ?? h);
   /** A dialog opens over the workspace; a drawer that holds the panel closes first, so no two modal surfaces are open at once. */

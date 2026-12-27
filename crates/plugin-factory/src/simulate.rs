@@ -503,13 +503,17 @@ pub fn judge(
     )
 }
 
-pub(crate) fn resolved(data: &Path, harness: &str) -> Result<String> {
+pub(crate) fn resolved_command(
+    data: &Path,
+    harness: &str,
+    args: Vec<String>,
+    work: &Path,
+    ai: &Value,
+) -> Result<std::process::Command> {
     let exe = crate::cli::resolve_executable(data, harness)?;
-    ensure!(
-        !exec::is_batch(&exe),
-        "Choose an executable, not a batch launcher"
-    );
-    Ok(exe)
+    let (program, mut full_args) = exec::unwrap_executable(&exe, Some(harness))?;
+    full_args.extend(args);
+    Ok(harness_command(&program, full_args, work, ai))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -536,7 +540,7 @@ fn through_harness(
                 ai["budget_usd"].as_f64().unwrap_or(f64::NAN),
                 chosen,
             )?;
-            let command = harness_command(&resolved(data, "claude-code")?, args, work, ai);
+            let command = resolved_command(data, "claude-code", args, work, ai)?;
             let done = exec::capture(command, "Claude Code", cancelled, LIMIT)?;
             // The reason Claude Code gives comes first, never hidden by what it printed beside it.
             let harvest =
@@ -552,12 +556,13 @@ fn through_harness(
             // shortcut: Codex still takes the prompt through `simulate_prepare`, and whether it hands a model a
             // result of 100 KB was not checked; give it `prepared.prompt` too if a large catalog leaves it without an answer.
             let prompt = harness_prompt(manifest, task, stack);
-            let command = harness_command(
-                &resolved(data, "codex")?,
+            let command = resolved_command(
+                data,
+                "codex",
                 codex_args(&prompt, factory, work, &last, chosen),
                 work,
                 ai,
-            );
+            )?;
             let done = exec::capture(command, "Codex", cancelled, LIMIT)?;
             let message = std::fs::read_to_string(&last).unwrap_or_default();
             // Codex's stream is not read and reports no cost: the model is the one it was told.

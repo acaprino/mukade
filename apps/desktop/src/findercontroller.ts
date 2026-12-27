@@ -90,8 +90,7 @@ export class FinderController extends Store {
     if (checkUpdates) this.app.setJob('Asking the release feeds for the latest versions…');
     this.changed();
     try {
-      await this.identify();
-      const list = await api.finderList(checkUpdates);
+      const [, list] = await Promise.all([this.identify(), api.finderList(checkUpdates)]);
       if (run !== this.listRun) return;
       // Only a check asks the feeds: any other reading keeps what the last check said.
       this.records = checkUpdates ? list.installations : keepLatestVersions(list.installations, this.records);

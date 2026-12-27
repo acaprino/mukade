@@ -197,7 +197,7 @@ export interface AgentModel { value:string; name:string; description:string }
 export interface ProjectFile { id:string; path:string }
 /** What a running AI run did last, from its log (`jobs::activity`): the last tool it used or line it said, and when the log last grew (Unix seconds). */
 export interface JobActivity { action:string|null; updated:number|null }
-export interface Job { id:string; kind?:'project'; plugin_id?:string; harness?:string; project_id?:string; operation?:string; title?:string; file?:string; status:string; phase:string; budget_usd:number|null; model?:string; log_path:string; message:string; time:string|number; activity?:JobActivity|null; cost_usd?:number }
+export interface Job { id:string; kind?:'project'; plugin_id?:string; harness?:string; agent?:string; project_id?:string; operation?:string; title?:string; file?:string; status:string; phase:string; budget_usd:number|null; model?:string; log_path:string; message:string; time:string|number; activity?:JobActivity|null; cost_usd?:number }
 export interface McpStatus { target_id:string; supported:boolean; registered:boolean; current:boolean }
 export interface ProjectMeta { schema:number; name:string; slug:string; version:string; author:string; created:string; changed:string; repository:{url:string;branch:string;tag_prefix:string}|null; builtin:boolean }
 export interface FactoryVersions {

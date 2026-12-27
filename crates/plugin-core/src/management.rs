@@ -122,8 +122,7 @@ fn discover() -> Value {
     // Discovery proposes a launcher and profile. Running --version on every
     // client can initialise profiles and mark slow virtualenvs as broken.
     // The launcher is still validated when the target is saved and scanned.
-    let mut context = FinderContext::from_host();
-    context.probe_versions = false;
+    let context = FinderContext::for_discovery();
     let mut copies = find_installations(&context, None).installations;
     copies.sort_by_key(|copy| !copy.active);
     let mut seen = std::collections::HashSet::new();

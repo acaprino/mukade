@@ -168,6 +168,16 @@ fn modified_time(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok()?.modified().ok()
 }
 
+/// Upper bound on sparse array indices in VS Code Copilot JSONL delta patches so a corrupted
+/// or untrusted delta log cannot overflow `idx + 1` or allocate gigabytes per patch line.
+const MAX_PATCH_ARRAY_LEN: usize = 65_536;
+
+fn checked_patch_index(part: &Value) -> Option<usize> {
+    usize::try_from(part.as_u64()?)
+        .ok()
+        .filter(|&idx| idx < MAX_PATCH_ARRAY_LEN)
+}
+
 /// Apply one VS Code JSONL delta patch to `state`.
 fn apply_patch(state: &mut Value, patch: Value) {
     let Some(obj) = patch.as_object() else {
@@ -200,7 +210,7 @@ fn apply_patch(state: &mut Value, patch: Value) {
                 .expect("object")
                 .entry(key.to_string())
                 .or_insert_with(|| json!({}));
-        } else if let Some(idx) = part.as_u64().map(|n| n as usize) {
+        } else if let Some(idx) = checked_patch_index(part) {
             if !cur.is_array() {
                 *cur = json!([]);
             }
@@ -223,7 +233,7 @@ fn apply_patch(state: &mut Value, patch: Value) {
                 cur.as_object_mut()
                     .expect("object")
                     .insert(key.to_string(), v);
-            } else if let Some(idx) = last.as_u64().map(|n| n as usize) {
+            } else if let Some(idx) = checked_patch_index(last) {
                 if !cur.is_array() {
                     *cur = json!([]);
                 }
@@ -235,7 +245,10 @@ fn apply_patch(state: &mut Value, patch: Value) {
             }
         }
         2 => {
-            let splice_at = obj.get("i").and_then(Value::as_u64).map(|n| n as usize);
+            let splice_at = obj
+                .get("i")
+                .and_then(Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok());
             let target = if let Some(key) = last.as_str() {
                 if !cur.is_object() {
                     *cur = json!({});
@@ -244,7 +257,7 @@ fn apply_patch(state: &mut Value, patch: Value) {
                     .expect("object")
                     .entry(key.to_string())
                     .or_insert_with(|| json!([]))
-            } else if let Some(idx) = last.as_u64().map(|n| n as usize) {
+            } else if let Some(idx) = checked_patch_index(last) {
                 if !cur.is_array() {
                     *cur = json!([]);
                 }
@@ -264,8 +277,12 @@ fn apply_patch(state: &mut Value, patch: Value) {
                 arr.truncate(at);
             }
             match v {
-                Value::Array(items) => arr.extend(items),
-                other => arr.push(other),
+                Value::Array(items) => {
+                    let room = MAX_PATCH_ARRAY_LEN.saturating_sub(arr.len());
+                    arr.extend(items.into_iter().take(room));
+                }
+                other if arr.len() < MAX_PATCH_ARRAY_LEN => arr.push(other),
+                _ => {}
             }
         }
         _ => {}
@@ -804,9 +821,12 @@ impl Reader for VsCodeCopilot {
             .into_iter()
             .map(|d| {
                 let stamp = index.stamp(&d.path);
+                if let Some(cached) = index.cached_listing(&d.path, stamp.as_deref(), &d.cwd) {
+                    return cached;
+                }
                 let (info, time) = peek_file(&d.path, d.cwd);
                 if info.unreadable.is_none() {
-                    index.remember(&d.path, stamp, &info.id);
+                    index.remember_listing(&d.path, stamp, &info);
                 }
                 (info, time)
             })
@@ -934,13 +954,65 @@ impl IdIndex {
         }
     }
 
+    fn remember_listing(&mut self, path: &Path, stamp: Option<String>, info: &SessionInfo) {
+        if let Some(stamp) = stamp
+            && self.stamp(path).as_deref() == Some(stamp.as_str())
+        {
+            self.current.insert(
+                stamp,
+                json!({
+                    "listed": true,
+                    "id": info.id,
+                    "title": info.title,
+                    "updated": info.updated,
+                }),
+            );
+        }
+    }
+
+    fn cached_listing(
+        &mut self,
+        path: &Path,
+        stamp: Option<&str>,
+        cwd: &Option<String>,
+    ) -> Option<(SessionInfo, Option<SystemTime>)> {
+        let stamp = stamp?;
+        let entry = self.saved.get(stamp)?;
+        if entry.get("listed").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        let id = entry.get("id").and_then(Value::as_str)?.to_owned();
+        let title = entry
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let updated = entry
+            .get("updated")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        self.current.insert(stamp.to_owned(), entry.clone());
+        let info = SessionInfo {
+            id,
+            title,
+            cwd: cwd.clone(),
+            updated,
+            path: path.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        Some((info, modified_time(path)))
+    }
+
     fn id(&mut self, path: &Path) -> String {
         let stamp = self.stamp(path);
         if let Some(stamp) = stamp.as_ref()
-            && let Some(id) = self.saved.get(stamp).and_then(Value::as_str)
+            && let Some(entry) = self.saved.get(stamp)
+            && let Some(id) = entry
+                .as_str()
+                .or_else(|| entry.get("id").and_then(Value::as_str))
         {
-            self.current.insert(stamp.clone(), json!(id));
-            return id.to_string();
+            let id = id.to_string();
+            self.current.insert(stamp.clone(), entry.clone());
+            return id;
         }
         let Ok(found) = recorded_id(path) else {
             return file_id(path);
@@ -1039,5 +1111,25 @@ mod tests {
             json!({"kind": 2, "k": ["requests"], "i": 1, "v": ["x", "y"]}),
         );
         assert_eq!(state["requests"], json!(["a", "x", "y"]));
+    }
+
+    #[test]
+    fn delta_patches_ignore_overflowing_or_huge_sparse_indices() {
+        let mut state = json!({"requests": ["keep"]});
+        for huge in [u64::MAX, u32::MAX as u64, (MAX_PATCH_ARRAY_LEN as u64)] {
+            apply_patch(
+                &mut state,
+                json!({"kind": 1, "k": ["requests", huge, "message"], "v": "drop"}),
+            );
+            apply_patch(
+                &mut state,
+                json!({"kind": 1, "k": ["requests", huge], "v": "drop"}),
+            );
+            apply_patch(
+                &mut state,
+                json!({"kind": 2, "k": ["requests", huge], "v": ["drop"]}),
+            );
+        }
+        assert_eq!(state["requests"], json!(["keep"]));
     }
 }

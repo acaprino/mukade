@@ -97,6 +97,59 @@ impl FinderContext {
             size_budget: Some(Duration::from_millis(1500)),
         }
     }
+
+    /// Lightweight host context for resolving an active executable, skipping process-list capture,
+    /// `reg.exe` / login-shell environment queries, version probes, and recursive directory size walks.
+    #[must_use]
+    pub fn for_executable_lookup() -> Self {
+        let platform = catalog::platform().to_string();
+        let vars = catalog::Vars::from_env();
+        let (portables_path, legacy_portables_path) = marker::portables_paths(&platform, &vars);
+        let vago_data_dir = portables_path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        Self {
+            platform,
+            vars,
+            path_env: std::env::var_os("PATH"),
+            env: EnvSnapshot::from_process(),
+            pids: PidTable::from_pids([]),
+            portables_path,
+            legacy_portables_path,
+            vago_data_dir,
+            probe_versions: false,
+            version_timeout: Duration::from_secs(15),
+            size_budget: Some(Duration::ZERO),
+        }
+    }
+
+    /// Host context for plugin target discovery: includes persistent config environment variables
+    /// while skipping process-list capture, `--version` probes, and recursive home size walks.
+    #[must_use]
+    pub fn for_discovery() -> Self {
+        let platform = catalog::platform().to_string();
+        let vars = catalog::Vars::from_env();
+        let env = EnvSnapshot::from_host(&platform);
+        let (portables_path, legacy_portables_path) = marker::portables_paths(&platform, &vars);
+        let vago_data_dir = portables_path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        Self {
+            platform,
+            vars,
+            path_env: std::env::var_os("PATH"),
+            env,
+            pids: PidTable::from_pids([]),
+            portables_path,
+            legacy_portables_path,
+            vago_data_dir,
+            probe_versions: false,
+            version_timeout: Duration::from_secs(15),
+            size_budget: Some(Duration::ZERO),
+        }
+    }
 }
 
 /// Output of `vago list --json` (`vago.installations/1`).

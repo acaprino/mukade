@@ -33,13 +33,6 @@ mod subagents;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ClaudeCode;
 
-impl ClaudeCode {
-    /// Read one session file directly. Every error names the file it came from.
-    pub fn read_path(path: &Path) -> Result<Session> {
-        read_file(path)
-    }
-}
-
 /// [`Reader::list`], remembering in `cache` (a folder) what it read from each session file, so a
 /// file that has not changed is not read again. Listing a few hundred sessions reads up to half a
 /// megabyte of each, which on a cold disk takes seconds; with the cache only the files that

@@ -139,20 +139,23 @@ def new_workspace(folder: Path, *, name: str, slug: str, author: str,
 
 # --- the inputs a file already carries ----------------------------------------------------------------
 
-def seed_cache(unpacked: Path, cache: Path, executable: Collection[str] = ()) -> list[str]:
+def seed_cache(unpacked: Path, cache: Path, executable: Collection[str] = (), *, move: bool = False) -> list[str]:
     """Fill a pack's sources cache from the copies of the inputs an unpacked project carries (`inputs/<id>/`), each
     stamped for its source as `sources.json` declares it there. A source whose pin or selection is later changed
     no longer matches its stamp and is fetched again; the others repack without the network. Returns the ids.
 
     `executable` is `project.executable_members` of the file that was unpacked: on a disk that keeps no such bit
     the folder cannot say which files are executable, and the file can."""
+    from .core import COMMIT_PATTERN
     manifest = _read_json(unpacked / "sources.json")
     seeded = []
     for src in manifest.get("sources", []):
-        if not isinstance(src, dict) or not isinstance(src.get("id"), str) or not isinstance(src.get("commit"), str):
+        if (not isinstance(src, dict)
+                or not isinstance(src.get("id"), str) or not SLUG_PATTERN.fullmatch(src["id"])
+                or not isinstance(src.get("commit"), str) or not COMMIT_PATTERN.fullmatch(src["commit"])):
             continue
         copy = unpacked / "inputs" / src["id"]
-        if not copy.is_dir():
+        if not copy.is_dir() or copy.is_symlink():
             continue
         folder, _stamp = project._entry(cache, src)
         if project._current(cache, src):
@@ -161,7 +164,10 @@ def seed_cache(unpacked: Path, cache: Path, executable: Collection[str] = ()) ->
         if folder.exists():
             shutil.rmtree(folder)
         folder.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(copy, folder)
+        if move:
+            os.replace(copy, folder)
+        else:
+            shutil.copytree(copy, folder)
         prefix = f"inputs/{src['id']}/"
         project._seal(cache, src, [name[len(prefix):] for name in executable if name.startswith(prefix)])
         seeded.append(src["id"])
@@ -415,7 +421,7 @@ def edit(mp: Path, *, expect_digest: str, name: Any = _KEEP, author: Any = _KEEP
             (folder / "CHANGELOG.md").write_text(changelog if not changelog or changelog.endswith("\n") else changelog + "\n",
                                                  encoding="utf-8", newline="\n")
         cache = scratch / "sources"            # this file's own copies only: never a cache other projects read
-        seed_cache(folder, cache, project.executable_members(mp))
+        seed_cache(folder, cache, project.executable_members(mp), move=True)
         release = folder / "release"
         built = _temporary(mp)
         try:

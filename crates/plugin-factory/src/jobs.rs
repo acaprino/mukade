@@ -484,19 +484,14 @@ pub(crate) fn run_with(
     if cancellable && dir.join("cancel").exists() {
         return Err(Cancelled::new("Job cancelled").into());
     }
-    ensure!(
-        !crate::exec::is_batch(exe),
-        "Choose an executable, not a batch launcher"
-    );
+    let mut cmd = crate::exec::direct_command(exe, None, args)?;
     let log_path = dir.join("output.log");
     let log = OpenOptions::new()
         .create(true)
         .append(true)
         .open(&log_path)?;
     let from = log.metadata()?.len();
-    let mut cmd = Command::new(exe);
-    cmd.args(args)
-        .envs(env.iter().map(|(name, value)| (name, value)))
+    cmd.envs(env.iter().map(|(name, value)| (name, value)))
         .current_dir(cwd)
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log));

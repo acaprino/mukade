@@ -35,10 +35,6 @@ BINARY_EXTS = {
     ".woff", ".woff2", ".ttf", ".otf", ".ico"
 }
 
-MIT_MARKER = "Permission is hereby granted, free of charge"
-APACHE_MARKER = "Apache License"
-APACHE_VERSION_MARKER = "Version 2.0"
-
 # ----------------------------------------------------------------------
 # Data Classes
 # ----------------------------------------------------------------------
@@ -97,14 +93,6 @@ class Capability:
         (ADR-0043); `reads` lists only other capabilities' keys.
         """
         return key in self.reads or key in self.outputs
-
-    @property
-    def after_str(self) -> str:
-        return ", ".join(self.after) if self.after else "—"
-
-    @property
-    def outputs_str(self) -> str:
-        return ", ".join(self.outputs) if self.outputs else "—"
 
 
 @dataclass
@@ -449,7 +437,7 @@ def parse_capability(path: Path) -> Capability:
         if len(need["label"].split()) > 5:
             raise ValueError(f"{path}: needs label must be at most 5 words: {need['label']}")
     for key in ("after", "outputs", "checks", "conflicts", "reads"):
-        if not isinstance(front[key], list) or any(not isinstance(x, str) or not x for x in front[key]):
+        if not isinstance(front[key], list) or any(not isinstance(x, str) or not x.strip() for x in front[key]):
             raise ValueError(f"{path}: {key} must be a list of nonempty strings")
 
     intent_errors = validate_intents(front["intents"])
@@ -462,24 +450,9 @@ def parse_capability(path: Path) -> Capability:
     if front["id"] != path.stem:
         raise ValueError(f"{path}: capability id '{front['id']}' does not match filename '{path.stem}'")
 
-    # Parse after/outputs as lists
-    after_val = front["after"]
-    if isinstance(after_val, list):
-        after_list = [str(d).strip() for d in after_val if str(d).strip()]
-    else:
-        after_list = [d.strip() for d in str(after_val).split(",") if d.strip() and d.strip() != "—"]
-
-    outputs_val = front["outputs"]
-    if isinstance(outputs_val, list):
-        outputs_list = [str(o).strip() for o in outputs_val if str(o).strip()]
-    else:
-        outputs_list = [o.strip() for o in str(outputs_val).split(",") if o.strip()]
-
-    checks_val = front["checks"]
-    if isinstance(checks_val, list):
-        checks_list = [str(c).strip() for c in checks_val if str(c).strip()]
-    else:
-        checks_list = [c.strip() for c in str(checks_val).split(",") if c.strip()]
+    after_list = [d.strip() for d in front["after"]]
+    outputs_list = [o.strip() for o in front["outputs"]]
+    checks_list = [c.strip() for c in front["checks"]]
 
     if "## Sources" not in body:
         raise ValueError(f"{path}: missing ## Sources provenance section")

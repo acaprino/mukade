@@ -4,8 +4,7 @@
 //! `VAGO_CLI` names another `vago` during development.
 
 #[cfg(windows)]
-#[path = "../../../../crates/vago-core/src/windows_job.rs"]
-mod windows_job;
+use vago_core::windows_job;
 
 use crate::error::{CmdError, CmdResult};
 use serde::{Deserialize, Serialize};
@@ -989,30 +988,25 @@ impl Cli {
     }
 
     pub fn run_in_terminal(&self, target: String) -> CmdResult<()> {
-        let launcher = (self.launcher)(vec!["run".into(), "--".into(), target.into()])?;
+        let trimmed = target.trim();
+        if trimmed.is_empty() {
+            return Err(CmdError::failed("No target installation was selected."));
+        }
+        let launcher = (self.launcher)(vec!["run".into(), "--".into(), trimmed.into()])?;
         #[cfg(windows)]
         let mut command = {
             use std::os::windows::process::CommandExt;
-            let mut cmd = Command::new(launcher.program);
-            cmd.creation_flags(0x10);
+            let mut cmd = Command::new(&launcher.program);
+            cmd.args(&launcher.args)
+                .envs(launcher.env.iter().map(|(k, v)| (k, v)))
+                .creation_flags(0x10);
             cmd
         };
         #[cfg(target_os = "macos")]
-        let mut command = {
-            let mut cmd = Command::new("open");
-            cmd.args(["-a", "Terminal"])
-                .arg(launcher.program)
-                .arg("--args");
-            cmd
-        };
-        #[cfg(target_os = "linux")]
-        let mut command = {
-            let mut cmd = Command::new("x-terminal-emulator");
-            cmd.arg("-e").arg(launcher.program);
-            cmd
-        };
+        let mut command = macos_terminal_command(&launcher)?;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let mut command = linux_terminal_command(&launcher)?;
         let mut child = command
-            .args(launcher.args)
             .spawn()
             .map_err(|e| CmdError::failed(format!("Could not open a terminal: {e}")))?;
         std::thread::spawn(move || {
@@ -1020,6 +1014,118 @@ impl Cli {
         });
         Ok(())
     }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_terminal_command(launcher: &Launcher) -> CmdResult<Command> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let data = vago_core::data::data_dir()
+        .ok_or_else(|| CmdError::failed("Cannot locate the Mukade data folder."))?;
+    let tmp = data.join("tmp");
+    std::fs::create_dir_all(&tmp)
+        .map_err(|e| CmdError::failed(format!("Could not prepare {}: {e}", tmp.display())))?;
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let script_path = tmp.join(format!(
+        "vago-run-{}-{nanos}-{seq}.command",
+        std::process::id()
+    ));
+    let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
+    let mut script = String::from("#!/bin/sh\n");
+    script.push_str(&format!(
+        "rm -f -- {}\n",
+        quote(&script_path.to_string_lossy())
+    ));
+    for (key, value) in &launcher.env {
+        script.push_str(&format!(
+            "export {}={}\n",
+            key.to_string_lossy(),
+            quote(&value.to_string_lossy())
+        ));
+    }
+    script.push_str("exec");
+    script.push(' ');
+    script.push_str(&quote(&launcher.program.to_string_lossy()));
+    for arg in &launcher.args {
+        script.push(' ');
+        script.push_str(&quote(&arg.to_string_lossy()));
+    }
+    script.push('\n');
+    std::fs::write(&script_path, script)
+        .map_err(|e| CmdError::failed(format!("Could not write {}: {e}", script_path.display())))?;
+    std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700))
+        .map_err(|e| CmdError::failed(format!("Could not chmod {}: {e}", script_path.display())))?;
+    let mut cmd = Command::new("open");
+    cmd.args(["-a", "Terminal"])
+        .arg(&script_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    Ok(cmd)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linux_terminal_command(launcher: &Launcher) -> CmdResult<Command> {
+    let chosen = std::env::var("TERMINAL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .filter(|value| value.contains('/') || vago_core::exe::on_path(value).is_some())
+        .or_else(|| {
+            [
+                "x-terminal-emulator",
+                "gnome-terminal",
+                "kgx",
+                "ptyxis",
+                "konsole",
+                "xfce4-terminal",
+                "mate-terminal",
+                "tilix",
+                "wezterm",
+                "kitty",
+                "foot",
+                "alacritty",
+                "xterm",
+            ]
+            .into_iter()
+            .find(|candidate| vago_core::exe::on_path(candidate).is_some())
+            .map(str::to_owned)
+        })
+        .ok_or_else(|| {
+            CmdError::failed(
+                "No terminal emulator found: set TERMINAL or install x-terminal-emulator.",
+            )
+        })?;
+    let name = Path::new(&chosen)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut cmd = Command::new(&chosen);
+    match name.as_str() {
+        "gnome-terminal" | "kgx" | "ptyxis" | "mate-terminal" | "tilix" => {
+            cmd.arg("--");
+        }
+        "wezterm" => {
+            cmd.args(["start", "--"]);
+        }
+        "kitty" | "foot" => {}
+        _ => {
+            cmd.arg("-e");
+        }
+    }
+    cmd.arg(&launcher.program)
+        .args(&launcher.args)
+        .envs(launcher.env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    Ok(cmd)
 }
 
 #[cfg(test)]

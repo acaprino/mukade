@@ -190,6 +190,9 @@ fn probe_version(program: &Path) -> Option<String> {
 /// Apply this at both hops of the portable CLI's chat start, including the launcher
 /// that forwards to mukade-chat. Restore the original flags immediately after spawn.
 #[cfg(windows)]
+static STDIO_INHERIT_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(windows)]
 pub(crate) fn spawn_without_stdio_aliases(
     command: &mut Command,
 ) -> std::io::Result<std::process::Child> {
@@ -197,6 +200,9 @@ pub(crate) fn spawn_without_stdio_aliases(
     use windows_sys::Win32::Foundation::{
         GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation,
     };
+    let _guard = STDIO_INHERIT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let ours: [HANDLE; 3] = [
         std::io::stdin().as_raw_handle(),
         std::io::stdout().as_raw_handle(),
@@ -381,6 +387,7 @@ fn run(
     let stderr = child.stderr.take().map(drain);
     let deadline = Instant::now().checked_add(timeout);
     let mut stopped = false;
+    let mut poll = Duration::from_millis(1);
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break Some(status);
@@ -391,7 +398,8 @@ fn run(
             let _ = child.wait();
             break None;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(poll);
+        poll = (poll * 2).min(Duration::from_millis(50));
     };
     let drained_by = Instant::now() + DRAIN_AFTER_EXIT;
     Ok(Finished {
@@ -490,6 +498,8 @@ fn kill_tree(child: &mut std::process::Child) {
 /// Stop `root` and every descendant process below it (best effort).
 #[cfg(not(windows))]
 pub(crate) fn kill_pid_tree(root: u32) {
+    // Freeze `root` before enumerating so it cannot fork fresh children while `/proc` or `ps` runs.
+    signal(libc::SIGSTOP, &[root]);
     let first = descendants(root);
     signal(libc::SIGSTOP, &first);
     let mut all = descendants(root);

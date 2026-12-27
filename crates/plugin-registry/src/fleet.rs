@@ -288,6 +288,8 @@ pub(crate) fn read_mukade_package(adapter_dir: &Path) -> Result<Option<MukadePac
     ) else {
         return Ok(None);
     };
+    crate::storage::id(slug)?;
+    crate::storage::id(command)?;
 
     let capabilities = read_capabilities(&skill_dir.join("capabilities"))?;
     let entries = read_entries(&skill_dir.join("entries.json"))?;
@@ -1219,10 +1221,10 @@ fn rewrite_pi_policy(root: &Path, slug: &str, desired_policy: &str) -> Result<()
     fs::write(root.join("policy.md"), desired_policy)?;
     let ext_dir = root.join("extensions");
     let ext_file = ext_dir.join("policy.js");
-    let section_key = format!("\"mukade_policy_{slug}\"");
+    let section_key = json_ascii_string(&format!("mukade_policy_{slug}"));
     if is_regular_file(&ext_file) {
         let current = normalize_lf(&fs::read_to_string(&ext_file)?);
-        let legacy = format!("\"muro_policy_{slug}\"");
+        let legacy = json_ascii_string(&format!("muro_policy_{slug}"));
         let section_key = if current.contains(&legacy) {
             legacy
         } else {
@@ -1507,6 +1509,11 @@ where
     Ok(())
 }
 
+/// Cache of verified Fleet-derived artifact digests keyed on the exact derivation inputs.
+static DERIVED_CACHE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, String>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
 /// Materialize a deterministic Fleet-derived staged artifact under `<data_dir>/artifacts/<derived_digest>/plugin`
 /// without mutating `<project-cache>` or the cached base adapter.
 #[allow(clippy::too_many_arguments)]
@@ -1537,45 +1544,81 @@ where
 
     let artifacts_root = data_dir.join("artifacts");
     fs::create_dir_all(&artifacts_root)?;
-    let staging = tempfile::tempdir_in(&artifacts_root)?;
-    let work = staging.path().join("plugin");
-    copy_tree(base_dir, &work)?;
-
-    match harness {
-        "codex" => strip_codex_session_hooks(&work)?,
-        "claude-code" => rewrite_claude_policy(&work, &pkg.slug, desired_policy)?,
-        "antigravity" => rewrite_antigravity_policy(&work, &pkg.slug, desired_policy)?,
-        "pi" => rewrite_pi_policy(&work, &pkg.slug, desired_policy)?,
-        "opencode" => rewrite_opencode_policy(&work, desired_policy)?,
-        "deepseek" => fs::write(work.join("policy.md"), desired_policy)?,
-        "hermes" => rewrite_hermes_policy(&work, &pkg.slug, &pkg.name, desired_policy)?,
-        _ => {}
-    }
-    if folded && !pkg.capabilities.is_empty() {
-        fold_skills_in_place(&work, harness, pkg, is_user_only)?;
-    }
-
-    let derived_digest = tree_hash(&work)?;
-    let final_dir = artifacts_root.join(&derived_digest).join("plugin");
-    if final_dir.exists() {
-        ensure!(
-            tree_hash(&final_dir)? == derived_digest,
-            "Cached derived artifact is corrupt: {}",
-            final_dir.display()
-        );
-    } else {
-        if let Some(parent) = final_dir.parent() {
-            fs::create_dir_all(parent)?;
+    let source_digest = base_artifact["source_digest"]
+        .as_str()
+        .unwrap_or(str_field(base_artifact, "digest")?);
+    let cache_key = {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        for piece in [
+            artifacts_root.to_string_lossy().as_ref(),
+            base_dir.to_string_lossy().as_ref(),
+            source_digest,
+            harness,
+            &pkg.slug,
+            &pkg.name,
+            &pkg.command,
+            desired_policy,
+        ] {
+            hasher.update((piece.len() as u64).to_le_bytes());
+            hasher.update(piece.as_bytes());
         }
-        fs::rename(&work, &final_dir)?;
-    }
+        hasher.update([u8::from(folded), u8::from(!pkg.capabilities.is_empty())]);
+        format!("{:x}", hasher.finalize())
+    };
+    let cached_digest = DERIVED_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&cache_key)
+        .cloned();
+    let (derived_digest, final_dir) = if let Some(digest) = cached_digest
+        && is_real_dir(&artifacts_root.join(&digest).join("plugin"))
+    {
+        let dir = artifacts_root.join(&digest).join("plugin");
+        (digest, dir)
+    } else {
+        let staging = tempfile::tempdir_in(&artifacts_root)?;
+        let work = staging.path().join("plugin");
+        copy_tree(base_dir, &work)?;
+
+        match harness {
+            "codex" => strip_codex_session_hooks(&work)?,
+            "claude-code" => rewrite_claude_policy(&work, &pkg.slug, desired_policy)?,
+            "antigravity" => rewrite_antigravity_policy(&work, &pkg.slug, desired_policy)?,
+            "pi" => rewrite_pi_policy(&work, &pkg.slug, desired_policy)?,
+            "opencode" => rewrite_opencode_policy(&work, desired_policy)?,
+            "deepseek" => fs::write(work.join("policy.md"), desired_policy)?,
+            "hermes" => rewrite_hermes_policy(&work, &pkg.slug, &pkg.name, desired_policy)?,
+            _ => {}
+        }
+        if folded && !pkg.capabilities.is_empty() {
+            fold_skills_in_place(&work, harness, pkg, is_user_only)?;
+        }
+
+        let derived_digest = tree_hash(&work)?;
+        let final_dir = artifacts_root.join(&derived_digest).join("plugin");
+        if final_dir.exists() {
+            ensure!(
+                tree_hash(&final_dir)? == derived_digest,
+                "Cached derived artifact is corrupt: {}",
+                final_dir.display()
+            );
+        } else {
+            if let Some(parent) = final_dir.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::rename(&work, &final_dir)?;
+        }
+        DERIVED_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(cache_key, derived_digest.clone());
+        (derived_digest, final_dir)
+    };
 
     let name = str_field(base_artifact, "name")?;
     str_field(base_artifact, "version")?;
     let native_id = native::native_id(harness, plugin_id, name, &final_dir)?;
-    let source_digest = base_artifact["source_digest"]
-        .as_str()
-        .unwrap_or(str_field(base_artifact, "digest")?);
 
     let mut derived = base_artifact.clone();
     derived["path"] = json!(final_dir);
@@ -2086,5 +2129,47 @@ mod tests {
 
         // Marker injection inside desired_prompt must fail closed.
         assert!(merge_codex_agents_text(None, "Rule <!-- mukade:system:end --> injected").is_err());
+    }
+
+    #[test]
+    fn read_mukade_package_rejects_invalid_slug_or_command_and_pi_policy_escapes_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let coord = dir.path().join("skills").join("coord");
+        fs::create_dir_all(&coord).unwrap();
+        fs::write(coord.join("mukade.py"), "# launcher\n").unwrap();
+        for bad in ["../escape", "bad\"quote", "UpperCase", "slash/name"] {
+            fs::write(
+                coord.join("sources.json"),
+                serde_json::to_vec(&json!({
+                    "plugin": { "slug": bad, "name": "Bad", "command": "ok-cmd" }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            assert!(
+                read_mukade_package(dir.path()).is_err(),
+                "expected invalid slug {bad:?} to fail"
+            );
+            fs::write(
+                coord.join("sources.json"),
+                serde_json::to_vec(&json!({
+                    "plugin": { "slug": "ok-slug", "name": "Bad", "command": bad }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            assert!(
+                read_mukade_package(dir.path()).is_err(),
+                "expected invalid command {bad:?} to fail"
+            );
+        }
+
+        let pi_root = tempfile::tempdir().unwrap();
+        rewrite_pi_policy(pi_root.path(), "alpha\"];alert(1);//", "# Policy\n").unwrap();
+        let policy_js = fs::read_to_string(pi_root.path().join("extensions/policy.js")).unwrap();
+        assert!(
+            policy_js.contains(r#"sections["mukade_policy_alpha\"];alert(1);//"] = policy;"#),
+            "{policy_js}"
+        );
     }
 }

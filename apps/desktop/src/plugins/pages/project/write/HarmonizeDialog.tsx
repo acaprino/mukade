@@ -1,8 +1,9 @@
 import * as React from 'react';
 import { Button, Column, Input, Text, Textarea, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
-import { Dialog, FormField, Note } from '@acaprino/sigrid/components';
+import { Dialog, FormField } from '@acaprino/sigrid/components';
 import { focusInvalid } from '@acaprino/sigrid';
 import type { ChangeOperation, ProjectInfo, VersionStep } from '../../../types.ts';
+import { RefusalLine } from '../../../errors.tsx';
 import { engineOf, modelLine, text } from '../../../model.ts';
 import { useRegistry } from '../../../registry.tsx';
 import { message } from '../../../format.ts';
@@ -108,11 +109,6 @@ export function useRunForm({ id, info, open, onOpenChange }: ChangeDialogProps, 
     onOpenChange: next => { if (next || !pending.current) onOpenChange(next); },
     run,
   };
-}
-
-/** A sentence a surface says in place, as an error: the runtime's refusal, or why no run can start. */
-export function RefusalLine({ children }: { children: React.ReactNode }) {
-  return <Note tone="error" title={<Text>{children}</Text>} />;
 }
 
 /** The fields every change has, after the dialog's own: the request in words, the version step, who runs it, on which model and at what cost, the budget, and what the runtime said. */

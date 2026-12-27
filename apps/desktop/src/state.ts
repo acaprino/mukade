@@ -115,11 +115,14 @@ export function visiblePlaces(state: State): Place[] {
   return visible(state.rows, state.folder, state.query, state.collapsed, state.searchHits);
 }
 
-/** Normalized comparison key for a filesystem path (case- and slash-insensitive on Windows). */
+/** Normalized comparison key for a filesystem path (case-, slash-, and verbatim-prefix-insensitive on Windows). */
 export function pathKey(path: string): string {
-  const windows = /^[A-Za-z]:|^\\\\/.test(path);
-  if (windows) return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
-  return path === '/' ? '/' : path.replace(/\/+$/, '');
+  const stripped = path
+    .replace(/^(?:\\\\\?\\UNC\\|\/\/\?\/UNC\/)/i, '\\\\')
+    .replace(/^(?:\\\\\?\\|\/\/\?\/)/, '');
+  const windows = /^[A-Za-z]:|^\\\\/.test(stripped);
+  if (windows) return stripped.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  return stripped === '/' ? '/' : stripped.replace(/\/+$/, '');
 }
 
 export interface FolderStorage {

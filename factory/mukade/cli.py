@@ -8,6 +8,8 @@ import json
 import sys
 from pathlib import Path
 
+if hasattr(sys.stdin, "reconfigure"):
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -76,8 +78,8 @@ def _run_validate(manifest: dict, project_root: Path, *, release: bool = False, 
     declares servers has its `server_review`, judged on the pinned commits), never the owner's answer."""
     from .core import validate_capabilities_and_router
     from .custom_instructions import provenance_ids
-    from .delivery import (allows_empty_catalog, discovery_errors, load_delivery, unregistered_active_hooks,
-                           validate_delivery)
+    from .delivery import (allows_empty_catalog, delivery_errors, discovery_errors, load_delivery,
+                           unregistered_active_hooks, validate_delivery)
     from .entries import load_entries
 
     plugin = manifest.get("plugin", {})
@@ -144,7 +146,7 @@ def _run_build(manifest_path: Path, project_root: Path, out: Path | None, host_r
                              host_roots=host_roots)
         print(f"Built {dist}")
         return 0
-    except Exception as e:
+    except (OSError, ValueError) as e:
         print(f"Build failed: {e}", file=sys.stderr)
         return 1
 
@@ -542,12 +544,12 @@ def _intake_check(manifest: dict, project_root: Path) -> tuple[int, str]:
         capabilities = _load_capabilities(project_root / "capabilities")
     except (OSError, ValueError) as e:
         errs.append(str(e))
-    from .delivery import load_delivery, validate_delivery
+    from .delivery import delivery_errors, load_delivery
     try:
         document = load_delivery(project_root)
         if document is not None:
-            source_ids = {s.get("id") for s in manifest.get("sources", []) if isinstance(s, dict)}
-            errs += validate_delivery(document, capabilities, source_ids)
+            source_ids = catalog_source_ids(manifest.get("sources", []))
+            errs += delivery_errors(document, capabilities, source_ids)
     except (OSError, ValueError) as e:
         errs.append(str(e))
     return (1, "\n".join(errs)) if errs else (0, "OK: intake artifacts parse")

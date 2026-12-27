@@ -31,26 +31,16 @@ impl Drop for ProcessTree {
 }
 
 #[cfg(windows)]
-pub struct ProcessTree(Box<dyn process_wrap::std::ChildWrapper>);
+pub struct ProcessTree(vago_core::windows_job::Job);
 
 #[cfg(windows)]
 impl ProcessTree {
     pub fn spawn(command: Command) -> anyhow::Result<Self> {
-        use process_wrap::std::{CommandWrap, CreationFlags, JobObject, KillOnDrop};
-        // JobObject starts suspended and resumes only after attaching the job.
-        Ok(Self(
-            CommandWrap::from(command)
-                .wrap(CreationFlags(0x0800_0000))
-                .wrap(JobObject)
-                .wrap(KillOnDrop)
-                .spawn()?,
-        ))
+        Ok(Self(vago_core::windows_job::Job::spawn(command)?))
     }
 
     fn leader(&mut self) -> &mut Child {
-        // SAFETY: callers only poll or stop the leader and take its pipes. The child
-        // stays in its job and the wrapper retains ownership until teardown.
-        unsafe { self.0.try_inner_child_mut() }.expect("JobObject wraps a native child")
+        self.0.leader()
     }
 }
 

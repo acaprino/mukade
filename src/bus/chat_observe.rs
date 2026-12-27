@@ -431,18 +431,51 @@ pub(crate) fn read_opencode(path: &Path, id: &str) -> anyhow::Result<Session> {
     )
 }
 
-fn response(
+fn projected_item(pick: &Pick, item: &ViewItem, c: &Context) -> Value {
+    json!({
+        "kind": pick.kind,
+        "item": item,
+        "projection_version": view::PROJECTION_VERSION,
+        "target_member_id": c.target_id,
+        "binding_generation": c.generation,
+    })
+}
+
+fn response_with_map(
     service: &str,
     c: &Context,
     id: Option<&str>,
     meta: &Metadata,
-    items: &[ViewItem],
+    by_id: &std::collections::HashMap<&str, &ViewItem>,
 ) -> Value {
-    let projected:Vec<Value>=meta.selected.iter().map(|pick| {
-        let item=items.iter().find(|v|v.id==pick.id).expect("verified selected item");
-        json!({"kind":pick.kind,"item":item,"projection_version":view::PROJECTION_VERSION,"target_member_id":c.target_id,"binding_generation":c.generation})
-    }).collect();
+    let projected: Vec<Value> = meta
+        .selected
+        .iter()
+        .map(|pick| {
+            let item = by_id
+                .get(pick.id.as_str())
+                .copied()
+                .expect("verified selected item");
+            projected_item(pick, item, c)
+        })
+        .collect();
     json!({"status":"ok","service_id":service,"room_id":c.room_id,"member_id":c.observer_id,"target_member_id":c.target_id,"binding_generation":c.generation,"projection_version":view::PROJECTION_VERSION,"stream_id":c.stream(),"batch_id":id,"items":projected,"remaining":meta.remaining,"skipped":meta.skipped,"notices":meta.notices,"selected_range":{"first_item_id":meta.selected.first().map(|p|&p.id),"last_item_id":meta.selected.last().map(|p|&p.id)}})
+}
+
+fn json_string_chars(s: &str) -> usize {
+    serde_json::to_string(s)
+        .expect("serialize string")
+        .chars()
+        .count()
+}
+
+fn decimal_chars(mut n: usize) -> usize {
+    let mut digits = 1;
+    while n >= 10 {
+        n /= 10;
+        digits += 1;
+    }
+    digits
 }
 fn pick(item: &ViewItem, seen: &BTreeMap<String, String>) -> Pick {
     Pick {
@@ -456,7 +489,12 @@ fn pick(item: &ViewItem, seen: &BTreeMap<String, String>) -> Pick {
         .into(),
     }
 }
-fn matches(batch: &Pending, source: &str, items: &[ViewItem]) -> bool {
+fn matches(
+    batch: &Pending,
+    source: &str,
+    items: &[ViewItem],
+    by_id: &std::collections::HashMap<&str, &ViewItem>,
+) -> bool {
     batch.version == view::PROJECTION_VERSION
         && batch.source_ref == source
         && items
@@ -465,9 +503,9 @@ fn matches(batch: &Pending, source: &str, items: &[ViewItem]) -> bool {
             .map(|v| &v.id)
             .eq(batch.meta.order_prefix.iter())
         && batch.meta.checked.iter().all(|p| {
-            items
-                .iter()
-                .any(|v| v.id == p.id && v.fingerprint == p.fingerprint)
+            by_id
+                .get(p.id.as_str())
+                .is_some_and(|v| v.fingerprint == p.fingerprint)
         })
 }
 
@@ -508,8 +546,10 @@ fn stage_loaded(bus: &mut Bus, loaded: Loaded) -> Result<Value> {
     let target = domain::required(args, "target_member_id");
     let mut notices = Vec::new();
     let service = domain::service_id(&bus.conn)?;
+    let by_id: std::collections::HashMap<&str, &ViewItem> =
+        items.iter().map(|v| (v.id.as_str(), v)).collect();
     if let Some(batch) = &pending {
-        if matches(batch, &source, &items) {
+        if matches(batch, &source, &items, &by_id) {
             let tx = bus
                 .conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -528,7 +568,7 @@ fn stage_loaded(bus: &mut Bus, loaded: Loaded) -> Result<Value> {
             if still.as_deref() != Some("pending") {
                 return Err(conflict());
             }
-            let answer = response(&service, &c, Some(&batch.id), &batch.meta, &items);
+            let answer = response_with_map(&service, &c, Some(&batch.id), &batch.meta, &by_id);
             tx.commit()?;
             bus.observation_cache
                 .insert(batch.id.clone(), answer.clone());
@@ -630,7 +670,7 @@ fn stage_loaded(bus: &mut Bus, loaded: Loaded) -> Result<Value> {
         order_prefix: Vec::new(),
         next_seen: seen.clone(),
         next_order: Vec::new(),
-        remaining: changed.len(),
+        remaining: 0,
         skipped: skipped_items.len(),
         notices,
         invalidation_pending: false,
@@ -641,25 +681,45 @@ fn stage_loaded(bus: &mut Bus, loaded: Loaded) -> Result<Value> {
     let ack_overhead = domain::arg(args, "ack_batch_id")
         .map(|id| json!({"ack_batch_id":id}).to_string().chars().count() - 1)
         .unwrap_or(0);
+    // In `empty_chars`, `remaining` is `"0"` (1 char) and `selected_range` holds two `"null"`s (8 chars).
+    let empty_chars = response_with_map(&service, &c, Some(&id), &meta, &by_id)
+        .to_string()
+        .chars()
+        .count();
+    let base_chars = empty_chars - 1 - 8;
+    meta.remaining = changed.len();
     let selection: Vec<&ViewItem> = if latest {
         changed.iter().rev().copied().collect()
     } else {
         changed.clone()
     };
+    let mut projected_chars_sum: usize = 0;
+    let mut first_id_chars: usize = 0;
     for item in selection {
-        meta.selected.push(pick(item, &seen));
-        meta.remaining = changed.len() - meta.selected.len();
-        if meta.selected.len() > 1
-            && response(&service, &c, Some(&id), &meta, &items)
-                .to_string()
-                .chars()
-                .count()
-                + ack_overhead
-                > budget
-        {
-            meta.selected.pop();
+        let picked = pick(item, &seen);
+        let item_chars = projected_item(&picked, item, &c)
+            .to_string()
+            .chars()
+            .count();
+        let id_chars = json_string_chars(&picked.id);
+        if meta.selected.is_empty() {
+            first_id_chars = id_chars;
+        }
+        let next_len = meta.selected.len() + 1;
+        let next_remaining = changed.len() - next_len;
+        let next_projected_sum = projected_chars_sum + item_chars;
+        let response_chars = base_chars
+            + next_projected_sum
+            + (next_len - 1)
+            + decimal_chars(next_remaining)
+            + first_id_chars
+            + id_chars;
+        if next_len > 1 && response_chars + ack_overhead > budget {
             break;
         }
+        projected_chars_sum = next_projected_sum;
+        meta.selected.push(picked);
+        meta.remaining = next_remaining;
     }
     if latest {
         meta.selected.reverse();
@@ -686,19 +746,21 @@ fn stage_loaded(bus: &mut Bus, loaded: Loaded) -> Result<Value> {
         .filter(|v| meta.next_seen.contains_key(&v.id))
         .map(|v| v.id.clone())
         .collect();
+    let checked_ids: std::collections::HashSet<&str> =
+        meta.checked.iter().map(|p| p.id.as_str()).collect();
     let through = items
         .iter()
-        .rposition(|v| meta.checked.iter().any(|p| p.id == v.id))
+        .rposition(|v| checked_ids.contains(v.id.as_str()))
         .map(|i| i + 1)
         .unwrap_or(0);
     meta.order_prefix = items[..through].iter().map(|v| v.id.clone()).collect();
     let has_delta = !meta.checked.is_empty();
-    let answer = response(
+    let answer = response_with_map(
         &service,
         &c,
         has_delta.then_some(id.as_str()),
         &meta,
-        &items,
+        &by_id,
     );
     let tx = bus
         .conn
@@ -809,5 +871,82 @@ mod tests {
         assert_eq!(cache.entries.len(), CACHE_SLOTS);
         assert_eq!(cache.entries.capacity(), CACHE_SLOTS);
         assert!(cache.get("small-1999").is_some());
+    }
+
+    #[test]
+    fn incremental_budget_char_count_matches_serialized_response_exactly() {
+        let c = Context {
+            room_id: "room-1".into(),
+            room_name: "design".into(),
+            observer_id: "obs-1".into(),
+            observer_name: "observer".into(),
+            target_id: "tgt-1".into(),
+            target_name: "target".into(),
+            generation: 3,
+            harness: "pi".into(),
+            session_id: "sess-1".into(),
+            source_ref: Some("ref-1".into()),
+        };
+        let items: Vec<ViewItem> = (0..12)
+            .map(|i| ViewItem {
+                id: format!("item-\"{i}\"-\\-è"),
+                kind: if i % 2 == 0 {
+                    ViewKind::Prompt
+                } else {
+                    ViewKind::Reply
+                },
+                text: format!("Testo con UTF-8 è 🚀 e \"quote\" #{i}"),
+                full_len: 40,
+                fingerprint: format!("fp-{i}"),
+            })
+            .collect();
+        let by_id: std::collections::HashMap<&str, &ViewItem> =
+            items.iter().map(|v| (v.id.as_str(), v)).collect();
+        let seen = BTreeMap::new();
+        let mut meta = Metadata {
+            selected: Vec::new(),
+            checked: Vec::new(),
+            order_prefix: Vec::new(),
+            next_seen: BTreeMap::new(),
+            next_order: Vec::new(),
+            remaining: 0,
+            skipped: 2,
+            notices: vec!["notice".into()],
+            invalidation_pending: false,
+            invalidation_receipts: Vec::new(),
+        };
+        let batch_id = "batch-123";
+        let empty_chars = response_with_map("svc-1", &c, Some(batch_id), &meta, &by_id)
+            .to_string()
+            .chars()
+            .count();
+        let base_chars = empty_chars - 1 - 8;
+        let mut projected_chars_sum = 0usize;
+        let mut first_id_chars = 0usize;
+        for (idx, item) in items.iter().enumerate() {
+            let picked = pick(item, &seen);
+            let item_chars = projected_item(&picked, item, &c)
+                .to_string()
+                .chars()
+                .count();
+            let id_chars = json_string_chars(&picked.id);
+            if idx == 0 {
+                first_id_chars = id_chars;
+            }
+            projected_chars_sum += item_chars;
+            meta.selected.push(picked);
+            meta.remaining = items.len() - meta.selected.len();
+            let incremental = base_chars
+                + projected_chars_sum
+                + idx
+                + decimal_chars(meta.remaining)
+                + first_id_chars
+                + id_chars;
+            let actual = response_with_map("svc-1", &c, Some(batch_id), &meta, &by_id)
+                .to_string()
+                .chars()
+                .count();
+            assert_eq!(incremental, actual, "mismatch at step {idx}");
+        }
     }
 }

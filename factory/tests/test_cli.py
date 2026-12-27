@@ -196,3 +196,98 @@ def test_baseline_shares_reads_only_in_one_report_and_preserves_input_order(tmp_
     again = baseline_report(manifest, tmp_path)
     assert [row["status"] for row in again] == ["behind", "error", "frozen", "frozen", "drifted", "drifted"]
     assert len(calls) == 6
+
+
+def test_hermes_chat_plugin_rejects_undeclared_tool_arguments(tmp_path):
+    import importlib.util
+
+    plugin_dir = tmp_path / "hermes_kit"
+    plugin_dir.mkdir()
+    kit_src = ROOT.parent / "src" / "chat" / "kits" / "hermes.py"
+    kit_copy = plugin_dir / "__init__.py"
+    kit_copy.write_text(kit_src.read_text(encoding="utf-8"), encoding="utf-8")
+    (plugin_dir / "mukade.json").write_text(json.dumps({
+        "exe": str(tmp_path / "never-spawned"),
+        "harness": "hermes",
+        "stop_timeout": 5,
+        "tool_timeout": 5,
+        "tools": [
+            {
+                "name": "chat_send",
+                "description": "send",
+                "inputSchema": {"type": "object", "properties": {"room_id": {"type": "string"}, "text": {"type": "string"}}},
+            },
+            {
+                "name": "chat_join",
+                "description": "join",
+                "inputSchema": {"type": "object", "properties": {"room_id": {"type": "string"}, "role": {"type": "string"}}},
+            },
+        ],
+    }), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("mukade_hermes_kit_test", kit_copy)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    registered = {}
+
+    class StubCtx:
+        def register_hook(self, *_args, **_kwargs):
+            pass
+
+        def register_tool(self, *, name, handler, **_kwargs):
+            registered[name] = handler
+
+    mod.register(StubCtx())
+    mod._sessions["s1"] = {"env": {"MUKADE_CHAT_ROOM_ID": "r1", "MUKADE_DATA_DIR": str(tmp_path)},
+                           "turn": 1, "stop": None, "pending": None}
+    send_resp = json.loads(registered["mukade_chat_send"]({"room_id": "r1", "text_file": "/etc/passwd"}, session_id="s1"))
+    assert send_resp == {"error": "Unsupported argument: text_file"}
+    join_resp = json.loads(registered["mukade_chat_join"]({"room_id": "r1", "host": True}, session_id="s1"))
+    assert join_resp == {"error": "Unsupported argument: host"}
+
+
+def test_git_remote_and_cache_guards_refuse_option_injection_unc_and_traversal(tmp_path):
+    import zipfile
+    from mukade import project, project_work, repin, sources
+
+    for bad_url in ("--upload-pack=evil", "file://attacker.invalid/share/repo.git",
+                    "file:////attacker.invalid/share/repo.git", "file:///C:\\back\\slash"):
+        with pytest.raises(ValueError):
+            sources.validate_repo_url(bad_url)
+    for bad_path in ("--upload-pack=evil", "\\\\attacker\\share\\repo", "//attacker/share/repo"):
+        with pytest.raises(ValueError):
+            sources.validate_repo_path(bad_path, tmp_path)
+
+    rows = baseline_report({"sources": [
+        {"id": "bad-commit", "repo_path": "repo", "pin": "static", "commit": 12345},
+        {"id": "bad-opt", "repo_url": "--upload-pack=evil", "pin": "head", "commit": "a" * 40},
+    ]}, tmp_path)
+    assert [r["status"] for r in rows] == ["error", "error"]
+
+    with pytest.raises(ValueError, match="40-character hexadecimal SHA"):
+        repin.compare({"id": "s", "repo_path": str(tmp_path), "commit": "--upload-pack=evil"}, tmp_path, "a" * 40)
+
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("safe", encoding="utf-8")
+    unpacked = tmp_path / "unpacked"
+    (unpacked / "inputs" / "demo").mkdir(parents=True)
+    (unpacked / "sources.json").write_text(json.dumps({
+        "sources": [{"id": "demo", "commit": "../../victim"}]
+    }), encoding="utf-8")
+    assert project_work.seed_cache(unpacked, tmp_path / "cache" / "sub") == []
+    assert (victim / "keep.txt").read_text(encoding="utf-8") == "safe"
+    with pytest.raises(ValueError):
+        project._entry(tmp_path / "cache", {"id": "demo", "commit": "../../victim"})
+
+    mp = tmp_path / "bomb.mp"
+    with zipfile.ZipFile(mp, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("mimetype", project.MIMETYPE, compress_type=zipfile.ZIP_STORED)
+        zf.writestr("sources.json", '{"plugin":{"slug":"x","version":"0.1.0","pad":"' + ("a" * 1024) + '"}}')
+    old_max = project.MAX_TEXT
+    try:
+        project.MAX_TEXT = 128
+        with pytest.raises(ValueError, match="larger than"):
+            project.declared_build_version(mp)
+    finally:
+        project.MAX_TEXT = old_max

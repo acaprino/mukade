@@ -267,3 +267,53 @@ test('swarm links reference real events, keeping open tasks, observations and me
   ]);
   assert.equal(swarmLinks([], [watching, { ...worker, left_at: 'today' }], []).length, 0);
 });
+
+test('switching rooms A -> B -> A mid-poll preserves full history and isolates NewRoom errors', async t => {
+  (globalThis as { window?: unknown }).window ??= globalThis;
+  const { api } = await import('../src/api.ts');
+  const { ChatController } = await import('../src/chatcontroller.ts');
+  const chat = new ChatController({
+    report() {}, summary() {}, switchView() {}, confirm() {},
+  });
+  const e1: ChatEvent = { ...event('1', 'message', { text: 'first' }), room_id: 'a', timestamp: '2026-11-12T12:00:00Z' };
+  const e2: ChatEvent = { ...event('2', 'message', { text: 'second' }), room_id: 'a', timestamp: '2026-11-12T12:01:00Z' };
+  let releaseIncremental: ((reply: { items: ChatEvent[] }) => void) | undefined;
+
+  t.mock.method(api, 'chatStatus', async () => ({ state: 'running' }));
+  t.mock.method(api, 'chatRooms', async () => ({
+    items: [
+      { room_id: 'a', name: 'alpha', members: 1, events: 2, revision: 1, closed_at: null },
+      { room_id: 'b', name: 'beta', members: 1, events: 0, revision: 1, closed_at: null },
+    ],
+  }));
+  t.mock.method(api, 'chatMembers', async (roomId: string) => ({ items: [{ ...lead, room_id: roomId }] }));
+  t.mock.method(api, 'chatLedger', async (roomId: string, opts?: { since?: string }) => {
+    if (roomId === 'b') return { items: [] };
+    if (opts?.since) {
+      return new Promise<{ items: ChatEvent[] }>((resolve) => { releaseIncremental = resolve; });
+    }
+    return { items: [e1, e2] };
+  });
+
+  await chat.poll();
+  assert.deepEqual(chat.events.map((e) => e.event_id), ['1', '2']);
+
+  // Start an incremental poll on room 'a' (with opts.since = e2.timestamp), then switch a -> b -> a while it waits.
+  const inflight = chat.poll();
+  for (let i = 0; i < 10 && !releaseIncremental; i += 1) await Promise.resolve();
+  assert.ok(releaseIncremental);
+  chat.pickRoom('b');
+  chat.pickRoom('a');
+  releaseIncremental({ items: [e2] });
+  await inflight;
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  await chat.poll();
+  assert.deepEqual(chat.events.map((e) => e.event_id), ['1', '2']);
+
+  t.mock.method(api, 'chatWrite', async () => { throw new Error('room_exists: Room already open'); });
+  const dialogErrors: string[] = [];
+  const created = await chat.openNewRoom('gamma', (msg) => dialogErrors.push(msg));
+  assert.equal(created, null);
+  assert.equal(chat.writeError, null);
+  assert.deepEqual(dialogErrors, ['Room already open']);
+});

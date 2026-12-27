@@ -69,8 +69,8 @@ export function Library({ query, setQuery, field, entry, onEntered }: { query: s
   const { plan, adopt, busy } = useSync();
   const notify = useNotify();
   const [saving, setSaving] = React.useState(false);
-  const [harness, setHarness] = React.useState<string | null>(null);
-  const openHarness = (id: string) => setHarness(id);
+  const [harness, setHarness] = React.useState<{ id: string; open: boolean } | null>(null);
+  const openHarness = (id: string) => setHarness({ id, open: true });
   const [plugin, setPlugin] = React.useState<{ id: string; open: boolean } | null>(null);
   const pluginOpener = React.useRef<HTMLElement | null>(null);
   const [addingPlugin, setAddingPlugin] = React.useState(false);
@@ -83,12 +83,9 @@ export function Library({ query, setQuery, field, entry, onEntered }: { query: s
   }, [entry, snapshot, onEntered]);
   const [addingHarness, setAddingHarness] = React.useState(false);
   const checkId = React.useId();
-  React.useEffect(() => {
-    void reload();
-  }, [reload]);
   if (!snapshot) return null;
   const { plugins, targets, settings, revision } = snapshot.registry;
-  const rows = filterPlugins(plugins, query, 'all', snapshot, plan);
+  const rows = filterPlugins(plugins, query);
   const outsideList = unlisted(snapshot, plan);
   async function setAutomatic(checked: boolean, background = !!settings.background_sync, switches: Record<string, boolean> = {}) {
     setSaving(true);
@@ -196,11 +193,10 @@ export function Library({ query, setQuery, field, entry, onEntered }: { query: s
       </Column>
       {harness ? (
         <HarnessInspector
-          targetId={harness}
-          open
-          onOpenChange={open => {
-            if (!open) setHarness(null);
-          }}
+          key={harness.id}
+          targetId={harness.id}
+          open={harness.open}
+          onOpenChange={open => setHarness(h => (h ? { ...h, open } : h))}
         />
       ) : null}
       {/* One dialog for each plugin opened: another row starts a dialog of its own, with nothing of the last one's form. */}

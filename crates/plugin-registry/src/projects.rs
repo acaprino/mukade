@@ -65,8 +65,6 @@ pub struct ProjectVersion {
     pub version: String,
 }
 
-pub type ProjectVersionReader<'a> = dyn Fn(&Value, &Path) -> Result<ProjectVersion> + 'a;
-
 pub(crate) fn no_factory(_: &Value, _: &Path) -> Result<VerifiedBuild> {
     bail!("Reading a .mp plugin source requires the Mukade factory")
 }
@@ -117,12 +115,6 @@ pub fn lock_key(path: &Path) -> String {
         "{:x}",
         Sha256::digest(same_file(&path.to_string_lossy()).as_bytes())
     )
-}
-
-/// The version a built adapter folder declares for `harness`, read by the registry's own reader: the
-/// value a distribution of that folder must record, or the plan refuses it.
-pub fn build_version(harness: &str, adapter: &Path) -> Result<String> {
-    Ok(build_identity(harness, adapter)?.1)
 }
 
 /// The name and version the harness installs a project's build under: those its manifest declares.

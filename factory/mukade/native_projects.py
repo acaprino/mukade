@@ -31,14 +31,32 @@ def _json(path: Path) -> dict:
     return doc
 
 
-def _config(folder: Path, mp: Path) -> tuple[dict | None, dict | None]:
+def _config(folder: Path, mp: Path, slug: str, sources: dict[str, dict]) -> tuple[dict | None, dict | None]:
     names = ("native-sources.json", "native-workflows.json")
-    for parent in (folder, mp.parent):
-        if any((parent / name).exists() for name in names):
-            # External files belong to one project, never to every archive sharing a folder.
-            if parent == mp.parent and not (parent / names[0]).is_file():
+    if any((folder / name).exists() for name in names):
+        mapping, workflows = (_json(folder / name) if (folder / name).exists() else None for name in names)
+        if mapping is not None and not mapping:
+            raise ValueError("native-sources.json must select at least one source")
+        return mapping, workflows
+    for prefix in dict.fromkeys((f"{mp.stem}.", f"{slug}.")):
+        scoped = (mp.parent / f"{prefix}{names[0]}", mp.parent / f"{prefix}{names[1]}")
+        if any(path.exists() for path in scoped):
+            if not scoped[0].is_file():
                 raise ValueError("An external native-workflows.json needs its pinned native-sources.json")
-            return tuple(_json(parent / name) if (parent / name).exists() else None for name in names)
+            mapping = _json(scoped[0])
+            if not mapping:
+                raise ValueError("native-sources.json must select at least one source")
+            workflows = _json(scoped[1]) if scoped[1].exists() else None
+            return mapping, workflows
+    shared = (mp.parent / names[0], mp.parent / names[1])
+    if any(path.exists() for path in shared):
+        # External files belong to one project, never to every archive sharing a folder.
+        if not shared[0].is_file():
+            raise ValueError("An external native-workflows.json needs its pinned native-sources.json")
+        mapping = _json(shared[0])
+        if mapping and set(mapping) <= set(sources):
+            workflows = _json(shared[1]) if shared[1].exists() else None
+            return mapping, workflows
     return None, None
 
 
@@ -54,8 +72,11 @@ def _metadata(path: Path) -> tuple[dict, str]:
         value = " ".join(value.split())
         if value.startswith((">", "|")):
             value = value.partition(" ")[2]
-        elif value.startswith('"') and value.endswith('"'):
-            value = json.loads(value)
+        elif value.startswith('"') and value.endswith('"') and len(value) >= 2:
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                value = value[1:-1]
         elif value.startswith("'") and value.endswith("'"):
             value = value[1:-1].replace("''", "'")
         fields[key] = value
@@ -285,7 +306,7 @@ def export_coordinator(spec: Path, out: Path, host: str) -> dict:
 def _generate(folder: Path, mp: Path, out: Path, reserved: set[str]) -> dict:
     _, plugin = project._verified_release(folder)
     sources = {_id(s["id"]): s for s in _json(folder / "sources.json")["sources"]}
-    mapping, workflows = _config(folder, mp)
+    mapping, workflows = _config(folder, mp, plugin["slug"], sources)
     inputs, warnings = {}, []
     for key in (sources if mapping is None else mapping):
         root = folder / "inputs" / _id(key)

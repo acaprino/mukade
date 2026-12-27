@@ -2,13 +2,13 @@ import { Maintenance } from './maintenance.tsx';
 // The details of the copy of a harness chosen on the Harnesses page, in Sigrid's `Inspector` (not modal: the cards stay beside it):
 // what `vago describe` says of it. Its summary, its home with what it holds and how much, who shares it, what stays outside it.
 import { DescriptionList, Empty, ItemList, ItemRow, Note, type DescriptionItem } from '@acaprino/sigrid/components';
-import { Inspector } from '@acaprino/sigrid/layout';
+import { Inspector, useAppShell } from '@acaprino/sigrid/layout';
 import { Badge, Button, Cluster, Column, Icon, Loading, Section, Skeleton, Text, TextList } from '@acaprino/sigrid/primitives';
 import {
   formatSize, mergeInspectorRecord, shortPartName, type HomeInspection, type InstallationDescription, type InstallationRecord,
 } from '../finder.ts';
 import type { LoadStatus } from '../findercontroller.ts';
-import { useController, useStore } from './hooks.ts';
+import { useController, useDocked, useStore } from './hooks.ts';
 
 function HomeDetailsSection({
   active,
@@ -112,8 +112,10 @@ function CoTenantsSection({ inspection }: { inspection: HomeInspection }) {
 }
 
 export function InstallationInspector() {
-  const finder = useController().finder;
+  const c = useController();
+  const finder = c.finder;
   useStore(finder);
+  useDocked(c, useAppShell().inspector === 'docked');
   const { description, describeStatus } = finder;
   const active = mergeInspectorRecord(finder.selectedRecord, description);
   const inspection = description?.inspection ?? null;

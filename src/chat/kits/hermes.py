@@ -191,7 +191,7 @@ def _end_all():
             _end_wait(session)
 
 
-def _tool(name):
+def _tool(name, allowed):
     operation = name.removeprefix("chat_")
 
     def handle(args, session_id=None, **_):
@@ -200,8 +200,12 @@ def _tool(name):
             room = session and session["env"]
         if not room:
             return json.dumps({"error": "This Hermes session is not in a mukade chat room."})
+        if args is not None and not isinstance(args, dict):
+            return json.dumps({"error": "Tool arguments must be a JSON object."})
         argv, text = [CONFIG["exe"], "chat", operation, "--json"], ""
         for key, value in (args or {}).items():
+            if key not in allowed:
+                return json.dumps({"error": f"Unsupported argument: {key}"})
             if value is None:
                 continue
             if key == "text":
@@ -231,8 +235,9 @@ def register(ctx):
     # other plugin's chat_send is taken for mukade's.
     for tool in CONFIG["tools"]:
         name = "mukade_" + tool["name"]
+        allowed = frozenset((tool.get("inputSchema") or {}).get("properties") or {})
         ctx.register_tool(
-            name=name, toolset="mukade_chat", handler=_tool(tool["name"]),
+            name=name, toolset="mukade_chat", handler=_tool(tool["name"], allowed),
             schema={"name": name, "description": tool["description"], "parameters": tool["inputSchema"]},
             description=tool["description"],
         )

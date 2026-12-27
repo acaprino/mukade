@@ -5,6 +5,7 @@ import type { ButtonProps } from '@acaprino/sigrid/primitives';
 import type { Job } from '../../../types.ts';
 import { useNotify } from '@acaprino/sigrid/shell';
 import { message, money } from '../../../format.ts';
+import { harnessNames } from '../../../model.ts';
 import { useRegistry } from '../../../registry.tsx';
 import { NOT_CANCELLABLE, activityLine, adaptationTitle, canCancel, isRunning, jobTitle, lastOver, outcomeOf, phaseWords, runLimit, runningOn, startedAt } from './jobs.ts';
 import { useJobs } from './useJobs.tsx';
@@ -130,7 +131,7 @@ export function RunningCard({ job, cancelling, onCancel, elsewhere = false }: { 
         <Column>
           <DescriptionList
             items={[
-              ofProject && { name: 'Agent', value: noAi ? 'None: no AI run, no cost' : 'Claude Code' },
+              ofProject && { name: 'Agent', value: noAi ? 'None: no AI run, no cost' : (job.agent ? (harnessNames[job.agent] ?? job.agent) : 'Claude Code') },
               doing !== null && { name: 'Now', value: <Text pre truncate title={doing}>{doing}</Text> },
               whose !== '' && { name: 'Project', value: <Text pre>{whose}</Text> },
               !!job.model && { name: 'Model', value: job.model },

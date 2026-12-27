@@ -107,12 +107,19 @@ export function folders(rows: SessionRow[]): Folder[] {
 
 const leaf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
+const hasSuffixSegment = (other: string | undefined, suffix: string): boolean => {
+  if (!other || !other.endsWith(suffix)) return false;
+  if (other.length === suffix.length) return true;
+  const before = other[other.length - suffix.length - 1];
+  return before === '/' || before === '\\';
+};
+
 function distinguishing(cwd: string, previous?: string, next?: string): string {
   const starts = [0];
   for (let i = 0; i < cwd.length; i += 1) if (cwd[i] === '/' || cwd[i] === '\\') starts.push(i + 1);
   for (const start of starts.filter((s) => s < cwd.length).reverse()) {
     const suffix = cwd.slice(start);
-    if (!previous?.endsWith(suffix) && !next?.endsWith(suffix)) return suffix;
+    if (!hasSuffixSegment(previous, suffix) && !hasSuffixSegment(next, suffix)) return suffix;
   }
   return cwd;
 }

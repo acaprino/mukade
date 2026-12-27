@@ -321,18 +321,6 @@ pub fn home_default_on(id: &str, platform: &str, vars: &Vars) -> Option<PathBuf>
     expand(home.default_on.on(platform, &home.default), vars)
 }
 
-/// [`home_default_on`] for this machine's platform.
-#[must_use]
-pub fn home_default_with(id: &str, vars: &Vars) -> Option<PathBuf> {
-    home_default_on(id, platform(), vars)
-}
-
-/// [`home_default_on`] for this machine's platform and process environment.
-#[must_use]
-pub fn home_default(id: &str) -> Option<PathBuf> {
-    home_default_with(id, &Vars::from_env())
-}
-
 /// Primary environment variable that moves a harness's home folder, if any.
 #[must_use]
 pub fn home_env(id: &str) -> Option<&'static str> {
@@ -361,7 +349,7 @@ pub fn config_env(id: &str) -> Option<&'static str> {
     entry(id)?.config.as_ref()?.env.as_deref()
 }
 
-/// Deterministic variant of [`config_root`] taking an explicit environment override value,
+/// Deterministic configuration-folder resolver taking an explicit environment override value,
 /// platform key, and expansion variables.
 #[must_use]
 pub fn config_root_with(
@@ -376,14 +364,6 @@ pub fn config_root_with(
         return Some((PathBuf::from(value), "environment"));
     }
     config_default_on(id, platform, vars).map(|path| (path, "default"))
-}
-
-/// Resolve a harness's configuration folder on this machine and report its source:
-/// `"environment"` when [`config_env`] is set to a non-empty value, else `"default"`.
-#[must_use]
-pub fn config_root(id: &str) -> Option<(PathBuf, &'static str)> {
-    let env_value = config_env(id).and_then(std::env::var_os);
-    config_root_with(id, env_value.as_deref(), platform(), &Vars::from_env())
 }
 
 /// Official npm package name for `id`, if distributed through npm.

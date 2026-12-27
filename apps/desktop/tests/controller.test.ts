@@ -186,3 +186,11 @@ test('a conversation read for the person takes the focus only from where it was 
   await rest(10);
   assert.equal(focused, 1);
 });
+
+test('forgetFolder matches Windows scan entries across verbatim prefixes, slashes and casing', async (t) => {
+  t.mock.method(api, 'inventory', async () => ({ installations: [] }));
+  const c = new Controller();
+  c.state.scan = ['\\\\?\\D:\\Boxes\\Portable-One\\', 'D:\\Boxes\\Keep'];
+  await c.forgetFolder('d:/boxes/portable-one');
+  assert.deepEqual(c.state.scan, ['D:\\Boxes\\Keep']);
+});

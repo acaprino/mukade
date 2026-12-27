@@ -217,8 +217,11 @@ fn subdir_depth(name: &str) -> u8 {
     } else if name_eq(name, "marketplaces") {
         // marketplaces -> <marketplace> -> direct files
         2
-    } else if name_eq(name, "skills") || name_eq(name, "extensions") {
-        // skills -> <skill> -> direct files
+    } else if name_eq(name, "skills")
+        || name_eq(name, "extensions")
+        || name_eq(name, "node_modules")
+    {
+        // skills/extensions/node_modules -> <pkg or @scope/pkg> -> direct files
         2
     } else {
         0
@@ -321,9 +324,12 @@ fn hash_dir(
         let next_depth = if root_level && is_watched_subdir(&name) {
             subdir_depth(&name)
         } else if plugins_dir {
-            // Inside `plugins/`, only descend into `cache` and `marketplaces`, never runtime `data/`.
+            // Inside `plugins/`, descend into `cache`, `marketplaces`, and direct plugin directories
+            // (Pi, OpenCode, Hermes, DeepSeek, Antigravity), never runtime `data/`.
             if name_eq(&name, "cache") || name_eq(&name, "marketplaces") {
                 depth.saturating_sub(1)
+            } else if !name_eq(&name, "data") {
+                depth.saturating_sub(1).min(2)
             } else {
                 0
             }
@@ -335,5 +341,54 @@ fn hash_dir(
         } else {
             hash_meta(&child_meta, hasher);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn fingerprint_tracks_direct_plugin_subdirs_and_node_modules_but_ignores_plugins_data() {
+        let pi_root = tempfile::tempdir().unwrap();
+        let plugin_skill = pi_root.path().join("plugins/alpha/SKILL.md");
+        let runtime_data = pi_root.path().join("plugins/data/state.json");
+        fs::create_dir_all(plugin_skill.parent().unwrap()).unwrap();
+        fs::create_dir_all(runtime_data.parent().unwrap()).unwrap();
+        fs::write(&plugin_skill, "v1").unwrap();
+        fs::write(&runtime_data, "{\"turn\":1}").unwrap();
+
+        let pi_reg = json!({
+            "targets": [{
+                "enabled": true,
+                "harness": "pi",
+                "root": pi_root.path().to_str().unwrap(),
+            }]
+        });
+        let base = fingerprint_harnesses(&pi_reg);
+
+        fs::write(&runtime_data, "{\"turn\":2,\"extra\":\"ignored\"}").unwrap();
+        assert_eq!(fingerprint_harnesses(&pi_reg), base);
+
+        fs::write(&plugin_skill, "version-two-longer").unwrap();
+        assert_ne!(fingerprint_harnesses(&pi_reg), base);
+
+        let dsh_root = tempfile::tempdir().unwrap();
+        let dsh_mod = dsh_root
+            .path()
+            .join("profiles/tui/node_modules/demo-plugin/index.js");
+        fs::create_dir_all(dsh_mod.parent().unwrap()).unwrap();
+        fs::write(&dsh_mod, "export default 1;").unwrap();
+        let dsh_reg = json!({
+            "targets": [{
+                "enabled": true,
+                "harness": "deepseek",
+                "root": dsh_root.path().to_str().unwrap(),
+            }]
+        });
+        let dsh_before = fingerprint_harnesses(&dsh_reg);
+        fs::write(&dsh_mod, "export default 2222;").unwrap();
+        assert_ne!(fingerprint_harnesses(&dsh_reg), dsh_before);
     }
 }

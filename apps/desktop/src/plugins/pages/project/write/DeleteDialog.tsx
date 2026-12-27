@@ -6,7 +6,7 @@ import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from '../../../registry.tsx';
 import { message } from '../../../format.ts';
 import { deletePayload } from './jobs.ts';
-import { RefusalLine } from './HarmonizeDialog.tsx';
+import { RefusalLine } from '../../../errors.tsx';
 
 /** The words of a listed project: the name its file gives it, else its plugin's, else its id. */
 export const nameOf = (p: ProjectSummary): string => p.project?.name || p.plugin?.name || p.id;

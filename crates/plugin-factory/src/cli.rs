@@ -12,7 +12,7 @@ pub fn resolve_executable(_data: &Path, harness: &str) -> Result<String> {
         "claude-code" => "claude_code",
         other => other,
     };
-    let copies = find_installations(&FinderContext::from_host(), Some(id));
+    let copies = find_installations(&FinderContext::for_executable_lookup(), Some(id));
     copies
         .installations
         .into_iter()

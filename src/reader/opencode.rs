@@ -461,7 +461,7 @@ impl Reader for Opencode {
         }
         let exe = opencode_binary();
         let argv = export_command(&exe, id);
-        let mut command = std::process::Command::new(&argv[0]);
+        let mut command = std::process::Command::new(crate::exe::spawnable(&argv[0]));
         command.args(&argv[1..]);
         roots.apply_to(HarnessId::OpenCode, &mut command);
         let output = crate::exe::run_within(&mut command, EXPORT_TIMEOUT)
@@ -517,7 +517,7 @@ fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     let mut found: Vec<(i64, SessionInfo)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (index, path) in databases(selected).into_iter().enumerate() {
-        if index == 0 && does_not_exist(&path) {
+        if index == 0 && super::does_not_exist(&path) {
             continue;
         }
         let rows = match sessions_in(&path, roots_only) {
@@ -541,12 +541,6 @@ fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     }
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
     Ok(found.into_iter().map(|(_, info)| info).collect())
-}
-
-/// Whether `path` is surely not there: an error asking (a folder that cannot be read) is not
-/// taken for absence, so it is still reported by the open that follows.
-fn does_not_exist(path: &Path) -> bool {
-    matches!(path.try_exists(), Ok(false))
 }
 
 fn file_name(path: &Path) -> String {

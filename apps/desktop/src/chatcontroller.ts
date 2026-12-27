@@ -97,6 +97,7 @@ export class ChatController extends Store {
   private polling = false;
   private again = false;
   private signature = '';
+  private roomEpoch = 0;
 
   private readonly app: ChatApp;
   constructor(app: ChatApp) { super(); this.app = app; }
@@ -128,8 +129,11 @@ export class ChatController extends Store {
     try {
       this.status = await api.chatStatus();
       if (this.status.state === 'running') {
+        const epoch = this.roomEpoch;
         this.rooms = await this.allRooms();
-        if (!this.room || !this.rooms.some((room) => room.room_id === this.room)) this.enter(this.rooms[0]?.room_id ?? null);
+        if (epoch === this.roomEpoch && (!this.room || !this.rooms.some((room) => room.room_id === this.room))) {
+          this.enter(this.rooms[0]?.room_id ?? null);
+        }
         if (this.room) await this.loadRoom(this.room);
         this.forgetGone();
         this.watchLaunch();
@@ -162,24 +166,26 @@ export class ChatController extends Store {
   }
 
   private async loadRoom(roomId: string): Promise<void> {
+    const epoch = this.roomEpoch;
+    const base = this.events;
     const asked = Date.now();
     const members = (await api.chatMembers(roomId)).items;
-    const since = this.events.length ? this.events[this.events.length - 1].timestamp : undefined;
+    if (epoch !== this.roomEpoch || roomId !== this.room) return;
+    const since = base.length ? base[base.length - 1].timestamp : undefined;
     let cursor: string | undefined;
     const fresh: ChatEvent[] = [];
     for (let page = 0; page < MAX_PAGES; page += 1) {
       const reply = await api.chatLedger(roomId, { cursor, since });
+      if (epoch !== this.roomEpoch || roomId !== this.room) return;
       fresh.push(...reply.items);
       if (!reply.next_cursor) break;
       cursor = reply.next_cursor;
     }
-    // A slower answer for a room no longer shown does not replace the one shown.
-    if (roomId !== this.room) return;
     this.members = members;
     this.membersAsked = asked;
-    const merged = mergeEvents(this.events, fresh);
+    const merged = mergeEvents(base, fresh);
     // Polling can repeat the last timestamp. Ledger events are immutable.
-    if (merged.length !== this.events.length) {
+    if (merged.length !== base.length) {
       this.events = merged;
       this.documents = undefined;
       if (this.textInput.trim()) this.searchEvents();
@@ -224,6 +230,7 @@ export class ChatController extends Store {
 
   private enter(id: string | null): void {
     if (id === this.room) return;
+    this.roomEpoch += 1;
     this.room = id;
     this.resetText();
     this.events = [];
@@ -606,18 +613,23 @@ export class ChatController extends Store {
 
   // --- rooms --------------------------------------------------------------------------------------
 
-  /** Opens a room by name; the dialog has checked the name. The answer is the room's id, or null with the failure in `writeError`. */
-  async openNewRoom(name: string): Promise<string | null> {
+  /** Opens a room by name; the dialog has checked the name. The answer is the room's id, or null with the failure reported to `onError` (or `writeError` when omitted). */
+  async openNewRoom(name: string, onError?: (message: string) => void): Promise<string | null> {
     if (roomNameRefusal(name) || roomNamed(this.rooms, name)) return null;
     try {
       const opened = await api.chatWrite<{ room_id?: string }>('open', { request_id: requestId(), name });
       this.app.report(`Opened ${name}`);
+      if (opened.room_id) {
+        this.enter(opened.room_id);
+        this.changed();
+      }
       await this.poll(true);
       const id = opened.room_id ?? roomNamed(this.rooms, name)?.room_id ?? null;
-      if (id) this.pickRoom(id);
+      if (id && id !== this.room) this.pickRoom(id);
       return id;
     } catch (error) {
-      this.writeError = errorText(error);
+      if (onError) onError(said(error));
+      else this.writeError = errorText(error);
       return null;
     }
   }

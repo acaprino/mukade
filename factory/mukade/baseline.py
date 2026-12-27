@@ -12,7 +12,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from .sources import _git, pin_mode
+from .sources import _git, pin_mode, validate_repo_path, validate_repo_url
 
 _NUMBER = re.compile(r"\d+")
 _PRERELEASE = re.compile(r"(?:^|[.\-_])(alpha|beta|rc|pre|preview|dev|canary|nightly|draft)(?:[.\-_]?\d+)?$",
@@ -23,18 +23,16 @@ STATUSES = ("current", "behind", "drifted", "frozen", "unknown", "error")
 
 def _remote(src: dict[str, Any], base_dir: Path) -> str:
     """The argument `git ls-remote` takes for this source: its URL or local path."""
-    repo_path = src.get("repo_path")
-    if isinstance(repo_path, str) and repo_path:
-        path = Path(repo_path)
-        return str(path if path.is_absolute() else (base_dir / path))
-    repo_url = src.get("repo_url")
-    if isinstance(repo_url, str) and repo_url:
-        return repo_url
-    raise ValueError("source has neither repo_url nor repo_path")
+    repo_path, repo_url = src.get("repo_path"), src.get("repo_url")
+    if bool(repo_path) == bool(repo_url):
+        raise ValueError("source must set exactly one of repo_url and repo_path")
+    if repo_path is not None:
+        return str(validate_repo_path(repo_path, base_dir, expand=False))
+    return validate_repo_url(repo_url)
 
 
 def _ls_remote(base_dir: Path, remote: str, *refs: str, options: tuple[str, ...] = ()) -> str:
-    return _git(base_dir, "ls-remote", *options, remote, *refs).decode("utf-8", "replace")
+    return _git(base_dir, "ls-remote", *options, "--", remote, *refs).decode("utf-8", "replace")
 
 
 def _tags(lines: str) -> dict[str, str]:
@@ -111,6 +109,8 @@ def _check_source(src: dict[str, Any], refs: Future[str]) -> dict[str, Any]:
         mode, tag = pin_mode(src)
         row["pin"] = mode
         commit = src.get("commit", "")
+        if not isinstance(commit, str):
+            raise ValueError("commit must be a 40-character hexadecimal SHA")
         if mode == "static":
             row["pinned"] = commit[:12]
             row["status"] = "frozen"
@@ -150,7 +150,7 @@ def _check_source(src: dict[str, Any], refs: Future[str]) -> dict[str, Any]:
         row["upstream"] = newest
         row["status"] = "current" if newest == tag else "behind"
         return row
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         row["note"] = str(exc)
         return row
 

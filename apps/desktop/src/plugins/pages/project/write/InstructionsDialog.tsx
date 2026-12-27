@@ -3,7 +3,8 @@ import { Button, Cluster, Column, Heading, Icon, Input, Text, Textarea } from '@
 import { Dialog, FormField } from '@acaprino/sigrid/components';
 import type { InstructionFile } from '../../../types.ts';
 import { checkInstructions, instructionDiff, operationWords } from './jobs.ts';
-import { RefusalLine, RunFields, RunFooter, RunFormBody, afterColon, projectName, useRunForm } from './HarmonizeDialog.tsx';
+import { RefusalLine } from '../../../errors.tsx';
+import { RunFields, RunFooter, RunFormBody, afterColon, projectName, useRunForm } from './HarmonizeDialog.tsx';
 import type { ChangeDialogProps } from './HarmonizeDialog.tsx';
 
 /** Your instructions: the owner's own Markdown files of the project (`info.instructions`, under custom-instructions/), each with its name and its text, to change, add or

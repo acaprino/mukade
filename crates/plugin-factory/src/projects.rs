@@ -307,7 +307,7 @@ fn enroll(data: &Path, reg: &Value, file: &Path, revision: &Value, install: bool
 /// Refresh inputs before the normal check. Installation still goes through its usual
 /// inventory, automatic-sync switches and apply checks.
 pub fn refresh_native(data: &Path, action: &str, payload: &Value) -> Result<()> {
-    let reg = mukade_plugin_registry::service::read_registry(data)?;
+    let mut reg = mukade_plugin_registry::service::read_registry(data)?;
     let settings = &reg["settings"];
     if action == "sync_now"
         && payload["automatic"] == true
@@ -317,7 +317,17 @@ pub fn refresh_native(data: &Path, action: &str, payload: &Value) -> Result<()> 
     {
         return Ok(());
     }
-    for (slug, state) in reg["native_projects"].as_object().into_iter().flatten() {
+    let slugs: Vec<String> = reg["native_projects"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(slug, _)| slug.clone())
+        .collect();
+    for slug in slugs {
+        let state = reg["native_projects"][&slug].clone();
+        if state.is_null() {
+            continue;
+        }
         if let Some(selected) = payload["plugin_ids"].as_array()
             && !state["sources"]
                 .as_object()
@@ -327,26 +337,28 @@ pub fn refresh_native(data: &Path, action: &str, payload: &Value) -> Result<()> 
         {
             continue;
         }
-        let Some(path) = list::listed_path(&reg, slug) else {
+        let Some(path) = list::listed_path(&reg, &slug).map(str::to_owned) else {
             continue;
         };
-        let file = Path::new(path);
+        let file = Path::new(&path);
         if !file.is_file() {
             continue; // Currency reports the missing project against its own rows.
         }
         let refresh = list::native_revision(file).and_then(|revision| {
-            if !mukade_plugin_registry::service::native_project_current(&reg, slug, &revision) {
+            if !mukade_plugin_registry::service::native_project_current(&reg, &slug, &revision) {
                 enroll(data, &reg, file, &revision, false)?;
+                reg = mukade_plugin_registry::service::read_registry(data)?;
             }
             Ok(())
         });
         if let Err(error) = refresh {
             mukade_plugin_registry::service::native_project_failure(
                 data,
-                slug,
-                state,
+                &slug,
+                &state,
                 &format!("Refreshing native project {slug}: {error:#}"),
             )?;
+            reg = mukade_plugin_registry::service::read_registry(data)?;
         }
     }
     Ok(())

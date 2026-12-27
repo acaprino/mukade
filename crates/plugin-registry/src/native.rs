@@ -354,6 +354,7 @@ fn npm_entry(shim: &Path, harness: &str) -> Result<PathBuf> {
     let (binary, package) = match harness {
         "codex" => ("codex", "@openai/codex"),
         "claude-code" => ("claude", "@anthropic-ai/claude-code"),
+        "opencode" => ("opencode", "@opencode/cli"),
         "deepseek" => ("dsh", "@deepseek-ai/dsh"),
         _ => bail!("Unsupported npm launcher"),
     };
@@ -381,6 +382,14 @@ fn npm_entry(shim: &Path, harness: &str) -> Result<PathBuf> {
         "claude-code" => matches!(
             entry,
             "cli.js" | "bin/claude.exe" | "bin/claude.js" | "bin/claude"
+        ),
+        "opencode" => matches!(
+            entry,
+            "bin/opencode.exe"
+                | "bin/opencode"
+                | "bin/opencode.js"
+                | "bin/opencode.cjs"
+                | "index.js"
         ),
         "deepseek" => entry == "lib/bin.js",
         _ => false,
@@ -414,16 +423,41 @@ pub(crate) fn managed_id(dir: &Path) -> Option<String> {
     Some(vago_core::marker::managed_copy(&ctx.vago_data_dir?, &copy)?.id)
 }
 
-#[cfg(windows)]
 fn npm_node(program: &Path) -> Result<PathBuf> {
+    let binary = if cfg!(windows) { "node.exe" } else { "node" };
     let node = program
         .parent()
         .context("Missing npm binary directory")?
-        .join("node.exe");
+        .join(binary);
     if node.is_file() {
         Ok(node)
     } else {
-        vago_core::exe::on_path("node.exe").context("Node.js is required for npm plugins")
+        vago_core::exe::on_path(binary).context("Node.js is required for npm plugins")
+    }
+}
+
+/// Unwrap a verified Windows npm `.cmd` shim into a direct `(executable, prefix_args)` invocation
+/// so callers never pass arguments through `cmd.exe`. Non-`.cmd` paths pass through unchanged.
+pub fn unwrap_npm_launcher(program: &str, harness: &str) -> Result<(String, Vec<String>)> {
+    let path = Path::new(program);
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd"))
+    {
+        return Ok((program.to_owned(), Vec::new()));
+    }
+    let entry = npm_entry(path, harness)?;
+    let entry_str = entry.to_str().context("Invalid npm entry path")?.to_owned();
+    if entry.extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case("js")
+            || ext.eq_ignore_ascii_case("mjs")
+            || ext.eq_ignore_ascii_case("cjs")
+    }) {
+        let node = npm_node(path)?;
+        let node_str = node.to_str().context("Invalid node path")?.to_owned();
+        Ok((node_str, vec![entry_str]))
+    } else {
+        Ok((entry_str, Vec::new()))
     }
 }
 

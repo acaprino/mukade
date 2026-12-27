@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 /// Each call to the service, connection included, gives up after this.
@@ -42,6 +43,99 @@ fn paths() -> CmdResult<Paths> {
     Paths::from_env().map_err(|error| CmdError::unreachable(error.to_string()))
 }
 
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| CmdError::failed(error.to_string()))?
+}
+
+type CachedSlot = tokio::sync::Mutex<Option<(ClientConfig, Arc<ChatClient>)>>;
+
+static READ_CLIENT: OnceLock<CachedSlot> = OnceLock::new();
+static WRITE_CLIENT: OnceLock<CachedSlot> = OnceLock::new();
+
+fn read_slot() -> &'static CachedSlot {
+    READ_CLIENT.get_or_init(|| tokio::sync::Mutex::new(None))
+}
+
+fn write_slot() -> &'static CachedSlot {
+    WRITE_CLIENT.get_or_init(|| tokio::sync::Mutex::new(None))
+}
+
+fn same_config(a: &ClientConfig, b: &ClientConfig) -> bool {
+    a.endpoint == b.endpoint
+        && a.token == b.token
+        && a.service_id == b.service_id
+        && a.instance_id == b.instance_id
+}
+
+async fn retire_client(client: Arc<ChatClient>) {
+    if let Ok(owned) = Arc::try_unwrap(client) {
+        owned.close().await;
+    }
+}
+
+async fn clear_cached_clients() {
+    let old_read = read_slot().lock().await.take();
+    let old_write = write_slot().lock().await.take();
+    if let Some((_, client)) = old_read {
+        retire_client(client).await;
+    }
+    if let Some((_, client)) = old_write {
+        retire_client(client).await;
+    }
+}
+
+async fn get_or_connect(
+    slot: &'static CachedSlot,
+    config: &ClientConfig,
+) -> CmdResult<Arc<ChatClient>> {
+    let mut guard = slot.lock().await;
+    if let Some((saved, client)) = guard.as_ref()
+        && same_config(saved, config)
+    {
+        return Ok(Arc::clone(client));
+    }
+    let previous = guard.take();
+    let fresh = Arc::new(
+        timed(ChatClient::connect(config))
+            .await?
+            .map_err(|error| CmdError::unreachable(error.to_string()))?,
+    );
+    *guard = Some((config.clone(), Arc::clone(&fresh)));
+    drop(guard);
+    if let Some((_, old)) = previous {
+        retire_client(old).await;
+    }
+    Ok(fresh)
+}
+
+async fn evict_if_same(slot: &'static CachedSlot, failed: &Arc<ChatClient>) {
+    let evicted = {
+        let mut guard = slot.lock().await;
+        if guard
+            .as_ref()
+            .is_some_and(|(_, current)| Arc::ptr_eq(current, failed))
+        {
+            guard.take().map(|(_, client)| client)
+        } else {
+            None
+        }
+    };
+    if let Some(old) = evicted {
+        retire_client(old).await;
+    }
+}
+
+fn is_connection_error(code: &str) -> bool {
+    matches!(
+        code,
+        "transport_failure" | "protocol_failure" | "service_mismatch" | "server_stopping"
+    )
+}
+
 /// What the service's status says, as the status bar shows it.
 pub fn status_from(value: &Value) -> ChatStatus {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
@@ -64,7 +158,7 @@ pub async fn status() -> ChatStatus {
         data_dir: None,
         message: Some(message),
     };
-    let paths = match paths() {
+    let paths = match blocking(paths).await {
         Ok(paths) => paths,
         Err(error) => return unreachable(error.message),
     };
@@ -75,14 +169,22 @@ pub async fn status() -> ChatStatus {
     }
 }
 
-/// One read-only call (`rooms`, `members`, `ledger`) on a fresh connection.
+/// One read-only call (`rooms`, `members`, `ledger`) reusing the pinned MCP session.
 pub async fn call(operation: &str, args: Value) -> CmdResult<Value> {
-    let paths = paths()?;
-    let config = lifecycle::client_config(&paths)
-        .map_err(|error| CmdError::unreachable(error.to_string()))?;
-    let mut reply = request(&config, operation, args).await?;
+    let (bus_dir, config) = blocking(|| {
+        let paths = paths()?;
+        let config = lifecycle::client_config(&paths)
+            .map_err(|error| CmdError::unreachable(error.to_string()))?;
+        Ok((paths.bus_dir, config))
+    })
+    .await?;
+    let mut reply = request_cached(read_slot(), &config, operation, args, true).await?;
     if operation == "members" {
-        crate::chat::presence::annotate(&paths.bus_dir, &mut reply);
+        reply = blocking(move || {
+            crate::chat::presence::annotate(&bus_dir, &mut reply);
+            Ok(reply)
+        })
+        .await?;
     }
     Ok(reply)
 }
@@ -92,27 +194,65 @@ pub const WRITES: [&str; 10] = [
     "open", "close", "reopen", "delete", "join", "rejoin", "leave", "send", "set_role", "retire",
 ];
 
-/// One write on a fresh connection, with the host's credential: the member the window joins
-/// (`host: true`) is the host's, so what it sends reaches the agents as the user's.
+/// One write reusing the pinned host MCP session: the member the window joins (`host: true`) is
+/// the host's, so what it sends reaches the agents as the user's.
 pub async fn write(operation: &str, args: Value) -> CmdResult<Value> {
     if !WRITES.contains(&operation) {
         return Err(CmdError::refused(format!(
             "{operation} is not a write the window makes"
         )));
     }
-    let paths = paths()?;
-    let config = lifecycle::host_client_config(&paths)
-        .map_err(|error| CmdError::unreachable(error.to_string()))?;
-    request(&config, operation, args).await
+    let config = blocking(|| {
+        let paths = paths()?;
+        lifecycle::host_client_config(&paths)
+            .map_err(|error| CmdError::unreachable(error.to_string()))
+    })
+    .await?;
+    request_cached(write_slot(), &config, operation, args, false).await
 }
 
-async fn request(config: &ClientConfig, operation: &str, args: Value) -> CmdResult<Value> {
-    let client = timed(ChatClient::connect(config))
-        .await?
-        .map_err(|error| CmdError::unreachable(error.to_string()))?;
-    let reply = timed(client.call(operation, args)).await;
-    client.close().await;
-    reply?.map_err(|error| CmdError::failed(format!("{}: {}", error.code, error.message)))
+async fn request_cached(
+    slot: &'static CachedSlot,
+    config: &ClientConfig,
+    operation: &str,
+    args: Value,
+    retry_once: bool,
+) -> CmdResult<Value> {
+    let client = get_or_connect(slot, config).await?;
+    match timed(client.call(operation, args.clone())).await {
+        Ok(Ok(reply)) => Ok(reply),
+        Ok(Err(error)) if is_connection_error(&error.code) => {
+            evict_if_same(slot, &client).await;
+            if retry_once {
+                let fresh = get_or_connect(slot, config).await?;
+                return match timed(fresh.call(operation, args)).await {
+                    Ok(Ok(reply)) => Ok(reply),
+                    Ok(Err(err)) => {
+                        if is_connection_error(&err.code) {
+                            evict_if_same(slot, &fresh).await;
+                        }
+                        Err(CmdError::failed(format!("{}: {}", err.code, err.message)))
+                    }
+                    Err(timeout) => {
+                        evict_if_same(slot, &fresh).await;
+                        Err(timeout)
+                    }
+                };
+            }
+            Err(CmdError::failed(format!(
+                "{}: {}",
+                error.code, error.message
+            )))
+        }
+        Ok(Err(error)) => Err(CmdError::failed(format!(
+            "{}: {}",
+            error.code, error.message
+        ))),
+        Err(timeout) => {
+            evict_if_same(slot, &client).await;
+            Err(timeout)
+        }
+    }
 }
 
 /// This program: `mukade serve` is the command line, which serves the chat and runs a launched
@@ -125,7 +265,8 @@ fn command_line() -> CmdResult<PathBuf> {
 /// (`0`: a free one, for a service whose port another program took). It blocks while the service
 /// comes up: the request's own thread waits for it. A failure says its code, as a write's does.
 pub async fn start(port: Option<u16>) -> CmdResult<Value> {
-    let paths = paths()?;
+    clear_cached_clients().await;
+    let paths = blocking(paths).await?;
     let cli = command_line()?;
     let port = match port {
         Some(0) => Some(free_port()?),
@@ -146,7 +287,8 @@ fn free_port() -> CmdResult<u16> {
 
 /// Stop the service; its rooms and messages stay.
 pub async fn stop() -> CmdResult<Value> {
-    let paths = paths()?;
+    clear_cached_clients().await;
+    let paths = blocking(paths).await?;
     lifecycle::stop(&paths)
         .await
         .map_err(|error| CmdError::failed(error.to_string()))

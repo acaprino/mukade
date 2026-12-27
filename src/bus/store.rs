@@ -17,33 +17,50 @@ pub struct Bus {
 }
 
 impl Bus {
-    pub fn open() -> Result<Self, BusError> {
-        let dir = crate::portable::bus_dir().ok_or_else(|| {
-            BusError::Failed("cannot determine bus folder; MUKADE_DATA_DIR must be absolute".into())
-        })?;
-        let resolved = resolve_path(&dir)?;
-        if resolved.ancestors().any(|p| p.join(".git").exists()) {
-            return Err(BusError::Refused(format!(
-                "bus folder {} is inside a project; set MUKADE_DATA_DIR to a shared folder outside the project",
-                dir.display()
-            )));
-        }
-        ensure_outside_stores(&dir, &crate::roots::StoreRoots::from_env())?;
-        Self::open_in(&dir)
-    }
     pub fn open_in(dir: &Path) -> Result<Self, BusError> {
         let init = || -> Result<Self, BusError> {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+                let created = !dir.exists();
+                std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(dir)?;
+                if created {
+                    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+                }
+            }
+            #[cfg(not(unix))]
             std::fs::create_dir_all(dir)?;
 
             // Serialize schema creation across processes, including the pre-schema PRAGMAs.
-            let lock = OpenOptions::new()
+            let mut lock_options = OpenOptions::new();
+            lock_options
                 .read(true)
                 .write(true)
                 .create(true)
-                .truncate(false)
-                .open(dir.join("schema.lock"))?;
+                .truncate(false);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                lock_options.mode(0o600);
+            }
+            let lock = lock_options.open(dir.join("schema.lock"))?;
             lock.lock()?;
             let path = dir.join("bus.db");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+                let db_file = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .mode(0o600)
+                    .open(&path)?;
+                db_file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            }
             let mut conn = Connection::open(&path)?;
             conn.busy_timeout(Duration::from_millis(5000))?;
             let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -145,49 +162,6 @@ impl Bus {
     }
 }
 
-fn resolve_path(path: &Path) -> Result<PathBuf, BusError> {
-    let absolute = std::path::absolute(path)?;
-    let mut ancestor = absolute.as_path();
-    let mut tail = Vec::new();
-    while !ancestor.exists() {
-        if let Some(name) = ancestor.file_name() {
-            tail.push(name.to_os_string());
-        }
-        ancestor = ancestor
-            .parent()
-            .ok_or_else(|| BusError::Failed(format!("cannot resolve {}", path.display())))?;
-    }
-    let mut resolved = ancestor.canonicalize()?;
-    for part in tail.into_iter().rev() {
-        resolved.push(part);
-    }
-    Ok(resolved)
-}
-pub(crate) fn ensure_outside_stores(
-    path: &Path,
-    roots: &crate::roots::StoreRoots,
-) -> Result<(), BusError> {
-    let resolved = resolve_path(path)?;
-    let vars = crate::catalog::Vars::from_env();
-    for h in crate::HarnessId::ALL {
-        let root = roots
-            .root(h)
-            .map(Path::to_path_buf)
-            .or_else(|| crate::catalog::store_default_with(h, &vars));
-        if let Some(root) = root {
-            let root = crate::harnesses::get(h).store_folder(&root);
-            if let Ok(native) = resolve_path(&root)
-                && resolved.starts_with(&native)
-            {
-                return Err(BusError::Refused(format!(
-                    "destination {} is inside the {h} native store; choose another folder",
-                    path.display()
-                )));
-            }
-        }
-    }
-    Ok(())
-}
 pub(crate) fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }

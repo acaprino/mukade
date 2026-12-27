@@ -7,7 +7,8 @@ import { useRegistry } from '../../../registry.tsx';
 import { message } from '../../../format.ts';
 import { releaseOf } from '../data.ts';
 import { NO_RELEASE_REPOSITORY, RELEASE_ABOUT, RELEASE_INIT, RELEASE_INIT_HINT, RELEASE_NOTE, releasePayload, releasedLine } from './jobs.ts';
-import { RefusalLine, projectName } from './HarmonizeDialog.tsx';
+import { RefusalLine } from '../../../errors.tsx';
+import { projectName } from './HarmonizeDialog.tsx';
 import type { ChangeDialogProps } from './HarmonizeDialog.tsx';
 import { useBlocked } from './DetailsDialog.tsx';
 

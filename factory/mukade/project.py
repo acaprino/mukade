@@ -31,14 +31,14 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, NamedTuple
 
 from . import __version__
-from .core import SLUG_PATTERN, is_device_name, validate_plugin_identity
+from .core import COMMIT_PATTERN, SLUG_PATTERN, is_device_name, validate_plugin_identity
 from .custom_instructions import DIRECTORY as CUSTOM_INSTRUCTIONS
 from .delivery import FORMS
 from .entries import entry_description, load_entries, validate_entries
-from .factory import PROMPT_FILES, _selected, prompts_dir, starts_as_script
+from .factory import PROMPT_FILES, prompts_dir, starts_as_script
 from .guide import guide_data
-from .sources import (_validate_source_shape, inspect_source, license_files, notice_paths, parse_capabilities,
-                      source_repository, tree_entries)
+from .sources import (_validate_source_shape, inspect_source_with_files, license_files, notice_paths,
+                      parse_capabilities)
 
 MIMETYPE = "application/vnd.mukade.project+zip"
 _PROJECT_TYPES = (MIMETYPE.encode("ascii"), b"application/vnd.muro.project+zip")
@@ -655,7 +655,11 @@ def _archive_plugin_manifest(archive: zipfile.ZipFile, name: str) -> dict[str, A
         info = archive.getinfo(name)
         if info.file_size > MAX_TEXT:
             raise ValueError(f"{name} is larger than {_mib(MAX_TEXT)}")
-        plugin = json.loads(archive.read(info))["plugin"]
+        with archive.open(info) as member:
+            raw = member.read(MAX_TEXT + 1)
+        if len(raw) > MAX_TEXT:
+            raise ValueError(f"{name} is larger than {_mib(MAX_TEXT)}")
+        plugin = json.loads(raw)["plugin"]
     except (KeyError, TypeError, zipfile.BadZipFile, zlib.error) as error:
         raise ValueError(f"Cannot read the plugin manifest {name}: {error}") from error
     if not isinstance(plugin, dict):
@@ -909,14 +913,25 @@ def _stamp(src: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(document, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def _cache_identity(src: dict[str, Any]) -> tuple[str, str]:
+    sid, commit = src.get("id"), src.get("commit")
+    if not isinstance(sid, str) or not SLUG_PATTERN.fullmatch(sid):
+        raise ValueError("source id must be kebab-case")
+    if not isinstance(commit, str) or not COMMIT_PATTERN.fullmatch(commit):
+        raise ValueError("commit must be a 40-character hexadecimal SHA")
+    return sid, commit
+
+
 def _entry(cache: Path, src: dict[str, Any]) -> tuple[Path, Path]:
     """A source's cache entry: the folder of its files, and the stamp file beside it (not inside: the folder is the files)."""
-    return cache / src["id"] / src["commit"], cache / src["id"] / f"{src['commit']}.stamp"
+    sid, commit = _cache_identity(src)
+    return cache / sid / commit, cache / sid / f"{commit}.stamp"
 
 
 def _modes(cache: Path, src: dict[str, Any]) -> Path:
     """Beside the stamp: the names of the entry's executable files, which a disk without that bit cannot keep."""
-    return cache / src["id"] / f"{src['commit']}.modes"
+    sid, commit = _cache_identity(src)
+    return cache / sid / f"{commit}.modes"
 
 
 def _kept_executable(cache: Path, src: dict[str, Any]) -> frozenset[str] | None:
@@ -976,10 +991,7 @@ def _source_snapshot(src: dict[str, Any], package: Path, cache: Path | None) -> 
         snapshot: dict[str, _Member] = {relative: _Member(path, _executable(path) or relative in listed)
                                         for relative, path in _walk(kept)}
     else:
-        license_bytes, notice = inspect_source(src, package, coverage=True)
-        with source_repository(src, package) as repo:
-            tree = tree_entries(repo, src["commit"])
-            files = _selected(repo, src["commit"], src["selected_paths"], tree)
+        license_bytes, notice, tree, files = inspect_source_with_files(src, package, coverage=True)
         snapshot = {name: _Member(data, tree[name][0] == "100755") for name, data in files.items()}
         license_path, notice_path = license_files(src)
         if license_bytes is not None:

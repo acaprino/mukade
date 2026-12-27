@@ -130,6 +130,12 @@ pub fn request_with_factory(
         }
         "import_registry" | "import_muro" => migration::import(data_dir, &registry, &payload),
         "scan" => {
+            let recovery = recover_sync(data_dir, &registry, &mut receipts)?;
+            ensure!(
+                recovery["errors"] == json!([]),
+                "Recovery failed: {}",
+                recovery["errors"]
+            );
             sync_status::invalidate_plan(data_dir, true)?;
             snapshot(data_dir, &registry, &receipts, true)
         }
@@ -550,13 +556,13 @@ pub fn request_with_factory(
                     payload["plugin_ids"].is_null() && payload["target_id"].is_null(),
                     "sync_now only accepts the full list"
                 );
-                let recovery = recover_sync(data_dir, &registry, &mut receipts)?;
-                ensure!(
-                    recovery["errors"] == json!([]),
-                    "Recovery failed: {}",
-                    recovery["errors"]
-                );
             }
+            let recovery = recover_sync(data_dir, &registry, &mut receipts)?;
+            ensure!(
+                recovery["errors"] == json!([]),
+                "Recovery failed: {}",
+                recovery["errors"]
+            );
             let only = only_target(&payload)?;
             // Refuse an unknown or disabled target before resolving anything.
             planned_targets(&registry, only)?;

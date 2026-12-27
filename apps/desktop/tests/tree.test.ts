@@ -63,6 +63,9 @@ test('folder suffixes account for both neighbours and preserve the original sepa
   const paths = ['/a/work/app', '/b/work/app', '/c/other/app', 'C:\\src\\app', '/solo', '/x/app/'];
   assert.deepEqual(folders(paths.map(cwd => row(cwd, { cwd }))).slice(1).map(f => f.label),
     ['a/work/app', 'b/work/app', 'other/app', '/solo', 'app/', 'src\\app']);
+  const boundary = ['/work/app/ui', '/work/my-app/ui'];
+  assert.deepEqual(folders(boundary.map(cwd => row(cwd, { cwd }))).slice(1).map(f => f.label),
+    ['app/ui', 'my-app/ui']);
 });
 
 test('marks, kind and children read as the listing gives them', () => {

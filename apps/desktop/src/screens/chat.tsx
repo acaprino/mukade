@@ -3,7 +3,7 @@ import { useMedia } from '@acaprino/sigrid';
 import { Empty, Note, SearchField, Suggestions } from '@acaprino/sigrid/components';
 import { Panel, SplitPane, useAppShell } from '@acaprino/sigrid/layout';
 import { PromptInput } from '@acaprino/sigrid/assemblies';
-import { Badge, Button, Cell, Cluster, Column, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
+import { Button, Cell, Cluster, Column, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Icon, Input, Slider, Spacer, Text, ToggleGroup, ToggleGroupItem } from '@acaprino/sigrid/primitives';
 import { FormField } from '@acaprino/sigrid/components';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { GROUPS, activeMentions, activeTask, canReceive, eventLine, instructions, memberNameRefusal, recipientRefusal, type Group } from '../chatmodel.ts';
