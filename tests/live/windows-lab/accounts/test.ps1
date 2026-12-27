@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Lab,
     [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Run='qa',
     [ValidateRange(1,10)][int]$Rounds=3,
+    [string]$MukadeDir,
     [switch]$CoreOnly,
     [switch]$Plugins,
     [switch]$Connector,
@@ -21,6 +22,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $Lab=(Resolve-Path -LiteralPath $Lab).Path
+$AppDir=if ($MukadeDir) { (Resolve-Path -LiteralPath $MukadeDir).Path } else { Join-Path $Lab 'Mukade' }
 if (!$Connector -and ($ConnectorSuite -or $ConnectorExe -or $Catalog)) {
     throw 'Use -Connector with -ConnectorSuite, -ConnectorExe or -Catalog'
 }
@@ -29,7 +31,7 @@ if ($Connector) {
         throw 'Run -Connector separately'
     }
     if (!$ConnectorSuite) { $ConnectorSuite=@('http','harness','start') }
-    if (!$ConnectorExe) {$ConnectorExe=Join-Path $Lab 'Mukade\mukade.exe'}
+    if (!$ConnectorExe) {$ConnectorExe=Join-Path $AppDir 'mukade.exe'}
     $ConnectorExe=(Resolve-Path -LiteralPath $ConnectorExe).Path
     if ($ConnectorSuite -notcontains 'http' -and $Catalog) {throw 'Use http with -Catalog'}
     if ($ConnectorSuite -notcontains 'harness' -and ($Only -or $CoreOnly)) {throw 'Use harness with -Only or -CoreOnly'}
@@ -52,11 +54,14 @@ if ($Connector) {
                 & node.exe (Join-Path $PSScriptRoot 'connector-start.mjs') --exe $ConnectorExe --out (Join-Path $Lab "runs\$name")
             } elseif ($part -eq 'harness') {
                 $flags=@('--lab',$Lab,'--run',$name,'--resume','--connector-exe',$ConnectorExe)
+                if ($MukadeDir) {$flags+=@('--mukade-dir',$AppDir)}
                 if ($Only) {$flags+=@('--only',($Only -join ','))}
                 & node.exe (Join-Path $PSScriptRoot 'harness-connector.mjs') @flags
             } else {
                 $port=if ($part -eq 'qwen') {19746} else {19747}
-                & (Join-Path $PSScriptRoot 'local-model.ps1') -Lab $Lab -Model $part -CheckRun $name -Port $port -ConnectorExe $ConnectorExe
+                $modelArgs=@{Lab=$Lab;Model=$part;CheckRun=$name;Port=$port;ConnectorExe=$ConnectorExe}
+                if ($MukadeDir) {$modelArgs.MukadeDir=$AppDir}
+                & (Join-Path $PSScriptRoot 'local-model.ps1') @modelArgs
             }
             if ($LASTEXITCODE) {throw "Exit $LASTEXITCODE"}
         } catch {
@@ -71,6 +76,7 @@ if (!$Plugins -and ($Suite -or $Only -or $MpCli -or $Collect)) { throw 'Use -Plu
 if ($Plugins) {
     if ($Live -or $Transfers -or $AllStores -or $Load) { throw 'Run -Plugins separately' }
     $options = @('--lab',$Lab,'--run',$Run)
+    if ($MukadeDir) { $options += @('--mukade-dir',$AppDir) }
     if ($CoreOnly -and $Only) { throw 'Choose either -CoreOnly or -Only' }
     if ($Suite) { $options += @('--suite',($Suite -join ',')) }
     if ($Only) { $options += @('--only',($Only -join ',')) }
@@ -91,7 +97,9 @@ if ($AllStores) { $stores+=',antigravity,antigravity_ide,vscode_copilot' }
 $dir=Join-Path $Lab "runs\$Run"
 $script:failed=$false
 function Invoke-Probe([string]$File, [string[]]$Params) {
-    & node.exe (Join-Path $PSScriptRoot $File) --lab $Lab --run $Run @Params
+    $all=@('--lab',$Lab,'--run',$Run)
+    if ($MukadeDir) { $all+=@('--mukade-dir',$AppDir) }
+    & node.exe (Join-Path $PSScriptRoot $File) @all @Params
     if ($LASTEXITCODE -ne 0) {
         Write-Warning "$File returned $LASTEXITCODE"
         $script:failed=$true
@@ -116,7 +124,9 @@ for ($n=1; $n -le $Rounds; $n++) {
 }
 if ($Load) {
     foreach ($n in 10,250,500,1000,2000) {
-        & node.exe (Join-Path $PSScriptRoot 'desktop.mjs') --lab $Lab --run "perf-$Run" --folders $n
+        $loadFlags=@('--lab',$Lab,'--run',"perf-$Run",'--folders',"$n")
+        if ($MukadeDir) { $loadFlags+=@('--mukade-dir',$AppDir) }
+        & node.exe (Join-Path $PSScriptRoot 'desktop.mjs') @loadFlags
         if ($LASTEXITCODE -ne 0) { $script:failed=$true }
         Start-Sleep -Seconds 2
     }

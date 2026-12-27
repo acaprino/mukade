@@ -6,7 +6,7 @@ La [procedura del connettore](CONNECTOR-WINDOWS.md) copre i formati del registro
 
 ## Plugin di Mukade
 
-Per impostazione predefinita il playbook verifica la release portatile di Mukade 0.1.23. Per le misure .mp è anche possibile selezionare un diverso eseguibile del servizio plugin con `-MpCli` secondo la [guida .mp](MP-WINDOWS.md). Le altre suite usano sempre la distribuzione nella cartella Mukade del laboratorio. Usa i client Windows e i loro archivi di configurazione. Il modello di prova risponde sul loopback. Non richiede chiavi, credito o login. L’installazione delle dipendenze, la ricerca dei client e alcuni programmi nativi possono usare la rete.
+Per impostazione predefinita `setup.ps1` prepara la release portatile di Mukade 0.1.23 (oppure un archivio passato con `-MukadeZip`, `-MukadeSha256` e `-SourceDir`). In `test.ps1` puoi puntare tutte le suite a un’altra distribuzione estratta, ad esempio una pre-release `dev-<commit>` prodotta da `release.yml`, con `-MukadeDir`. Per le sole misure `.mp` (`store` e `opening`) puoi anche cambiare il singolo eseguibile del servizio plugin con `-MpCli` secondo la [guida .mp](MP-WINDOWS.md). Gli script usano i client Windows definiti in `lab-harnesses.json` e i loro archivi di configurazione isolati. Il modello di prova risponde sul loopback (`mock-model.mjs`, cercato nella cartella script, in `tests/live/` o in `$lab\src\tests\live\`) e non richiede chiavi, credito o login. L’installazione delle dipendenze, la ricerca dei client e alcuni programmi nativi possono usare la rete.
 
 ## Esecuzione
 
@@ -41,18 +41,19 @@ Per riprodurre le attese lunghe di Hermes usa `-Suite opening -Only hermes` con 
 
 ## Ripetere i controlli mirati della correzione
 
-Usa una distribuzione con la patch cumulativa applicata, copiata in una VM di laboratorio dedicata. I comandi seguenti eseguono 145 controlli sui percorsi interessati e 49 sulle aperture. La seconda serie verifica tutte le sette CLI. La prova della finestra con raccolta e il confronto dello store sono separati. Per evitare sovrapposizioni attendi il termine di ciascun comando. Non sono necessarie richieste a un provider AI.
+Usa una pre-release portatile `dev-<commit>` generata da `.github/workflows/release.yml` sul ramo `develop`, verificata tramite SHA-256 ed estratta in una cartella dedicata della VM (oppure preparata in un laboratorio dedicato con `setup.ps1 -MukadeZip ... -SourceDir ...`). I comandi seguenti eseguono 145 controlli sui percorsi interessati e 49 sulle aperture. La seconda serie verifica tutte le sette CLI. La prova della finestra con raccolta e il confronto dello store sono separati. Per evitare sovrapposizioni attendi il termine di ciascun comando. Non sono necessarie richieste a un provider AI.
 
 ```powershell
-$lab = 'C:\MukadeLabFix'
+$lab = 'C:\MukadeLab'
+$build = 'C:\Builds\dev-corrente\Mukade'
 $run = Get-Date -Format 'MMddHHmmss'
-.\test.ps1 -Lab $lab -Run "c$run" -Plugins -Suite cycle -Only claude_code
-.\test.ps1 -Lab $lab -Run "p$run" -Plugins -Suite maintenance -Only 'pi,deepseek_harness'
-.\test.ps1 -Lab $lab -Run "h$run" -Plugins -Suite 'edge,cycle,maintenance' -Only hermes
-.\test.ps1 -Lab $lab -Run "o$run" -Plugins -Suite opening
+.\test.ps1 -Lab $lab -MukadeDir $build -Run "c$run" -Plugins -Suite cycle -Only claude_code
+.\test.ps1 -Lab $lab -MukadeDir $build -Run "p$run" -Plugins -Suite maintenance -Only 'pi,deepseek_harness'
+.\test.ps1 -Lab $lab -MukadeDir $build -Run "h$run" -Plugins -Suite 'edge,cycle,maintenance' -Only hermes
+.\test.ps1 -Lab $lab -MukadeDir $build -Run "o$run" -Plugins -Suite opening
 ```
 
-Le correzioni sono state provate in due build successive, documentate nel JSON finale con i rispettivi hash. La seconda corregge anche i percorsi Git lunghi di Windows. Le suite usano profili nuovi a ogni esecuzione. Il confronto dei risultati deve tenere conto del carico della VM e delle versioni dei client. Su Hermes ogni controllo di inventario può richiedere diversi secondi e l’intera serie di manutenzione può richiedere decine di minuti.
+Ogni JSON finale registra gli hash SHA-256 del servizio plugin e di `baseline.py`, permettendo di confrontare build successive (comprese le correzioni per l’apertura differita dei file `.mp` e i percorsi Git lunghi su Windows). Le suite usano profili nuovi a ogni esecuzione. Il confronto dei risultati deve tenere conto del carico della VM e delle versioni dei client. Su Hermes ogni controllo di inventario può richiedere diversi secondi e l’intera serie di manutenzione può richiedere decine di minuti.
 
 Per ripetere la verifica interattiva di una raccolta in WebView2, segui [Dal clic alla scheda](MP-WINDOWS.md#dal-clic-alla-scheda-in-webview2). I risultati di questa prova si trovano nel file `project-window.json` del profilo scelto.
 
@@ -68,7 +69,7 @@ In `runs\pl-prova01` trovi `plugins.json`, `plugins.csv` e `commands.csv`. Il JS
 | N/A | Il client non espone l’opzione considerata. |
 | Manuale | Le prove descritte più avanti restano separate dai conteggi automatici. |
 
-I risultati storici in `risultati/Mukade-plugin.json` precedono queste due suite. Il processo restituisce un errore se trova FAIL o BLOCKED. Dopo un’interruzione usa `--collect` con le stesse opzioni per vedere i passi mancanti. Non sommare i tentativi corretti a quelli sostituiti. Conserva solo le misure e i dettagli ripuliti. Non condividere l’intera cartella della VM, i log di chat, i profili, il contenuto delle richieste o gli archivi VPN. Ripristina lo snapshot quando hai finito.
+Il processo restituisce un errore se trova FAIL o BLOCKED. Dopo un’interruzione usa `--collect` con le stesse opzioni per vedere i passi mancanti. Non sommare i tentativi corretti a quelli sostituiti. Conserva solo le misure e i dettagli ripuliti. Non condividere l’intera cartella della VM, i log di chat, i profili o il contenuto delle richieste. Ripristina lo snapshot quando hai finito.
 
 ## Copertura automatica
 
@@ -108,14 +109,3 @@ Usa una copia nuova e vuota del profilo per ogni destinazione compatibile. Per o
 | L.6–8, L.10 | Su un progetto di prova lancia la creazione, l’adattamento e la ricostruzione con modello simulato. Annulla durante l’esecuzione, poi ripeti variando solo le istruzioni e poi la sorgente. | Il lavoro annullato termina senza sostituire il progetto. Una modifica invalida l’adattamento precedente. La nuova build supera le verifiche della factory. Il test automatico di rifiuto dei lavori inesistenti non copre questi flussi. |
 
 Controlla inoltre i filtri di risorse Pi nella configurazione a oggetti, le sezioni personali di AGENTS.md su Codex, gli ambiti utente e progetto di Claude Code, i plugin locali di OpenCode con configurazione preesistente, i bundle DeepSeek disattivati, la prima preparazione di uv su Hermes e la voce enable di Antigravity. Per ogni client verifica la parità tra l’elenco nativo e l’inventario di Mukade dopo modifica manuale, importazione e riavvio.
-
-## Diagnostica della rete
-
-Solo nello ZIP di consegna, la cartella network contiene una prova separata per Windows con Go 1.27.5. Il primo comando verifica due peer locali e una risoluzione DNS pubblica via UDP. Il secondo accetta lo ZIP originale dei profili di Milano, mantiene i parametri in memoria e confronta le risposte HTTPS di Mullvad prima e durante il tunnel. Richiede Go installato e accesso ai moduli ufficiali. Non includere i profili nei risultati.
-
-```powershell
-.\network\Test-WireGuard.ps1 -SelfCheck
-.\network\Test-WireGuard.ps1 -Archive C:\Privato\mullvad_wireguard_windows_it_mil.zip -Profile 001
-```
-
-Sostituisci 001 con 002, 003, 201, 202 o 203 per scegliere un altro profilo. La prova riguarda il singolo processo IPv4. Il tunnel termina all’uscita, senza installare driver o cambiare il routing di Windows. Un esito positivo richiede handshake, uscita riconosciuta da Mullvad e IP diverso. Un errore non dimostra da solo che il conto sia scaduto.

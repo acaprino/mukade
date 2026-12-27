@@ -5,10 +5,10 @@ import { spawn } from 'node:child_process';
 import { fixture, digest, python, pack } from './project-fixture.mjs';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
-import { env, lab, root, write } from './profiles.mjs';
+import { appDir, env, root, write } from './profiles.mjs';
 import { id, bin, target, report, verdict, assert, finish, inventory } from './plugin-lab.mjs';
 
-const exe = path.resolve(process.env.MUKADE_MP_CLI || path.join(lab, 'Mukade/mukade-plugin-cli.exe'));
+const exe = path.resolve(process.env.MUKADE_MP_CLI || path.join(appDir, 'mukade-plugin-cli.exe'));
 const results = path.join(root, 'opening.json');
 const evidence = { id, started: report.started, runtime: process.version, steps: [] };
 let child,

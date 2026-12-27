@@ -9,6 +9,7 @@ const cli = ['pi', 'opencode', 'claude_code', 'codex', 'antigravity', 'deepseek_
 const { values: options } = parseArgs({
   options: {
     lab: { type: 'string' },
+    'mukade-dir': { type: 'string' },
     run: { type: 'string' },
     only: { type: 'string' },
     collect: { type: 'boolean' },
@@ -19,7 +20,8 @@ const { values: options } = parseArgs({
 const { run, collect } = options;
 if (!options.lab || !run || !/^[a-zA-Z0-9_-]+$/.test(run)) throw Error('Use --lab DIR --run UNIQUE');
 const lab = fs.realpathSync(options.lab);
-if (!collect && (process.platform !== 'win32' || !fs.existsSync(path.join(lab, 'Mukade/mukade.exe'))))
+const appDir = path.resolve(options['mukade-dir'] || path.join(lab, 'Mukade'));
+if (!collect && (process.platform !== 'win32' || !fs.existsSync(path.join(appDir, 'mukade.exe'))))
   throw Error('Use setup.ps1 on Windows first');
 const cases = {
   store: 'store.verify',
@@ -76,7 +78,7 @@ if (suites.includes('store'))
 const override = options['mp-cli'];
 if (override && suites.some((s) => !['opening', 'store'].includes(s)))
   throw Error('Use --mp-cli with --suite opening,store or one of them');
-const service = path.resolve(override || path.join(lab, 'Mukade/mukade-plugin-cli.exe'));
+const service = path.resolve(override || path.join(appDir, 'mukade-plugin-cli.exe'));
 if (!collect && suites.some((s) => ['opening', 'store'].includes(s))) {
   if (
     !fs.statSync(service).isFile() ||
@@ -133,6 +135,7 @@ for (const { id, suite, folder, expected } of plan) {
       new URL(suite === 'store' ? './mp-store.mjs' : './plugin-' + suite + '.mjs', import.meta.url),
     );
     const args = [script, '--lab', lab, '--run', folder];
+    if (options['mukade-dir']) args.push('--mukade-dir', appDir);
     if (suite !== 'store') args.push('--only', id);
     launch = spawnSync(process.execPath, args, {
       env: { ...process.env, MUKADE_MP_CLI: service },

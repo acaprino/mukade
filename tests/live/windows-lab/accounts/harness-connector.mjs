@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { once } from 'node:events';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { env, exe, harnesses, ids, root, work, write, read, options } from './profiles.mjs';
+import { env, exe, findMockModel, harnesses, ids, root, work, write, read, options } from './profiles.mjs';
 import { configureHarness } from './harness-config.mjs';
 const allowed = ['claude_code', 'codex', 'opencode', 'pi', 'deepseek_harness', 'hermes'];
 const selected = options.only ? ids : allowed;
@@ -12,10 +12,7 @@ const file = path.join(root, 'connector-harness.json');
 if (fs.readdirSync(env.MUKADE_DATA_DIR).length || fs.existsSync(file) || !options.run.startsWith('conn-'))
   throw Error('Use an unused --run conn-... and a test lab');
 if (options.native || options.live || options.bridge) throw Error('Loopback only');
-const mock = ['mock-model.mjs', '../../mock-model.mjs']
-  .map((p) => new URL(p, import.meta.url))
-  .find((u) => fs.existsSync(u));
-if (!mock) throw Error('Missing mock-model.mjs');
+const mock = findMockModel();
 const { startMock } = await import(mock.href);
 const capture = path.join(root, 'connector-qa-wire.jsonl');
 const report = { mode: 'loopback', started: new Date().toISOString(), rows: [] };

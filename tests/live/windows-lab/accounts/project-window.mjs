@@ -1,7 +1,7 @@
 // Click through a listed collection twice, with a real update between opens.
 import fs from 'node:fs';
 import path from 'node:path';
-import { options, lab, root, write } from './profiles.mjs';
+import { appDir, options, root, write } from './profiles.mjs';
 import { target, edit, call, inventory, assert, finish, verdict } from './plugin-lab.mjs';
 import { fixture, digest } from './project-fixture.mjs';
 
@@ -10,7 +10,7 @@ const evidence = { steps: [] };
 const save = () => write(path.join(root, 'project-window.json'), evidence);
 try {
   const { file, newer } = fixture('collection');
-  evidence.serviceSha256 = digest(path.join(lab, 'Mukade/mukade-plugin-cli.exe'));
+  evidence.serviceSha256 = digest(path.join(appDir, 'mukade-plugin-cli.exe'));
   edit('save_target', { target });
   edit('settings', { auto_sync: false, watch_local: false });
   assert(!inventory().length, 'Expected empty inventory');

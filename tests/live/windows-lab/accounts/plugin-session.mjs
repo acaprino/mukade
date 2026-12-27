@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';
-import { root, work, env, write } from './profiles.mjs';
+import { findMockModel, root, work, env, write } from './profiles.mjs';
 import {
   id,
   bin,
@@ -28,10 +28,7 @@ import {
 } from './plugin-lab.mjs';
 
 const log = path.join(root, 'model.jsonl');
-const mock = ['./mock-model.mjs', '../../mock-model.mjs']
-  .map((p) => new URL(p, import.meta.url))
-  .find((url) => fs.existsSync(url));
-if (!mock) throw Error('Missing tests/live/mock-model.mjs');
+const mock = findMockModel();
 const worker = new Worker(
   `const {parentPort,workerData:d}=require('node:worker_threads');
 import(d.file).then(m=>m.startMock(d.log)).then(s=>parentPort.postMessage(s.url))`,

@@ -2,11 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 export const { values: options } = parseArgs({
   options: {
     lab: { type: 'string' },
+    'mukade-dir': { type: 'string' },
     'connector-exe': { type: 'string' },
     run: { type: 'string', default: 'qa' },
     only: { type: 'string' },
@@ -33,54 +35,28 @@ if (!options.lab || !/^[A-Za-z0-9_-]+$/.test(options.run))
 if (options['connector-exe'] && (!options.run.startsWith('conn-') || options.live || options.native || options.bridge))
   throw Error('A connector executable needs an isolated conn- profile');
 export const lab = fs.realpathSync(options.lab);
-if (!fs.existsSync(path.join(lab, 'Mukade', 'mukade.exe'))) throw Error('Missing Mukade/mukade.exe');
-export const harnesses = {
-  claude_code: [
-    'Claude Code',
-    'CLAUDE_CONFIG_DIR',
-    '.claude',
-    'MUKADE_CLAUDE_EXE',
-    'claude_code/node_modules/.bin/claude.cmd',
-  ],
-  codex: ['Codex CLI', 'CODEX_HOME', '.codex', 'MUKADE_CODEX_EXE', 'codex/node_modules/.bin/codex.cmd'],
-  opencode: [
-    'OpenCode',
-    'OPENCODE_DB',
-    'share/opencode/opencode.db',
-    'MUKADE_OPENCODE_EXE',
-    'opencode/node_modules/.bin/opencode.cmd',
-  ],
-  pi: ['Pi', 'PI_CODING_AGENT_DIR', '.pi/agent', 'MUKADE_PI_EXE', 'pi/node_modules/.bin/pi.cmd'],
-  hermes: ['Hermes Agent', 'HERMES_HOME', '.hermes', 'MUKADE_HERMES_EXE', 'hvenv/Scripts/hermes.exe'],
-  deepseek_harness: [
-    'DeepSeek Harness',
-    'DSH_HOME',
-    '.dsh',
-    'MUKADE_DSH_EXE',
-    'deepseek_harness/node_modules/.bin/dsh.cmd',
-  ],
-  antigravity: ['Antigravity CLI', 'MUKADE_AGY_HOME', '.gemini/antigravity-cli', 'MUKADE_AGY_EXE', 'agy.exe'],
-  antigravity_ide: [
-    'Antigravity IDE',
-    'MUKADE_AGY_IDE_HOME',
-    '.gemini/antigravity',
-    'MUKADE_AGY_IDE_EXE',
-    'ide/bin/antigravity-ide.cmd',
-  ],
-  vscode_copilot: [
-    'VS Code Copilot',
-    'MUKADE_VSCODE_COPILOT_HOME',
-    'AppData/Roaming/Code/User',
-    'MUKADE_VSCODE_EXE',
-    'code/bin/code.cmd',
-  ],
-};
+export const appDir = fs.realpathSync(options['mukade-dir'] || path.join(lab, 'Mukade'));
+if (!fs.existsSync(path.join(appDir, 'mukade.exe'))) throw Error('Missing mukade.exe in ' + appDir);
+const labCatalog = JSON.parse(fs.readFileSync(new URL('./lab-harnesses.json', import.meta.url), 'utf8'));
+export const harnesses = Object.fromEntries(
+  labCatalog.harnesses.map((h) => [h.id, [h.display, h.store_env, h.store_path, h.exe_env, h.lab_bin]]),
+);
 export const ids = options.only?.split(',') ?? Object.keys(harnesses);
 if (!ids.length || ids.some((id) => !Object.hasOwn(harnesses, id))) throw Error('Unknown harness');
 export const root = path.join(lab, 'runs', options.run);
 export const home = path.join(root, 'home'),
   work = path.join(root, 'work'),
-  exe = options['connector-exe'] ? fs.realpathSync(options['connector-exe']) : path.join(lab, 'Mukade', 'mukade.exe');
+  exe = options['connector-exe'] ? fs.realpathSync(options['connector-exe']) : path.join(appDir, 'mukade.exe');
+export function findMockModel() {
+  for (const candidate of [
+    new URL('./mock-model.mjs', import.meta.url),
+    new URL('../../mock-model.mjs', import.meta.url),
+    pathToFileURL(path.join(lab, 'src', 'tests', 'live', 'mock-model.mjs')),
+  ]) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  throw Error('Missing mock-model.mjs (checked script folder, tests/live, and <lab>/src/tests/live)');
+}
 export const mkdir = (p) => fs.mkdirSync(p, { recursive: true });
 export const write = (file, data) => {
   mkdir(path.dirname(file));

@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { root, work, env, lab, mkdir, write } from './profiles.mjs';
+import { appDir, root, work, env, lab, mkdir, write } from './profiles.mjs';
 import {
   id,
   kind,
@@ -24,7 +24,7 @@ import {
 } from './plugin-lab.mjs';
 
 const pack = path.join(lab, 'src/crates/plugin-factory/tests/common/make_project.py');
-const python = path.join(lab, 'Mukade/resources/python/python.exe');
+const python = path.join(appDir, 'resources/python/python.exe');
 const files = path.join(root, 'projects'),
   file = path.join(files, 'first.mp'),
   out = path.join(root, 'exports');

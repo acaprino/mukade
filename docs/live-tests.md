@@ -246,3 +246,10 @@ the hooks and room service only. Run the real CLI in a disposable OS account. Pa
 `partial` in the JSON report even when the script exits successfully.
 
 The results of 10 December 2026 are in the [cross-application record](verification/2026-12-10-cross-application.md#windows-same-day).
+
+For a dedicated Windows x64 VM, [`tests/live/windows-lab/accounts/`](../tests/live/windows-lab/accounts/README.md) adds
+repeatable PowerShell and Node 24 playbooks across the pinned harnesses ([`lab-harnesses.json`](../tests/live/windows-lab/accounts/lab-harnesses.json)):
+plugin lifecycle, maintenance, recovery, loopback session delivery and `.mp` benchmarks
+([`PLAYBOOK.md`](../tests/live/windows-lab/accounts/PLAYBOOK.md), [`MP-WINDOWS.md`](../tests/live/windows-lab/accounts/MP-WINDOWS.md)),
+the HTTP/CLI/local-GGUF connector suite ([`CONNECTOR-WINDOWS.md`](../tests/live/windows-lab/accounts/CONNECTOR-WINDOWS.md)),
+WebView2 folder latency and 30-direction session transfers.

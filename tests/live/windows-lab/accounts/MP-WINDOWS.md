@@ -11,7 +11,7 @@ $lab = 'C:\MukadeLab'
 .\setup.ps1 -Lab $lab
 ```
 
-L’installazione scarica Mukade 0.1.23 e i sorgenti di riferimento in `src` con controllo degli hash. Per preparare solo Claude Code, Codex, Pi e OpenCode usa `-CoreOnly`. Le installazioni dei client possono usare la rete. Le prove .mp non inviano prompt né richiedono crediti o chiavi dei provider.
+Per impostazione predefinita l’installazione scarica Mukade 0.1.23 e i sorgenti di riferimento in `src` con controllo degli hash; per preparare direttamente un altro archivio portatile e un checkout aggiornato passa `-MukadeZip` (con `-MukadeSha256`) e `-SourceDir`. Per preparare solo Claude Code, Codex, Pi e OpenCode usa `-CoreOnly`. Le installazioni dei client possono usare la rete. Le prove .mp non inviano prompt né richiedono crediti o chiavi dei provider.
 
 ```powershell
 $lab = 'C:\MukadeLab'
@@ -19,11 +19,11 @@ $run = 'mp' + (Get-Date -Format 'yyMMddHHmmss')
 .\test.ps1 -Lab $lab -Plugins -Suite 'store,opening' -Only opencode -Run $run
 ```
 
-Usa un nuovo nome di esecuzione per ogni replica. Il servizio predefinito è `Mukade\mukade-plugin-cli.exe --serve`. Per confrontarlo con una seconda build completa del componente plugin, specifica `-MpCli` con il percorso dell’eseguibile. Accanto a esso servono le sue risorse, compreso `resources\factory\mukade\baseline.py`. Il pacchetto contiene gli script e la patch cumulativa `risultati/Mukade-fix.patch` per il ramo develop alla revisione `3cb3cf6`. Il rapporto `Mukade-mp.json` descrive una fase intermedia. Applica solo la patch cumulativa alla revisione indicata. Non sono inclusi eseguibili Windows. Per una misura confrontabile usa le stesse versioni di Python, Git e client e lascia libera la VM.
+Usa un nuovo nome di esecuzione per ogni replica. Il servizio predefinito è `Mukade\mukade-plugin-cli.exe --serve`. Per confrontare la baseline con una pre-release `dev-<commit>` generata da `release.yml` su GitHub Actions, scarica ed estrai lo ZIP portatile verificandone lo SHA-256 in una cartella separata (ad esempio `$lab\Modificata\Mukade`), quindi specifica `-MpCli` con il percorso di `mukade-plugin-cli.exe` (oppure `-MukadeDir` per cambiare l’intera distribuzione). Accanto all’eseguibile servono le sue risorse, compreso `resources\factory\mukade\baseline.py`. Per una misura confrontabile usa le stesse versioni di Python, Git e client e lascia libera la VM.
 
 ```powershell
-.\test.ps1 -Lab $lab -Plugins -Suite 'store,opening' -Only opencode -Run "$($run)b" -MpCli "$lab\Modificata\mukade-plugin-cli.exe"
-.\test.ps1 -Lab $lab -Plugins -Suite opening -Only hermes -Run "$($run)h"
+.\test.ps1 -Lab $lab -Plugins -Suite 'store,opening' -Only opencode -Run "$($run)b" -MpCli "$lab\Modificata\Mukade\mukade-plugin-cli.exe"
+.\test.ps1 -Lab $lab -Plugins -Suite opening -Only hermes -Run "$($run)h" -MukadeDir "$lab\Modificata\Mukade"
 ```
 
 Per eseguire solo la lettura di versioni, usa `-Plugins -Suite store`. Per più client passa ad esempio `-Only 'opencode,codex,claude_code'`. Il gruppo completo `-Plugins` include entrambe le suite con la distribuzione portatile. L’opzione `-MpCli` è riservata alle due suite .mp per evitare che altre prove usino una build diversa da quella indicata.
@@ -55,12 +55,13 @@ Per ricostruire il riepilogo della prima prova senza riaprire i file usa le stes
 
 ## Dal clic alla scheda in WebView2
 
-Questa prova aggiuntiva richiede la versione corretta del servizio plugin nella cartella Mukade del laboratorio, le risorse corrispondenti e un client installato. Usa un laboratorio separato dalla release originale. Se il programma include già la nuova interfaccia ometti `--frontend`. Altrimenti carica solo una build attendibile del progetto nel profilo isolato di prova come descritto nel README. Usa un nome nuovo con prefisso `pl-` e un solo client alla volta.
+Questa prova aggiuntiva richiede una distribuzione con l’apertura differita dei progetti (ad esempio una pre-release `dev-<commit>` passata con `--mukade-dir`, oppure installata in un laboratorio dedicato), le risorse corrispondenti e un client installato. Se la distribuzione include già la nuova interfaccia ometti `--frontend`. Altrimenti carica solo una build attendibile del progetto nel profilo isolato di prova come descritto nel README. Usa un nome nuovo con prefisso `pl-` e un solo client alla volta.
 
 ```powershell
-$lab = 'C:\MukadeLabFix'
+$lab = 'C:\MukadeLab'
+$build = "$lab\Modificata\Mukade"
 $run = 'pl-ui' + (Get-Date -Format 'yyMMddHHmmss')
-node project-window.mjs --lab $lab --run $run --only claude_code --frontend 'C:\build\apps\desktop\dist'
+node project-window.mjs --lab $lab --mukade-dir $build --run $run --only claude_code
 Get-Content "$lab\runs\$run\project-window.json" -Raw | ConvertFrom-Json
 ```
 

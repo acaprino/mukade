@@ -4,7 +4,7 @@ Eseguire da PowerShell in una VM Windows x64 dedicata, con desktop sbloccato, re
 
 ## Installazione
 
-Scegliere una cartella nuova, corta e fuori dal checkout. La release è Mukade 0.1.23. Lo script controlla gli hash degli archivi, blocca le versioni principali dei client e usa le procedure di installazione dei singoli prodotti. Le dipendenze indirette npm possono variare. Se un download cambia, verificare versione e provenienza prima di aggiornare gli hash.
+Scegliere una cartella nuova, corta e fuori dal checkout. Per impostazione predefinita `setup.ps1` scarica Mukade 0.1.23 e i sorgenti di riferimento verificandone gli SHA-256, legge le versioni bloccate dei client da `lab-harnesses.json` e usa le procedure di installazione dei singoli prodotti; accetta inoltre `-MukadeZip`, `-MukadeSha256` e `-SourceDir` per preparare direttamente una pre-release `dev-<commit>` e i sorgenti correnti (mentre `test.ps1` accetta `-MukadeDir` per provare un'altra cartella portatile senza toccare `$lab\Mukade`). Le dipendenze indirette npm possono variare. Se un download cambia, verificare versione e provenienza prima di aggiornare gli hash.
 
 ```powershell
 $lab = 'C:\MukadeLab'
@@ -23,7 +23,7 @@ Per misurare apertura, riapertura e sostituzione con una nuova versione segui il
 
 ## Verificare le correzioni
 
-I risultati della ripetizione mirata sono in `risultati/Mukade-verifica-fix.json` nel pacchetto. Gli altri rapporti descrivono le prove precedenti. Per il confronto dei tempi delle cartelle usa due copie fidate del file `apps/desktop/src/tree.ts` con Node 24 su Windows.
+Per il confronto dei tempi delle cartelle usa due copie fidate del file `apps/desktop/src/tree.ts` con Node 24 su Windows.
 
 ```powershell
 node folder-timing.mjs .\prima.ts .\dopo.ts
@@ -65,7 +65,7 @@ Le richieste usano un account esistente e possono consumare credito. Fornire la 
 - `live.mjs` chiede la somma delle colonne numeriche in una riga CSV, controlla il valore 107, cerca lo stesso ID in list e verifica il codice di prova e la risposta in dump. `--live` senza bridge passa la chiave OpenRouter al client. Per tenere la chiave fuori dai client usare guarded.mjs.
 - `check.mjs` verifica gli eseguibili, gli archivi e le copie in `transfers`. Ogni hop crea una nuova sessione. La ripresa usa l'ultimo ID trasferito. I profili reali e i campioni locali sono identificati separatamente. La prova dell'IDE usa un campione dello schema condiviso con la CLI.
 - `desktop.mjs` misura selezione, Conversation e Raw. Usa il protocollo di debug WebView2 su 127.0.0.1 porta 19561. Il ritardo di osservazione può variare in base al carico. Rileva le attività lunghe, senza misurare il tempo di risposta di un modello.
-- Il flusso di prova distribuito tra Windows e Cloud usato nella prima esecuzione teneva la chiave sul lato Cloud. Il pacchetto contiene la variante autonoma di quel filtro, eseguibile sulla VM. I tempi di rete delle due configurazioni non sono confrontabili.
+- `guarded.mjs` fornisce il filtro locale autonomo sulla VM; i tempi di `ask` dipendono anche dalla latenza di rete della VM verso OpenRouter.
 
 ## Riprodurre i casi limite
 

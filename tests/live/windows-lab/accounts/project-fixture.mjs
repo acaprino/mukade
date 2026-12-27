@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { env, lab, root, mkdir, write } from './profiles.mjs';
+import { appDir, env, lab, root, mkdir, write } from './profiles.mjs';
 import { assert } from './plugin-lab.mjs';
 
-export const python = path.join(lab, 'Mukade/resources/python/python.exe');
+export const python = path.join(appDir, 'resources/python/python.exe');
 export const pack = path.join(lab, 'src/crates/plugin-factory/tests/common/make_project.py');
 export const digest = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const generate = (args, folder) => {

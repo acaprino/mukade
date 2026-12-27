@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-import { env, lab, root, write, mkdir, options } from './profiles.mjs';
+import { appDir, env, lab, root, write, mkdir, options } from './profiles.mjs';
 
 assert(process.platform === 'win32' && options.run.startsWith('mp-'));
 assert(!fs.readdirSync(env.MUKADE_DATA_DIR).length);
@@ -22,8 +22,9 @@ Object.assign(env, {
   GIT_COMMITTER_EMAIL: 'qa@localhost',
   PYTHONDONTWRITEBYTECODE: '1',
 });
-const exe = process.env.MUKADE_MP_CLI ?? path.join(lab, 'Mukade/mukade-plugin-cli.exe');
-const python = path.join(lab, 'Mukade/resources/python/python.exe');
+const exe = path.resolve(process.env.MUKADE_MP_CLI ?? path.join(appDir, 'mukade-plugin-cli.exe'));
+const servicePython = path.join(path.dirname(exe), 'resources/python/python.exe');
+const python = fs.existsSync(servicePython) ? servicePython : path.join(appDir, 'resources/python/python.exe');
 const repo = path.join(root, 'store');
 mkdir(repo);
 const run = (bin, args) => {

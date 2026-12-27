@@ -43,3 +43,18 @@ python -I -X utf8 prova.py ferma-modello      # stops the mock model
 - `tabella.py "<folder of the build>"` prints the count of each case and every `FAIL`.
 - Each verdict is a line of `R019\prove\registro.jsonl`: `PASS`, `FAIL`, `BLOCKED` or `NOTA`. The commands and their output are
   in `comandi.jsonl`. Both can hold the name of the computer and of the user: they are never committed.
+
+## Repeatable VM playbooks (`accounts/`)
+
+[`accounts/`](accounts/README.md) holds the Node 24 and PowerShell VM suite for all seven CLI harnesses and the two read-only
+IDEs, pinned in [`accounts/lab-harnesses.json`](accounts/lab-harnesses.json) and checked against Mukade's catalog by
+`tests/live_table.rs`:
+
+- [`accounts/PLAYBOOK.md`](accounts/PLAYBOOK.md) — automated plugin lifecycle, maintenance, edge, journal recovery, loopback
+  session delivery, `.mp` project archives and WebView2 plugin flows (`test.ps1 -Plugins`), plus the remaining manual checks.
+- [`accounts/MP-WINDOWS.md`](accounts/MP-WINDOWS.md) — `.mp` store and deferred-opening benchmarks (`store`, `opening`,
+  `project-window.mjs`).
+- [`accounts/CONNECTOR-WINDOWS.md`](accounts/CONNECTOR-WINDOWS.md) — remote HTTP protocol matrix, chat startup stream closure,
+  installed CLI continuation and local `llama.cpp` GGUF CPU inference (`test.ps1 -Connector`).
+- [`accounts/README.md`](accounts/README.md) — VM preparation (`setup.ps1`), folder-tree/WebView2 latency, 30-direction session
+  copies (`matrix.mjs`), token-capped OpenRouter relay (`guarded.mjs`) and signed-in account checks.

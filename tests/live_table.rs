@@ -1,8 +1,8 @@
-//! The live runner's table (`tests/live/harnesses.json`) says how `tests/live/run.mjs` keeps each
-//! harness inside a folder of its own. It must match Mukade's store catalog and Vago's program
-//! catalog (`store.env`, `bin`, `exe_flag`, npm package name, and home isolation variables). A
-//! change to either side that is not made to the other fails here, so the runner cannot test a
-//! store the harness no longer uses.
+//! The live runner's table (`tests/live/harnesses.json`) and the Windows VM lab catalog
+//! (`tests/live/windows-lab/accounts/lab-harnesses.json`) say how the live suites install and
+//! isolate each harness. Both must match Mukade's store catalog and Vago's program catalog
+//! (`store.env`, `bin`, `exe_flag`, `MUKADE_*_EXE`, npm package name, and home isolation
+//! variables). A change to either side that is not made to the other fails here.
 
 use mukade::model::HarnessId;
 use serde_json::Value;
@@ -12,6 +12,24 @@ fn table() -> Value {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/live/harnesses.json");
     let text = std::fs::read_to_string(path).expect("read tests/live/harnesses.json");
     serde_json::from_str(&text).expect("tests/live/harnesses.json is JSON")
+}
+
+fn windows_lab_table() -> Value {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/live/windows-lab/accounts/lab-harnesses.json"
+    );
+    let text = std::fs::read_to_string(path)
+        .expect("read tests/live/windows-lab/accounts/lab-harnesses.json");
+    serde_json::from_str(&text).expect("tests/live/windows-lab/accounts/lab-harnesses.json is JSON")
+}
+
+fn assert_exact_version(who: &str, version: &str) {
+    assert!(
+        version.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && !version.contains(['^', '~', '*', '>', '<', ' ']),
+        "{who}: {version:?} is not an exact version"
+    );
 }
 
 fn entries(table: &Value) -> &Vec<Value> {
@@ -135,12 +153,121 @@ fn the_runner_matches_mukade_store_catalog_and_vago_program_catalog() {
 fn every_pinned_version_is_exact() {
     let table = table();
     for entry in entries(&table) {
+        let id = text(&entry["id"], "id");
         let version = text(&entry["install"]["version"], "install.version");
-        assert!(
-            version.chars().next().is_some_and(|c| c.is_ascii_digit())
-                && !version.contains(['^', '~', '*', '>', '<', ' ']),
-            "{}: {version:?} is not an exact version",
-            entry["id"]
+        assert_exact_version(id, version);
+    }
+}
+
+#[test]
+fn windows_lab_table_matches_live_runner_and_mukade_catalog() {
+    let runner = table();
+    let runner_by_id: BTreeMap<&str, &Value> = entries(&runner)
+        .iter()
+        .map(|entry| (text(&entry["id"], "id"), entry))
+        .collect();
+
+    let lab = windows_lab_table();
+    assert_exact_version("tools.pnpm", text(&lab["tools"]["pnpm"], "tools.pnpm"));
+
+    let lab_entries = entries(&lab);
+    let ids: Vec<&str> = lab_entries
+        .iter()
+        .map(|entry| text(&entry["id"], "id"))
+        .collect();
+    let unique: BTreeSet<&str> = ids.iter().copied().collect();
+    assert_eq!(
+        unique.len(),
+        ids.len(),
+        "a harness is listed twice in lab-harnesses.json: {ids:?}"
+    );
+    let expected_all: BTreeSet<&str> = HarnessId::ALL.into_iter().map(|id| id.as_str()).collect();
+    assert_eq!(unique, expected_all);
+
+    for entry in lab_entries {
+        let id: HarnessId = text(&entry["id"], "id").parse().expect("a harness id");
+        let catalog_entry = mukade::catalog::entry(id);
+        assert_eq!(
+            text(&entry["display"], "display"),
+            catalog_entry.display.as_str(),
+            "{id}: display differs from catalog"
         );
+        assert_eq!(
+            text(&entry["store_env"], "store_env"),
+            mukade::catalog::store_env(id),
+            "{id}: store_env differs from catalog/harnesses.json"
+        );
+        assert_eq!(
+            text(&entry["exe_env"], "exe_env"),
+            mukade::exe::env_var_name(id),
+            "{id}: exe_env differs from catalog/harnesses.json"
+        );
+
+        let store_path = text(&entry["store_path"], "store_path");
+        assert!(
+            !store_path.is_empty() && !store_path.contains('\\'),
+            "{id}: store_path must be a non-empty relative path with forward slashes"
+        );
+
+        let lab_bin = text(&entry["lab_bin"], "lab_bin");
+        assert!(
+            !lab_bin.contains('\\'),
+            "{id}: lab_bin must use forward slashes"
+        );
+        let bin_path = std::path::Path::new(lab_bin);
+        assert_eq!(
+            bin_path.file_stem().and_then(|stem| stem.to_str()),
+            Some(mukade::exe::binary_name(id)),
+            "{id}: lab_bin stem differs from canonical binary name"
+        );
+        assert!(
+            matches!(
+                bin_path.extension().and_then(|ext| ext.to_str()),
+                Some("cmd" | "exe")
+            ),
+            "{id}: Windows lab_bin must end with .cmd or .exe"
+        );
+
+        let install = &entry["install"];
+        assert_exact_version(id.as_str(), text(&install["version"], "install.version"));
+
+        if let Some(runner_entry) = runner_by_id.get(id.as_str()) {
+            assert_eq!(
+                store_path,
+                text(&runner_entry["store"]["path"], "store.path"),
+                "{id}: store_path differs from tests/live/harnesses.json"
+            );
+            let runner_install = &runner_entry["install"];
+            for field in ["kind", "version"] {
+                assert_eq!(
+                    text(&install[field], field),
+                    text(&runner_install[field], field),
+                    "{id}: install.{field} differs from tests/live/harnesses.json"
+                );
+            }
+            if text(&install["kind"], "install.kind") == "npm" {
+                assert_eq!(
+                    text(&install["package"], "install.package"),
+                    text(&runner_install["package"], "install.package"),
+                    "{id}: npm package differs from tests/live/harnesses.json"
+                );
+                let ignore = install["ignore_scripts"]
+                    .as_bool()
+                    .expect("a boolean ignore_scripts");
+                assert_eq!(
+                    Some(ignore),
+                    runner_install["ignore_scripts"].as_bool(),
+                    "{id}: ignore_scripts differs from tests/live/harnesses.json"
+                );
+            } else {
+                for field in ["repository", "tag", "python"] {
+                    assert_eq!(
+                        text(&install[field], field),
+                        text(&runner_install[field], field),
+                        "{id}: install.{field} differs from tests/live/harnesses.json"
+                    );
+                }
+            }
+        }
     }
 }

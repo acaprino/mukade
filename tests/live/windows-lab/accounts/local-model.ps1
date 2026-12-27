@@ -1,10 +1,11 @@
 # Dedicated Windows QA lab only. Download public binaries and weights, verify before use.
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Lab,[ValidateSet('smol','qwen')][string]$Model='smol',[int]$Port=19741,[switch]$PrepareOnly,[string]$ConnectorExe,[ValidatePattern('^conn-[a-zA-Z0-9_-]+$')][string]$CheckRun)
+param([Parameter(Mandatory=$true)][string]$Lab,[ValidateSet('smol','qwen')][string]$Model='smol',[int]$Port=19741,[switch]$PrepareOnly,[string]$MukadeDir,[string]$ConnectorExe,[ValidatePattern('^conn-[a-zA-Z0-9_-]+$')][string]$CheckRun)
 $ErrorActionPreference='Stop'
 $base=(Resolve-Path $Lab).Path
+$appDir=if($MukadeDir){(Resolve-Path -LiteralPath $MukadeDir).Path}else{Join-Path $base 'Mukade'}
 $dir=Join-Path $base 'local-model'
-if(!(Test-Path "$base\Mukade\mukade.exe")){throw 'Wrong lab'}
+if(!(Test-Path -LiteralPath (Join-Path $appDir 'mukade.exe'))){throw 'Wrong lab or MukadeDir'}
 if($Port -lt 1024 -or $Port -gt 65535){throw 'Use an unprivileged port'}
 New-Item $dir -ItemType Directory -Force | Out-Null
 function Get-VerifiedResource([string]$Name,[string]$URL,[string]$Hash) {
@@ -52,6 +53,7 @@ try {
     $names = curl.exe --noproxy '*' -sf --max-time 3 "http://127.0.0.1:$Port/v1/models" | ConvertFrom-Json
     if($LASTEXITCODE -ne 0 -or $worker.HasExited -or $names.data[0].id -ne "lab-$Model"){throw 'Unexpected model or process on test port'}
     $flags=@('--lab',$base,'--run',$CheckRun,'--port',"$Port",'--only','pi')
+    if($MukadeDir){$flags+=@('--mukade-dir',$appDir)}
     if($ConnectorExe){$flags+=@('--connector-exe',(Resolve-Path -LiteralPath $ConnectorExe).Path)}
     node.exe "$PSScriptRoot\local-inference.mjs" @flags
     if($LASTEXITCODE){throw 'Local inference checks failed'}
