@@ -428,8 +428,8 @@ pub fn document_from_plan_report(
         "tokens".into(),
         json!({"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}),
     );
-    if let Some(title) = opts.title.as_ref().or(session.meta.title.as_ref()) {
-        info.insert("title".into(), Value::String(title.clone()));
+    if let Some(title) = super::transfer_title(session, opts, plan) {
+        info.insert("title".into(), Value::String(title));
     }
     if let Some(metadata) = &opts.metadata {
         anyhow::ensure!(

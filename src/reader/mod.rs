@@ -23,6 +23,45 @@ use crate::roots::StoreRoots;
 
 pub use clip::{Clip, Clipped, Clipping, MIN_STRING_BYTES, STREAM_FROM_BYTES, clip_session};
 
+/// Peek at the files at `indexes`, side by side when there are many: a cold disk answers several
+/// reads at once faster than one after another.
+fn peek_many(
+    files: &[std::path::PathBuf],
+    indexes: &[usize],
+    peek: fn(&std::path::Path) -> SessionInfo,
+) -> Vec<(usize, SessionInfo)> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Mutex, PoisonError};
+
+    /// Below this many files starting threads costs more than it saves.
+    const SIDE_BY_SIDE_FROM: usize = 8;
+    const MOST_AT_ONCE: usize = 8;
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(MOST_AT_ONCE);
+    if indexes.len() < SIDE_BY_SIDE_FROM || workers < 2 {
+        return indexes
+            .iter()
+            .map(|&index| (index, peek(&files[index])))
+            .collect();
+    }
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(Vec::with_capacity(indexes.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers.min(indexes.len()) {
+            scope.spawn(|| {
+                while let Some(&index) = indexes.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let info = peek(&files[index]);
+                    done.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push((index, info));
+                }
+            });
+        }
+    });
+    done.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// What a reader knows about a session before reading it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionInfo {

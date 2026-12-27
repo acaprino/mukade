@@ -23,6 +23,24 @@ fn document(tag: &str) -> (Value, mukade::writer::WriteOpts, std::path::PathBuf)
     )
 }
 
+#[test]
+fn an_unnamed_thread_has_a_prompt_preview_after_import() {
+    let scratch = support::scratch(HarnessId::OpenCode, "opencode-untitled");
+    let mut session = support::read_source(HarnessId::Codex);
+    session.meta.title = None;
+    let mut opts = support::opts(HarnessId::OpenCode, &scratch);
+    opts.title = None;
+    opts.project_id = Some("project-under-test".into());
+    let mut clock = Clock::new(opts.now.as_deref());
+    let cwd = support::cwd_for(HarnessId::OpenCode);
+    let doc = document_for(&session, "ses_test", &cwd, &opts, &mut clock).unwrap();
+    let first = support::user_texts(&session).remove(0);
+    assert_eq!(
+        doc["info"]["title"],
+        mukade::reader::json::title_line(Some(&first)).unwrap()
+    );
+}
+
 fn messages(document: &Value) -> Vec<&Value> {
     document["messages"]
         .as_array()

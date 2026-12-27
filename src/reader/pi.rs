@@ -846,10 +846,12 @@ impl Reader for Pi {
             )
             .into());
         };
-        let mut out = Vec::new();
-        for file in session_files(&sessions)? {
-            let mut info = peek(&file);
-            info.id = pi_id(&file);
+        let files = session_files(&sessions)?;
+        let indexes: Vec<_> = (0..files.len()).collect();
+        let mut out = Vec::with_capacity(files.len());
+        for (index, mut info) in super::peek_many(&files, &indexes, peek) {
+            let file = &files[index];
+            info.id = pi_id(file);
             info.path = file.to_string_lossy().into_owned();
             out.push(info);
         }

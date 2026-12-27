@@ -116,6 +116,34 @@ fn the_rollout_lands_in_the_date_folder_codex_scans() {
     );
 }
 
+#[test]
+fn transferred_name_is_listed_without_replacing_existing_thread_names() {
+    let scratch = support::scratch(HarnessId::Codex, "index-title");
+    let session = support::read_source(HarnessId::ClaudeCode);
+    let opts = support::opts(HarnessId::Codex, &scratch);
+    let home = opts.roots.codex_home.as_ref().unwrap();
+    std::fs::create_dir_all(home).unwrap();
+    let path = home.join("session_index.jsonl");
+    let previous = "{\"id\":\"old\",\"thread_name\":\"Old name\"}\n";
+    std::fs::write(&path, previous).unwrap();
+    let written = for_harness(HarnessId::Codex)
+        .write(&session, &opts)
+        .unwrap();
+    let contents = std::fs::read_to_string(&path).unwrap();
+    assert!(contents.starts_with(previous));
+    let row: Value = serde_json::from_str(contents.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(row["id"], written.id);
+    assert!(row["updated_at"].is_string());
+    let read = mukade::reader::codex::read_file(Path::new(&written.location)).unwrap();
+    assert_eq!(read.meta.title, opts.title);
+
+    std::fs::write(&path, "{\"unfinished\":").unwrap();
+    for_harness(HarnessId::Codex)
+        .write(&session, &opts)
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "{\"unfinished\":");
+}
+
 /// L7: a writer must not leave a stale `threads` row behind. It writes no SQLite at all.
 #[test]
 fn no_database_is_touched() {
