@@ -60,16 +60,60 @@ pub fn tree_hash(path: &Path) -> Result<String> {
 
 pub fn tree_hash_except(path: &Path, excluded: &[PathBuf]) -> Result<String> {
     let mut digest = Sha256::new();
-    walk_hash(path, path, &mut digest, excluded)?;
+    walk_hash(path, path, &mut digest, Some(excluded))?;
     Ok(format!("{:x}", digest.finalize()))
 }
-fn walk_hash(root: &Path, path: &Path, digest: &mut Sha256, excluded: &[PathBuf]) -> Result<()> {
+
+/// Fingerprint all extracted inputs that the factory uses to validate a build,
+/// including otherwise ignored .git entries. Never follow a link or a junction.
+pub(crate) fn release_inputs(folder: &Path) -> Result<String> {
+    let mut digest = Sha256::new();
+    let md = fs::symlink_metadata(folder)?;
+    ensure!(
+        md.is_dir() && !reparse(&md),
+        "Expected a plain project directory"
+    );
+    for name in ["sources.json", "capabilities", "release"] {
+        let path = folder.join(name);
+        if name == "capabilities"
+            && fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            continue;
+        }
+        walk_hash(folder, &path, &mut digest, None)?;
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+#[cfg(windows)]
+fn reparse(md: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    md.file_attributes() & 0x400 != 0
+}
+
+#[cfg(not(windows))]
+fn reparse(md: &fs::Metadata) -> bool {
+    md.is_symlink()
+}
+
+fn walk_hash(
+    root: &Path,
+    path: &Path,
+    digest: &mut Sha256,
+    excluded: Option<&[PathBuf]>,
+) -> Result<()> {
     let md = fs::symlink_metadata(path)?;
     ensure!(
         !md.file_type().is_symlink(),
         "Symbolic links are not supported in plugin artifacts: {}",
         path.display()
     );
+    if excluded.is_none() {
+        ensure!(
+            !reparse(&md) && path.to_str().is_some(),
+            "Invalid project cache path"
+        );
+    }
     if md.is_dir() {
         if path != root {
             let name = path.strip_prefix(root)?.to_string_lossy();
@@ -80,7 +124,7 @@ fn walk_hash(root: &Path, path: &Path, digest: &mut Sha256, excluded: &[PathBuf]
         let mut entries = fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
-            if e.file_name() == ".git" || excluded.contains(&e.path()) {
+            if excluded.is_some_and(|paths| e.file_name() == ".git" || paths.contains(&e.path())) {
                 continue;
             }
             walk_hash(root, &e.path(), digest, excluded)?;

@@ -152,6 +152,7 @@ pub fn request_with_factory(
                 "store_plugin": draft["store_plugin"], "targets":[], "distributions":[]});
             validate_plugin(&input, &registry)?;
             sources::inspect(
+                &mut sources::Checkouts::default(),
                 data_dir,
                 &input,
                 true,
@@ -595,8 +596,9 @@ pub fn request_with_factory(
                         .is_none_or(|ids| plugin["id"].as_str().is_some_and(|id| ids.contains(id)))
                 })
                 .collect();
+            let mut checkouts = sources::Checkouts::default();
             for (index, plugin) in plugins {
-                match resolve_plugin(data_dir, &registry, plugin, reader, writer) {
+                match resolve_plugin(&mut checkouts, data_dir, &registry, plugin, reader, writer) {
                     Ok(mut resolved) => {
                         // Stable tracks a release version. A repack may change exports, but
                         // must not replace verified bytes already running under that version.
@@ -758,7 +760,14 @@ pub fn request_with_factory(
                 .position(|p| p["id"] == key)
                 .context("Plugin not found")?;
             let plugin = registry["plugins"][index].clone();
-            let mut resolved = match resolve_plugin(data_dir, &registry, &plugin, reader, writer) {
+            let mut resolved = match resolve_plugin(
+                &mut sources::Checkouts::default(),
+                data_dir,
+                &registry,
+                &plugin,
+                reader,
+                writer,
+            ) {
                 Ok(found) => found,
                 Err(error) => {
                     let message = json!(format!("{error:#}"));
@@ -854,6 +863,7 @@ pub fn request_with_factory(
 }
 
 fn resolve_plugin(
+    checkouts: &mut sources::Checkouts,
     data: &Path,
     registry: &Value,
     plugin: &Value,
@@ -882,7 +892,15 @@ fn resolve_plugin(
     } else {
         plugin
     };
-    sources::inspect(data, input, false, &registry["settings"], reader, writer)
+    sources::inspect(
+        checkouts,
+        data,
+        input,
+        false,
+        &registry["settings"],
+        reader,
+        writer,
+    )
 }
 
 /// Publish the verified archive and the user's target selection in one registry revision.
@@ -919,7 +937,14 @@ pub fn save_project_install(
             "targets":[],"distributions":[]
         })
     });
-    let mut plugin = resolve_plugin(data, &registry, &draft, &|_, _| Ok(build.clone()), None)?;
+    let mut plugin = resolve_plugin(
+        &mut sources::Checkouts::default(),
+        data,
+        &registry,
+        &draft,
+        &|_, _| Ok(build.clone()),
+        None,
+    )?;
     let offered = plugin["resolved_project"]["harnesses"]
         .as_array()
         .context("Missing archive variants")?;

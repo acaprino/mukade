@@ -84,22 +84,35 @@ export function folders(rows: SessionRow[]): Folder[] {
     if (cwd) counts.set(cwd, (counts.get(cwd) ?? 0) + 1); else unknown += 1;
   }
   const paths = [...counts.keys()].sort();
+  const groups = new Map<string, string[]>();
+  for (const cwd of paths) {
+    const name = leaf(cwd);
+    const group = groups.get(name);
+    if (group) group.push(cwd); else groups.set(name, [cwd]);
+  }
+  const labels = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length === 1) continue;
+    // In reverse-path order all paths ending with the same suffix are
+    // contiguous. Only the two neighbours can matter for uniqueness.
+    const reversed = group.map(cwd => cwd.split('').reverse().join('')).sort();
+    const sorted = reversed.map(key => key.split('').reverse().join(''));
+    sorted.forEach((cwd, i) => labels.set(cwd, distinguishing(cwd, sorted[i - 1], sorted[i + 1])));
+  }
   const out: Folder[] = [{ cwd: null, label: 'All', count: rows.length }];
-  for (const cwd of paths) out.push({ cwd, label: distinguishing(cwd, paths), count: counts.get(cwd)! });
+  for (const cwd of paths) out.push({ cwd, label: labels.get(cwd) ?? cwd, count: counts.get(cwd)! });
   if (unknown) out.push({ cwd: '', label: 'Unknown', count: unknown });
   return out;
 }
 
 const leaf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
-function distinguishing(cwd: string, paths: string[]): string {
-  const peers = paths.filter((other) => other !== cwd && leaf(other) === leaf(cwd));
-  if (!peers.length) return cwd;
+function distinguishing(cwd: string, previous?: string, next?: string): string {
   const starts = [0];
   for (let i = 0; i < cwd.length; i += 1) if (cwd[i] === '/' || cwd[i] === '\\') starts.push(i + 1);
   for (const start of starts.filter((s) => s < cwd.length).reverse()) {
     const suffix = cwd.slice(start);
-    if (peers.every((other) => !other.endsWith(suffix))) return suffix;
+    if (!previous?.endsWith(suffix) && !next?.endsWith(suffix)) return suffix;
   }
   return cwd;
 }

@@ -47,7 +47,18 @@ export function SessionsSidebar({ state }: { state: SidebarState }) {
   const c = useController();
   const s = c.state;
   const current = currentInstallation(s);
-  const list = folders(s.rows);
+  const list = useMemo(() => folders(s.rows), [s.rows]);
+  const selectedFolder = s.folder;
+  const folderItems = useMemo(() => list.map((folder) => (
+    <NavItem
+      key={folderKey(folder.cwd)}
+      icon={<Icon name="folder" />}
+      current={folder.cwd === selectedFolder}
+      title={folder.cwd || undefined}
+      end={<Count value={folder.count} label={SESSIONS} />}
+      onClick={() => c.pickFolder(folder.cwd)}
+    >{folder.label}</NavItem>
+  )), [c, list, selectedFolder]);
   const standard = s.installations.filter((item) => !item.scanned);
   const scanned = s.installations.filter((item) => item.scanned);
   return (
@@ -61,16 +72,7 @@ export function SessionsSidebar({ state }: { state: SidebarState }) {
         </SidebarGroup>
       ) : null}
       <SidebarGroup label={current ? `Folders of ${current.label}` : 'Folders'} icon={<Icon name="folder" />}>
-        {list.map((folder) => (
-          <NavItem
-            key={folderKey(folder.cwd)}
-            icon={<Icon name="folder" />}
-            current={folderKey(folder.cwd) === folderKey(s.folder)}
-            title={folder.cwd || undefined}
-            end={<Count value={folder.count} label={SESSIONS} />}
-            onClick={() => c.pickFolder(folder.cwd)}
-          >{folder.label}</NavItem>
-        ))}
+        {folderItems}
       </SidebarGroup>
     </Sidebar>
   );

@@ -69,7 +69,14 @@ fn watch(command: Command, cancelled: &dyn Fn() -> bool, limit: Duration) -> Res
             tree.stop();
             return Ok(Ended::Stopped(stop));
         }
-        std::thread::sleep(POLL);
+        // Short archive reads used to pay up to 200 ms per subprocess even after Python exited.
+        let elapsed = start.elapsed();
+        let poll = if elapsed < Duration::from_secs(1) {
+            Duration::from_millis(10)
+        } else {
+            POLL
+        };
+        std::thread::sleep(poll.min(limit.saturating_sub(elapsed)));
     }
 }
 

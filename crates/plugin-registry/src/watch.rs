@@ -23,6 +23,24 @@ fn watched_paths(harness: Option<&str>) -> Option<&'static [&'static str]> {
     match harness {
         Some("claude-code") => Some(CLAUDE_PLUGIN_PATHS),
         Some("codex") => Some(CODEX_PLUGIN_PATHS),
+        // A new conversation creates sessions/ and the first database transaction
+        // changes state.db. None of these are plugin installation state.
+        Some("pi") => Some(&[
+            "settings.json",
+            "skills",
+            "extensions",
+            "plugins",
+            "AGENTS.md",
+        ]),
+        Some("deepseek") => Some(&[
+            "profiles/tui/package.json",
+            "profiles/tui/pnpm-lock.yaml",
+            "profiles/tui/node_modules",
+            "plugins",
+            "skills",
+            "AGENTS.md",
+        ]),
+        Some("hermes") => Some(&["config.yaml", "plugins", "skills", "AGENTS.md"]),
         _ => None,
     }
 }

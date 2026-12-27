@@ -29,6 +29,11 @@ pub fn native_revision(file: &Path) -> Result<Value> {
     Ok(revision)
 }
 
+/// Compare an unpack with an earlier observation after factory verification.
+pub fn release_fingerprint(folder: &Path) -> Result<String> {
+    crate::storage::release_inputs(folder)
+}
+
 /// A release verified by the factory in its digest-addressed cache.
 #[derive(Clone)]
 pub struct VerifiedBuild {

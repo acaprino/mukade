@@ -1182,13 +1182,15 @@ def test_project_subcommands_report_failures_on_stderr_with_exit_1(tmp_path, pac
 # --- info --summary: what the projects list shows, without the capability bodies ----------------------
 
 COUNTS = ("inputs", "capabilities", "entries", "examples", "records", "runs")
-SUMMARY_KEYS = {"project", "plugin", "digest", "export_harnesses", "built_with_mukade", "mukade_version", *COUNTS}
+SUMMARY_KEYS = {"project", "plugin", "digest", "native_project", "export_harnesses", "built_with_mukade",
+                "mukade_version", *COUNTS}
 
 
 def test_summary_is_the_identity_and_the_counts_and_none_of_the_content(tmp_path, described, cache):
     full, mp = info_of(tmp_path, described, cache)
     shown = project.summary(mp, tmp_path / "kept")
     assert set(shown) == SUMMARY_KEYS
+    assert shown["native_project"] is False
     assert shown["project"] == PROJECT_JSON
     assert shown["plugin"] == {"name": "Tester", "slug": SLUG, "version": "0.1.0"}
     assert {key: shown[key] for key in COUNTS} == {"inputs": 1, "capabilities": 1, "entries": 1, "examples": 1,
@@ -1200,6 +1202,17 @@ def test_summary_is_the_identity_and_the_counts_and_none_of_the_content(tmp_path
         "entries": len(full["graph"]["entries"]), "examples": len(full["graph"]["examples"]),
         "records": len(full["records"]), "runs": len(full["history"])}
     assert "Source: demo" not in json.dumps(shown)        # a capability body is what makes the full info large
+
+
+def test_summary_detects_a_native_map_in_a_replaced_archive(tmp_path, package, cache):
+    mp = project.pack(package, tmp_path / "old.mp", sources_cache=cache)
+    old = project.summary(mp, tmp_path / "kept")
+    assert old["native_project"] is False
+    (package / "native-sources.json").write_text("{}", encoding="utf-8")
+    project.pack(package, tmp_path / "new.mp", sources_cache=cache).replace(mp)
+    new = project.summary(mp, tmp_path / "kept")
+    assert new["digest"] != old["digest"]
+    assert new["native_project"] is True
 
 
 def test_summary_of_a_project_without_entries_counts_none(tmp_path, package, cache):

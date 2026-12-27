@@ -1,11 +1,14 @@
 import * as React from 'react';
 import { api, invoke } from '../api.ts';
 import { message } from './format.ts';
-import type { Snapshot, Transport } from './types.ts';
+import { syncOpenedProject } from './native-sync.ts';
+import type { NativeEnrollment, NativeTicket, Snapshot, Transport } from './types.ts';
 
 interface RegistryApi {
   snapshot: Snapshot | null;
   request: Transport;
+  nativeCount: number;
+  syncNative(ticket: NativeTicket, finished: (result: NativeEnrollment) => void): void;
   adopt(next: Snapshot): void;
   reload(): Promise<void>;
   error: string | null;
@@ -22,6 +25,11 @@ export function RegistryProvider({ children }: { children: React.ReactNode }) {
   const request: Transport = React.useCallback(<T,>(action: string, payload: Record<string, unknown> = {}) => {
     if (action === 'pick_file' || action === 'pick_folder') {
       return api.pick(action === 'pick_file' ? 'project' : 'folder').then(path => ({ path }) as T);
+    }
+    // A known project may already be syncing. Its deferred open reads the
+    // listed path without waiting for the profile writer.
+    if (action === 'open_project' && payload.defer_native === true && payload.expected_id) {
+      return invoke<T>('plugins', { action, payload });
     }
     // A long simulation must never hold up cancellation, job status or another view.
     if (['jobs', 'cancel_job', 'simulate', 'cancel_simulation', 'models', 'project', 'projects', 'project_updates', 'mcp_status', 'env_present'].includes(action)) {
@@ -48,7 +56,15 @@ export function RegistryProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     void reload();
   }, [reload]);
-  const value = React.useMemo(() => ({ snapshot, request, adopt, reload, error }), [snapshot, request, adopt, reload, error]);
+  const pending = React.useRef(new Set<string>());
+  const [nativeCount, setNativeCount] = React.useState(0);
+  const syncNative = React.useCallback((ticket: NativeTicket, finished: (result: NativeEnrollment) => void) => {
+    syncOpenedProject(pending.current, ticket, request, setNativeCount, result => {
+      finished(result);
+      void reload();
+    });
+  }, [request, reload]);
+  const value = React.useMemo(() => ({ snapshot, request, adopt, reload, error, nativeCount, syncNative }), [snapshot, request, adopt, reload, error, nativeCount, syncNative]);
   return <RegistryContext.Provider value={value}>{children}</RegistryContext.Provider>;
 }
 

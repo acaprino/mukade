@@ -26,7 +26,7 @@ const filesKey = (projects: readonly ProjectFile[]): string =>
  * (`NewProjectDialog`, followed by the job card above the list) and a project is deleted, file and all, after asking (`DeleteDialog`). The open project is the
  * session's (`state/project.ts`): leaving the tab, or a reload, brings it back. */
 export function Projects({ onAiSettings }: { onAiSettings(): void }) {
-  const { request, snapshot } = useRegistry();
+  const { request, snapshot, nativeCount } = useRegistry();
   const project = useProject();
   const leave = React.useRef(project.leave);
   leave.current = project.leave;
@@ -84,11 +84,12 @@ export function Projects({ onAiSettings }: { onAiSettings(): void }) {
   }
   // Opening a project takes its button away, and closing one takes "All projects".
   useFocusKept(openId);
-  if (openId !== null) return <OpenProject key={openId} id={openId} onUnlisted={() => {
+  const syncing = nativeCount > 0 && <Text as="p" variant="muted" role="status">Syncing project plugins in the background…</Text>;
+  if (openId !== null) return <>{syncing}<OpenProject key={openId} id={openId} onUnlisted={() => {
     lastListRead.current = null;
     project.close();
-  }} />;
-  return <ProjectList list={list} error={error} loadList={loadList} showOpened={showOpened} onAiSettings={onAiSettings} />;
+  }} /></>;
+  return <>{syncing}<ProjectList list={list} error={error} loadList={loadList} showOpened={showOpened} onAiSettings={onAiSettings} /></>;
 }
 
 // ---------- the list ----------
@@ -99,7 +100,7 @@ function ProjectList({ list, error, loadList, showOpened, onAiSettings }: {
   loadList(): Promise<void>;
   showOpened(project: ProjectSummary): Promise<void>;
 }) {
-  const { request, snapshot, adopt, reload } = useRegistry();
+  const { request, snapshot, adopt, reload, syncNative } = useRegistry();
   const project = useProject();
   const notify = useNotify();
   const { blocked, running } = useJobs();
@@ -130,12 +131,16 @@ function ProjectList({ list, error, loadList, showOpened, onAiSettings }: {
         return;
       }
       if (!path) return;
-      const added = await request<ProjectSummary>('open_project', { path, ...(expected ? { expected_id: expected.id } : {}) });
+      const added = await request<ProjectSummary>('open_project', { path, defer_native: true, ...(expected ? { expected_id: expected.id } : {}) });
       const alreadyListed = latest.current?.registry.projects?.some(project => project.id === added.id);
       if (added.relocated || !alreadyListed || added.native) void reload();
       if (project.cache.info?.id === added.id && project.cache.info.info.digest !== added.digest) project.cache.info = null;
       await showOpened(added);
-      if (added.native) {
+      if (added.native_pending) {
+        syncNative(added.native_pending, result => {
+          notify(`${nameOf(added)} · ${nativeResult(result)}`, 'error' in result ? { kind: 'error' } : {});
+        });
+      } else if (added.native) {
         if ('error' in added.native) notify(nativeResult(added.native), { kind: 'error' });
         else notify(nativeResult(added.native));
       } else if (added.relocated) notify(`${nameOf(added)} linked to its new location.`);

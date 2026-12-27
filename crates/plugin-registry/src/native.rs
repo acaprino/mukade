@@ -51,6 +51,16 @@ pub fn command(
     env: &[(&str, &str)],
     cwd: Option<&Path>,
 ) -> Result<String> {
+    command_with_limit(exe, args, env, cwd, Duration::from_secs(120))
+}
+
+fn command_with_limit(
+    exe: &str,
+    args: &[String],
+    env: &[(&str, &str)],
+    cwd: Option<&Path>,
+    limit: Duration,
+) -> Result<String> {
     ensure!(!exe.trim().is_empty(), "Harness executable is missing");
     ensure!(
         !Path::new(exe)
@@ -65,6 +75,14 @@ pub fn command(
     let mut stdout = tempfile::tempfile()?;
     let mut stderr = tempfile::tempfile()?;
     let mut c = Command::new(exe);
+    // A mirror nested under a profile and a digest can exceed MAX_PATH in
+    // .git/objects/pack even for a short plugin name. Keep Git settings local.
+    #[cfg(windows)]
+    if Path::new(exe).file_name().is_some_and(|name| {
+        name.eq_ignore_ascii_case("git") || name.eq_ignore_ascii_case("git.exe")
+    }) {
+        c.args(["-c", "core.longpaths=true"]);
+    }
     c.args(args.iter().map(|s| native_arg(s)))
         .stdin(Stdio::null())
         .stdout(stdout.try_clone()?)
@@ -80,14 +98,14 @@ pub fn command(
     }
     let mut tree =
         crate::process_tree::ProcessTree::spawn(c).with_context(|| format!("Cannot run {exe}"))?;
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + limit;
     let status = loop {
         if let Some(s) = tree.try_wait()? {
             break s;
         }
         if Instant::now() > deadline {
             tree.stop();
-            bail!("Command timed out after 120 seconds")
+            bail!("Command timed out after {} seconds", limit.as_secs())
         }
         thread::sleep(Duration::from_millis(30));
     };
@@ -559,6 +577,12 @@ fn run(target: &Value, args: &[String]) -> Result<String> {
 pub fn inventory(target: &Value, receipts: &Value) -> Value {
     let tid = target["id"].as_str().unwrap_or("");
     let h = target["harness"].as_str().unwrap_or("");
+    // Some clients initialise their home even for a list command. A paused
+    // profile is never a reason to run the client or touch that directory.
+    if target["enabled"] == false {
+        return json!({"target_id":tid,"complete":false,"supported":supported(h),"unscanned":true,
+            "error":null,"warnings":[],"broken":[],"plugins":[],"fingerprint":""});
+    }
     let result = scan(target).map(|(mut entries, fingerprint, broken)| {
         let warnings: Vec<&Value> = broken.iter().map(|b| &b["message"]).collect();
         for p in &mut entries {
@@ -1490,7 +1514,10 @@ pub fn install(
         if previous.is_some() {
             args.push("--force".into());
         }
-        command(
+        // The first install provisions an isolated Python environment. Keep
+        // the shorter read timeout for discovery and inventory. Never retry
+        // an interrupted installation as the client may have published it.
+        command_with_limit(
             str_field(target, "executable")?,
             &args,
             &[
@@ -1500,6 +1527,7 @@ pub fn install(
                 ("GIT_CONFIG_VALUE_0", "false"),
             ],
             None,
+            Duration::from_secs(300),
         )?;
     } else if h == "antigravity" {
         // agy replaces a same-name copy directly. The plan requires review for an unowned copy.

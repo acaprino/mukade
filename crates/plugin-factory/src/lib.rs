@@ -1,3 +1,4 @@
+mod archive_reads;
 pub mod cli;
 pub mod command;
 pub mod exec;
@@ -36,6 +37,7 @@ pub fn request(data: &Path, action: &str, payload: Value) -> Result<Value> {
         "projects" => projects::projects(data),
         "project" => projects::project(data, &payload),
         "open_project" => projects::open(data, &payload),
+        "sync_project" => projects::sync_project(data, &payload),
         "install_project" => projects::install(data, &payload),
         "extract_project" => projects::extract(data, &payload),
         "extract_plugin" => projects::extract_plugin(data, &payload),
@@ -85,8 +87,11 @@ pub fn request(data: &Path, action: &str, payload: Value) -> Result<Value> {
             action,
             payload,
             &|settings, file| {
-                factory::Factory::from_settings(settings)?
-                    .verified_build(file, &projects::cache_dir(data))
+                archive_reads::build(
+                    &factory::Factory::from_settings(settings)?,
+                    file,
+                    &projects::cache_dir(data),
+                )
             },
             Some(&|settings, source, out, version| {
                 factory::Factory::from_settings(settings)?.json(

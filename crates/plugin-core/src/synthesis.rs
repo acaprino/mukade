@@ -8,6 +8,7 @@ pub const ACTIONS: &[&str] = &[
     "projects",
     "project",
     "open_project",
+    "sync_project",
     "remove_project",
     "install_project",
     "open_folder",

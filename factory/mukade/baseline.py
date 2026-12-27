@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -81,14 +82,14 @@ def _newest_stable(tags: dict[str, str], pinned_tag: str) -> str | None:
     return max(candidates)[1]
 
 
-def _say_where_upstream_is(row: dict[str, Any], src: dict[str, Any], base_dir: Path, commit: str) -> None:
+def _say_where_upstream_is(row: dict[str, Any], refs: Future[str], commit: str) -> None:
     """For a held source, where its upstream is now: news for the person, never a status.
 
     The row stays `frozen` whatever the upstream did, and an upstream that cannot be read changes nothing.
     `upstream_commit` is the whole commit, for a move that names it (`mukade factory repin --to`).
     """
     try:
-        lines = _ls_remote(base_dir, _remote(src, base_dir), "HEAD")
+        lines = refs.result()
     except (OSError, ValueError):
         return
     head = next((p[0] for p in (line.split() for line in lines.splitlines())
@@ -103,7 +104,7 @@ def _say_where_upstream_is(row: dict[str, Any], src: dict[str, Any], base_dir: P
     row["note"] += "; the upstream is at another commit now"
 
 
-def _check_source(src: dict[str, Any], base_dir: Path) -> dict[str, Any]:
+def _check_source(src: dict[str, Any], refs: Future[str]) -> dict[str, Any]:
     row: dict[str, Any] = {"id": src.get("id", "?"), "pin": "?", "pinned": "?",
                            "upstream": None, "status": "error", "note": ""}
     try:
@@ -114,13 +115,11 @@ def _check_source(src: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             row["pinned"] = commit[:12]
             row["status"] = "frozen"
             row["note"] = "a reviewed commit that follows nothing"
-            _say_where_upstream_is(row, src, base_dir, commit)
+            _say_where_upstream_is(row, refs, commit)
             return row
-        remote = _remote(src, base_dir)
+        lines = refs.result()
         if mode == "head":
             row["pinned"] = commit[:12]
-            lines = _ls_remote(base_dir, remote, "HEAD")
-
             head = next((p[0] for p in (line.split() for line in lines.splitlines())
                          if len(p) == 2 and p[1] == "HEAD"), None)
             if head is None:
@@ -132,7 +131,7 @@ def _check_source(src: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             return row
         # mode == "release"
         row["pinned"] = tag
-        tags = _tags(_ls_remote(base_dir, remote, options=("--tags",)))
+        tags = _tags(lines)
         upstream_pinned = tags.get(tag)
         if upstream_pinned is None:
             row["status"] = "drifted"
@@ -158,8 +157,29 @@ def _check_source(src: dict[str, Any], base_dir: Path) -> dict[str, Any]:
 
 def baseline_report(manifest: dict[str, Any], base_dir: Path) -> list[dict[str, Any]]:
     """One row per source: how its pin stands against its upstream. Read-only."""
-    sources = manifest.get("sources", [])
-    return [_check_source(s, base_dir) for s in sources if isinstance(s, dict)]
+    sources = [s for s in manifest.get("sources", []) if isinstance(s, dict)]
+    # Share the result (including a failed read) for this report only. A static
+    # pin asks for HEAD too, but remains frozen even when the lookup fails.
+    reads: dict[tuple[str, bool], Future[str]] = {}
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        def schedule(src: dict[str, Any]) -> Future[str]:
+            try:
+                mode, _ = pin_mode(src)
+                remote = _remote(src, base_dir)
+            except ValueError as exc:
+                failed: Future[str] = Future()
+                failed.set_exception(exc)
+                return failed
+            key = remote, mode == "release"
+            if key not in reads:
+                if mode == "release":
+                    reads[key] = pool.submit(_ls_remote, base_dir, remote, options=("--tags",))
+                else:
+                    reads[key] = pool.submit(_ls_remote, base_dir, remote, "HEAD")
+            return reads[key]
+
+        pending = [(src, schedule(src)) for src in sources]
+        return [_check_source(src, refs) for src, refs in pending]
 
 
 def render_text(rows: list[dict[str, Any]]) -> str:

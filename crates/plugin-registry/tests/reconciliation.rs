@@ -852,3 +852,16 @@ fn local_monitoring_checks_consent_and_restores_without_refreshing_other_sources
         "1.0.0"
     );
 }
+
+#[test]
+fn explicit_scan_does_not_run_or_read_a_paused_profile() {
+    let list = List::new();
+    list.pi();
+    list.edit("save_target", json!({"target":{"id":"a","name":"Paused","harness":"pi","root":list.profile,"executable":"","enabled":false}}));
+    fs::write(list.profile.join("settings.json"), "invalid").unwrap();
+    let scanned = list.call("scan", json!({}));
+    let inventory = &scanned["inventory"][0];
+    assert_eq!(inventory["unscanned"], true);
+    assert_eq!(inventory["complete"], false);
+    assert!(inventory["error"].is_null());
+}

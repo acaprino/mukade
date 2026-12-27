@@ -187,6 +187,10 @@ impl Factory {
             args.push("--summary".into());
         }
         args.extend(["--cache".into(), cache.to_string_lossy().into_owned()]);
-        self.json(&args, "Reading the project", &|| false, READ_LIMIT)
+        let info = self.json(&args, "Reading the project", &|| false, READ_LIMIT)?;
+        if summary {
+            crate::archive_reads::remember_summary(self, cache, &info);
+        }
+        Ok(info)
     }
 }

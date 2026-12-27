@@ -80,7 +80,7 @@ fn summary(factory: &Factory, data: &Path, id: &str, path: &str) -> Result<Value
         shown["missing"] = json!(!Path::new(path).try_exists()?);
         return Ok(shown);
     }
-    let read = factory.project_info(Path::new(path), &cache_dir(data), true)?;
+    let read = crate::archive_reads::summary(factory, Path::new(path), &cache_dir(data))?;
     if let Some(error) = read["error"].as_str() {
         return Ok(failed(id, path, error));
     }
@@ -166,23 +166,54 @@ fn discard_unpack(data: &Path, registry: &Value, file: &Path) {
 pub fn open(data: &Path, payload: &Value) -> Result<Value> {
     let mut shown = open_with_registry_wait(data, payload, Duration::ZERO)?;
     let file = PathBuf::from(shown["path"].as_str().context("Project path")?);
-    if shown["inputs"].as_u64().unwrap_or_default() > 1
-        || shown["native_project"] == true
-        || file.with_file_name("native-sources.json").is_file()
-    {
+    if needs_native(&shown, &file) {
         let result = (|| {
-            let _guard = vago_core::maintenance_lock(false).map_err(anyhow::Error::msg)?;
-            let reg = mukade_plugin_registry::service::read_registry(data)?;
             let revision = list::native_revision(&file)?;
             ensure!(
                 revision["digest"] == shown["digest"],
                 "Project changed while opening"
             );
-            enroll(data, &reg, &file, &revision, true)
+            if payload["defer_native"] == true {
+                // Let the desktop show the document before starting the host installers.
+                // Include companion manifests in the identity of the reviewed snapshot.
+                shown["native_pending"] = json!({"id":shown["id"], "revision":revision});
+                return Ok(None);
+            }
+            sync_project(data, &json!({"id":shown["id"], "revision":revision})).map(Some)
         })();
-        shown["native"] = result.unwrap_or_else(|error| json!({"error":format!("{error:#}")}));
+        match result {
+            Ok(None) => {}
+            Ok(Some(native)) => shown["native"] = native,
+            Err(error) => shown["native"] = json!({"error":format!("{error:#}")}),
+        }
     }
     Ok(shown)
+}
+
+fn needs_native(summary: &Value, file: &Path) -> bool {
+    summary["inputs"].as_u64().unwrap_or_default() > 1
+        || summary["native_project"] == true
+        || file.with_file_name("native-sources.json").is_file()
+}
+
+/// Complete a desktop open after the document is visible. A queued operation
+/// must never apply a file, map or workflow that replaced the one just opened.
+pub fn sync_project(data: &Path, payload: &Value) -> Result<Value> {
+    let _guard = vago_core::maintenance_lock(false).map_err(anyhow::Error::msg)?;
+    let reg = mukade_plugin_registry::service::read_registry(data)?;
+    let file = listed_file(&reg, payload["id"].as_str().context("Missing project id")?)?;
+    let revision = list::native_revision(&file)?;
+    ensure!(
+        revision == payload["revision"],
+        "The native project changed. Open it again."
+    );
+    let factory = Factory::from_settings(&reg["settings"])?;
+    let summary = crate::archive_reads::summary(&factory, &file, &cache_dir(data))?;
+    ensure!(
+        summary["digest"] == revision["digest"] && needs_native(&summary, &file),
+        "The archive does not contain a native project to sync."
+    );
+    enroll(data, &reg, &file, &revision, true)
 }
 
 fn enroll(data: &Path, reg: &Value, file: &Path, revision: &Value, install: bool) -> Result<Value> {
@@ -331,7 +362,7 @@ pub(crate) fn open_with_registry_wait(
     ensure!(Path::new(path).is_file(), "{}", missing(path));
     let current = mukade_plugin_registry::service::read_registry(data)?;
     let factory = Factory::from_settings(&current["settings"])?;
-    let read = match factory.project_info(Path::new(path), &cache_dir(data), true) {
+    let read = match crate::archive_reads::summary(&factory, Path::new(path), &cache_dir(data)) {
         Ok(read) => read,
         Err(error) => {
             discard_unpack(data, &current, Path::new(path));
@@ -356,6 +387,15 @@ pub(crate) fn open_with_registry_wait(
         );
     }
     let mut shown = read;
+    // Opening a listed path in the desktop is a read. No registry lock and no
+    // full cache sweep while a native installer owns the writer.
+    if payload["defer_native"] == true
+        && let Some(same) = listed(&current).iter().find(|p| p["path"] == path)
+    {
+        shown["id"] = same["id"].clone();
+        shown["path"] = same["path"].clone();
+        return Ok(shown);
+    }
     crate::cli::retry_while_busy(wait, Duration::from_millis(250), || {
         update(data, |current| {
             let items = listed(current);
@@ -393,7 +433,11 @@ pub(crate) fn open_with_registry_wait(
             Ok(Some(("save_projects", json!({"projects":next}))))
         })
     })?;
-    sweep_cache(data);
+    // Desktop startup already sweeps this cache. Opening a single document
+    // must not hash every other listed archive before the window can show it.
+    if payload["defer_native"] != true {
+        sweep_cache(data);
+    }
     Ok(shown)
 }
 

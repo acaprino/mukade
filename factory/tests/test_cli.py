@@ -167,3 +167,32 @@ def test_suggested_commands_name_the_command_line_that_ran_the_factory(monkeypat
                         ("plugin-cli", "mukade-plugin-cli factory"), ("synthesis", "mukade-synthesis factory")]:
         monkeypatch.setenv("MUKADE_FACTORY_CLI", value)
         assert invocation.command() == name
+
+
+def test_baseline_shares_reads_only_in_one_report_and_preserves_input_order(tmp_path, monkeypatch):
+    from mukade import baseline
+    calls = []
+    commit = "a" * 40
+
+    def read(base, remote, *refs, options=()):
+        calls.append((remote, refs, options))
+        if remote.endswith("missing"):
+            raise ValueError("unavailable")
+        return f"{commit}\trefs/tags/v1\n" if options else f"{commit}\tHEAD\n"
+
+    monkeypatch.setattr(baseline, "_ls_remote", read)
+    manifest = {"sources": [
+        {"id": name, "repo_path": path, "pin": pin, "commit": commit,
+         **({"release": "v1"} if pin == "release" else {})}
+        for name, path, pin in [("a", "repo", "head"), ("b", "missing", "head"),
+                                ("c", "repo", "static"), ("d", "missing", "static"),
+                                ("e", "repo", "release"), ("f", "repo", "release")]
+    ]}
+    rows = baseline_report(manifest, tmp_path)
+    assert [row["id"] for row in rows] == list("abcdef")
+    assert [row["status"] for row in rows] == ["current", "error", "frozen", "frozen", "current", "current"]
+    assert len(calls) == 3
+    commit = "b" * 40
+    again = baseline_report(manifest, tmp_path)
+    assert [row["status"] for row in again] == ["behind", "error", "frozen", "frozen", "drifted", "drifted"]
+    assert len(calls) == 6

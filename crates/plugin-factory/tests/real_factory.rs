@@ -1105,3 +1105,70 @@ fn a_repository_containing_only_an_mp_uses_the_archive_at_the_selected_git_ref()
     assert!(out.join("claude-code/.claude-plugin/plugin.json").is_file());
     assert_eq!(call("projects", json!({})), json!([]));
 }
+
+#[test]
+fn desktop_opens_before_enrollment_and_only_installs_the_reviewed_revision() {
+    let Some(repository) = repository() else {
+        return;
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let packed = temp.path().join("packed");
+    let profile = temp.path().join("profile");
+    fs::create_dir(&packed).unwrap();
+    fs::create_dir(&profile).unwrap();
+    let file = pack(&repository, &packed, "collection");
+    let call = |action: &str, payload: Value| request(&data, action, payload).unwrap();
+    let registry = || call("registry", json!({}));
+    let current = registry();
+    let mut settings = current["settings"].clone();
+    settings["python"] = json!(common::python());
+    settings["factory_path"] = json!(repository);
+    call(
+        "settings",
+        json!({"revision":current["revision"],"settings":settings}),
+    );
+    call(
+        "save_target",
+        json!({"revision":registry()["revision"],"target":{
+        "id":"oc","harness":"opencode","name":"OpenCode","root":profile,"executable":"","enabled":true}}),
+    );
+    let open = || call("open_project", json!({"path":file,"defer_native":true}));
+    let first = open();
+    let pending = first["native_pending"].clone();
+    assert_eq!(pending["id"], "tester");
+    assert_eq!(pending["revision"]["digest"], first["digest"]);
+    assert!(first["native"].is_null());
+    assert_eq!(
+        call("project", json!({"id":"tester"}))["digest"],
+        first["digest"]
+    );
+    assert_eq!(registry()["plugins"], json!([]));
+    let workflows = packed.join("native-workflows.json");
+    fs::write(&workflows, b"{}").unwrap();
+    assert!(
+        request(&data, "sync_project", pending.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
+    fs::remove_file(workflows).unwrap();
+    let original = fs::read(&file).unwrap();
+    fs::write(&file, b"another version").unwrap();
+    assert!(request(&data, "sync_project", pending.clone()).is_err());
+    assert_eq!(registry()["plugins"], json!([]));
+    fs::write(&file, original).unwrap();
+    assert_eq!(call("sync_project", pending)["applied"], 3);
+    let next = open();
+    assert_eq!(
+        call("sync_project", next["native_pending"].clone())["applied"],
+        0
+    );
+    assert_eq!(
+        call("scan", json!({}))["inventory"][0]["plugins"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+}
