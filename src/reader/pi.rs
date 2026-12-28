@@ -1228,8 +1228,7 @@ mod tests {
             assert_eq!(parent_id(blocked), blocked);
         }
 
-        let dir = crate::scratch::dir("pi-parent-id");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::Scratch::new("pi-parent-id");
         let valid = dir.join("origin.jsonl");
         std::fs::write(
             &valid,

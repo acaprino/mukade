@@ -550,8 +550,7 @@ mod tests {
 
     #[test]
     fn publish_refuses_concurrent_modifications_and_writes_atomically() {
-        let dir = crate::scratch::dir("chat-connect-publish");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::Scratch::new("chat-connect-publish");
         let file = dir.join("mcp.json");
         publish(&file, None, "{\"v\":1}\n").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"v\":1}\n");
