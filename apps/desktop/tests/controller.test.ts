@@ -188,7 +188,7 @@ test('a conversation read for the person takes the focus only from where it was 
 });
 
 test('forgetFolder matches Windows scan entries across verbatim prefixes, slashes and casing', async (t) => {
-  t.mock.method(api, 'inventory', async () => ({ installations: [] }));
+  t.mock.method(api, 'installations', async () => ({ installations: [], scans: [] }));
   const c = new Controller();
   c.state.scan = ['\\\\?\\D:\\Boxes\\Portable-One\\', 'D:\\Boxes\\Keep'];
   await c.forgetFolder('d:/boxes/portable-one');

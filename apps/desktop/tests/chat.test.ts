@@ -290,6 +290,8 @@ test('switching rooms A -> B -> A mid-poll preserves full history and isolates N
   t.mock.method(api, 'chatLedger', async (roomId: string, opts?: { since?: string }) => {
     if (roomId === 'b') return { items: [] };
     if (opts?.since) {
+      // Only the first incremental read is held: one that never answers keeps Node's test runner waiting forever.
+      if (releaseIncremental) return { items: [] };
       return new Promise<{ items: ChatEvent[] }>((resolve) => { releaseIncremental = resolve; });
     }
     return { items: [e1, e2] };
