@@ -11,7 +11,6 @@ use mukade_plugin_registry::projects::same_file;
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
-    process::Command,
     time::Duration,
 };
 
