@@ -523,8 +523,7 @@ def test_pack_fills_the_sources_cache_and_reads_it_without_the_network(tmp_path,
 
     def refuse(*_args, **_kwargs):
         raise AssertionError("a source in the cache must not be fetched again")
-    monkeypatch.setattr(project, "source_repository", refuse)
-    monkeypatch.setattr(project, "inspect_source", refuse)
+    monkeypatch.setattr(project, "inspect_source_with_files", refuse)
     second = project.pack(package, tmp_path / "b.mp", sources_cache=cache)
     assert first.read_bytes() == second.read_bytes()
     assert (project.unpack(second, tmp_path / "out") / "inputs" / "demo" / "references" / "guide.md").is_file()
@@ -596,8 +595,7 @@ def test_a_cache_with_a_stamp_that_matches_is_used_without_the_network(tmp_path,
 
     def refuse(*_args, **_kwargs):
         raise AssertionError("an entry made for this very selection must not be fetched again")
-    monkeypatch.setattr(project, "source_repository", refuse)
-    monkeypatch.setattr(project, "inspect_source", refuse)
+    monkeypatch.setattr(project, "inspect_source_with_files", refuse)
     folder = project.unpack(project.pack(package, tmp_path / "t.mp", sources_cache=kept), tmp_path / "out")
     assert (folder / "inputs" / "demo" / "references" / "guide.md").is_file()
 

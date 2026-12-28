@@ -15,7 +15,7 @@ from typing import Any, NamedTuple
 
 from . import invocation
 from .adapters import _skill_description
-from .core import parse_router, validate_plugin_identity
+from .core import catalog_source_ids, parse_router, validate_plugin_identity
 from .delivery import load_delivery, session_text, unregistered_active_hooks, validate_delivery
 from .entries import entry_description, load_entries, validate_entries
 from .factory import _fresh_workbench, prompts_dir

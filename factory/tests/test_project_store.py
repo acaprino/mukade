@@ -357,7 +357,7 @@ def test_build_uses_the_inputs_in_the_project_file(stored, tmp_path, monkeypatch
     def need_packaged_inputs(*args, **kwargs):
         pytest.fail("The build tried to read a source repository")
 
-    monkeypatch.setattr(release, "inspect_source", need_packaged_inputs)
+    monkeypatch.setattr(release, "inspect_source_with_files", need_packaged_inputs)
     unpacked = project.unpack(stored[1], tmp_path / "project")
     manifest = (unpacked / "sources.json").read_bytes()
     output = tmp_path / "build"
