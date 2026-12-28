@@ -42,7 +42,7 @@ pub fn unwrap_executable(program: &str, harness: Option<&str>) -> Result<(String
         let Some(harness) = harness.or_else(|| harness_of_shim(program)) else {
             bail!("Choose an executable, not a batch launcher");
         };
-        let (exe, prefix) = mukade_plugin_registry::native::unwrap_npm_launcher(program, harness)
+        let (exe, prefix) = mukade_plugin_registry::unwrap_npm_launcher(program, harness)
             .context("Choose an executable, not a batch launcher")?;
         if is_batch(&exe) {
             bail!("Choose an executable, not a batch launcher");
