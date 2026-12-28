@@ -3,6 +3,18 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.24
+
+- Opening a project in **Plugins → Projects** shows it at once. Its plugins sync in the background, and a notice says how it went. Checking plugins is faster too: Mukade reads each repository once per check and reuses the archives it has already verified.
+- The session list opens faster, and long lists respond better. **Search everything** no longer reads every store again when you narrow the scope.
+- A session you hop into Codex or OpenCode keeps its title.
+- In **Chat**, switching rooms while messages load no longer loses part of the history. If a new room cannot be opened, the dialog says why.
+- On Windows, a script that captures the output of `mukade chat start` no longer waits forever. Adapting a plugin and simulating a project now work with Claude Code and Codex installed by npm as `.cmd` launchers.
+- `mukade ask remote` refuses a saved profile whose `extra_body` overrides fields Mukade sets itself, such as the system instructions, and names the field. Remove it with `endpoints add --replace`.
+- On macOS and Linux, starting a harness from **Harnesses** passes its settings to the terminal. On Linux it uses the terminal in `TERMINAL` or the first one it finds.
+- Mukade reads damaged or hostile session files more safely: it limits their size and does not follow network paths written in them. On macOS and Linux, only you can read the chat database and the harness configuration files that chat writes.
+- The desktop uses Sigrid 0.0.77.
+
 ## 0.1.23
 
 - Opening a collection in **Plugins → Projects** no longer leaves you with two plugins of the same name. If **Sync** had already installed the collection's single package on a profile, the original plugins and their coordinator replace it there, without asking first. A notice names the profiles.
