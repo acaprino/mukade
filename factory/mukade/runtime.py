@@ -1182,13 +1182,23 @@ def _load_cli_json(file_arg: str | None, inline_arg: str | None, label: str, std
     return json.loads(Path(file_arg).read_text(encoding="utf-8"))
 
 
+def _read_stdin() -> str:
+    """All of standard input, as UTF-8. The stream is configured only here: the coordinator server calls
+    `runtime_main` while it reads its own requests, and Python refuses to reconfigure a stream already read."""
+    import sys
+
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    return sys.stdin.read()
+
+
 def _read_hook_payload(hook_event: str | None) -> dict[str, Any]:
     import sys
 
     if hook_event not in ("PreInvocation", "UserPromptSubmit") or sys.stdin.isatty():
         return {}
     try:
-        payload = json.loads(sys.stdin.read() or "{}")
+        payload = json.loads(_read_stdin() or "{}")
     except (OSError, ValueError):
         return {}
     return payload if isinstance(payload, dict) else {}
@@ -1263,8 +1273,6 @@ def runtime_main(argv: list[str] | None = None) -> int:
     import sys
 
     parser = argparse.ArgumentParser(prog="mukade-runtime")
-    if hasattr(sys.stdin, "reconfigure"):
-        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
@@ -1354,7 +1362,7 @@ def runtime_main(argv: list[str] | None = None) -> int:
         )
         if stdin_consumers > 1:
             raise ValueError("At most one CLI option may read from '-' (stdin) per invocation")
-        stdin_text = sys.stdin.read() if stdin_consumers == 1 else None
+        stdin_text = _read_stdin() if stdin_consumers == 1 else None
 
         project_dir = args.project if args.project is not None else Path.cwd()
         coordinator = Coordinator(args.package, project_dir, migrate_legacy=args.action != "unlock")
