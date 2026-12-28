@@ -33,13 +33,6 @@ mod subagents;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ClaudeCode;
 
-impl ClaudeCode {
-    /// Read one session file directly. Every error names the file it came from.
-    pub fn read_path(path: &Path) -> Result<Session> {
-        read_file(path)
-    }
-}
-
 /// [`Reader::list`], remembering in `cache` (a folder) what it read from each session file, so a
 /// file that has not changed is not read again. Listing a few hundred sessions reads up to half a
 /// megabyte of each, which on a cold disk takes seconds; with the cache only the files that
@@ -202,7 +195,7 @@ fn peek_files(files: &[PathBuf], table_name: &str, cache: Option<&Path>) -> Vec<
             None => unread.push(index),
         }
     }
-    for (index, info) in peek_many(files, &unread) {
+    for (index, info) in super::peek_many(files, &unread, peek) {
         peeked[index] = Some(info);
     }
 
@@ -287,41 +280,6 @@ fn from_entry(entry: &serde_json::Value, (size, modified): Stamp) -> Option<Sess
         unreadable: text("x"),
         ..Default::default()
     })
-}
-
-/// Peek at the files at `indexes`, side by side when there are many: a cold disk answers several
-/// reads at once faster than one after another.
-fn peek_many(files: &[PathBuf], indexes: &[usize]) -> Vec<(usize, SessionInfo)> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Mutex, PoisonError};
-
-    /// Below this many files starting threads costs more than it saves.
-    const SIDE_BY_SIDE_FROM: usize = 8;
-    const MOST_AT_ONCE: usize = 8;
-    let workers = std::thread::available_parallelism()
-        .map_or(1, std::num::NonZeroUsize::get)
-        .min(MOST_AT_ONCE);
-    if indexes.len() < SIDE_BY_SIDE_FROM || workers < 2 {
-        return indexes
-            .iter()
-            .map(|&index| (index, peek(&files[index])))
-            .collect();
-    }
-    let next = AtomicUsize::new(0);
-    let done = Mutex::new(Vec::with_capacity(indexes.len()));
-    std::thread::scope(|scope| {
-        for _ in 0..workers.min(indexes.len()) {
-            scope.spawn(|| {
-                while let Some(&index) = indexes.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let info = peek(&files[index]);
-                    done.lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push((index, info));
-                }
-            });
-        }
-    });
-    done.into_inner().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Read one Claude Code session file (`<CLAUDE_CONFIG_DIR>/projects/<project>/<uuid>.jsonl`).

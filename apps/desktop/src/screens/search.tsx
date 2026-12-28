@@ -25,12 +25,13 @@ const MESSAGE_ROOMS = 20;
 
 interface Result { id: string; group: string; title: string; mark?: string; detail: string; open(): void }
 
-type Item = { document: Document; result(): Result };
+type ItemScope = Exclude<Scope, 'all'>;
+type Item = { scope: ItemScope; document: Document; result(): Result };
 
 function message(c: Controller, room: Room, event: ChatEvent): Item {
   const who = event.actor.type === 'member' ? event.actor.name : 'local admin';
   const chat = c.chat;
-  return { document: eventDocument(event), result: () => ({ id: `event:${room.room_id}:${event.event_id}`, group: 'Messages', title: String(event.payload.text ?? '').slice(0, 160), detail: `${who} in ${room.name} · ${shortTime(event.timestamp)}`, open: () => chat.openRoom(room.room_id, { event: event.event_id }) }) };
+  return { scope: 'messages', document: eventDocument(event), result: () => ({ id: `event:${room.room_id}:${event.event_id}`, group: 'Messages', title: String(event.payload.text ?? '').slice(0, 160), detail: `${who} in ${room.name} · ${shortTime(event.timestamp)}`, open: () => chat.openRoom(room.room_id, { event: event.event_id }) }) };
 }
 
 // Reuse the same snapshot as the query changes. Read session metadata only, plus
@@ -41,7 +42,7 @@ async function sources(c: Controller, scope: Scope) {
   const errors: string[] = [];
   const wants = (group: Scope) => scope === 'all' || scope === group;
   const chat = c.chat;
-  if (wants('help')) topics.forEach((topic, i) => items.push({ document: guides[i], result: () => ({
+  if (wants('help')) topics.forEach((topic, i) => items.push({ scope: 'help', document: guides[i], result: () => ({
     id: 'topic:' + i, group: 'Help', title: topic.command ?? topic.heading, detail: pages.get(topic.path)!.name,
     open: () => {
       const location = topic.path + topic.anchor;
@@ -56,7 +57,7 @@ async function sources(c: Controller, scope: Scope) {
   if (wants('sessions') && reader?.transcript) {
     for (const entry of reader.transcript.entries) {
       const document = entryDocument(entry);
-      items.push({ document, result: () => ({
+      items.push({ scope: 'sessions', document, result: () => ({
         id: 'turn:' + entry.id, group: 'Open conversation', title: document.text.slice(0, 160) || entry.kind,
         detail: (reader.transcript?.title ?? reader.id) + ' · ' + shortTime(entry.time),
         open: () => {
@@ -73,19 +74,23 @@ async function sources(c: Controller, scope: Scope) {
   }
   const sessions = wants('sessions') ? c.state.installations.filter(item => item.count > 0).map(async item => {
     try {
-      const rows = await api.sessions(item.key);
-      for (const row of rows) items.push({ document: sessionDocument(row), result: () => ({ id: `session:${item.key}:${row.id}`, group: 'Sessions', title: row.title ?? row.id, mark: item.harness, detail: `${item.label} · ${row.cwd ?? ''} · ${shortTime(row.updated)}`, open: () => { void c.revealSession(item.key, row.id, false); } }) });
+      const rows = item.key === c.state.installation && c.state.sessionsRead.kind === 'ready'
+        ? c.state.rows
+        : await api.sessions(item.key);
+      for (const row of rows) items.push({ scope: 'sessions', document: sessionDocument(row), result: () => ({ id: `session:${item.key}:${row.id}`, group: 'Sessions', title: row.title ?? row.id, mark: item.harness, detail: `${item.label} · ${row.cwd ?? ''} · ${shortTime(row.updated)}`, open: () => { void c.revealSession(item.key, row.id, false); } }) });
     } catch { errors.push(item.label + ' unavailable'); }
   }) : [];
   try {
     const index = wants('rooms') || wants('members') || wants('messages') ? await chatIndex() : null;
     if (index && wants('rooms')) {
       for (const room of index.rooms) items.push({
+        scope: 'rooms',
         document: roomDocument(room), result: () => ({ id: `room:${room.room_id}`, group: 'Rooms', title: room.name, detail: `${room.closed_at ? 'closed' : 'open'} · ${plural(room.members, 'member', 'members')}`, open: () => chat.openRoom(room.room_id) }),
       });
     }
     if (index && wants('members')) {
       for (const { room, member } of index.members) items.push({
+        scope: 'members',
         document: { text: member.name, labels: [member.role], extra: [member.role, member.harness, member.member_id].join('\n') },
         result: () => ({ id: `member:${room.room_id}:${member.member_id}`, group: 'Members', title: member.name, mark: member.harness, detail: `${member.role} in ${room.name}${member.left_at ? ' · left' : ''}`, open: () => chat.openRoom(room.room_id, { member: member.member_id }) }),
       });
@@ -116,7 +121,21 @@ export function SearchDialog({ c }: { c: Controller }) {
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof sources>>>();
   const [extra, setExtra] = useState<{ query: string; results: Result[] }>();
   const text = query.trim();
-  const data = snapshot?.scope === scope ? snapshot : undefined;
+  const data = useMemo(() => {
+    if (!snapshot) return undefined;
+    if (snapshot.scope === scope) return snapshot;
+    if (snapshot.scope === 'all' && scope !== 'all') {
+      const items = snapshot.items.filter((item) => item.scope === scope);
+      return {
+        scope,
+        items,
+        more: scope === 'messages' ? snapshot.more : [],
+        errors: snapshot.errors,
+        documents: items.map((item) => item.document),
+      };
+    }
+    return undefined;
+  }, [snapshot, scope]);
   const reading = !!text && !data;
   useEffect(() => {
     if (!reading) return;

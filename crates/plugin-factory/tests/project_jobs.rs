@@ -976,6 +976,20 @@ fn the_update_check_reads_the_report_whatever_its_exit_code() {
     assert_eq!(report["digest"], json!(digest(&file)));
     assert_eq!(report["inputs"][0]["status"], "behind");
     assert_eq!(report["inputs"][0]["upstream"], "v2.0.0");
+    let again = home.call("project_updates", json!({"id":"demo"})).unwrap();
+    assert_eq!(report, again);
+    let logged = calls(&home.factory);
+    assert_eq!(
+        logged.iter().filter(|args| args[0] == "baseline").count(),
+        2
+    );
+    assert_eq!(
+        logged
+            .iter()
+            .filter(|args| args[0] == "project" && args[1] == "info")
+            .count(),
+        1
+    );
     let baseline = calls(&home.factory)
         .into_iter()
         .find(|args| args[0] == "baseline")

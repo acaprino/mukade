@@ -53,6 +53,7 @@ def check_tools(root: Path) -> dict[str, str]:
     for name, executable in (("git", root / "git/cmd/git.exe"), ("curl", root / "curl/bin/curl.exe")):
         result = subprocess.run(
             [str(executable), "--version"], check=True, text=True,
+            encoding="utf-8", errors="replace",
             capture_output=True, timeout=30,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )

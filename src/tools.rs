@@ -543,12 +543,6 @@ pub(crate) fn query_of(input: &Value) -> Result<Value, Translation> {
     required(input, "query").ok_or(Translation::Text { why: "no query" })
 }
 
-/// Whether a call's input used nothing but the keys this crate knows how to map, outside the
-/// rules above. Kept for callers that want to be strict about unknown arguments.
-pub fn uses_only_known_keys(call: &ToolCall, allowed: &[&str]) -> bool {
-    uses_only(&call.input, allowed)
-}
-
 // ---------------------------------------------------------------------------------------------
 // text form
 

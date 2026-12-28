@@ -184,7 +184,10 @@ def mukade_ref() -> str:
     root = Path(__file__).resolve().parents[2]
     if (root / ".git").exists() and (root / STORE_WORKFLOW).is_file():
         import subprocess
-        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True)
+        commit = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
         if commit.returncode == 0 and re.fullmatch(r"[a-f0-9]{40}", commit.stdout.strip()):
             return commit.stdout.strip()
     return f"{MUKADE_TAG_PREFIX}{__version__}"

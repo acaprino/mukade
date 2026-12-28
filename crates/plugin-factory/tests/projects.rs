@@ -1295,3 +1295,73 @@ fn a_project_goes_on_an_antigravity_target() {
         ]
     );
 }
+
+#[test]
+fn unchanged_list_rows_skip_python_and_same_size_replacements_get_new_versions() {
+    let home = Home::new();
+    let mut description = json!({"plugin":plugin("One","one")});
+    let first = home.file("one.mp", description.clone());
+    let other = home.file("other.mp", json!({"plugin":plugin("Other","other")}));
+    home.list(&[("one", &first), ("other", &other)]);
+    let list = || home.call("projects", json!({})).unwrap();
+    let original = list();
+    assert_eq!(list(), original);
+    assert_eq!(calls(&home.factory).len(), 2);
+    let len = first.metadata().unwrap().len();
+    description["plugin"]["version"] = json!("2.0.0");
+    home.file("one.mp", description);
+    assert_eq!(first.metadata().unwrap().len(), len);
+    let changed = list();
+    assert_eq!(changed[0]["plugin"]["version"], "2.0.0");
+    assert_eq!(changed[1], original[1]);
+    assert_eq!(calls(&home.factory).len(), 3);
+    fs::remove_dir_all(projects::cache_dir(&home.data).join(digest_of(&other))).unwrap();
+    assert_eq!(list(), changed);
+    assert_eq!(calls(&home.factory).len(), 4);
+    let manifest = projects::cache_dir(&home.data)
+        .join(digest_of(&other))
+        .join("sources.json");
+    fs::write(manifest, b"[]").unwrap();
+    assert_eq!(list(), changed);
+    assert_eq!(calls(&home.factory).len(), 5);
+    fs::remove_file(first).unwrap();
+    assert_eq!(list()[0]["missing"], true);
+}
+
+#[test]
+fn store_checks_reuse_verified_bytes_but_reverify_edited_unpacks_and_replaced_archives() {
+    let home = Home::new();
+    let mut description = json!({"plugin":plugin("One","one"),"build":{"claude-code":"1.0.0"}});
+    let file = home.file("one.mp", description.clone());
+    let inspect = || {
+        home.call(
+            "inspect_plugin_source",
+            json!({"plugin":{"id":"one","source":file,"policy":"head"}}),
+        )
+    };
+    let version = || inspect().unwrap()["resolved"]["resolved_project"]["version"].clone();
+    assert_eq!(version(), "1.0.0");
+    assert_eq!(version(), "1.0.0");
+    assert_eq!(calls(&home.factory).len(), 1);
+    let folder = projects::cache_dir(&home.data).join(digest_of(&file));
+    let install = folder.join("release/one/adapters/claude-code/INSTALL.md");
+    let original = fs::read(&install).unwrap();
+    fs::write(&install, vec![b'x'; original.len()]).unwrap();
+    assert_eq!(version(), "1.0.0");
+    assert_eq!(fs::read(&install).unwrap(), original);
+    assert_eq!(calls(&home.factory).len(), 2);
+    fs::write(folder.join("sources.json"), "[]").unwrap();
+    assert_eq!(version(), "1.0.0");
+    assert_eq!(calls(&home.factory).len(), 3);
+    description["mismatch"] = json!(true);
+    home.file("one.mp", description.clone());
+    assert!(error_of(inspect()).contains("does not match"));
+    assert!(error_of(inspect()).contains("does not match"));
+    assert_eq!(calls(&home.factory).len(), 5);
+    description["mismatch"] = json!(false);
+    description["plugin"]["version"] = json!("2.0.0");
+    description["build"]["claude-code"] = json!("2.0.0");
+    home.file("one.mp", description);
+    assert_eq!(version(), "2.0.0");
+    assert_eq!(calls(&home.factory).len(), 6);
+}

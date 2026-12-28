@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .baseline import _newest_stable, _remote, _tags
+from .core import COMMIT_PATTERN
 from .sources import _covers, _git, _matches, license_evidence, license_files, license_undeclared, pin_mode
 
 # The files of a package that may name a pinned commit: the capabilities, the router and the delivery document.
@@ -61,11 +62,11 @@ def _target(src: dict[str, Any], base_dir: Path, to: str | None) -> tuple[str, s
             if not re.fullmatch(r"[0-9a-f]{40}", to):
                 raise ValueError(f"{src['id']} follows its upstream's latest commit: name a full 40-character commit, or nothing")
             return to, None
-        listing = _git(base_dir, "ls-remote", remote, "HEAD").decode("utf-8", "replace").split()
+        listing = _git(base_dir, "ls-remote", "--", remote, "HEAD").decode("utf-8", "replace").split()
         if not listing:
             raise ValueError(f"the upstream of {src['id']} reports no HEAD")
         return listing[0], None
-    tags = _tags(_git(base_dir, "ls-remote", "--tags", remote).decode("utf-8", "replace"))
+    tags = _tags(_git(base_dir, "ls-remote", "--tags", "--", remote).decode("utf-8", "replace"))
     name = to or _newest_stable(tags, tag or "")
     if not name or name not in tags:
         raise ValueError(f"release {to or 'newer than ' + str(tag)} not found upstream of {src['id']}")
@@ -82,7 +83,11 @@ def _served(document: dict[str, Any] | None, source_id: str) -> bool:
 
 def compare(src: dict[str, Any], base_dir: Path, new_commit: str) -> dict[str, Any]:
     """What differs, between the pinned commit and `new_commit`, in what the intake read and around it."""
-    old_commit = src["commit"]
+    old_commit = src.get("commit")
+    if not isinstance(old_commit, str) or not COMMIT_PATTERN.fullmatch(old_commit):
+        raise ValueError("commit must be a 40-character hexadecimal SHA")
+    if not isinstance(new_commit, str) or not COMMIT_PATTERN.fullmatch(new_commit):
+        raise ValueError("target commit must be a 40-character hexadecimal SHA")
     remote = _remote(src, base_dir)
     selected = [p for p in src.get("selected_paths", []) if isinstance(p, str)]
     excluded = [p for p in src.get("excluded_paths", []) if isinstance(p, str)]
@@ -91,11 +96,11 @@ def compare(src: dict[str, Any], base_dir: Path, new_commit: str) -> dict[str, A
         repo = Path(temp)
         _git(repo, "init", "--bare", "-q")
         # Trees only: object ids are compared, contents never read. Git takes a filter only from a promisor remote.
-        _git(repo, "remote", "add", "origin", remote)
+        _git(repo, "remote", "add", "--", "origin", remote)
         _git(repo, "config", "remote.origin.promisor", "true")
         _git(repo, "config", "remote.origin.partialclonefilter", "blob:none")
         for commit in (old_commit, new_commit):
-            _git(repo, "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", commit, timeout=180)
+            _git(repo, "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "--", "origin", commit, timeout=180)
         old, new = _tree(repo, old_commit), _tree(repo, new_commit)
 
     def read(tree: dict[str, str]) -> dict[str, str]:

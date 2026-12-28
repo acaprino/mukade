@@ -6,7 +6,7 @@ import { VirtualConversation, type VirtualConversationHandle } from '@acaprino/s
 import { Badge, Button, Cluster, Column, Icon, Spacer, Text } from '@acaprino/sigrid/primitives';
 import type { ChatController } from '../chatcontroller.ts';
 import {
-  activeTask, actorOf, eventLine, rolesThrough, type Instruction, instructions, linesUpTo, mentionRanges, presentAt, recipientsOf, segments, type Segment,
+  actorOf, eventLine, rolesThrough, type Instruction, linesUpTo, mentionRanges, presentAt, recipientsOf, segments, type Segment,
 } from '../chatmodel.ts';
 import { clockTime, shortTime } from '../time.ts';
 import { plural } from '../tree.ts';

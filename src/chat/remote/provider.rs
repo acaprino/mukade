@@ -620,6 +620,9 @@ impl Model {
         key: Option<String>,
         timeout: Duration,
     ) -> Result<Self, ProviderError> {
+        endpoint.check_request_fields().map_err(|_| {
+            ProviderError::Other("extra_body conflicts with fields set by this protocol")
+        })?;
         Self::for_target(
             endpoint.protocol,
             &endpoint.base_url,
@@ -931,7 +934,7 @@ impl Model {
         let history = match adapter {
             AdapterKind::Ollama | AdapterKind::OllamaCloud => ToolHistory::SeparateResults,
             AdapterKind::GeminiIx if !tools.is_empty() => {
-                ToolHistory::Interactions(interactions::History::new(context))
+                ToolHistory::Interactions(interactions::History::new(&request))
             }
             _ => ToolHistory::Standard,
         };

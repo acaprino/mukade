@@ -1,12 +1,6 @@
 import type { Plugin, Snapshot, Target, Plan, Operation, InstalledPlugin } from './types.ts';
 import { plural } from './format.ts';
-export interface PluginStatus {
-  kind: string;
-  label: string;
-  tone: string;
-}
-const status = (kind: string, label: string, tone: string): PluginStatus => ({ kind, label, tone });
-/** What the snapshot holds about one plugin on one target; the plugin state and the cell read it the same way. */
+/** What the snapshot holds about one plugin on one target; the cell reads it this way. */
 const readable = (t: Target, s: Snapshot) => s.inventory.some(i => i.target_id === t.id && i.complete && i.supported);
 const distributionFor = (p: Plugin, t: Target) => p.distributions.find(d => d.harness === t.harness && d.path);
 const installedOn = (p: Plugin, t: Target, s: Snapshot) =>
@@ -25,18 +19,6 @@ export function displayedPlan(snapshot: Snapshot | null, held: HeldPlan | null):
   return currentPlan(snapshot, plan);
 }
 const recorded = (s: Snapshot) => (s.sync.revision === s.registry.revision && s.sync.pending !== null ? s.sync : null);
-export function pluginState(plugin: Plugin, snapshot: Snapshot): PluginStatus {
-  const targets = snapshot.registry.targets.filter(t => t.enabled && plugin.targets.includes(t.id));
-  if (!targets.length) return status('unassigned', 'No harness chosen', 'muted');
-  if (plugin.source_error) return status('unknown', 'Check plugin source', 'warn');
-  if (targets.some(t => !readable(t, snapshot))) return status('unknown', 'Needs checking', 'warn');
-  if (targets.some(t => !distributionFor(plugin, t))) return status('prepare', 'Not available on every harness', 'accent');
-  const installations = targets.map(t => ({ target: t, installed: installedOn(plugin, t, snapshot) }));
-  if (installations.some(i => !i.installed)) return status('missing', 'Not installed yet', 'accent');
-  if (installations.some(i => i.installed?.version !== distributionFor(plugin, i.target)?.version))
-    return status('update', 'Update available', 'warn');
-  return status('ok', 'Up to date', 'ok');
-}
 export type CellKind =
   | 'ok'
   | 'install'
@@ -335,15 +317,9 @@ export function stamp(value: string | null, now = new Date()): string {
         ? `tomorrow ${time}`
         : `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${time}`;
 }
-/** `action` keeps the plugins with a cell still to act on (anything but in sync or not here); any other filter is a plugin state kind. */
-const needsAction = (p: Plugin, s: Snapshot, plan: Plan | null) =>
-  s.registry.targets.some(t => t.enabled && !['ok', 'none'].includes(cellState(p, t, s, plan).kind));
-export function filterPlugins(plugins: Plugin[], query: string, filter: string, snapshot: Snapshot, plan: Plan | null = null): Plugin[] {
-  return plugins.filter(
-    p =>
-      (p.name + ' ' + p.source + ' ' + (p.store_plugin ?? '')).toLocaleLowerCase().includes(query.toLocaleLowerCase()) &&
-      (filter === 'all' || (filter === 'action' ? needsAction(p, snapshot, plan) : filter === pluginState(p, snapshot).kind)),
-  );
+export function filterPlugins(plugins: Plugin[], query: string): Plugin[] {
+  const needle = query.toLocaleLowerCase();
+  return plugins.filter(p => (p.name + ' ' + p.source + ' ' + (p.store_plugin ?? '')).toLocaleLowerCase().includes(needle));
 }
 export function versionOf(p: Plugin): { version: string; commit: string } {
   const resolved = p.upstream_version || '';

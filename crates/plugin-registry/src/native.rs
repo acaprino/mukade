@@ -51,6 +51,16 @@ pub fn command(
     env: &[(&str, &str)],
     cwd: Option<&Path>,
 ) -> Result<String> {
+    command_with_limit(exe, args, env, cwd, Duration::from_secs(120))
+}
+
+fn command_with_limit(
+    exe: &str,
+    args: &[String],
+    env: &[(&str, &str)],
+    cwd: Option<&Path>,
+    limit: Duration,
+) -> Result<String> {
     ensure!(!exe.trim().is_empty(), "Harness executable is missing");
     ensure!(
         !Path::new(exe)
@@ -65,6 +75,14 @@ pub fn command(
     let mut stdout = tempfile::tempfile()?;
     let mut stderr = tempfile::tempfile()?;
     let mut c = Command::new(exe);
+    // A mirror nested under a profile and a digest can exceed MAX_PATH in
+    // .git/objects/pack even for a short plugin name. Keep Git settings local.
+    #[cfg(windows)]
+    if Path::new(exe).file_name().is_some_and(|name| {
+        name.eq_ignore_ascii_case("git") || name.eq_ignore_ascii_case("git.exe")
+    }) {
+        c.args(["-c", "core.longpaths=true"]);
+    }
     c.args(args.iter().map(|s| native_arg(s)))
         .stdin(Stdio::null())
         .stdout(stdout.try_clone()?)
@@ -80,14 +98,14 @@ pub fn command(
     }
     let mut tree =
         crate::process_tree::ProcessTree::spawn(c).with_context(|| format!("Cannot run {exe}"))?;
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + limit;
     let status = loop {
         if let Some(s) = tree.try_wait()? {
             break s;
         }
         if Instant::now() > deadline {
             tree.stop();
-            bail!("Command timed out after 120 seconds")
+            bail!("Command timed out after {} seconds", limit.as_secs())
         }
         thread::sleep(Duration::from_millis(30));
     };
@@ -336,6 +354,7 @@ fn npm_entry(shim: &Path, harness: &str) -> Result<PathBuf> {
     let (binary, package) = match harness {
         "codex" => ("codex", "@openai/codex"),
         "claude-code" => ("claude", "@anthropic-ai/claude-code"),
+        "opencode" => ("opencode", "@opencode/cli"),
         "deepseek" => ("dsh", "@deepseek-ai/dsh"),
         _ => bail!("Unsupported npm launcher"),
     };
@@ -363,6 +382,14 @@ fn npm_entry(shim: &Path, harness: &str) -> Result<PathBuf> {
         "claude-code" => matches!(
             entry,
             "cli.js" | "bin/claude.exe" | "bin/claude.js" | "bin/claude"
+        ),
+        "opencode" => matches!(
+            entry,
+            "bin/opencode.exe"
+                | "bin/opencode"
+                | "bin/opencode.js"
+                | "bin/opencode.cjs"
+                | "index.js"
         ),
         "deepseek" => entry == "lib/bin.js",
         _ => false,
@@ -396,16 +423,41 @@ pub(crate) fn managed_id(dir: &Path) -> Option<String> {
     Some(vago_core::marker::managed_copy(&ctx.vago_data_dir?, &copy)?.id)
 }
 
-#[cfg(windows)]
 fn npm_node(program: &Path) -> Result<PathBuf> {
+    let binary = if cfg!(windows) { "node.exe" } else { "node" };
     let node = program
         .parent()
         .context("Missing npm binary directory")?
-        .join("node.exe");
+        .join(binary);
     if node.is_file() {
         Ok(node)
     } else {
-        vago_core::exe::on_path("node.exe").context("Node.js is required for npm plugins")
+        vago_core::exe::on_path(binary).context("Node.js is required for npm plugins")
+    }
+}
+
+/// Unwrap a verified Windows npm `.cmd` shim into a direct `(executable, prefix_args)` invocation
+/// so callers never pass arguments through `cmd.exe`. Non-`.cmd` paths pass through unchanged.
+pub fn unwrap_npm_launcher(program: &str, harness: &str) -> Result<(String, Vec<String>)> {
+    let path = Path::new(program);
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd"))
+    {
+        return Ok((program.to_owned(), Vec::new()));
+    }
+    let entry = npm_entry(path, harness)?;
+    let entry_str = entry.to_str().context("Invalid npm entry path")?.to_owned();
+    if entry.extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case("js")
+            || ext.eq_ignore_ascii_case("mjs")
+            || ext.eq_ignore_ascii_case("cjs")
+    }) {
+        let node = npm_node(path)?;
+        let node_str = node.to_str().context("Invalid node path")?.to_owned();
+        Ok((node_str, vec![entry_str]))
+    } else {
+        Ok((entry_str, Vec::new()))
     }
 }
 
@@ -559,6 +611,12 @@ fn run(target: &Value, args: &[String]) -> Result<String> {
 pub fn inventory(target: &Value, receipts: &Value) -> Value {
     let tid = target["id"].as_str().unwrap_or("");
     let h = target["harness"].as_str().unwrap_or("");
+    // Some clients initialise their home even for a list command. A paused
+    // profile is never a reason to run the client or touch that directory.
+    if target["enabled"] == false {
+        return json!({"target_id":tid,"complete":false,"supported":supported(h),"unscanned":true,
+            "error":null,"warnings":[],"broken":[],"plugins":[],"fingerprint":""});
+    }
     let result = scan(target).map(|(mut entries, fingerprint, broken)| {
         let warnings: Vec<&Value> = broken.iter().map(|b| &b["message"]).collect();
         for p in &mut entries {
@@ -1490,7 +1548,10 @@ pub fn install(
         if previous.is_some() {
             args.push("--force".into());
         }
-        command(
+        // The first install provisions an isolated Python environment. Keep
+        // the shorter read timeout for discovery and inventory. Never retry
+        // an interrupted installation as the client may have published it.
+        command_with_limit(
             str_field(target, "executable")?,
             &args,
             &[
@@ -1500,6 +1561,7 @@ pub fn install(
                 ("GIT_CONFIG_VALUE_0", "false"),
             ],
             None,
+            Duration::from_secs(300),
         )?;
     } else if h == "antigravity" {
         // agy replaces a same-name copy directly. The plan requires review for an unowned copy.

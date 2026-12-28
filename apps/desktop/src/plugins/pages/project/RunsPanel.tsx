@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Badge, Cluster, Column, Count, Icon, Section, Text, type BadgeTone } from '@acaprino/sigrid/primitives';
 import { DescriptionList, Empty } from '@acaprino/sigrid/components';
 import type { ProjectRun } from '../../types.ts';

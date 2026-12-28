@@ -59,6 +59,27 @@ fn listing_exposes_the_fixture_working_directory() {
 }
 
 #[test]
+fn many_session_headers_stay_with_their_own_files_in_path_order() {
+    use mukade::reader::Reader;
+
+    let scratch = support::scratch(HarnessId::Pi, "many-folders");
+    let roots = support::roots(&scratch);
+    let sessions = roots.pi_sessions().unwrap();
+    for i in (0..32).rev() {
+        let dir = sessions.join(format!("dir-{i:02}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let header = serde_json::json!({"type":"session","cwd":format!("path-{i}")});
+        std::fs::write(dir.join(format!("stamp_{i}.jsonl")), format!("{header}\n")).unwrap();
+    }
+    let rows = pi::Pi.list(&roots).unwrap();
+    assert_eq!(rows.len(), 32);
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(row.id, i.to_string());
+        assert_eq!(row.cwd.as_ref().unwrap(), &format!("path-{i}"));
+    }
+}
+
+#[test]
 fn listing_keeps_sessions_with_missing_or_damaged_headers() {
     use mukade::reader::Reader;
 

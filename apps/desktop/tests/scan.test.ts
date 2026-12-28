@@ -87,8 +87,11 @@ test('collectScannedTargets keeps portable folder roots and deduplicates across 
   assert.deepEqual(fresh, ['D:\\Portables\\claude-fresh']);
 });
 
-test('pathKey normalizes Windows casing and trailing slashes without breaking POSIX root', () => {
+test('pathKey normalizes Windows casing, verbatim prefixes and trailing slashes without breaking POSIX root', () => {
   assert.equal(pathKey('D:/Portables/Box/'), 'd:\\portables\\box');
+  assert.equal(pathKey('\\\\?\\D:\\Portables\\Box\\'), 'd:\\portables\\box');
+  assert.equal(pathKey('//?/d:/portables/box/'), 'd:\\portables\\box');
+  assert.equal(pathKey('\\\\?\\UNC\\Server\\Share\\Box\\'), '\\\\server\\share\\box');
   assert.equal(pathKey('/home/user/box/'), '/home/user/box');
   assert.equal(pathKey('/'), '/');
 });

@@ -13,7 +13,7 @@ import {
 } from './jobs.ts';
 import type { Listed } from './jobs.ts';
 import { useJobs } from './useJobs.tsx';
-import { RefusalLine } from './HarmonizeDialog.tsx';
+import { RefusalLine } from '../../../errors.tsx';
 
 /** The dialog of a new project: what a person tells the AI to make one plugin of (ADR-0032). It checks what only needs what was typed, in the runtime's own words (`jobs.ts`), and sends
  * `create_project`; the runtime checks the rest before it pays for a run (that the folder is there, that no file of that name exists, that no run goes), and its sentence is shown as it comes.

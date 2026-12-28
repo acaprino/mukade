@@ -187,7 +187,7 @@ export interface Chip {
   text: string;
   tone: 'ok' | 'info' | 'warn';
 }
-export function chipOf(h: SyncHeadline, named = false): Chip {
+export function chipOf(h: SyncHeadline): Chip {
   const text = {
     'no-harness': 'No harness',
     'not-checked': 'Not checked yet',
@@ -200,5 +200,5 @@ export function chipOf(h: SyncHeadline, named = false): Chip {
     ok: 'In sync',
   }[h.kind];
   const tone = h.kind === 'ok' ? 'ok' : WRONG.includes(h.kind) ? 'warn' : 'info';
-  return { text: named && h.kind !== 'ok' ? `Sync: ${text[0]!.toLowerCase()}${text.slice(1)}` : text, tone };
+  return { text, tone };
 }

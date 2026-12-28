@@ -64,6 +64,27 @@ def _tagged_commit(lines: str, tag: str) -> str | None:
     return found.get(f"refs/tags/{tag}^{{}}") or found.get(f"refs/tags/{tag}")
 
 
+def validate_repo_url(url: Any) -> str:
+    """Accept only HTTPS or local file:/// URLs (never leading '-', remote file://host, UNC file:////, backslashes or whitespace)."""
+    if (not isinstance(url, str) or url.startswith("-")
+            or not url.startswith(("https://", "file:///")) or url.startswith("file:////")
+            or any(char.isspace() or ord(char) < 32 or ord(char) == 127 or char == "\\" for char in url)):
+        raise ValueError("repo_url must be an HTTPS or file URL")
+    return url
+
+
+def validate_repo_path(repo_path: Any, base_dir: Path, *, expand: bool = True) -> Path:
+    """Accept only a local filesystem path (never leading '-', UNC network shares, or control characters)."""
+    if (not isinstance(repo_path, str) or not repo_path.strip() or repo_path.startswith("-")
+            or repo_path.startswith(("\\\\", "//"))
+            or any(ord(char) < 32 or ord(char) == 127 for char in repo_path)):
+        raise ValueError("repo_path must be a local path")
+    raw = Path(repo_path).expanduser() if expand else Path(repo_path)
+    if raw.drive.startswith("\\\\") or str(raw).startswith(("\\\\", "//")):
+        raise ValueError("repo_path must be a local path, not a network share")
+    return (base_dir / raw) if not raw.is_absolute() else raw
+
+
 @contextmanager
 def source_repository(src: dict[str, Any], base_dir: Path) -> Iterator[Path]:
     """Resolve a local repository or fetch the specified commit into a temporary bare repo."""
@@ -75,8 +96,9 @@ def source_repository(src: dict[str, Any], base_dir: Path) -> Iterator[Path]:
     if bool(local) == bool(remote):
         raise ValueError("exactly one of repo_path and repo_url is required")
     if local:
-        path = Path(local).expanduser()
-        path = (base_dir / path).resolve() if not path.is_absolute() else path.resolve()
+        path = validate_repo_path(local, base_dir).resolve()
+        if path.drive.startswith("\\\\") or str(path).startswith("\\\\"):
+            raise ValueError("repo_path must be a local path, not a network share")
         if not path.is_dir():
             raise ValueError(f"repository not found: {path}")
         try:
@@ -98,15 +120,14 @@ def source_repository(src: dict[str, Any], base_dir: Path) -> Iterator[Path]:
             raise ValueError(f"cannot verify pinned commit {commit}: {exc}") from exc
         yield path
     else:
-        if not isinstance(remote, str) or remote.startswith("-") or not remote.startswith(("https://", "file://")):
-            raise ValueError("repo_url must be an HTTPS or file URL")
+        remote = validate_repo_url(remote)
         with tempfile.TemporaryDirectory(prefix="mukade-source-") as temp:
             path = Path(temp)
             _git(path, "init", "--bare", "-q")
             _git(path, "fetch", "--no-tags", "--depth=1", "--", remote, commit)
             _git(path, "cat-file", "-e", f"{commit}^{{commit}}")
             if mode == "head":
-                listing = _git(path, "ls-remote", remote, "HEAD").decode("ascii").split()
+                listing = _git(path, "ls-remote", "--", remote, "HEAD").decode("ascii").split()
                 if not listing:
                     raise ValueError("upstream reports no HEAD")
                 remote_head = listing[0]
@@ -526,8 +547,8 @@ def _check_source_paths(src: dict[str, Any]) -> tuple[list[str], list[str], list
 def _inspect_tree(src: dict[str, Any], entries: dict[str, str],
                   read_one: Callable[[str], bytes],
                   read_many: Callable[[list[str]], dict[str, bytes]],
-                  *, sizes: dict[str, int] | None = None, coverage: bool = False) -> tuple[bytes | None, bytes | None]:
-    """Validate a source's tree (from Git or from a packaged `inputs/<id>/` copy) and return `(LICENSE, NOTICE)`."""
+                  *, sizes: dict[str, int] | None = None, coverage: bool = False) -> tuple[bytes | None, bytes | None, dict[str, bytes]]:
+    """Validate a source's tree (from Git or from a packaged `inputs/<id>/` copy) and return `(LICENSE, NOTICE, selected_blobs)`."""
     selected, excluded, intake_only, media, license_path, notice_path, scope, rooted, license_label = _check_source_paths(src)
     license_bytes = None
     if license_undeclared(src):
@@ -566,8 +587,9 @@ def _inspect_tree(src: dict[str, Any], entries: dict[str, str],
             deeper = [parent for parent in parents if parent != scope and (rooted or scope in parent.parents)]
             if any(str(parent / licence) in entries for parent in deeper for licence in _LICENSE_NAMES):
                 raise ValueError(f"nested LICENSE requires review for selected path: {name}")
-    blobs = read_many(list(declared_media))
-    for name, data in blobs.items():
+    raw_blobs = read_many(list(declared_media))
+    blobs = dict(raw_blobs)
+    for name, data in raw_blobs.items():
         try:
             content = data.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
@@ -597,8 +619,28 @@ def _inspect_tree(src: dict[str, Any], entries: dict[str, str],
     problem = _coverage_errors(src, blobs, sizes or {}) if coverage else None
     if problem:
         raise ValueError(problem)
-    notice = read_one(notice_path) if notice_path in entries else None
-    return license_bytes, notice
+    notice = read_one(notice_path) if entries.get(notice_path) in ("100644", "100755") else None
+    return license_bytes, notice, raw_blobs
+
+
+def inspect_source_with_files(
+    src: dict[str, Any], base_dir: Path, *, coverage: bool = False,
+) -> tuple[bytes | None, bytes | None, dict[str, tuple[str, int]], dict[str, bytes]]:
+    """Validate the pinned snapshot in one Git session and return `(LICENSE, NOTICE, tree, selected_blobs)`."""
+    _check_source_paths(src)
+    commit = src.get("commit", "")
+    with source_repository(src, base_dir) as repo:
+        tree = tree_entries(repo, commit)
+        entries = {name: mode for name, (mode, _size) in tree.items()}
+        license_bytes, notice, selected_blobs = _inspect_tree(
+            src,
+            entries,
+            lambda path: _blob(repo, commit, path),
+            lambda names: read_blobs(repo, commit, names),
+            sizes=file_sizes(tree),
+            coverage=coverage,
+        )
+        return license_bytes, notice, tree, selected_blobs
 
 
 def inspect_source(src: dict[str, Any], base_dir: Path, *, coverage: bool = False) -> tuple[bytes | None, bytes | None]:
@@ -608,19 +650,8 @@ def inspect_source(src: dict[str, Any], base_dir: Path, *, coverage: bool = Fals
     files name (ADR-0026). The source check and the build ask for it; preparing an intake
     does not, because the workbench is where the intake AI learns what is missing.
     """
-    _check_source_paths(src)
-    commit = src.get("commit", "")
-    with source_repository(src, base_dir) as repo:
-        tree = tree_entries(repo, commit)
-        entries = {name: mode for name, (mode, _size) in tree.items()}
-        return _inspect_tree(
-            src,
-            entries,
-            lambda path: _blob(repo, commit, path),
-            lambda names: read_blobs(repo, commit, names),
-            sizes=file_sizes(tree),
-            coverage=coverage,
-        )
+    license_bytes, notice, _tree, _selected_blobs = inspect_source_with_files(src, base_dir, coverage=coverage)
+    return license_bytes, notice
 
 
 def packaged_files(input_dir: Path) -> dict[str, Path]:
@@ -654,13 +685,14 @@ def inspect_packaged_source(src: dict[str, Any], input_dir: Path) -> tuple[bytes
     _validate_source_shape(src)
     files = packaged_files(input_dir)
     entries = {name: "100644" for name in files}
-    return _inspect_tree(
+    license_bytes, notice, _selected_blobs = _inspect_tree(
         src,
         entries,
         lambda path: files[path].read_bytes(),
         lambda names: {name: files[name].read_bytes() for name in names},
         coverage=False,
     )
+    return license_bytes, notice
 
 
 def _validate_source_shape(src: dict[str, Any]) -> None:
@@ -673,8 +705,10 @@ def _validate_source_shape(src: dict[str, Any]) -> None:
     local, remote = src.get("repo_path"), src.get("repo_url")
     if bool(local) == bool(remote):
         raise ValueError("exactly one of repo_path and repo_url is required")
-    if remote and (not isinstance(remote, str) or remote.startswith("-") or not remote.startswith(("https://", "file://"))):
-        raise ValueError("repo_url must be an HTTPS or file URL")
+    if local:
+        validate_repo_path(local, Path.cwd())
+    if remote:
+        validate_repo_url(remote)
     _check_license_declaration(src)
     selected = src.get("selected_paths")
     excluded = src.get("excluded_paths", [])

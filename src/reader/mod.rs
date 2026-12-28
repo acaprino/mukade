@@ -23,6 +23,71 @@ use crate::roots::StoreRoots;
 
 pub use clip::{Clip, Clipped, Clipping, MIN_STRING_BYTES, STREAM_FROM_BYTES, clip_session};
 
+/// Whether `path` is surely not there: an error asking (a folder that cannot be read) is not
+/// taken for absence, so it is still reported by the open that follows.
+pub(super) fn does_not_exist(path: &std::path::Path) -> bool {
+    matches!(path.try_exists(), Ok(false))
+}
+
+/// Run `work`, once more when it failed the way a read-only reader of a WAL database fails during
+/// a checkpoint (`SQLITE_IOERR`, `SQLITE_BUSY`).
+pub(super) fn sqlite_with_retry<T>(work: impl Fn() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    use rusqlite::ErrorCode::{DatabaseBusy, SystemIoFailure};
+    match work() {
+        Err(error)
+            if error.chain().any(|cause| {
+                cause
+                    .downcast_ref::<rusqlite::Error>()
+                    .and_then(|e| e.sqlite_error_code())
+                    .is_some_and(|code| matches!(code, DatabaseBusy | SystemIoFailure))
+            }) =>
+        {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            work()
+        }
+        other => other,
+    }
+}
+
+/// Peek at the files at `indexes`, side by side when there are many: a cold disk answers several
+/// reads at once faster than one after another.
+fn peek_many(
+    files: &[std::path::PathBuf],
+    indexes: &[usize],
+    peek: fn(&std::path::Path) -> SessionInfo,
+) -> Vec<(usize, SessionInfo)> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Mutex, PoisonError};
+
+    /// Below this many files starting threads costs more than it saves.
+    const SIDE_BY_SIDE_FROM: usize = 8;
+    const MOST_AT_ONCE: usize = 8;
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(MOST_AT_ONCE);
+    if indexes.len() < SIDE_BY_SIDE_FROM || workers < 2 {
+        return indexes
+            .iter()
+            .map(|&index| (index, peek(&files[index])))
+            .collect();
+    }
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(Vec::with_capacity(indexes.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers.min(indexes.len()) {
+            scope.spawn(|| {
+                while let Some(&index) = indexes.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let info = peek(&files[index]);
+                    done.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push((index, info));
+                }
+            });
+        }
+    });
+    done.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// What a reader knows about a session before reading it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionInfo {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
+import { agentOf } from '../src/plugins/pages/project/write/jobs.ts';
 import { plainPath, samePath } from '../src/plugins/format.ts';
 import type { Plan, Plugin, Snapshot, Target } from '../src/plugins/types.ts';
 
@@ -60,8 +61,11 @@ test('one multi-harness entry only requests changes on selected harnesses', () =
     ['Other'],
   );
   for (const search of ['ALPHA', 'company', 'formatter']) {
-    assert.deepEqual(filterPlugins([plugin], search, 'all', snapshot, plan), [plugin]);
+    assert.deepEqual(filterPlugins([plugin], search), [plugin]);
   }
+  assert.deepEqual(filterPlugins([plugin], 'nonexistent'), []);
+  assert.equal(agentOf(undefined), 'claude-code');
+  assert.equal(agentOf({ auto_sync: false }), 'claude-code');
 });
 
 test('outdated plans are hidden and a change to reviewed files or ownership needs review', () => {

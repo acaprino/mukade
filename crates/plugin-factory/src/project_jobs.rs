@@ -1676,7 +1676,7 @@ pub fn updates(data: &Path, payload: &Value) -> Result<Value> {
     let current = registry(data)?;
     let file = projects::listed_file(&current, id)?;
     let factory = Factory::from_settings(&current["settings"])?;
-    let read = factory.project_info(&file, &projects::cache_dir(data), true)?;
+    let read = crate::archive_reads::summary(&factory, &file, &projects::cache_dir(data))?;
     if let Some(error) = read["error"].as_str() {
         bail!("{error}");
     }

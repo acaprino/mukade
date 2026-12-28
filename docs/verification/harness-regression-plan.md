@@ -1175,10 +1175,13 @@ drives (4.14); a second hour in 3.Dc.
 
 ## Scripts
 
-The first rows are in [`tests/live/windows-lab`](../../tests/live/windows-lab/README.md), with the plugins they install. They
+The first rows are in [`tests/live/windows-lab`](../../tests/live/windows-lab/README.md) (`strumenti-2`), with the plugins they install. They
 run from a copy outside the repository, which its README says how to prepare. A harness is named `codex`, `claude_code`, `pi`
 or `opencode`. `PROGRAMMA` is the folder of the build under test. Windows open on a separate, invisible desktop
-(`nascosta.py`). The tray cases need the desktop in use.
+(`nascosta.py`). The tray cases need the desktop in use. The repeatable Windows VM playbooks in
+[`tests/live/windows-lab/accounts/`](../../tests/live/windows-lab/accounts/README.md) extend automation to all seven CLI
+harnesses (`setup.ps1`, `test.ps1` with `-Plugins`, `-Connector`, or session/WebView2 probes, taking `-MukadeDir` for a
+`dev-<commit>` pre-release).
 
 | Cases | Script |
 |---|---|
@@ -1202,6 +1205,9 @@ or `opencode`. `PROGRAMMA` is the folder of the build under test. Windows open o
 | I.1 to I.5 | [`tests/live/chat_member.py`](../live-tests.md#on-windows) |
 | A.1, B.1; A.2 and A.3 for those with a terminal session (not Claude Code and DeepSeek); E.2, E.9, E.10 and L.5 on the disk, with no model | [`tests/live/lifecycle.py`](../live-tests.md#cross-application-lifecycle) |
 | B.7, B.8; L.7 with OpenCode | [`tests/live/desktop.mjs`](../live-tests.md#on-windows), with `--opencode <program>` for group L |
+| E.1, E.2, E.4 to E.28; L.1, L.2, L.5, L.9 | [`tests/live/windows-lab/accounts/plugin-playbook.mjs`](../../tests/live/windows-lab/accounts/PLAYBOOK.md) (`test.ps1 -Plugins`) and `project-window.mjs` ([`MP-WINDOWS.md`](../../tests/live/windows-lab/accounts/MP-WINDOWS.md)) |
+| A.6, A.8, F.1, F.2, H.1, H.2, H.6, H.11 | [`tests/live/windows-lab/accounts/connector.mjs`](../../tests/live/windows-lab/accounts/CONNECTOR-WINDOWS.md), `harness-connector.mjs`, `connector-start.mjs`, `local-model.ps1` (`test.ps1 -Connector`) |
+| F.1, F.2, G.1, G.2, G.4, G.5, K.1 | [`tests/live/windows-lab/accounts/test.ps1`](../../tests/live/windows-lab/accounts/README.md), `matrix.mjs`, `desktop.mjs`, `copilot.mjs` |
 
 [Codex reasoning]: codex-encrypted-reasoning-live.md
 [Pi sessions]: pi-session-and-reasoning-verification.md

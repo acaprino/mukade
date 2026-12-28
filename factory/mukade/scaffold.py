@@ -16,7 +16,7 @@ from typing import Any
 
 from .baseline import _ls_remote, _split_tag, _tags, _PRERELEASE
 from .core import SLUG_PATTERN, validate_plugin_identity
-from .sources import NO_LICENSE, check_sources
+from .sources import NO_LICENSE, check_sources, validate_repo_path, validate_repo_url
 
 
 def resolve_pin(base_dir: Path, remote: str, release: str | None, head: bool, static: bool = False) -> dict[str, Any]:
@@ -27,6 +27,8 @@ def resolve_pin(base_dir: Path, remote: str, release: str | None, head: bool, st
     """
     if sum((release is not None, head, static)) > 1:
         raise ValueError("pass one of --release <tag>, --static and --head")
+    if not isinstance(remote, str) or remote.startswith("-"):
+        raise ValueError("repository address must not start with '-'")
     if head or static:
         lines = _ls_remote(base_dir, remote, "HEAD")
         sha = next((p[0] for p in (line.split() for line in lines.splitlines())
@@ -79,9 +81,20 @@ def scaffold_package(directory: Path, remote: str, *, slug: str | None, license_
         manifest_path = directory / "sources.json"
         if manifest_path.exists():
             raise ValueError(f"{manifest_path} already exists; edit it or choose another directory")
-        pin = resolve_pin(directory, remote, release, head, static)
-        local = Path(remote)
-        repo_field = {"repo_path": str(local.resolve())} if local.exists() else {"repo_url": remote}
+        if not isinstance(remote, str) or remote.startswith("-"):
+            raise ValueError("repo_url must be an HTTPS or file URL, or an existing local repository")
+        is_url = "://" in remote
+        if is_url:
+            validate_repo_url(remote)
+            repo_field = {"repo_url": remote}
+            target_remote = remote
+        else:
+            local = validate_repo_path(remote, Path.cwd()).resolve()
+            if not local.exists():
+                validate_repo_url(remote)
+            repo_field = {"repo_path": str(local)}
+            target_remote = str(local)
+        pin = resolve_pin(directory, target_remote, release, head, static)
         source: dict[str, Any] = {
             "id": _source_id(remote),
             **repo_field,

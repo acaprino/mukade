@@ -23,6 +23,16 @@ pub struct EnvSnapshot {
 }
 
 impl EnvSnapshot {
+    /// Capture only the current process environment (without spawning `reg.exe` or a login shell).
+    #[must_use]
+    pub fn from_process() -> Self {
+        Self {
+            process: std::env::vars().collect(),
+            persistent: BTreeMap::new(),
+            persistent_error: None,
+        }
+    }
+
     /// Capture process and persistent environment variables on the host OS.
     #[must_use]
     pub fn from_host(platform: &str) -> Self {

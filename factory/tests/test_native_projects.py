@@ -273,3 +273,25 @@ def test_hook_only_entry_is_listed_without_an_automatic_installation(tmp_path):
     assert result["plugins"][0]["hosts"] == []
     assert result["routes"]["intents"] == []
     assert "executable hooks" in result["warnings"][0]
+
+
+def test_shared_folder_ignores_empty_or_foreign_sidecars_and_honors_scoped_sidecar(tmp_path):
+    mp = archive(tmp_path)
+    (tmp_path / "native-sources.json").write_text("{}")
+    from_empty = native_projects.export(mp, tmp_path / "out-empty")
+    assert from_empty["plugins"][0]["skills"] == ["draw", "export"]
+
+    (tmp_path / "native-sources.json").write_text(json.dumps({
+        "foreign": {"repository": "https://example.test/foreign", "commit": "b" * 40, "skills": {}}
+    }))
+    from_foreign = native_projects.export(mp, tmp_path / "out-foreign")
+    assert from_foreign["plugins"][0]["skills"] == ["draw", "export"]
+
+    (tmp_path / "studio.native-sources.json").write_text(json.dumps(mapping()))
+    from_scoped = native_projects.export(mp, tmp_path / "out-scoped")
+    assert from_scoped["plugins"][0]["skills"] == ["draw"]
+
+    yaml_skill = tmp_path / "yaml_skill.md"
+    yaml_skill.write_text('---\nname: draw\ndescription: "Path C:\\tools\\draw"\n---\nBody\n', encoding="utf-8")
+    fields, _ = native_projects._metadata(yaml_skill)
+    assert fields["description"] == "Path C:\\tools\\draw"

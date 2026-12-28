@@ -18,6 +18,49 @@ pub fn is_batch(program: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
 }
 
+/// Infer the harness of a recognized npm `.cmd` shim when the caller has only the executable path.
+pub fn harness_of_shim(program: &str) -> Option<&'static str> {
+    let name = std::path::Path::new(program).file_name()?.to_str()?;
+    if name.eq_ignore_ascii_case("claude.cmd") {
+        Some("claude-code")
+    } else if name.eq_ignore_ascii_case("codex.cmd") {
+        Some("codex")
+    } else if name.eq_ignore_ascii_case("opencode.cmd") {
+        Some("opencode")
+    } else if name.eq_ignore_ascii_case("dsh.cmd") {
+        Some("deepseek")
+    } else {
+        None
+    }
+}
+
+/// Resolve `program` into a direct `(executable, prefix_args)` pair, unwrapping verified npm `.cmd`
+/// shims to their native binary or `node` + entrypoint without invoking `cmd.exe`, and refusing all
+/// other batch files.
+pub fn unwrap_executable(program: &str, harness: Option<&str>) -> Result<(String, Vec<String>)> {
+    if is_batch(program) {
+        let Some(harness) = harness.or_else(|| harness_of_shim(program)) else {
+            bail!("Choose an executable, not a batch launcher");
+        };
+        let (exe, prefix) = mukade_plugin_registry::unwrap_npm_launcher(program, harness)
+            .context("Choose an executable, not a batch launcher")?;
+        if is_batch(&exe) {
+            bail!("Choose an executable, not a batch launcher");
+        }
+        return Ok((exe, prefix));
+    }
+    Ok((program.to_owned(), Vec::new()))
+}
+
+/// Build a `Command` that never dispatches through `cmd.exe`.
+pub fn direct_command(program: &str, harness: Option<&str>, args: &[String]) -> Result<Command> {
+    let (exe, mut full_args) = unwrap_executable(program, harness)?;
+    full_args.extend_from_slice(args);
+    let mut cmd = Command::new(exe);
+    cmd.args(full_args);
+    Ok(cmd)
+}
+
 /// Why a process was ended by the supervisor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
@@ -69,7 +112,14 @@ fn watch(command: Command, cancelled: &dyn Fn() -> bool, limit: Duration) -> Res
             tree.stop();
             return Ok(Ended::Stopped(stop));
         }
-        std::thread::sleep(POLL);
+        // Short archive reads used to pay up to 200 ms per subprocess even after Python exited.
+        let elapsed = start.elapsed();
+        let poll = if elapsed < Duration::from_secs(1) {
+            Duration::from_millis(10)
+        } else {
+            POLL
+        };
+        std::thread::sleep(poll.min(limit.saturating_sub(elapsed)));
     }
 }
 
@@ -189,6 +239,63 @@ pub fn with_output(error: anyhow::Error, done: &Captured) -> anyhow::Error {
         said.push_str(&format!("\n{errors}"));
     }
     anyhow::anyhow!(said)
+}
+
+#[cfg(test)]
+mod shim_tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn unwrap_executable_resolves_verified_npm_cmd_shim_and_rejects_arbitrary_batch_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let node_name = if cfg!(windows) { "node.exe" } else { "node" };
+        let node_bin = dir.path().join(node_name);
+        fs::write(&node_bin, b"stub").unwrap();
+
+        let pkg_dir = dir.path().join("node_modules/@anthropic-ai/claude-code");
+        fs::create_dir_all(&pkg_dir).unwrap();
+        fs::write(
+            pkg_dir.join("package.json"),
+            serde_json::to_vec(&json!({
+                "name": "@anthropic-ai/claude-code",
+                "version": "2.1.0",
+                "bin": { "claude": "cli.js" }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let cli_js = pkg_dir.join("cli.js");
+        fs::write(&cli_js, "console.log('ok');\n").unwrap();
+
+        let shim = dir.path().join("claude.cmd");
+        fs::write(
+            &shim,
+            "\"%~dp0\\node.exe\" \"%~dp0\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n",
+        )
+        .unwrap();
+        let shim_str = shim.to_str().unwrap();
+
+        let (exe, prefix) = unwrap_executable(shim_str, None).unwrap();
+        assert!(!is_batch(&exe));
+        assert_eq!(std::path::Path::new(&exe), node_bin.as_path());
+        assert_eq!(
+            prefix,
+            vec![
+                cli_js
+                    .canonicalize()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            ]
+        );
+
+        let arbitrary = dir.path().join("arbitrary.cmd");
+        fs::write(&arbitrary, "@echo off\r\n").unwrap();
+        assert!(unwrap_executable(arbitrary.to_str().unwrap(), None).is_err());
+        assert!(unwrap_executable(arbitrary.to_str().unwrap(), Some("claude-code")).is_err());
+    }
 }
 
 #[cfg(all(test, unix))]

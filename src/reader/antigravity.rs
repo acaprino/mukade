@@ -156,26 +156,6 @@ fn open(path: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-/// Run `work`, once more when it failed the way a reader of a WAL database fails while agy
-/// checkpoints it (`SQLITE_IOERR`, `SQLITE_BUSY`).
-fn with_retry<T>(work: impl Fn() -> Result<T>) -> Result<T> {
-    use rusqlite::ErrorCode::{DatabaseBusy, SystemIoFailure};
-    match work() {
-        Err(error)
-            if error.chain().any(|cause| {
-                cause
-                    .downcast_ref::<rusqlite::Error>()
-                    .and_then(|e| e.sqlite_error_code())
-                    .is_some_and(|code| matches!(code, DatabaseBusy | SystemIoFailure))
-            }) =>
-        {
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            work()
-        }
-        other => other,
-    }
-}
-
 /// Open a conversation database and check it is one this reader reads: schema 1, its seven
 /// tables, every step of format 0. Anything else is refused with what was found.
 fn open_checked(path: &Path) -> Result<Connection> {
@@ -706,7 +686,7 @@ pub fn read_file(path: &Path) -> Result<Session> {
 
 /// Read the conversation database at `path`, tagged with `harness` (CLI or IDE).
 pub fn read_file_for(path: &Path, harness: HarnessId) -> Result<Session> {
-    with_retry(|| read_conversation(path, harness))
+    super::sqlite_with_retry(|| read_conversation(path, harness))
 }
 
 fn read_conversation(path: &Path, harness: HarnessId) -> Result<Session> {
@@ -836,7 +816,7 @@ fn listed(path: &Path, titles: &HashMap<String, String>) -> (SessionInfo, Option
         info.unreadable = Some(LEGACY.into());
         return (info, activity);
     }
-    let peeked = with_retry(|| {
+    let peeked = super::sqlite_with_retry(|| {
         let db = open_checked(path)?;
         let metadata = trajectory_metadata(&db)?;
         let (cwd, _) = folder_and_created(metadata.as_deref());

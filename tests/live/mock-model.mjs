@@ -36,7 +36,7 @@ function json(res, code, payload) {
 
 function anthropic(res, body, text) {
   const message = {
-    id: 'msg_mock', type: 'message', role: 'assistant', model: body.model ?? 'mock-model',
+    id: 'msg_' + crypto.randomUUID(), type: 'message', role: 'assistant', model: body.model ?? 'mock-model',
     content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 },
   };
   // Both APIs answer in one JSON object unless the request asks for a stream.
@@ -184,7 +184,7 @@ function chatToolCall(res, body, call) {
 function anthropicToolCall(res, body, call) {
   const block = { type: 'tool_use', id: 'toolu_' + crypto.randomUUID(), name: call.name, input: JSON.parse(call.arguments) };
   const message = {
-    id: 'msg_mock', type: 'message', role: 'assistant', model: body.model ?? 'mock-model',
+    id: 'msg_' + crypto.randomUUID(), type: 'message', role: 'assistant', model: body.model ?? 'mock-model',
     content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 },
   };
   if (body.stream !== true) return json(res, 200, { ...message, content: [block], stop_reason: 'tool_use' });

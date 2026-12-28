@@ -43,7 +43,7 @@ older callers. Serialize releases per branch.
 | --- | --- |
 | Read-only gate | Verify the archive, identity, repository, branch, version, tag and carried release. For a new release, build separately from upstream pins or explicitly selected packaged inputs. Compare the builds and run any store tests. |
 | Store lab | Exercise the carried release on every attempt, including retries. Run trusted project launchers with read-only repository permissions. Keep the report with the run. |
-| Publish | Recheck the branch. Copy the carried release, generate the marketplaces and notes, push the generated commit and tag together, then attach the archive, plugin ZIP and SHA-256 files. Keep build and test execution outside this write job. |
+| Publish | Recheck the branch. Copy the carried release, generate the marketplaces and notes, push the generated commit and tag together, or only the tag when a pull request already brought the same files, then attach the archive, plugin ZIP and SHA-256 files. Keep build and test execution outside this write job. |
 
 ## Consequences
 

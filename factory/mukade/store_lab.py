@@ -449,7 +449,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     report = {"schema": 1, "status": "failed", "project_sha256": os.getenv("STORE_PROJECT_SHA256")}
     try:
-        run(args.unpacked.resolve(), args.store, args.build, report)
+        run(args.unpacked.resolve(), args.store.resolve(), args.build.resolve() if args.build else None, report)
     except Exception as exc:
         report["error"] = f"{type(exc).__name__}: {exc}"[:400]
     args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")

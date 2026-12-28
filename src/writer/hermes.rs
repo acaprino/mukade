@@ -96,7 +96,7 @@ impl Writer for Hermes {
             .exe
             .clone()
             .unwrap_or_else(|| crate::exe::resolve(HarnessId::Hermes, None));
-        let mut command = Command::new(&exe);
+        let mut command = Command::new(crate::exe::spawnable(&exe));
         command.args(import_args(&file));
         // Hermes is Python: its confirmation line has a check mark, which a pipe's default
         // encoding on Windows cannot print.

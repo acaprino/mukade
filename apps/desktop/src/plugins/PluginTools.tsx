@@ -7,7 +7,7 @@ import { message } from './format.ts';
 import { RefusalLine } from './errors.tsx';
 import type { Plugin } from './types.ts';
 import { useJobs } from './pages/project/write/useJobs.tsx';
-import { BUDGET_HINT, checkBudget, costLabel, parseBudget } from './pages/project/write/jobs.ts';
+import { BUDGET_HINT, agentOf, checkBudget, costLabel, parseBudget } from './pages/project/write/jobs.ts';
 import { ExtractDialog } from './pages/project/write/ExtractDialog.tsx';
 
 export function PluginTools({ plugin, busy }: { plugin: Plugin; busy: boolean }) {
@@ -22,7 +22,7 @@ export function PluginTools({ plugin, busy }: { plugin: Plugin; busy: boolean })
   const instructions = snapshot?.custom_instructions?.find(row => row.plugin_id === plugin.id);
   const job = jobs.jobs.find(row => row.plugin_id === plugin.id);
   const disabled = busy || sending;
-  const reason = snapshot?.registry.settings.ai?.harness !== 'claude-code' ? 'Choose Claude Code in AI settings to adapt a plugin.'
+  const reason = agentOf(snapshot?.registry.settings) !== 'claude-code' ? 'Choose Claude Code in AI settings to adapt a plugin.'
     : jobs.running ? 'Another AI run is in progress.' : checkBudget(budget);
   async function send(action: () => Promise<void>) {
     setSending(true);

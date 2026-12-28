@@ -197,6 +197,24 @@ impl std::fmt::Display for StoreNotSet {
 
 impl std::error::Error for StoreNotSet {}
 
+/// Keep a supplied name. Where neither side supplied one, use the first
+/// visible prompt on the path actually copied, as Pi does when listing.
+fn transfer_title(session: &Session, opts: &WriteOpts, plan: &plan::Plan) -> Option<String> {
+    opts.title
+        .as_ref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| session.meta.title.as_ref().filter(|s| !s.trim().is_empty()))
+        .cloned()
+        .or_else(|| {
+            plan.blocks.iter().find_map(|block| match block {
+                plan::PlannedBlock::User { text, .. } => {
+                    crate::reader::json::title_line(Some(text))
+                }
+                _ => None,
+            })
+        })
+}
+
 /// The CLI validates a reserved ID before it knows the source or starts a process: an id some
 /// destination takes ([`Destination::validate_write`](crate::harnesses::Destination::validate_write)).
 /// An id in a harness's own shape ([`Destination::claims_id`](crate::harnesses::Destination::claims_id))

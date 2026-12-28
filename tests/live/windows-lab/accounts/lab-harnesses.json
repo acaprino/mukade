@@ -1,0 +1,149 @@
+{
+  "schema": "mukade.windows-lab-harnesses/1",
+  "description": "Single source of truth for tests/live/windows-lab/accounts (setup.ps1 and profiles.mjs). Checked by tests/live_table.rs against tests/live/harnesses.json, Mukade's catalog and vago-core.",
+  "tools": {
+    "pnpm": "10.34.9"
+  },
+  "harnesses": [
+    {
+      "id": "claude_code",
+      "display": "Claude Code",
+      "core": true,
+      "store_env": "CLAUDE_CONFIG_DIR",
+      "store_path": ".claude",
+      "exe_env": "MUKADE_CLAUDE_EXE",
+      "lab_bin": "claude_code/node_modules/.bin/claude.cmd",
+      "install": {
+        "kind": "npm",
+        "package": "@anthropic-ai/claude-code",
+        "version": "2.1.332",
+        "ignore_scripts": false
+      }
+    },
+    {
+      "id": "codex",
+      "display": "Codex CLI",
+      "core": true,
+      "store_env": "CODEX_HOME",
+      "store_path": ".codex",
+      "exe_env": "MUKADE_CODEX_EXE",
+      "lab_bin": "codex/node_modules/.bin/codex.cmd",
+      "install": {
+        "kind": "npm",
+        "package": "@openai/codex",
+        "version": "0.172.0",
+        "ignore_scripts": false
+      }
+    },
+    {
+      "id": "opencode",
+      "display": "OpenCode",
+      "core": true,
+      "store_env": "OPENCODE_DB",
+      "store_path": "share/opencode/opencode.db",
+      "exe_env": "MUKADE_OPENCODE_EXE",
+      "lab_bin": "opencode/node_modules/.bin/opencode.cmd",
+      "install": {
+        "kind": "npm",
+        "package": "@opencode/cli",
+        "version": "2.4.2",
+        "ignore_scripts": false
+      }
+    },
+    {
+      "id": "pi",
+      "display": "Pi",
+      "core": true,
+      "store_env": "PI_CODING_AGENT_DIR",
+      "store_path": ".pi/agent",
+      "exe_env": "MUKADE_PI_EXE",
+      "lab_bin": "pi/node_modules/.bin/pi.cmd",
+      "install": {
+        "kind": "npm",
+        "package": "@earendil-works/pi-coding-agent",
+        "version": "1.7.0",
+        "ignore_scripts": true
+      }
+    },
+    {
+      "id": "hermes",
+      "display": "Hermes Agent",
+      "core": false,
+      "store_env": "HERMES_HOME",
+      "store_path": ".hermes",
+      "exe_env": "MUKADE_HERMES_EXE",
+      "lab_bin": "hvenv/Scripts/hermes.exe",
+      "install": {
+        "kind": "uv-git",
+        "repository": "https://github.com/NousResearch/hermes-agent",
+        "version": "0.23.5",
+        "tag": "v0.23.5",
+        "python": "3.14"
+      }
+    },
+    {
+      "id": "deepseek_harness",
+      "display": "DeepSeek Harness",
+      "core": false,
+      "store_env": "DSH_HOME",
+      "store_path": ".dsh",
+      "exe_env": "MUKADE_DSH_EXE",
+      "lab_bin": "deepseek_harness/node_modules/.bin/dsh.cmd",
+      "install": {
+        "kind": "npm",
+        "package": "@deepseek-ai/dsh",
+        "version": "0.2.2-rc.5",
+        "ignore_scripts": false
+      }
+    },
+    {
+      "id": "antigravity",
+      "display": "Antigravity CLI",
+      "core": false,
+      "store_env": "MUKADE_AGY_HOME",
+      "store_path": ".gemini/antigravity-cli",
+      "exe_env": "MUKADE_AGY_EXE",
+      "lab_bin": "agy.exe",
+      "install": {
+        "kind": "antigravity-cli",
+        "version": "1.6.4",
+        "python": "3.14"
+      }
+    },
+    {
+      "id": "antigravity_ide",
+      "display": "Antigravity IDE",
+      "core": false,
+      "desktop": true,
+      "store_env": "MUKADE_AGY_IDE_HOME",
+      "store_path": ".gemini/antigravity",
+      "exe_env": "MUKADE_AGY_IDE_EXE",
+      "lab_bin": "ide/bin/antigravity-ide.cmd",
+      "install": {
+        "kind": "installer",
+        "version": "2.10.0",
+        "url": "https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.10.0-5643617398816768/windows-x64/Antigravity%20IDE.exe",
+        "sha256": "9E15B8FEBAD544327855A006C91245F95355A3187028A7E3D7982489E5A41E3D",
+        "publisher": "Google LLC"
+      }
+    },
+    {
+      "id": "vscode_copilot",
+      "display": "VS Code Copilot",
+      "core": false,
+      "desktop": true,
+      "store_env": "MUKADE_VSCODE_COPILOT_HOME",
+      "store_path": "AppData/Roaming/Code/User",
+      "exe_env": "MUKADE_VSCODE_EXE",
+      "lab_bin": "code/bin/code.cmd",
+      "install": {
+        "kind": "vscode",
+        "version": "1.151.1",
+        "extension": "GitHub.copilot-chat@0.79.0",
+        "url": "https://update.code.visualstudio.com/1.151.1/win32-x64-archive/stable",
+        "sha256": "4E6AB3D7468EA9C0AEB743C81A38AF44031605BE9E410F62D6F830ED5E46D75A",
+        "publisher": "Microsoft Corporation"
+      }
+    }
+  ]
+}

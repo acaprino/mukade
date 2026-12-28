@@ -506,6 +506,38 @@ pub fn read_key(
 }
 
 impl Endpoint {
+    /// Some adapters merge extra_body last and replace whole objects. Check these
+    /// aliases on add and use, so an older conflicting entry can still be listed,
+    /// replaced or removed without locking the user out of unrelated profiles.
+    pub(crate) fn check_request_fields(&self) -> Result<(), ChatError> {
+        use Protocol::*;
+        let Some(body) = &self.extra_body else {
+            return Ok(());
+        };
+        // Include both routes for adapters that select a wire format by model.
+        // A caller can override the saved model for an individual request.
+        let reserved: &[&str] = match self.protocol {
+            OpenaiResponses => &["instructions", "reasoning", "previous_response_id"],
+            Gemini => &["generationConfig", "systemInstruction", "toolConfig"],
+            GeminiIx => &["previous_interaction_id"],
+            Anthropic | MiniMax | OpenCodeGo => &["output_config", "thinking"],
+            Vertex => &[
+                "generationConfig",
+                "systemInstruction",
+                "toolConfig",
+                "output_config",
+                "thinking",
+            ],
+            _ => &[],
+        };
+        if let Some(field) = reserved.iter().find(|field| body.contains_key(**field)) {
+            return Err(invalid(format!(
+                "extra_body may not set {field} for this protocol; remove it from the profile with endpoints add --replace"
+            )));
+        }
+        Ok(())
+    }
+
     /// The profile checked, with its base URL ending in `/`.
     pub fn checked(mut self) -> Result<Self, ChatError> {
         check_key_source(self.protocol, self.key_env.as_deref(), self.key.is_some())?;
@@ -1088,6 +1120,37 @@ mod tests {
             "endpoints_unreadable"
         );
     }
+    #[test]
+    fn extra_body_cannot_replace_adapter_specific_fields() {
+        use Protocol::*;
+        let mut e = endpoint("https://example.com/v1", Some("KEY"));
+        for (protocol, field) in [
+            (OpenaiResponses, "instructions"),
+            (OpenaiResponses, "reasoning"),
+            (OpenaiResponses, "previous_response_id"),
+            (Gemini, "generationConfig"),
+            (Gemini, "systemInstruction"),
+            (Gemini, "toolConfig"),
+            (GeminiIx, "previous_interaction_id"),
+            (Anthropic, "output_config"),
+            (MiniMax, "thinking"),
+            (OpenCodeGo, "output_config"),
+            (Vertex, "generationConfig"),
+            (Vertex, "thinking"),
+        ] {
+            e.protocol = protocol;
+            e.extra_body = Some(ExtraBody::from_iter([(
+                field.into(),
+                serde_json::Value::Null,
+            )]));
+            let error = e.check_request_fields().unwrap_err();
+            assert!(error.message.contains(field));
+        }
+        e.protocol = OpenRouter;
+        e.extra_body = Some(parse_extra_body(r#"{"reasoning":{"enabled":true}}"#).unwrap());
+        e.check_request_fields().unwrap();
+    }
+
     #[test]
     fn extra_body_takes_no_field_mukade_sets_and_no_credential() {
         let body = |value: serde_json::Value| value.as_object().unwrap().clone();

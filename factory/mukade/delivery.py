@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from collections import Counter
 import json
 import re
 from pathlib import Path
@@ -268,9 +269,8 @@ def _tool_errors(tools: list, children: list[str], declared: dict[str, Any]) -> 
     """The tools of the package server: each one's own shape, then the rules that hold between them."""
     errors: list[str] = []
     seen: set[str] = set()
-    # The name a tool has before a collision is resolved: its child's own for a forwarded tool.
-    natural = [t["forward"].get("tool") if isinstance(t.get("forward"), dict) else t.get("name")
-               for t in tools if isinstance(t, dict)]
+    natural_counts = Counter(t["forward"].get("tool") if isinstance(t.get("forward"), dict) else t.get("name")
+                             for t in tools if isinstance(t, dict))
     for tool in tools:
         keys = set(tool) if isinstance(tool, dict) else set()
         if not _TOOL_KEYS <= keys or keys - _TOOL_KEYS - _TOOL_OPTIONAL - _TOOL_COMMANDS \
@@ -299,7 +299,7 @@ def _tool_errors(tools: list, children: list[str], declared: dict[str, Any]) -> 
             errors.append(f"{label}: annotations values are true or false, in an object of hint names")
         if "forward" in tool:
             errors += [f"{label}: {key} applies to a run tool" for key in ("timeout", "env") if key in tool]
-            errors += _forward_errors(tool, label, children, declared, natural)
+            errors += _forward_errors(tool, label, children, declared, natural_counts)
             continue
         if "timeout" in tool and (type(tool["timeout"]) is not int or tool["timeout"] < 1):
             errors.append(f"{label}: timeout must be a positive number of whole seconds")
@@ -311,7 +311,7 @@ def _tool_errors(tools: list, children: list[str], declared: dict[str, Any]) -> 
 
 
 def _forward_errors(tool: dict, label: str, children: list[str], declared: dict[str, Any],
-                    natural: list) -> list[str]:
+                    natural_counts: Counter) -> list[str]:
     forward = tool["forward"]
     if not isinstance(forward, dict) or set(forward) != {"server", "tool"} \
             or not isinstance(forward["server"], str) or not _text(forward["tool"]):
@@ -323,7 +323,7 @@ def _forward_errors(tool: dict, label: str, children: list[str], declared: dict[
     elif server in declared and tool["source"] != declared[server].get("source"):
         errors.append(f"{label}: its source must be the source of its child {server}, "
                       f"{declared[server].get('source')}")
-    if tool["name"] != child_tool and natural.count(child_tool) < 2:
+    if tool["name"] != child_tool and natural_counts[child_tool] < 2:
         errors.append(f"{label}: a forwarded tool keeps the child's tool name ({child_tool}) unless two tools of the "
                       "server would share a name")
     return errors
@@ -347,10 +347,11 @@ def server_section_errors(sections: Any) -> list[str]:
         errors.append("package_server children must be a list of server names")
         children = []
     else:
+        child_counts = Counter(children)
         errors += [f"package_server children names a server that is not declared: {child}"
-                   for child in dict.fromkeys(children) if child not in declared]
-        errors += [f"package_server children names {child} twice" for child in dict.fromkeys(children)
-                   if children.count(child) > 1]
+                   for child in child_counts if child not in declared]
+        errors += [f"package_server children names {child} twice" for child, count in child_counts.items()
+                   if count > 1]
     if not isinstance(name, str) or not _SERVER_NAME.fullmatch(name):
         errors.append("package_server name must be lowercase letters, digits and hyphens, starting with a letter")
     elif name in declared and name not in children:
@@ -547,6 +548,12 @@ def unregistered_active_hooks(capabilities: list) -> list[str]:
     """Without a delivery document nothing registers, so the catalog cannot call a hook active."""
     return [f"capability {cap.id} declares an active hook but the package has no {DELIVERY_FILE}"
             for cap in capabilities if any(h.get("policy") == "active" for h in cap.hooks)]
+
+
+def delivery_errors(document: dict[str, Any] | None, capabilities: list, source_ids: set[str]) -> list[str]:
+    """Validate delivery document if present, or refuse active hooks without one."""
+    return (unregistered_active_hooks(capabilities) if document is None
+            else validate_delivery(document, capabilities, source_ids))
 
 
 def discovery_errors(document: dict | None, entries: dict | None, capabilities: list, plugin: dict | None) -> list[str]:

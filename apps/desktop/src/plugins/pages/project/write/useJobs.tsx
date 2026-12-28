@@ -18,7 +18,6 @@ export interface JobsApi {
   /** The AI run in progress, if any. */
   running: Job | null;
   active: readonly Job[];
-  startingRebuilds: number;
   /** Why this project's archive cannot be changed right now. */
   blocked(id: string): string | null;
   /** Counts the project runs that ended while this window watched, and the times a page asked for the projects to be read again (`refresh`). A page that shows what a run or an edit writes (the list of
@@ -168,8 +167,8 @@ export function ProjectJobsProvider({ children }: { children?: React.ReactNode }
   const running = React.useMemo(() => runningJob(jobs), [jobs]);
   const blocked = React.useCallback((id: string) => starting.includes(id) ? 'Starting rebuild…' : editBlockedReason(runningOn(jobs, id)), [jobs, starting]);
   const api = React.useMemo<JobsApi>(() => ({
-    jobs, running, active, startingRebuilds: starting.filter(id => !runningOn(active, id)).length, blocked, settled, cancelling: asked, error, start, cancel, refresh,
-  }), [jobs, running, active, starting, blocked, settled, asked, error, start, cancel, refresh]);
+    jobs, running, active, blocked, settled, cancelling: asked, error, start, cancel, refresh,
+  }), [jobs, running, active, blocked, settled, asked, error, start, cancel, refresh]);
   return <JobsContext.Provider value={api}>{children}</JobsContext.Provider>;
 }
 

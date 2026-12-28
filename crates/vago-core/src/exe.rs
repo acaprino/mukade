@@ -4,8 +4,7 @@
 //! catalog well-known install locations -> bare command name.
 
 #[cfg(windows)]
-#[path = "windows_job.rs"]
-mod windows_job;
+use crate::windows_job;
 
 use crate::catalog;
 use std::ffi::OsStr;

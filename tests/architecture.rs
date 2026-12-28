@@ -155,6 +155,7 @@ fn standard_output_is_written_only_through_the_output_module() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
+    rust_files(&root.join("crates/mukade-chat/src"), &mut files);
     assert!(files.len() > 50, "only {} files walked", files.len());
     let mut found = Vec::new();
     for file in &files {

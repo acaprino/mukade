@@ -614,26 +614,6 @@ fn open(path: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-/// Run `work`, once more when it failed the way a reader of a WAL database fails during a
-/// checkpoint (`SQLITE_IOERR`, `SQLITE_BUSY`): Hermes's own read-only readers retry the same way.
-fn with_retry<T>(work: impl Fn() -> Result<T>) -> Result<T> {
-    use rusqlite::ErrorCode::{DatabaseBusy, SystemIoFailure};
-    match work() {
-        Err(error)
-            if error.chain().any(|cause| {
-                cause
-                    .downcast_ref::<rusqlite::Error>()
-                    .and_then(|e| e.sqlite_error_code())
-                    .is_some_and(|code| matches!(code, DatabaseBusy | SystemIoFailure))
-            }) =>
-        {
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            work()
-        }
-        other => other,
-    }
-}
-
 fn table_columns(db: &Connection, table: &str) -> Result<Vec<String>> {
     let mut query = db.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
     let names = query.query_map([], |row| row.get::<_, String>(0))?;
@@ -777,7 +757,7 @@ fn resolve(db: &Connection, typed: &str) -> Result<String> {
 
 /// Read session `id` from the `state.db` at `path`, the place a listing names.
 pub(crate) fn read_bound(path: &Path, id: &str) -> Result<Session> {
-    with_retry(|| read_session(path, id))
+    super::sqlite_with_retry(|| read_session(path, id))
 }
 
 fn read_session(path: &Path, typed: &str) -> Result<Session> {
@@ -953,10 +933,10 @@ fn first_prompt(db: &Connection, id: &str) -> Option<String> {
 /// harness's store folder that does not exist.
 fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
     let db = state_db(roots, "list")?;
-    if does_not_exist(&db) {
+    if super::does_not_exist(&db) {
         return Ok(Vec::new());
     }
-    let all = with_retry(|| listed(&db))?;
+    let all = super::sqlite_with_retry(|| listed(&db))?;
     Ok(all
         .into_iter()
         .filter(|item| {
@@ -972,18 +952,12 @@ fn list_in(roots: &StoreRoots, roots_only: bool) -> Result<Vec<SessionInfo>> {
 /// The sessions the store holds, and how many of them came from another session (a branch, a
 /// subagent).
 pub fn store_counts(db: &Path) -> Result<(usize, usize)> {
-    let all = with_retry(|| listed(db))?;
+    let all = super::sqlite_with_retry(|| listed(db))?;
     let children = all
         .iter()
         .filter(|item| matches!(item.lineage, Lineage::Fork(_) | Lineage::Spawn(_)))
         .count();
     Ok((all.len(), children))
-}
-
-/// Whether `path` is surely not there: an error asking (a folder that cannot be read) is not
-/// taken for absence, so it is still reported by the open that follows.
-fn does_not_exist(path: &Path) -> bool {
-    matches!(path.try_exists(), Ok(false))
 }
 
 /// `state.db` in the store `roots` names, or the refusal that no store is set.
@@ -1008,6 +982,6 @@ impl Reader for Hermes {
 
     fn read(&self, id: &str, roots: &StoreRoots) -> Result<Session> {
         let db = state_db(roots, "read")?;
-        with_retry(|| read_session(&db, id))
+        super::sqlite_with_retry(|| read_session(&db, id))
     }
 }

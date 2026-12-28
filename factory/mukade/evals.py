@@ -15,7 +15,7 @@ from typing import Any, NamedTuple
 
 from . import invocation
 from .adapters import _skill_description
-from .core import parse_router, validate_plugin_identity
+from .core import catalog_source_ids, parse_router, validate_plugin_identity
 from .delivery import load_delivery, session_text, unregistered_active_hooks, validate_delivery
 from .entries import entry_description, load_entries, validate_entries
 from .factory import _fresh_workbench, prompts_dir
@@ -163,8 +163,9 @@ def classifier_material(project_root: Path) -> ClassifierMaterial:
     prompt = (prompts_dir(project_root) / "classify.md").read_text(encoding="utf-8")
     manifest = json.loads((project_root / "sources.json").read_text(encoding="utf-8"))
     delivery = load_delivery(project_root)
+    source_ids = catalog_source_ids(manifest.get("sources", []))
     errors = (unregistered_active_hooks(capabilities) if delivery is None else
-              validate_delivery(delivery, capabilities, {source.get("id") for source in manifest.get("sources", [])}))
+              validate_delivery(delivery, capabilities, source_ids))
     if errors:
         raise ValueError("Invalid delivery: " + "; ".join(errors))
     stack = manifest.get("stack") if isinstance(manifest.get("stack"), dict) else {}

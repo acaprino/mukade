@@ -41,6 +41,26 @@ COORDINATOR_PROTOCOL = 1
 # What map.md shows for an output of a producer that declares restricted_handoff: state.json keeps the value,
 # and the coordinator hands it only to the capabilities that receive it.
 RESTRICTED_PLACEHOLDER = "(restricted: passed only to its declared readers)"
+_WIN_REPLACE_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8) if os.name == "nt" else ()
+
+
+def _write_atomic_text(path: Path, text: str) -> None:
+    temp = path.parent / f".{path.name}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        temp.write_text(text, encoding="utf-8")
+        for delay in _WIN_REPLACE_DELAYS:
+            try:
+                os.replace(temp, path)
+                return
+            except PermissionError:
+                time.sleep(delay)
+        os.replace(temp, path)
+    except BaseException:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def has_content(text: str) -> bool:
@@ -394,9 +414,7 @@ class Coordinator:
         return {name: conditions[name] for name in self._step_checks(classification, step_ref) if name in conditions}
 
     def _write_state(self, state: dict[str, Any]) -> None:
-        temp = self.state_path.with_suffix(".json.tmp")
-        temp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        temp.replace(self.state_path)
+        _write_atomic_text(self.state_path, json.dumps(state, ensure_ascii=False, indent=2) + "\n")
         plan = "\n".join(f"- {cap}" for cap in state["plan"])
         # map.md is the progress record every step can open: a restricted value stays in state.json only.
         restricted = {stored for ref in state["plan"] if self.capabilities[step_capability(ref)].restricted_handoff
@@ -411,9 +429,7 @@ class Coordinator:
             f"## Task\n{state['task']}\n\n## AI classification\n```json\n{classification}\n```\n\n"
             f"## Plan\n{plan}\n\n## Outputs\n{outputs}\n\n## Checks\n{results}\n"
         )
-        map_tmp = self.state_dir / "map.md.tmp"
-        map_tmp.write_text(text, encoding="utf-8")
-        map_tmp.replace(self.state_dir / "map.md")
+        _write_atomic_text(self.state_dir / "map.md", text)
 
     @contextmanager
     def _transaction(self):
@@ -1066,9 +1082,7 @@ class Coordinator:
         return {"mode": "direct-recorded", "capability": capability, "recorded_outputs": outputs}
 
     def _save_direct_outputs(self, outputs: dict[str, str]) -> None:
-        tmp = self.context_outputs_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(outputs, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(self.context_outputs_path)
+        _write_atomic_text(self.context_outputs_path, json.dumps(outputs, ensure_ascii=False, indent=2) + "\n")
 
     def _refreshed_handoffs(self, state: dict[str, Any], saved: dict[str, str]) -> dict[str, str]:
         """Refresh existing direct keys with checked, unambiguous outputs; remove the other superseded ones.
@@ -1168,13 +1182,23 @@ def _load_cli_json(file_arg: str | None, inline_arg: str | None, label: str, std
     return json.loads(Path(file_arg).read_text(encoding="utf-8"))
 
 
+def _read_stdin() -> str:
+    """All of standard input, as UTF-8. The stream is configured only here: the coordinator server calls
+    `runtime_main` while it reads its own requests, and Python refuses to reconfigure a stream already read."""
+    import sys
+
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    return sys.stdin.read()
+
+
 def _read_hook_payload(hook_event: str | None) -> dict[str, Any]:
     import sys
 
     if hook_event not in ("PreInvocation", "UserPromptSubmit") or sys.stdin.isatty():
         return {}
     try:
-        payload = json.loads(sys.stdin.read() or "{}")
+        payload = json.loads(_read_stdin() or "{}")
     except (OSError, ValueError):
         return {}
     return payload if isinstance(payload, dict) else {}
@@ -1338,7 +1362,7 @@ def runtime_main(argv: list[str] | None = None) -> int:
         )
         if stdin_consumers > 1:
             raise ValueError("At most one CLI option may read from '-' (stdin) per invocation")
-        stdin_text = sys.stdin.read() if stdin_consumers == 1 else None
+        stdin_text = _read_stdin() if stdin_consumers == 1 else None
 
         project_dir = args.project if args.project is not None else Path.cwd()
         coordinator = Coordinator(args.package, project_dir, migrate_legacy=args.action != "unlock")

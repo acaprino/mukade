@@ -197,7 +197,7 @@ export interface AgentModel { value:string; name:string; description:string }
 export interface ProjectFile { id:string; path:string }
 /** What a running AI run did last, from its log (`jobs::activity`): the last tool it used or line it said, and when the log last grew (Unix seconds). */
 export interface JobActivity { action:string|null; updated:number|null }
-export interface Job { id:string; kind?:'project'; plugin_id?:string; harness?:string; project_id?:string; operation?:string; title?:string; file?:string; status:string; phase:string; budget_usd:number|null; model?:string; log_path:string; message:string; time:string|number; activity?:JobActivity|null; cost_usd?:number }
+export interface Job { id:string; kind?:'project'; plugin_id?:string; harness?:string; agent?:string; project_id?:string; operation?:string; title?:string; file?:string; status:string; phase:string; budget_usd:number|null; model?:string; log_path:string; message:string; time:string|number; activity?:JobActivity|null; cost_usd?:number }
 export interface McpStatus { target_id:string; supported:boolean; registered:boolean; current:boolean }
 export interface ProjectMeta { schema:number; name:string; slug:string; version:string; author:string; created:string; changed:string; repository:{url:string;branch:string;tag_prefix:string}|null; builtin:boolean }
 export interface FactoryVersions {
@@ -209,8 +209,9 @@ export interface FactoryVersions {
 }
 
 /** What the action `projects` returns for each listed project: its id and file, then what `mukade factory project info` knows in short (a count the runtime does not send is absent), or `error` when the file is missing or invalid. */
+export type NativeTicket = { id: string; revision: { file: string; digest: string; [name: string]: string } };
 export type NativeEnrollment = { error: string } | { plugins: number; skills: number; workflows: number; applied: number; warnings: string[] };
-export interface ProjectSummary extends ProjectFile, FactoryVersions { project?:ProjectMeta; plugin?:{name:string;slug:string;version:string}; inputs?:number; capabilities?:number; entries?:number; examples?:number; records?:number; runs?:number; digest?:string; export_harnesses?:string[]; error?:string; missing?:boolean; relocated?:boolean; native?:NativeEnrollment; native_warnings?:string[] }
+export interface ProjectSummary extends ProjectFile, FactoryVersions { project?:ProjectMeta; plugin?:{name:string;slug:string;version:string}; inputs?:number; capabilities?:number; entries?:number; examples?:number; records?:number; runs?:number; digest?:string; export_harnesses?:string[]; error?:string; missing?:boolean; relocated?:boolean; native?:NativeEnrollment; native_pending?:NativeTicket; native_warnings?:string[] }
 export type DecisionForm = 'capability'|'always-on'|'hook'|'mcp-server'|'package-tool'|'command'|'dropped';
 export interface ProjectInput { id:string; url:string|null; pin:string; release:string|null; commit:string|null; license:string|null; paths:string[]; became:Record<DecisionForm,number> }
 export interface ProjectDecision { source:string; content:string; form:DecisionForm; targets:string[]; reason:string }

@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from .coverage import source_coverage
-from .sources import (_covers, file_sizes, inspect_source, packaged_files, read_blobs, source_repository,
-                      tree_entries)
+from .sources import (_covers, file_sizes, inspect_source, inspect_source_with_files, packaged_files, read_blobs,
+                      source_repository, tree_entries)
 from .custom_instructions import collect as collect_custom, context as custom_context, snapshot as snapshot_custom
 
 
@@ -158,11 +158,8 @@ def prepare_intake(src: dict[str, Any], project_root: Path, output_dir: Path) ->
     prompt += _delivery_rules(project_root)
     custom_files = collect_custom(project_root)
     prompt += _catalog_context(project_root, custom_files)
-    inspect_source(src, project_root)
+    _license, _notice, tree, files = inspect_source_with_files(src, project_root)
     output_dir = output_dir / src["id"]
-    with source_repository(src, project_root) as repo:
-        tree = tree_entries(repo, src["commit"])
-        files = _selected(repo, src["commit"], src["selected_paths"], tree)
     coverage = source_coverage(files, file_sizes(tree))
     _fresh_workbench(output_dir, {"PROMPT.md", "source.json", "coverage.json", "files", "custom-instructions"})
     snapshot_custom(custom_files, output_dir)
@@ -208,7 +205,8 @@ def _selected_packaged(input_dir: Path, patterns: list[str]) -> dict[str, bytes]
 
 
 def copy_source_helpers(src: dict[str, Any], project_root: Path, dist: Path,
-                        *, packaged_dir: Path | None = None) -> list[str]:
+                        *, packaged_dir: Path | None = None,
+                        selected_files: dict[str, bytes] | None = None) -> list[str]:
     """Preserve helper imports and resource layout under the source namespace.
 
     Files matched by the source's `intake_only_paths` are evidence the intake AI read and that the
@@ -217,7 +215,9 @@ def copy_source_helpers(src: dict[str, Any], project_root: Path, dist: Path,
     """
     import posixpath
     import re
-    if packaged_dir is not None:
+    if selected_files is not None:
+        selected = dict(selected_files)
+    elif packaged_dir is not None:
         selected = _selected_packaged(packaged_dir, src["selected_paths"])
     else:
         with source_repository(src, project_root) as repo:

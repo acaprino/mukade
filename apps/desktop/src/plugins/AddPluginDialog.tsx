@@ -5,7 +5,7 @@ import type { Plugin, Target } from './types.ts';
 import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from './registry.tsx';
 import { message } from './format.ts';
-import { NotSaved, RefusalLine } from './errors.tsx';
+import { NotSaved } from './errors.tsx';
 import {
   BuildAvailability,
   DISCARD_NOTE,

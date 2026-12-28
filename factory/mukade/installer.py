@@ -16,6 +16,7 @@ from typing import Any
 
 from .adapters import MARKETPLACE_FILES
 from .argv_template import is_batch_program
+from .core import SLUG_PATTERN
 from .mcp_client import resolve_program
 
 HARNESSES = ("claude-code", "codex", "opencode", "pi", "antigravity", "deepseek", "hermes")
@@ -33,8 +34,9 @@ def _marketplace_names(adapter: Path, harness: str) -> tuple[str, str]:
     plugins = document.get("plugins") or []
     plugin = plugins[0].get("name") if plugins and isinstance(plugins[0], dict) else None
     market = document.get("name")
-    if not isinstance(market, str) or not isinstance(plugin, str):
-        raise ValueError(f"{path} does not name its marketplace and plugin")
+    if (not isinstance(market, str) or not SLUG_PATTERN.fullmatch(market)
+            or not isinstance(plugin, str) or not SLUG_PATTERN.fullmatch(plugin)):
+        raise ValueError(f"{path} does not name a valid kebab-case marketplace and plugin")
     return market, plugin
 
 
@@ -49,7 +51,9 @@ def _run_host(command: list[str], harness: str, home: Path, tolerate_existing: b
     # Windows resolves npm launchers to .cmd and reparses their arguments in cmd.exe.
     if is_batch_program(program) and any(set('&|<>^()%!"\r\n').intersection(arg) for arg in argv):
         raise ValueError(f"Unsafe characters for the {harness} batch launcher")
-    result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=300)
+    result = subprocess.run(
+        argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
+    )
     if result.returncode:
         detail = (result.stderr or result.stdout).strip()
         # Re-running an install must not fail on its own earlier work ("design for
@@ -81,7 +85,10 @@ def _install_hermes(adapter: Path, home: Path) -> list[str]:
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
         repo = Path(tmp) / "source.git"
         def git(*args: str) -> str:
-            result = subprocess.run(["git", *args], cwd=adapter, capture_output=True, text=True, timeout=90)
+            result = subprocess.run(
+                ["git", *args], cwd=adapter, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=90,
+            )
             if result.returncode:
                 raise ValueError(f"Could not prepare Hermes source: {result.stderr.strip()}")
             return result.stdout.strip()
@@ -155,6 +162,8 @@ def install_adapter(adapter_dir: Path, harness: str, home: Path) -> list[str]:
         # agy replaces an earlier install of the same plugin, so a second run needs no tolerance.
         _run_host(["agy", "plugin", "install", str(adapter)], harness, home)
         name = json.loads((adapter / "plugin.json").read_text(encoding="utf-8")).get("name", adapter.name)
+        if not isinstance(name, str) or not SLUG_PATTERN.fullmatch(name):
+            raise ValueError(f"{adapter / 'plugin.json'} does not declare a valid kebab-case plugin name")
         if not (home / ".gemini" / "config" / "plugins" / name / "plugin.json").is_file():
             raise ValueError(f"agy reported an install, but {home} has no .gemini/config/plugins/{name}: for "
                              "antigravity --home is the user home that holds .gemini, not the .gemini folder")

@@ -9,14 +9,14 @@ from .adapters import copy_as_lf, write_adapters
 from .commands import declared as declared_commands
 from .core import (catalog_source_ids, installed_name_errors, parse_router, read_json_object,
                    validate_capabilities_and_router, validate_plugin_identity)
-from .delivery import (DELIVERY_FILE, allows_empty_catalog, discovery_errors, load_delivery,
-                       package_server_gate_errors, packaged_path_errors,
-                       unregistered_active_hooks, validate_delivery)
+from .delivery import (DELIVERY_FILE, allows_empty_catalog, delivery_errors, discovery_errors, load_delivery,
+                       package_server_gate_errors, packaged_path_errors)
 from .entries import ENTRIES_FILE, load_entries
 from .factory import (PROMPT_FILES, _helper_name, copy_source_helpers, project_runtime, prompts_dir, runtime_source,
                       unpackaged_reference_errors)
 from .guide import write_release_guide
-from .sources import copyright_notices, inspect_packaged_source, inspect_source, notice_paths, parse_capabilities
+from .sources import (copyright_notices, inspect_packaged_source, inspect_source_with_files, notice_paths,
+                      parse_capabilities)
 from .custom_instructions import copy_runtime, provenance_ids
 
 
@@ -42,8 +42,7 @@ def build_release(manifest_path: Path, project_root: Path, out_root: Path,
     if not sources:
         raise ValueError("sources.json must contain at least one source")
     delivery_doc = load_delivery(project_root)
-    errors = (unregistered_active_hooks(capabilities) if delivery_doc is None
-              else validate_delivery(delivery_doc, capabilities, source_ids))
+    errors = delivery_errors(delivery_doc, capabilities, source_ids)
     if errors:
         raise ValueError("Invalid delivery: " + "; ".join(errors))
     errors = validate_capabilities_and_router(
@@ -78,16 +77,21 @@ def build_release(manifest_path: Path, project_root: Path, out_root: Path,
     target = out_root / plugin["slug"]
     if target.exists():
         raise FileExistsError(f"Output already exists: {target}")
-    verified = [
-        (src, *(inspect_packaged_source(src, packaged_inputs[src["id"]])
-                if packaged_inputs and src["id"] in packaged_inputs
-                else inspect_source(src, project_root, coverage=True)))
-        for src in sources
-    ]
+    verified: list[tuple[dict, bytes | None, bytes | None]] = []
+    preselected: dict[str, dict[str, bytes]] = {}
+    for src in sources:
+        if packaged_inputs and src["id"] in packaged_inputs:
+            license_bytes, notice_bytes = inspect_packaged_source(src, packaged_inputs[src["id"]])
+        else:
+            license_bytes, notice_bytes, _tree, selected_blobs = inspect_source_with_files(
+                src, project_root, coverage=True,
+            )
+            preselected[src["id"]] = selected_blobs
+        verified.append((src, license_bytes, notice_bytes))
+    from . import project
     slug, name, version = plugin["slug"], plugin["name"], plugin["version"]
     out_root.mkdir(parents=True, exist_ok=True)
-    dist = out_root / f".{slug}.mukade-build"
-    dist.mkdir(exist_ok=False)
+    dist = project._fresh_dir(out_root, f".{slug}.mukade-build-")
     completed = False
     try:
         shutil.copy2(project_root / "ROUTER.md", dist / "ROUTER.md")
@@ -106,7 +110,11 @@ def build_release(manifest_path: Path, project_root: Path, out_root: Path,
         for src in sources:
             # A file the intake AI declared as evidence only is not shipped, and no step may point at it.
             packaged_dir = packaged_inputs.get(src["id"]) if packaged_inputs else None
-            unpackaged = copy_source_helpers(src, project_root, dist, packaged_dir=packaged_dir)
+            unpackaged = copy_source_helpers(
+                src, project_root, dist,
+                packaged_dir=packaged_dir,
+                selected_files=preselected.get(src["id"]),
+            )
             errors = unpackaged_reference_errors(capabilities, src["id"], unpackaged)
             if errors:
                 raise ValueError("Invalid helper reference: " + "; ".join(errors))
@@ -130,7 +138,7 @@ def build_release(manifest_path: Path, project_root: Path, out_root: Path,
                 lines += [f"  {notice}" for notice in copyright_notices(license_bytes, src["license"], src.get("license_section"))]
             lines.append(f"  Modified and merged into {name}.")
             if upstream_notice:
-                lines.append(upstream_notice.decode("utf-8"))
+                lines.append(upstream_notice.decode("utf-8-sig", errors="replace"))
             for declared in notice_paths(src):
                 # The file itself is packaged with the source; the aggregated notice says where it is.
                 lines.append(f"  Third-party notices for material included in this source: "
@@ -166,9 +174,11 @@ def build_release(manifest_path: Path, project_root: Path, out_root: Path,
         write_adapters(dist, plugin, runtime, capabilities=capabilities,
                        entries=entries_doc["entries"] if entries_doc else None, delivery=delivery_doc,
                        factory_runtime=not own)
-        dist.replace(target)
+        if target.exists():
+            raise FileExistsError(f"Output already exists: {target}")
+        project.replace_file(dist, target)
         completed = True
         return target
     finally:
         if not completed:
-            shutil.rmtree(dist)
+            shutil.rmtree(dist, ignore_errors=True)

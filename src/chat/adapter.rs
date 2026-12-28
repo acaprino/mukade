@@ -637,9 +637,16 @@ impl Kit {
     }
 
     /// The command line a hook runs in a POSIX shell, Git Bash included:
-    /// `"<exe>" chat hook <harness> <event>`. The path uses forward slashes.
+    /// `"<exe>" chat hook <harness> <event>`. The path uses forward slashes; on Unix, POSIX
+    /// double-quote metacharacters (`\`, `"`, `$`, `` ` ``) are backslash-escaped so paths with `$`
+    /// or backticks cannot expand in `sh -c`.
     pub fn hook_command(&self, harness: &str, event: &str) -> String {
-        format!("\"{}\" chat hook {harness} {event}", self.exe_path())
+        let raw = self.exe_path();
+        #[cfg(unix)]
+        let quoted = escape_posix_double_quoted(&raw);
+        #[cfg(not(unix))]
+        let quoted = raw.replace('"', "");
+        format!("\"{quoted}\" chat hook {harness} {event}")
     }
 
     /// The same command for PowerShell, which needs the call operator before a quoted path:
@@ -832,12 +839,29 @@ pub struct StdioRpc {
     next_id: u64,
 }
 
+/// Escape POSIX double-quote metacharacters (`\`, `"`, `$`, `` ` ``) inside `"..."`.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn escape_posix_double_quoted(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for ch in path.chars() {
+        if matches!(ch, '\\' | '"' | '$' | '`') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// How long one answer of a harness's server may take.
 const RPC_ANSWER: Duration = Duration::from_secs(30);
+/// Largest single JSON-RPC line read from a harness server's stdout before discarding it.
+const MAX_RPC_LINE_BYTES: usize = 16 * 1024 * 1024;
+/// Bounded queue depth between the stdout reader thread and `StdioRpc::call`.
+const RPC_QUEUE_CAPACITY: usize = 256;
 
 impl StdioRpc {
     pub fn spawn(mut command: std::process::Command) -> Result<Self, ChatError> {
-        use std::io::BufRead;
+        use std::io::{BufRead, Read};
         let failed = || {
             refused(
                 "transport_failure",
@@ -860,10 +884,46 @@ impl StdioRpc {
             })?;
         let stdin = child.stdin.take().ok_or_else(failed)?;
         let stdout = child.stdout.take().ok_or_else(failed)?;
-        let (sender, lines) = std::sync::mpsc::channel();
+        let (sender, lines) = std::sync::mpsc::sync_channel(RPC_QUEUE_CAPACITY);
         std::thread::spawn(move || {
-            for line in std::io::BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
+            let mut reader = std::io::BufReader::new(stdout);
+            loop {
+                let mut buf = Vec::new();
+                let Ok(n) = (&mut reader)
+                    .take((MAX_RPC_LINE_BYTES + 1) as u64)
+                    .read_until(b'\n', &mut buf)
+                else {
+                    break;
+                };
+                if n == 0 {
+                    break;
+                }
+                if buf.len() > MAX_RPC_LINE_BYTES {
+                    while buf.last() != Some(&b'\n') {
+                        let Ok(avail) = reader.fill_buf() else {
+                            return;
+                        };
+                        if avail.is_empty() {
+                            return;
+                        }
+                        if let Some(nl) = avail.iter().position(|&b| b == b'\n') {
+                            reader.consume(nl + 1);
+                            break;
+                        }
+                        let len = avail.len();
+                        reader.consume(len);
+                    }
+                    continue;
+                }
+                if buf.last() == Some(&b'\n') {
+                    buf.pop();
+                    if buf.last() == Some(&b'\r') {
+                        buf.pop();
+                    }
+                }
+                let Ok(line) = String::from_utf8(buf) else {
+                    continue;
+                };
                 if sender.send(line).is_err() {
                     break;
                 }
@@ -925,7 +985,29 @@ impl Rpc for StdioRpc {
 
 impl Drop for StdioRpc {
     fn drop(&mut self) {
+        crate::exe::kill_pid_tree(self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn posix_double_quoted_escaping_neutralizes_shell_expansion_and_keeps_plain_paths() {
+        assert_eq!(
+            escape_posix_double_quoted("/opt/mukade/mukade"),
+            "/opt/mukade/mukade"
+        );
+        assert_eq!(
+            escape_posix_double_quoted("C:/Program Files/mukade/mukade.exe"),
+            "C:/Program Files/mukade/mukade.exe"
+        );
+        assert_eq!(
+            escape_posix_double_quoted("/home/$USER/`id`/\"q\"\\bin/mukade"),
+            r#"/home/\$USER/\`id\`/\"q\"\\bin/mukade"#
+        );
     }
 }

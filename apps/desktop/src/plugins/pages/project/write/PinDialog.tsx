@@ -6,7 +6,8 @@ import { useRegistry } from '../../../registry.tsx';
 import { message } from '../../../format.ts';
 import { pinnedOf } from '../data.ts';
 import { CHANGED, MOVE_FROZEN_HELP, MOVE_TO_HELP, moveTarget, operationWords } from './jobs.ts';
-import { RefusalLine, RunFields, RunFooter, RunFormBody, projectName, useRunForm } from './HarmonizeDialog.tsx';
+import { RefusalLine } from '../../../errors.tsx';
+import { RunFields, RunFooter, RunFormBody, projectName, useRunForm } from './HarmonizeDialog.tsx';
 import type { ChangeDialogProps } from './HarmonizeDialog.tsx';
 
 /** One input of the project: its pin moved (`move_pin`), or the input removed (`remove_input`, `remove`, an AI run). Moving a pin starts from what the upstreams say: the dialog

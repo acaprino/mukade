@@ -59,6 +59,15 @@ test('folders: All, each path, Unknown; a shared leaf name keeps enough of its p
   assert.deepEqual(inFolder(rows, '/w/two/app').map((r) => r.id), ['2', '3']);
 });
 
+test('folder suffixes account for both neighbours and preserve the original separators and order', () => {
+  const paths = ['/a/work/app', '/b/work/app', '/c/other/app', 'C:\\src\\app', '/solo', '/x/app/'];
+  assert.deepEqual(folders(paths.map(cwd => row(cwd, { cwd }))).slice(1).map(f => f.label),
+    ['a/work/app', 'b/work/app', 'other/app', '/solo', 'app/', 'src\\app']);
+  const boundary = ['/work/app/ui', '/work/my-app/ui'];
+  assert.deepEqual(folders(boundary.map(cwd => row(cwd, { cwd }))).slice(1).map(f => f.label),
+    ['app/ui', 'my-app/ui']);
+});
+
 test('marks, kind and children read as the listing gives them', () => {
   assert.deepEqual(mark(listing[0]), { text: '↳ agent explore', kind: 'spawn' });
   assert.equal(mark(listing[2])?.kind, 'fork');

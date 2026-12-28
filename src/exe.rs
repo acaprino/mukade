@@ -183,6 +183,51 @@ fn probe_version(program: &Path) -> Option<String> {
     first_version(&out).or_else(|| first_version(&err))
 }
 
+/// Spawn with the requested standard streams but without inheriting another copy
+/// of the caller's handles. Windows can pass on every inheritable handle in addition
+/// to the child's own stdin, stdout and stderr. A background service that keeps even
+/// one copy of a writer prevents a caller collecting the output from seeing EOF.
+/// Apply this at both hops of the portable CLI's chat start, including the launcher
+/// that forwards to mukade-chat. Restore the original flags immediately after spawn.
+#[cfg(windows)]
+static STDIO_INHERIT_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(windows)]
+pub(crate) fn spawn_without_stdio_aliases(
+    command: &mut Command,
+) -> std::io::Result<std::process::Child> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{
+        GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation,
+    };
+    let _guard = STDIO_INHERIT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let ours: [HANDLE; 3] = [
+        std::io::stdin().as_raw_handle(),
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ];
+    let mut cleared = Vec::new();
+    for handle in ours {
+        let mut flags = 0u32;
+        // SAFETY: the handles are this process's own standard handles, valid for its lifetime;
+        // a null or invalid one makes the calls fail, and it is then left alone.
+        let inheritable = !handle.is_null()
+            && unsafe { GetHandleInformation(handle, &mut flags) } != 0
+            && flags & HANDLE_FLAG_INHERIT != 0;
+        if inheritable && unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } != 0 {
+            cleared.push(handle);
+        }
+    }
+    let child = command.spawn();
+    for handle in cleared {
+        // SAFETY: as above; this restores the flag the handle had.
+        unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+    }
+    child
+}
+
 /// The pure ordering of [`resolve`], kept separate so the precedence is testable without a
 /// process environment.
 #[cfg(test)]
@@ -342,6 +387,7 @@ fn run(
     let stderr = child.stderr.take().map(drain);
     let deadline = Instant::now().checked_add(timeout);
     let mut stopped = false;
+    let mut poll = Duration::from_millis(1);
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break Some(status);
@@ -352,7 +398,8 @@ fn run(
             let _ = child.wait();
             break None;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(poll);
+        poll = (poll * 2).min(Duration::from_millis(50));
     };
     let drained_by = Instant::now() + DRAIN_AFTER_EXIT;
     Ok(Finished {
@@ -451,6 +498,8 @@ fn kill_tree(child: &mut std::process::Child) {
 /// Stop `root` and every descendant process below it (best effort).
 #[cfg(not(windows))]
 pub(crate) fn kill_pid_tree(root: u32) {
+    // Freeze `root` before enumerating so it cannot fork fresh children while `/proc` or `ps` runs.
+    signal(libc::SIGSTOP, &[root]);
     let first = descendants(root);
     signal(libc::SIGSTOP, &first);
     let mut all = descendants(root);

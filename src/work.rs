@@ -344,7 +344,7 @@ fn inspect(path: &Path) -> Result<Repository, GitError> {
             "refs/heads",
         ],
     )?;
-    let mut branches = Vec::new();
+    let mut parsed_branches = Vec::new();
     for line in refs.lines() {
         let mut fields = line.splitn(4, '\t');
         let full = fields.next().unwrap_or("");
@@ -357,7 +357,21 @@ fn inspect(path: &Path) -> Result<Repository, GitError> {
         }
         let upstream = (!upstream_short.is_empty()).then(|| upstream_short.to_string());
         let ahead = ahead_of(upstream_ref, track);
-        let unpushed = rev_count(path, &[full, "--not", "--remotes", "--"])?;
+        parsed_branches.push((full, name, upstream_ref, upstream, ahead));
+    }
+    // One `rev-list --branches --not --remotes` skips all per-branch subprocesses when every local
+    // branch is already pushed; even when some commits are unpushed, any branch at `ahead == 0`
+    // against a `refs/remotes/*` upstream cannot hold commits outside `--remotes`.
+    let any_unpushed = !parsed_branches.is_empty()
+        && rev_count(path, &["--branches", "--not", "--remotes", "--"])? > 0;
+    let mut branches = Vec::with_capacity(parsed_branches.len());
+    for (full, name, upstream_ref, upstream, ahead) in parsed_branches {
+        let unpushed =
+            if !any_unpushed || (upstream_ref.starts_with("refs/remotes/") && ahead == Some(0)) {
+                0
+            } else {
+                rev_count(path, &[full, "--not", "--remotes", "--"])?
+            };
         branches.push(Branch {
             name: name.to_string(),
             upstream,

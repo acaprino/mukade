@@ -72,6 +72,8 @@ def capture_command(run: Callable[[], int]) -> tuple[int, str]:
 
 def serve_tools(server_name: str, definitions: list[dict],
                 dispatch: Callable[[str, dict], tuple[int, str]], *, title: str | None = None) -> int:
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     server_info = {"name": server_name, "version": __version__}
     if title:
         server_info["title"] = title

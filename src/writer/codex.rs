@@ -82,6 +82,13 @@ impl Writer for Codex {
 
         let rows = rows(plan, session, &id, &cwd, opts, &version, &mut clock);
         write_jsonl(&file, &rows)?;
+        // The rollout is committed. A busy index must never cause the caller
+        // to retry a successful transfer and create a second conversation.
+        if file.starts_with(root.join("sessions"))
+            && let Some(title) = super::transfer_title(session, opts, plan)
+        {
+            let _ = remember_title(&root, &id, &title, &rows[0]["timestamp"]);
+        }
 
         Ok(Written {
             records: Vec::new(),
@@ -95,6 +102,47 @@ impl Writer for Codex {
             ),
         })
     }
+}
+
+/// Codex stores names separately from the rollout. Append one complete entry
+/// to its catalogue, leaving any pending native write or non-file untouched.
+fn remember_title(home: &std::path::Path, id: &str, name: &str, updated: &Value) -> Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+
+    let path = home.join("session_index.jsonl");
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).append(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let mut index = options.open(path)?;
+    if !index.metadata()?.is_file() || index.try_lock().is_err() {
+        return Ok(());
+    }
+    if index.metadata()?.len() > 0 {
+        let mut last = [0];
+        index.seek(SeekFrom::End(-1))?;
+        index.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            return Ok(());
+        }
+    }
+    let mut line = serde_json::to_vec(&json!({
+        "id": id, "thread_name": name, "updated_at": updated
+    }))?;
+    line.push(b'\n');
+    index.write_all(&line)?;
+    Ok(())
 }
 
 /// The date folder and the file-name stamp for a rollout, both derived from one instant.

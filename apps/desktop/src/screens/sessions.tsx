@@ -10,8 +10,8 @@ import { Panel, SplitPane } from '@acaprino/sigrid/layout';
 import { Badge, Button, Cluster, Column, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Icon, Progress, Text } from '@acaprino/sigrid/primitives';
 import { sessionDocument } from '../search/client.ts';
 import { useRanked } from '../search/useRanked.ts';
-import { currentInstallation, visiblePlaces } from '../state.ts';
-import { foldedAfter, mark, nest, openBranches, placed, type Nested } from '../tree.ts';
+import { currentInstallation } from '../state.ts';
+import { arrange, byUpdated, foldedAfter, inFolder, mark, nest, openBranches, search, type Nested } from '../tree.ts';
 import { shortTime } from '../time.ts';
 import { isHosted } from '../work.ts';
 import { useAfter, useController } from './hooks.ts';
@@ -20,7 +20,7 @@ import { SessionPane } from './session.tsx';
 const SPLIT_KEY = 'mukade.split.sessions';
 
 /** The row of a session: its title, what it is to its parent, and at its end its states and when it was last used. */
-function nodeOf(item: Nested): TreeNode {
+function nodeOf(item: Nested, now: Date): TreeNode {
   const { row } = item.place;
   const marker = mark(row);
   const meta = (
@@ -29,7 +29,7 @@ function nodeOf(item: Nested): TreeNode {
       {row.live ? <Badge tone="success">live</Badge> : null}
       {row.archived ? <Badge variant="secondary">archived</Badge> : null}
       {isHosted(row) ? <Badge variant="secondary" title={row.unreadable}>hosted</Badge> : row.unreadable ? <Badge tone="danger" title={row.unreadable}>unreadable</Badge> : null}
-      <Text title={row.updated ?? ''}>{shortTime(row.updated)}</Text>
+      <Text title={row.updated ?? ''}>{shortTime(row.updated, now)}</Text>
     </Cluster>
   );
   return {
@@ -37,7 +37,7 @@ function nodeOf(item: Nested): TreeNode {
     name: row.title ?? `${row.id.slice(0, 8)} (no title)`,
     icon: marker?.kind === 'fork' ? 'branch' : marker ? 'layers' : 'threads',
     meta,
-    ...(item.children ? { children: item.children.map(nodeOf) } : {}),
+    ...(item.children ? { children: item.children.map((child) => nodeOf(child, now)) } : {}),
   };
 }
 
@@ -57,10 +57,16 @@ function SessionList({ field, single }: { field: Ref<HTMLInputElement>; single: 
   useEffect(() => {
     if (ranked) c.showSessionHits(rows, query, ranked.hits);
   }, [c, rows, query, ranked]);
-  const nested = useMemo(() => nest(placed(rows, s.folder, query, s.searchHits)), [rows, s.folder, query, s.searchHits]);
-  const nodes = useMemo(() => nested.map(nodeOf), [nested]);
+  const arranged = useMemo(() => arrange(byUpdated(inFolder(rows, s.folder))), [rows, s.folder]);
+  const nested = useMemo(() => nest(query.trim() ? search(arranged, query, s.searchHits) : arranged), [arranged, query, s.searchHits]);
+  const nodes = useMemo(() => {
+    const now = new Date();
+    return nested.map((item) => nodeOf(item, now));
+  }, [nested]);
   const open = useMemo(() => (searching ? nested.flatMap(function all(node): string[] { return node.children ? [node.place.row.id, ...node.children.flatMap(all)] : []; }) : openBranches(nested, s.collapsed)), [nested, searching, s.collapsed]);
-  const count = visiblePlaces(s).length;
+  const openSet = useMemo(() => new Set(open), [open]);
+  const shown = useMemo(() => shownIds(nested, openSet), [nested, openSet]);
+  const count = shown.length;
   const folder = s.folder === null ? 'All folders' : s.folder || 'Unknown folder';
   const waiting = useAfter(s.inventoryRead.kind === 'loading' || s.sessionsRead.kind === 'loading');
   // Where the session had the focus, the list takes it back when the person leaves it.
@@ -105,8 +111,7 @@ function SessionList({ field, single }: { field: Ref<HTMLInputElement>; single: 
           const step = event.key === 'j' ? 1 : event.key === 'k' ? -1 : 0;
           if (step === 0) return;
           event.preventDefault();
-          const ids = shownIds(nested, new Set(open));
-          const next = ids[Math.max(0, Math.min(ids.length - 1, ids.indexOf(id) + step))];
+          const next = shown[Math.max(0, Math.min(shown.length - 1, shown.indexOf(id) + step))];
           if (next !== undefined) c.pickSession(next);
         }}
       />

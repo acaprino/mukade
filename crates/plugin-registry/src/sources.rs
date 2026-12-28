@@ -2,7 +2,7 @@ use crate::{native, projects, storage::*};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Component, Path, PathBuf},
 };
@@ -257,12 +257,32 @@ fn narrowed(source: &str, folder: &str) -> String {
         None => format!("{source}#{folder}"),
     }
 }
+
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+struct RevisionKey {
+    repo: PathBuf,
+    policy: String,
+    pin: Option<String>,
+    locked: Option<String>,
+}
+
+type Checkout = (PathBuf, String, String);
+
+/// A single check observes each upstream once, including stores with several #folders.
+/// Never keep a Git result across requests. A fresh check must see newly published commits.
+#[derive(Default)]
+pub(crate) struct Checkouts {
+    fetched: BTreeMap<PathBuf, Result<(), String>>,
+    revisions: BTreeMap<RevisionKey, Result<Checkout, String>>,
+}
+
 fn checkout(
+    checkouts: &mut Checkouts,
     root: &Path,
     plugin: &Value,
     source: &str,
     locked: Option<&str>,
-) -> Result<(PathBuf, String, String)> {
+) -> Result<Checkout> {
     let path = Path::new(source);
     if path.is_absolute() {
         ensure!(
@@ -282,6 +302,53 @@ fn checkout(
     let repos = root.join("sources");
     fs::create_dir_all(&repos)?;
     let repo = repos.join(&source_key).join("repository");
+    let key = RevisionKey {
+        repo: repo.clone(),
+        policy: str_field(plugin, "policy")?.to_owned(),
+        pin: plugin["pinned_version"].as_str().map(str::to_owned),
+        locked: locked.map(str::to_owned),
+    };
+    // Report a failed fetch to all affected rows. Retrying once per row can
+    // stall an entire store while its remote is down.
+    checkouts
+        .fetched
+        .entry(repo.clone())
+        .or_insert_with(|| refresh_mirror(&repo, &url).map_err(|e| format!("{e:#}")))
+        .as_ref()
+        .map_err(|reason| anyhow::anyhow!("{reason}"))?;
+    let (destination, revision, reference) = checkouts
+        .revisions
+        .entry(key)
+        .or_insert_with(|| {
+            checkout_revision(&repo, plugin, &url, locked).map_err(|e| format!("{e:#}"))
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)?;
+    let source = if let Some(sub) = sub {
+        ensure!(
+            !destination.join(&sub).is_symlink(),
+            "Source cannot be a symbolic link"
+        );
+        let candidate = destination
+            .join(&sub)
+            .canonicalize()
+            .with_context(|| format!("The selected repository revision does not contain {sub}"))?;
+        ensure!(
+            candidate.starts_with(destination.canonicalize()?),
+            "Source subdirectory escapes checkout"
+        );
+        candidate
+    } else {
+        destination
+    };
+    ensure!(
+        source.is_dir() || (is_mp(&source) && source.is_file()),
+        "Choose a plugin or store folder or a .mp file"
+    );
+    Ok((source, revision, reference))
+}
+
+fn refresh_mirror(repo: &Path, url: &url::Url) -> Result<()> {
     if !repo.exists() {
         fs::create_dir_all(repo.parent().unwrap())?;
         git(
@@ -295,9 +362,18 @@ fn checkout(
             None,
         )?;
     } else {
-        git(&["fetch", "--prune", "--tags", "origin"], Some(&repo))?;
+        git(&["fetch", "--prune", "--tags", "origin"], Some(repo))?;
     }
-    let reference = select_ref(plugin, &repo, &url)?;
+    Ok(())
+}
+
+fn checkout_revision(
+    repo: &Path,
+    plugin: &Value,
+    url: &url::Url,
+    locked: Option<&str>,
+) -> Result<Checkout> {
+    let reference = select_ref(plugin, repo, url)?;
     ensure!(
         !reference.is_empty() && !reference.starts_with('-') && !reference.contains(['\n', '\r']),
         "Invalid source reference"
@@ -306,7 +382,7 @@ fn checkout(
     ensure!(locked.is_none_or(valid_commit), "Invalid locked revision");
     let revision = git(
         &["rev-parse", "--verify", &format!("{commit}^{{commit}}")],
-        Some(&repo),
+        Some(repo),
     )?;
     ensure!(valid_commit(&revision), "Expected immutable Git commit");
     // A cached checkout might have been edited, even in an ignored file.
@@ -350,29 +426,9 @@ fn checkout(
         git(&["checkout", "--detach", &revision], Some(&staged))?;
         fs::rename(staged, &destination)?;
     }
-    let source = if let Some(sub) = sub {
-        ensure!(
-            !destination.join(&sub).is_symlink(),
-            "Source cannot be a symbolic link"
-        );
-        let candidate = destination
-            .join(&sub)
-            .canonicalize()
-            .with_context(|| format!("The selected repository revision does not contain {sub}"))?;
-        ensure!(
-            candidate.starts_with(destination.canonicalize()?),
-            "Source subdirectory escapes checkout"
-        );
-        candidate
-    } else {
-        destination
-    };
-    ensure!(
-        source.is_dir() || (is_mp(&source) && source.is_file()),
-        "Choose a plugin or store folder or a .mp file"
-    );
-    Ok((source, revision, reference))
+    Ok((destination, revision, reference))
 }
+
 /// A store supplies choices, never extra entries in the user's list. Keep the
 /// selected name even for a one-item store, so a later catalog change cannot
 /// silently switch the plugin being followed.
@@ -513,6 +569,7 @@ fn valid_commit(revision: &str) -> bool {
 }
 
 pub(crate) fn inspect(
+    checkouts: &mut Checkouts,
     root: &Path,
     plugin: &Value,
     preview: bool,
@@ -538,7 +595,8 @@ pub(crate) fn inspect(
     } else {
         None
     };
-    let (source, revision, version) = checkout(root, plugin, &address, parent.as_deref())?;
+    let (source, revision, version) =
+        checkout(checkouts, root, plugin, &address, parent.as_deref())?;
     let source = source.canonicalize()?;
     // A selected marketplace entry stays scoped to that entry. A project
     // store with no explicit selection owns the archive at the checked ref.
@@ -663,7 +721,8 @@ pub(crate) fn inspect(
                 } else {
                     None
                 };
-                let (folder, commit, _) = checkout(root, &upstream, url, child.as_deref())?;
+                let (folder, commit, _) =
+                    checkout(checkouts, root, &upstream, url, child.as_deref())?;
                 entry.folder = Some(folder.canonicalize()?);
                 external.insert(key, commit);
             }
@@ -1022,4 +1081,62 @@ fn inside(base: &Path, relative: &str) -> Option<PathBuf> {
     }
     let resolved = base.join(path).canonicalize().ok()?;
     resolved.starts_with(base).then_some(resolved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_check_sees_one_store_revision_and_the_next_refreshes_it() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let source = home.path().join("store");
+        let data = home.path().join("data");
+        fs::create_dir_all(source.join("one"))?;
+        fs::create_dir_all(source.join("two"))?;
+        git(&["init", "-q"], Some(&source))?;
+        let publish = |version: &str| -> Result<()> {
+            for folder in ["one", "two"] {
+                fs::write(source.join(folder).join("version"), version)?;
+            }
+            git(&["add", "."], Some(&source))?;
+            git(
+                &[
+                    "-c",
+                    "user.name=QA",
+                    "-c",
+                    "user.email=qa@localhost",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-qm",
+                    version,
+                ],
+                Some(&source),
+            )?;
+            Ok(())
+        };
+        let base = url::Url::from_file_path(&source).unwrap();
+        let one = format!("{base}#one");
+        let two = format!("{base}#two");
+        let head = json!({"policy":"head"});
+        let mut scan = Checkouts::default();
+        publish("1")?;
+        let (_, first, _) = checkout(&mut scan, &data, &head, &one, None)?;
+        publish("2")?;
+        let (second_folder, same, _) = checkout(&mut scan, &data, &head, &two, None)?;
+        assert_eq!(same, first);
+        assert_eq!(fs::read_to_string(second_folder.join("version"))?, "1");
+        assert!(checkout(&mut scan, &data, &head, &format!("{base}#missing"), None).is_err());
+        let mut fresh = Checkouts::default();
+        let (updated, latest, _) = checkout(&mut fresh, &data, &head, &two, None)?;
+        assert_ne!(latest, first);
+        assert_eq!(fs::read_to_string(updated.join("version"))?, "2");
+        let pinned = json!({"policy":"pinned","pinned_version":first});
+        let (_, old, _) = checkout(&mut fresh, &data, &pinned, &two, None)?;
+        assert_eq!(old, first);
+        assert_eq!(fresh.fetched.len(), 1);
+        assert_eq!(fresh.revisions.len(), 2);
+        Ok(())
+    }
 }

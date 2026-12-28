@@ -119,7 +119,7 @@ impl Writer for Opencode {
             .clone()
             .unwrap_or_else(|| crate::exe::resolve(HarnessId::OpenCode, None));
         let argv = import_command(&exe, &file, &cwd);
-        let mut command = Command::new(&argv[0]);
+        let mut command = Command::new(crate::exe::spawnable(&argv[0]));
         command.args(&argv[1..]);
         opts.roots.apply_to(HarnessId::OpenCode, &mut command);
         let output = crate::exe::run_within(&mut command, IMPORT_TIMEOUT).map_err(|error| {
@@ -428,8 +428,8 @@ pub fn document_from_plan_report(
         "tokens".into(),
         json!({"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}),
     );
-    if let Some(title) = opts.title.as_ref().or(session.meta.title.as_ref()) {
-        info.insert("title".into(), Value::String(title.clone()));
+    if let Some(title) = super::transfer_title(session, opts, plan) {
+        info.insert("title".into(), Value::String(title));
     }
     if let Some(metadata) = &opts.metadata {
         anyhow::ensure!(

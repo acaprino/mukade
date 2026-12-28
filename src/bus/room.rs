@@ -248,17 +248,6 @@ impl Bus {
     pub fn join(&mut self, req: &JoinRequest) -> Result<Member, BusError> {
         self.join_bound(req, None)
     }
-    /// Join and explicitly bind in one transaction; a refusal leaves no partial membership.
-    pub fn join_with_session(
-        &mut self,
-        req: &JoinRequest,
-        harness: HarnessId,
-        id: &str,
-        roots: &StoreRoots,
-    ) -> Result<Member, BusError> {
-        let binding = Self::resolve_binding(harness, id, roots)?;
-        self.join_bound(req, Some(binding))
-    }
     fn join_bound(
         &mut self,
         req: &JoinRequest,

@@ -148,20 +148,34 @@ pub struct Decoded {
     pub torn: Option<usize>,
 }
 
+/// Maximum total decompressed bytes [`decode`] will materialize from one zstd-framed log.
+const MAX_DECODED_BYTES: usize = 256 * 1024 * 1024;
+
 /// Decompress every complete frame of `bytes`, comparing each content checksum. A cut-off last
 /// frame is reported in [`Decoded::torn`]; a frame whose content does not match its checksum is an
 /// error: the file was damaged after it was written.
 pub fn decode(bytes: &[u8]) -> Result<Decoded> {
     let scanned = scan(bytes)?;
     let mut frames = Vec::new();
+    let mut total_decoded: usize = 0;
     for frame in scanned.frames.iter().filter(|f| !f.skippable) {
         let mut decoder = ruzstd::decoding::StreamingDecoder::new(&bytes[frame.start..frame.end])
             .map_err(|error| anyhow::anyhow!("{error}"))
             .with_context(|| format!("the frame at byte {} does not decode", frame.start))?;
+        let remaining = MAX_DECODED_BYTES.saturating_sub(total_decoded);
         let mut content = Vec::new();
-        decoder
+        (&mut decoder)
+            .take((remaining + 1) as u64)
             .read_to_end(&mut content)
             .with_context(|| format!("the frame at byte {} does not decompress", frame.start))?;
+        if content.len() > remaining {
+            anyhow::bail!(
+                "decompressed zstd frames exceed the {} MiB safety limit at byte {}",
+                MAX_DECODED_BYTES / (1024 * 1024),
+                frame.start
+            );
+        }
+        total_decoded += content.len();
         if let Some(stated) = frame.checksum {
             let computed = xxh64(&content, 0) as u32;
             if computed != stated {
@@ -373,5 +387,16 @@ mod tests {
                 "cut {cut}"
             );
         }
+    }
+
+    #[test]
+    fn decode_refuses_total_output_past_the_256_mib_safety_limit() {
+        let four_mib_frame = encode_frame(&vec![b'0'; 4 * 1024 * 1024]);
+        let mut bomb = Vec::with_capacity(four_mib_frame.len() * 65);
+        for _ in 0..65 {
+            bomb.extend_from_slice(&four_mib_frame);
+        }
+        let err = format!("{:#}", decode(&bomb).unwrap_err());
+        assert!(err.contains("256 MiB safety limit"), "{err}");
     }
 }

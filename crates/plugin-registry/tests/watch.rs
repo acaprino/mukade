@@ -172,3 +172,32 @@ fn codex_session_writes_do_not_trigger_plugin_sync() {
         "Codex AGENTS.md edit must trigger sync"
     );
 }
+
+#[test]
+fn sessions_are_not_plugin_changes_but_the_installed_configuration_is() {
+    use mukade_plugin_registry::watch;
+    for (harness, session, config) in [
+        ("pi", "sessions/repo/session.jsonl", "settings.json"),
+        (
+            "deepseek",
+            "sessions/id/session.v1.jsonl.zstd",
+            "profiles/tui/package.json",
+        ),
+        ("hermes", "state.db", "config.yaml"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let reg = json!({"targets":[{"harness":harness,"enabled":true,"root":home.path()}]});
+        let read = || watch::Fingerprint::from_registry(&reg);
+        let before = read();
+        let session = home.path().join(session);
+        fs::create_dir_all(session.parent().unwrap()).unwrap();
+        fs::write(&session, "one").unwrap();
+        assert_eq!(before, read(), "{harness} create");
+        fs::write(&session, "two messages").unwrap();
+        assert_eq!(before, read(), "{harness} append");
+        let config = home.path().join(config);
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(config, "{}").unwrap();
+        assert_ne!(before, read(), "{harness} configuration");
+    }
+}

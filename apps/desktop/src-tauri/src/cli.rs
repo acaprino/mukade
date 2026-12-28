@@ -538,7 +538,7 @@ impl Cli {
     /// as it takes). It blocks: the commands call it off the window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
         // Factory runs have their own deadline and cancellation. A check or a sync bounds each step
-        // it takes (two minutes for a project's build or a harness command), not their sum: with a
+        // it takes, not their sum: with a
         // dozen projects the sync at start ran past five minutes, and the window said it failed
         // while it went on holding the registry. Losing the reply of a release or a write leaves
         // the desktop unable to tell whether it completed.
@@ -547,8 +547,15 @@ impl Cli {
                 args["action"].as_str(),
                 Some(
                     "project_updates"
+                        | "sync_project"
+                        | "open_project"
                         | "release_project"
                         | "edit_project"
+                        | "extract_project"
+                        | "extract_plugin"
+                        | "inspect_plugin_source"
+                        | "save_plugin"
+                        | "resolve"
                         | "simulate"
                         | "projects"
                         | "check"
@@ -775,7 +782,7 @@ pub(crate) mod tests {
             json!("scanned")
         );
         // So are a plugin check and sync: each step they take has its own bound.
-        for action in ["check", "apply", "sync_now"] {
+        for action in ["check", "apply", "sync_now", "open_project", "sync_project"] {
             assert_eq!(
                 cli.request("plugins", json!({"action": action})).unwrap(),
                 json!("synced"),

@@ -4,7 +4,8 @@ import { Dialog, FormField } from '@acaprino/sigrid/components';
 import type { ProjectInfo, ProjectRecord } from '../../../types.ts';
 import { useNotify } from '@acaprino/sigrid/shell';
 import { checkRecords, newRecordId } from './jobs.ts';
-import { NotSaved, useEdit } from './DetailsDialog.tsx';
+import { NotSaved } from '../../../errors.tsx';
+import { useEdit } from './DetailsDialog.tsx';
 
 /** The decision records of a project, edited by hand: one added, one changed, one deleted. The factory takes the whole list (`records` of `edit_project`), so every change sends the list the page
  * shows with that one change made in it, on the digest of the same reading (`info`), never on a digest of one reading and the records of another. A record Mukade wrote is Mukade's until its words are

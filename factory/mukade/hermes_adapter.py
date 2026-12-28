@@ -91,8 +91,6 @@ _REMINDER_HOOK = '''
     _plugin_name = %r
 
     def active_anchor():
-        import json as _json
-        import re as _re
         try:
             skill = root / "skills" / %r
             bundle = skill / %r
@@ -102,35 +100,23 @@ _REMINDER_HOOK = '''
                 loader = zipimporter(str(bundle / "mukade"))
                 # Hermes may still be running when Sync replaces the archive at this path.
                 loader.invalidate_caches()
-                spec = loader.find_spec("state_location")
-                if spec is None:
-                    return ""
-                location = module_from_spec(spec)
-                loader.exec_module(location)
-                state_directory = location.state_directory
+                def _load(mod):
+                    spec = loader.find_spec(mod)
+                    if spec is None:
+                        raise ImportError(mod)
+                    module = module_from_spec(spec)
+                    loader.exec_module(module)
+                    return module
+                state_directory = _load("state_location").state_directory
+                active_state_anchor = _load("system_section").active_state_anchor
             else:
                 import runpy
                 runtime_dir = "mukade" if (skill / "mukade").is_dir() else "muro"
-                location = runpy.run_path(str(skill / runtime_dir / "state_location.py"))
-                state_directory = location["state_directory"]
-            state_dir = state_directory(Path.cwd(), _slug)
-            state = _json.loads((state_dir / "state.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError, ImportError):
+                state_directory = runpy.run_path(str(skill / runtime_dir / "state_location.py"))["state_directory"]
+                active_state_anchor = runpy.run_path(str(skill / runtime_dir / "system_section.py"))["active_state_anchor"]
+            return active_state_anchor(state_directory(Path.cwd(), _slug), _plugin_name)
+        except (OSError, ValueError, ImportError, KeyError):
             return ""
-        if not isinstance(state, dict) or state.get("schema_version") != 2 or state.get("map_status") != "active":
-            return ""
-        map_id, plan = state.get("map_id"), state.get("plan")
-        if not isinstance(map_id, str) or not _re.fullmatch(r"[0-9a-f]{32}", map_id):
-            return ""
-        if (not isinstance(plan, list) or not (1 <= len(plan) <= 25)
-                or any(not isinstance(s, str) or not _re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:#[1-9][0-9]*)?", s) for s in plan)):
-            return ""
-        outputs = state.get("outputs", {})
-        if not isinstance(outputs, dict):
-            return ""
-        steps = ", ".join(plan)
-        return (f"Active {_plugin_name} map {map_id}: plan {steps} "
-                f"({len(outputs)} outputs recorded). Run resume or amend before changing plan.")
 
     def _recent_has(needle, history, tail):
         if not history:

@@ -11,7 +11,6 @@ use mukade_plugin_registry::projects::same_file;
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
-    process::Command,
     time::Duration,
 };
 
@@ -85,12 +84,11 @@ fn run(target: &Value, agent: &Agent, args: &[String]) -> Result<String> {
         .as_str()
         .filter(|exe| !exe.trim().is_empty())
         .context("The harness has no executable")?;
-    ensure!(
-        !exec::is_batch(exe),
-        "Choose an executable, not a batch launcher"
-    );
-    let mut command = Command::new(exe);
-    command.args(args);
+    let harness = match agent {
+        Agent::Claude { .. } => "claude-code",
+        Agent::Codex { .. } => "codex",
+    };
+    let mut command = exec::direct_command(exe, Some(harness), args)?;
     match agent {
         Agent::Claude {
             folder: Some(folder),

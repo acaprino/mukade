@@ -86,13 +86,17 @@ export function Raw() {
   const reader = c.state.reader!;
   const entries = reader.transcript?.entries ?? [];
   const first = entries[0]?.id;
-  // Raw opened from the tab, not from an entry: it starts on the first.
-  useEffect(() => { if (!reader.rawEntry && first) void c.showRaw(first); }, [c, reader.rawEntry, first]);
+  const currentId = entries.some((entry) => entry.id === reader.rawEntry) ? reader.rawEntry : null;
+  // Raw opened from the tab, or after turns changed under a selection no longer listed: it starts on the first.
+  useEffect(() => { if (!currentId && first) void c.showRaw(first); }, [c, currentId, first]);
+  if (!entries.length) {
+    return <Empty fill title="This session has no native records" />;
+  }
   const options = entries.map((entry) => ({ value: entry.id, label: `${leadRole(entry)} · ${entry.blocks[0]?.text.replace(/\s+/g, ' ').slice(0, 70) ?? ''}` }));
   const records = reader.raw;
   return (
     <Column gap="md" pad="lg" fill>
-      <Select aria-label="Native records of" options={options} value={reader.rawEntry ?? first ?? ''} onValueChange={(id) => void c.showRaw(id)} />
+      <Select aria-label="Native records of" options={options} value={currentId ?? first ?? ''} onValueChange={(id) => void c.showRaw(id)} />
       {records === null
         ? <Progress aria-label="Reading the records" value={null} />
         : <ScrollArea aria-label="Native records"><Text as="div" pre mono>{JSON.stringify(records.length === 1 ? records[0] : records, null, 2)}</Text></ScrollArea>}

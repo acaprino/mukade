@@ -762,7 +762,8 @@ export class Controller extends Store {
   }
 
   async forgetFolder(dir: string): Promise<void> {
-    this.state.scan = this.state.scan.filter((one) => one !== dir);
+    const key = pathKey(dir);
+    this.state.scan = this.state.scan.filter((one) => pathKey(one) !== key);
     this.keepFolders();
     await this.loadInventory();
   }

@@ -11,7 +11,7 @@ name: Project store
 #            release even on retries. New versions also run the repository's own tests.
 #   publish  <slug>/ becomes the release the file carries, the root marketplaces and releases/<tag>.md are written,
 #            those paths are committed and tagged, and the GitHub release gets the file, the plugin zip and the
-#            SHA-256 of each.
+#            SHA-256 of each. A branch that already holds them, because a pull request brought them, gets the tag alone.
 #
 # `gate` runs the build and the repository's tests with a token that only reads; `publish`, which writes, runs neither.
 #
@@ -274,8 +274,9 @@ jobs:
           python -m mukade marketplace . "$SLUG"
           python "$STORE" notes --unpacked "$RUNNER_TEMP/project" --out "releases/$TAG.md" --name "$NAME" \
             --version "$VERSION" --file "$FILE" --sha256 "$SHA256" --calling "$GITHUB_REPOSITORY" \
-            --commit "$GITHUB_SHA" --mukade "$(git -C "$MUKADE_ROOT" rev-parse HEAD)"
-      # Only the generated paths are committed. The push is of the commit and the tag together, or of neither.
+            --mukade "$(git -C "$MUKADE_ROOT" rev-parse HEAD)"
+      # Only the generated paths are committed. The push is of the commit and the tag together, or of neither. With
+      # nothing to commit the branch is not pushed, so a rule that asks for a pull request on it is kept.
       - name: Commit and tag
         if: env.ACTION == 'release'
         working-directory: store
@@ -289,12 +290,21 @@ jobs:
           git add --all --force -- "$SLUG" .claude-plugin/marketplace.json .agents/plugins/marketplace.json "releases/$TAG.md"
           git diff --cached --quiet || git commit --quiet -m "release $TAG"
           git tag -a "$TAG" -m "$NAME $VERSION"
-          git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/$TAG"
+          if ! git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/$TAG"; then
+            if git diff --quiet "$GITHUB_SHA" HEAD; then
+              echo "::error::$GITHUB_REF_NAME holds the store, but the push of the tag $TAG failed. Run the workflow by hand: it goes on from what GitHub holds."
+            else
+              echo "::error::The push of the store and the tag $TAG failed. If $GITHUB_REF_NAME takes only pull requests, bring the files below in one, as factory/docs/project-store.md of Mukade says under 'A protected branch'."
+              git --no-pager diff --raw "$GITHUB_SHA" HEAD
+            fi
+            exit 1
+          fi
       - name: The GitHub release
         working-directory: store
         run: |
-          if [ ! -d "$SLUG" ] || [ ! -f "releases/$TAG.md" ]; then
-            echo "::error::The commit of $TAG holds no store ($SLUG/ and releases/$TAG.md): the tag was not made by this workflow."
+          # A person can make the tag too, on a commit that no run compared with the file.
+          if [ ! -f "releases/$TAG.md" ] || ! diff -rq --no-dereference "$RUNNER_TEMP/project/release/$SLUG" "$SLUG"; then
+            echo "::error::The commit of $TAG does not hold the store that $FILE carries ($SLUG/ and releases/$TAG.md), so it was not released."
             exit 1
           fi
           assets="$RUNNER_TEMP/assets"

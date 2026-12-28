@@ -9,7 +9,7 @@ import { useNotify } from '@acaprino/sigrid/shell';
 import type { McpStatus, Target } from '../../types.ts';
 import { useRegistry } from '../../registry.tsx';
 import { message } from '../../format.ts';
-import { RefusalLine } from '../project/write/HarmonizeDialog.tsx';
+import { RefusalLine } from '../../errors.tsx';
 
 type Step = 'install' | 'update' | 'remove';
 const BUTTON: Record<Step, { label: string; busy: string; icon: 'download' | 'refresh' | 'delete' }> = {

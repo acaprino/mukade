@@ -109,9 +109,10 @@ The job `publish` writes, and runs only for a release:
 
 7. It replaces `<slug>/` with the release the file carries, writes the root marketplaces
    (`mukade factory marketplace . <slug>`) and writes `releases/<tag>.md`: the top entry of the file's `CHANGELOG.md` and
-   one line that names the repository, the pushed commit, the SHA-256 of the file and Mukade's commit.
+   one line that names the repository, the SHA-256 of the file and Mukade's commit.
 8. It commits those paths only, as `github-actions[bot]`, pushes the commit and the tag together, and creates
    the GitHub release with `<slug>.mp`, `<slug>-<version>.zip` (the folder `<slug>/`) and the `.sha256` of each.
+   When the branch already holds the same paths there is nothing to commit: it pushes only the tag.
 
 What is published is what the file holds. The build of step 5 is a check, not what ships.
 
@@ -119,6 +120,41 @@ The generated commit does not start the caller again: a push made with the workf
 workflow, and the commit touches no `*.mp` file.
 
 One release runs at a time for a branch. A run that waits is replaced by a newer one that waits.
+
+## A protected branch
+
+A rule that asks for a pull request refuses the commit of step 8, because the workflow pushes with its own token. Bring
+the generated store in the pull request that brings the file: the run after the merge only puts the tag on the merged
+commit and creates the release.
+
+The caller must pin a Mukade that has this section. An older one writes the pushed commit in the notes, which a pull
+request cannot know: move the pin in the same pull request.
+
+On the branch of the pull request, on Linux or WSL, with `$MUKADE` a checkout of Mukade at the `<ref>` of the caller and
+`$work` a new folder:
+
+```sh
+export MUKADE_ROOT="$MUKADE/factory" PYTHONPATH="$MUKADE/factory"
+python -m mukade project unpack <slug>.mp --out "$work"
+rm -rf <slug>
+cp -a "$work/release/<slug>" <slug>
+python -m mukade marketplace . <slug>
+python "$MUKADE/.github/scripts/project_store.py" notes --unpacked "$work" --out "releases/<tag>.md" \
+  --name "<name>" --version "<version>" --file "<slug>.mp" --sha256 "$(sha256sum <slug>.mp | cut -d ' ' -f 1)" \
+  --calling "<owner>/<repository>" --mukade "$(git -C "$MUKADE" rev-parse HEAD)"
+git add --all --force -- <slug> .claude-plugin/marketplace.json .agents/plugins/marketplace.json "releases/<tag>.md"
+```
+
+Run [the store lab](#store-lab) and [the repository's own tests](#the-repositorys-own-tests) before the merge. With the
+merge the version reaches whoever installs from the branch, and the gate runs only after it.
+
+The run compares every byte and the executable bits, which Git for Windows does not record. If the store comes from
+another Mukade commit, or a generated file was edited, the run has something to commit: it stops, red, lists those files
+and makes neither the tag nor the release.
+
+`mukade factory project release` and the app's **Release…** push the file alone. The rule refuses that push too, unless
+your account may bypass it. Then the run stops as above: bring the generated store in a pull request and run the workflow
+by hand, because a merge that changes no `*.mp` file does not start it.
 
 ## The rules
 
@@ -144,7 +180,7 @@ The tag decides what the run does:
 | exists, was made from this file, and its release lacks the `.mp` | finishes the release an earlier run left half way |
 
 `publish` stops, red, when the branch moved after the push: run the workflow by hand to release the file the
-branch holds now.
+branch holds now. It also stops when `<slug>/` in the tagged commit is not the release that the file carries.
 
 ## Store lab
 
@@ -269,7 +305,8 @@ Only `pytest` is installed for them.
 - A second release of a store that this workflow wrote: no real repository has made one.
 - Git LFS. The file is committed as it is. GitHub refuses a file over 100 MB, and the run reads the file of a
   tagged commit through an interface with the same limit.
-- A protected branch. The workflow pushes with its own token, which a rule that asks for a pull request refuses.
+- Releasing from your computer to [a protected branch](#a-protected-branch): neither the command nor the app brings
+  the generated store.
 - The workflow has run on a probe repository (`docs/verification/2026-11-25-project-store.md`) and released two real
   projects at their first run (`docs/verification/2026-11-26-project-store-real-repositories.md`). See "Not run" in
   the ADR and in the second record for what those runs do not show.

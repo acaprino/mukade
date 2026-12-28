@@ -23,7 +23,7 @@ fn main() {
         // The window's requests (JSON lines): `chat serve` is the chat service itself.
         Some("--serve") => args[0] = "serve".to_owned(),
         Some("-h" | "--help" | "help") if args.len() == 1 => {
-            print!("{HEADER}");
+            let _ = std::io::Write::write_all(&mut mukade::output::Stdout, HEADER.as_bytes());
             args = vec!["chat".to_owned(), "--help".to_owned()];
         }
         // Already whole: what this program starts itself with (`chat serve`, a launched agent's

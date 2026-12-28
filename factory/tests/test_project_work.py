@@ -481,7 +481,8 @@ def test_changes_lists_inputs_added_removed_and_moved(tmp_path):
 def test_edit_changes_the_details_records_and_changelog_offline_and_keeps_the_release(tmp_path, mp, monkeypatch):
     digest = project.digest(mp)
     fetched = []
-    monkeypatch.setattr(project, "inspect_source", lambda *a, **k: fetched.append(a) or (_ for _ in ()).throw(AssertionError))
+    monkeypatch.setattr(project, "inspect_source_with_files",
+                        lambda *a, **k: fetched.append(a) or (_ for _ in ()).throw(AssertionError))
     done = project_work.edit(mp, expect_digest=digest, name="Renamed", author="someone else",
                              repo={"url": "https://example.invalid/new", "branch": "dev", "tag_prefix": "t-"},
                              records=[RECORD], changelog="# Tester 0.1.0\n\nEdited by hand.")

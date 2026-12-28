@@ -216,6 +216,7 @@ function Settings({ c }: { c: Controller }) {
 function NewRoom({ c }: { c: Controller }) {
   const chat = c.chat;
   const [name, setName] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const value = name.trim();
   const refusal = value ? roomNameRefusal(value) : null;
@@ -223,7 +224,8 @@ function NewRoom({ c }: { c: Controller }) {
   const run = async (): Promise<void> => {
     if (running || !value || refusal || existing) return;
     setRunning(true);
-    const id = await chat.openNewRoom(value);
+    setProblem(null);
+    const id = await chat.openNewRoom(value, setProblem);
     setRunning(false);
     if (id) c.close();
   };
@@ -237,7 +239,7 @@ function NewRoom({ c }: { c: Controller }) {
       <form id="new-room" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(); }}>
         <Column gap="sm">
           <FormField label="Name" help="Lowercase letters, digits, - and _." error={refusal ?? undefined}>
-            <Input value={name} placeholder="design-review" autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
+            <Input value={name} placeholder="design-review" autoComplete="off" spellCheck={false} onChange={(e) => { setName(e.target.value); setProblem(null); }} />
           </FormField>
           {existing && existing.closed_at === null ? (
             <Cluster gap="sm"><Text>{value} is open already.</Text><Button variant="outline" size="sm" onClick={() => { c.close(); chat.pickRoom(existing.room_id); }}>Go to it</Button></Cluster>
@@ -245,7 +247,7 @@ function NewRoom({ c }: { c: Controller }) {
           {existing && existing.closed_at !== null ? (
             <Cluster gap="sm"><Text>{value} is closed.</Text><Button variant="outline" size="sm" onClick={() => { c.close(); chat.pickRoom(existing.room_id); void chat.reopen(existing); }}>Reopen it</Button></Cluster>
           ) : null}
-          {chat.writeText ? <Note tone="error" title={chat.writeText} /> : null}
+          {problem ? <Note tone="error" title={problem} /> : null}
         </Column>
       </form>
     </Dialog>
@@ -328,7 +330,7 @@ function Launch({ c }: { c: Controller }) {
                 <Input value={folder} autoComplete="off" spellCheck={false} onChange={(e) => setFolder(e.target.value)} />
               </FormField>
             </Cell>
-            <Cell align="end"><Button variant="outline" onClick={() => { void api.pick('folder').then((picked) => { if (picked) setFolder(picked); }, () => {}); }}>Choose…</Button></Cell>
+            <Cell align="end"><Button variant="outline" onClick={() => { void api.pick('folder').then((picked) => { if (picked) setFolder(picked); }, (error) => setProblem(errorText(error))); }}>Choose…</Button></Cell>
           </Cluster>
           <Column gap="xs"><Text variant="strong">Command in a new terminal</Text><Text as="div" mono pre>{preview}</Text></Column>
           {TRUST[harness] ? <Note tone="info" title={TRUST[harness]}><Text mono>{`mukade chat trust ${harness}`}</Text></Note> : null}

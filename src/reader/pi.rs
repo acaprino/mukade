@@ -806,15 +806,52 @@ impl Builder {
     }
 }
 
+fn is_network_or_device_path(path: &str) -> bool {
+    let stripped = path
+        .strip_prefix(r"\\?\")
+        .or_else(|| path.strip_prefix("//?/"))
+        .unwrap_or(path);
+    if stripped.len() >= 4
+        && (stripped[..4].eq_ignore_ascii_case(r"UNC\")
+            || stripped[..4].eq_ignore_ascii_case("UNC/"))
+    {
+        return true;
+    }
+    (path.starts_with(r"\\") && !path.starts_with(r"\\?\"))
+        || (path.starts_with("//") && !path.starts_with("//?/"))
+}
+
 /// The session a header's `parentSession` names. Pi writes the origin's file path there; the
 /// session is the `id` of that file's own header, so a parent is an id in every harness. A path
-/// that is no file here (the session was moved, or made on another machine), or whose first line
-/// is no session header, stays as written.
+/// that is no regular local file here (moved, made on another machine, or a network/FIFO path),
+/// or whose first line is no session header, stays as written.
 fn parent_id(parent: &str) -> String {
-    use std::io::BufRead;
-    let resolved = std::fs::File::open(parent).ok().and_then(|file| {
+    use std::io::{BufRead, Read};
+    const MAX_PARENT_HEADER_BYTES: usize = 1024 * 1024;
+    if parent.is_empty() || is_network_or_device_path(parent) {
+        return parent.to_string();
+    }
+    let opened = {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK);
+        }
+        options.open(parent)
+    };
+    let resolved = opened.ok().and_then(|file| {
+        if !file.metadata().ok()?.is_file() {
+            return None;
+        }
         let mut line = String::new();
-        std::io::BufReader::new(file).read_line(&mut line).ok()?;
+        std::io::BufReader::new(file.take((MAX_PARENT_HEADER_BYTES + 1) as u64))
+            .read_line(&mut line)
+            .ok()?;
+        if line.len() > MAX_PARENT_HEADER_BYTES {
+            return None;
+        }
         let header: Value =
             serde_json::from_str(line.trim_start_matches('\u{feff}').trim()).ok()?;
         if header.get("type").and_then(Value::as_str) != Some("session") {
@@ -846,10 +883,12 @@ impl Reader for Pi {
             )
             .into());
         };
-        let mut out = Vec::new();
-        for file in session_files(&sessions)? {
-            let mut info = peek(&file);
-            info.id = pi_id(&file);
+        let files = session_files(&sessions)?;
+        let indexes: Vec<_> = (0..files.len()).collect();
+        let mut out = Vec::with_capacity(files.len());
+        for (index, mut info) in super::peek_many(&files, &indexes, peek) {
+            let file = &files[index];
+            info.id = pi_id(file);
             info.path = file.to_string_lossy().into_owned();
             out.push(info);
         }
@@ -1090,12 +1129,6 @@ pub fn store_summary(agent_dir: &Path) -> Result<StoreSummary> {
     })
 }
 
-/// How many of Pi's sessions are forks: a forked session's header names its `parentSession` (the
-/// fork commands, and mukade's own summary fork, both write it).
-pub fn forks_in(agent_dir: &Path) -> Result<usize> {
-    store_summary(agent_dir)?.forks
-}
-
 /// Read one session's first line and report whether it names a parent session.
 fn names_a_parent(file: &Path) -> Result<bool> {
     Ok(read_header(file)?
@@ -1181,5 +1214,27 @@ mod tests {
             peak * 4 < delivered,
             "held {peak} of {delivered} entries at once"
         );
+    }
+
+    #[test]
+    fn parent_id_refuses_network_and_device_paths_and_reads_local_session_headers() {
+        for blocked in [
+            r"\\attacker.example\share\parent.jsonl",
+            "//attacker.example/share/parent.jsonl",
+            r"\\?\UNC\attacker.example\share\parent.jsonl",
+            r"\\.\pipe\mukade-parent",
+        ] {
+            assert!(is_network_or_device_path(blocked), "{blocked}");
+            assert_eq!(parent_id(blocked), blocked);
+        }
+
+        let dir = crate::scratch::Scratch::new("pi-parent-id");
+        let valid = dir.join("origin.jsonl");
+        std::fs::write(
+            &valid,
+            "{\"type\":\"session\",\"id\":\"resolved-parent-uuid\"}\n{\"type\":\"message\"}\n",
+        )
+        .unwrap();
+        assert_eq!(parent_id(valid.to_str().unwrap()), "resolved-parent-uuid");
     }
 }

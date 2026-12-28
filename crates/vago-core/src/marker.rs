@@ -641,12 +641,6 @@ pub fn inspect_any_portable(
     }
 }
 
-/// Try reading `dir` as either a Vago portable copy (`vago-portable.json`) or a Mukade sandbox.
-#[must_use]
-pub fn read_any_portable(dir: &Path, platform: &str) -> Option<PortableCopy> {
-    inspect_any_portable(dir, platform).and_then(Result::ok)
-}
-
 /// Where `portables.json` is kept, and where an earlier release kept it: `VAGO_PORTABLES_FILE` if
 /// set (nothing is carried over into it), else in Mukade's data folder ([`crate::data::data_dir`]),
 /// with the old place in the user profile ([`legacy_portables_path`]).
