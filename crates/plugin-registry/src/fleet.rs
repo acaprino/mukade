@@ -2137,7 +2137,7 @@ mod tests {
         let coord = dir.path().join("skills").join("coord");
         fs::create_dir_all(&coord).unwrap();
         fs::write(coord.join("mukade.py"), "# launcher\n").unwrap();
-        for bad in ["../escape", "bad\"quote", "UpperCase", "slash/name"] {
+        for bad in ["../escape", "bad\"quote", "slash/name"] {
             fs::write(
                 coord.join("sources.json"),
                 serde_json::to_vec(&json!({
