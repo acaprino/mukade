@@ -4,7 +4,7 @@
 
 L’[agente AUAT](../../.claude/agents/auat.md) legge i Gherkin pertinenti e segue la [skill per il PC remoto](../../.claude/skills/windows-vm/SKILL.md). Scegli i casi dalla [guida alle suite](../../qa/auat/README.md), comprese le [procedure manuali](../../qa/auat/manuale/) e gli esempi pertinenti. Verifica prima che la versione contenga la funzione richiesta e che l’archivio sia di prova.
 
-Prima di aggiungere un caso prepara un profilo isolato con le sessioni di prova necessarie. Verifica a schermo lo stato iniziale. Se il caso manca, scrivi il Gherkin con un ID univoco e il risultato visibile previsto dai requisiti, poi eseguilo.
+Prepara un profilo isolato con le sessioni di prova necessarie. Per ogni esempio usa Mukade per creare le condizioni richieste dal `Contesto` e dai passi `Dato`. Verificale a schermo. Esegui l’azione (`Quando`) e confronta il risultato visibile con quello atteso (`Allora`). Se manca uno scenario, segnala la lacuna nel verbale. Scrivi nuovi Gherkin solo su richiesta di estendere la copertura.
 
 Apri la finestra Windows di Mukade e segui i passi con mouse e tastiera. Per esempio, da **Sessions** seleziona un titolo e verifica il passaggio da **Overview** a **Conversation**. Registra per ID i gesti, il risultato atteso, quello osservato e le schermate. Se manca un prerequisito, indica il blocco e il punto raggiunto. Mantieni separati i casi Chromium e i casi Linux con Vago. Il filtro `connected` riguarda solo la CI.
 
@@ -12,7 +12,7 @@ Apri la finestra Windows di Mukade e segui i passi con mouse e tastiera. Per ese
 
 In **Actions → AUAT → Run workflow** seleziona il ramo e indica `finestra`, `sessioni lettore`, un esempio come `m-112.02` o `connected`. Il [workflow](../../.github/workflows/auat.yml) esegue ogni unità scelta su Windows con un profilo temporaneo, fino a quattro unità in parallelo. Scarica `auat-report` e apri `index.html`. I casi mancanti, bloccati o di un altro ambiente restano separati.
 
-Il motore AUAT 1.3.0 è nel checkout. Il test desktop usa la portatile fissata in [app.mjs](../../qa/auat/app.mjs) e le sessioni create da [setup.mjs](../../qa/auat/setup.mjs). Verifica che la release contenga la funzione richiesta. La v0.1.24 precede Quick launch. Non provare su un profilo personale. Prima di avviare casi con impatto esterno segui i vincoli del [playbook](../../qa/auat/README.md).
+Il motore AUAT 1.3.1 è nel checkout. Il test desktop usa la portatile fissata in [app.mjs](../../qa/auat/app.mjs) e le sessioni create da [setup.mjs](../../qa/auat/setup.mjs). Verifica che la release contenga la funzione richiesta. La v0.1.24 precede Quick launch. Non provare su un profilo personale. Prima di avviare casi con impatto esterno segui i vincoli del [playbook](../../qa/auat/README.md).
 
 ### Catalogo e controlli
 
