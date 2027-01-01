@@ -706,6 +706,24 @@ fn scan_root(target: &Value) -> Result<&Path> {
     Ok(root)
 }
 
+const PI_RESOURCES: [&str; 4] = ["extensions", "skills", "prompts", "themes"];
+
+pub(crate) fn pi_filters(entry: &Value) -> Result<Value> {
+    let mut filters = json!({});
+    for key in PI_RESOURCES {
+        if let Some(value) = entry.get(key) {
+            ensure!(
+                value
+                    .as_array()
+                    .is_some_and(|patterns| patterns.iter().all(Value::is_string)),
+                "Invalid Pi {key} filter. Expected an array of patterns"
+            );
+            filters[key] = value.clone();
+        }
+    }
+    Ok(filters)
+}
+
 fn scan_profile(target: &Value, root: &Path) -> Result<(Vec<Value>, String, Vec<Value>)> {
     let h = str_field(target, "harness")?;
     match h {
@@ -741,8 +759,11 @@ fn scan_profile(target: &Value, root: &Path) -> Result<(Vec<Value>, String, Vec<
                         .unwrap_or_default();
                     let mut entry = json!({"id":s,"name":s,"version":version,"path":local.map(|p|p.to_string_lossy().to_string()).unwrap_or_default(),"managed":false});
                     // Only Pi can interpret a package's skill filters. Do not expose its entire directory.
-                    if h == "pi" && v.get("skills").is_some() {
-                        entry["filtered_skills"] = json!(true);
+                    if h == "pi" {
+                        entry["pi_filters"] = pi_filters(v)?;
+                        if v.get("skills").is_some() {
+                            entry["filtered_skills"] = json!(true);
+                        }
                     }
                     entries.push(entry);
                 }
@@ -1465,6 +1486,7 @@ pub fn install(
     (name, version): (&str, &str),
     previous: Option<&str>,
     kind: &str,
+    restore: Option<&Value>,
 ) -> Result<String> {
     ensure!(
         matches!(kind, "install" | "update" | "reinstall"),
@@ -1483,7 +1505,24 @@ pub fn install(
             .or_insert(json!([]))
             .as_array_mut()
             .context("Invalid plugin array")?;
-        if let Some(old) = previous {
+        if let Some(filters) = restore {
+            ensure!(
+                h == "pi"
+                    && previous.is_none()
+                    && filters.is_object()
+                    && pi_filters(filters)? == *filters,
+                "Invalid Pi restore filters"
+            );
+            ensure!(
+                !list
+                    .iter()
+                    .any(|v| v.as_str().or_else(|| v["source"].as_str()) == Some(&id)),
+                "Pi registration changed. Check again."
+            );
+            let mut item = filters.clone();
+            item["source"] = json!(id);
+            list.push(item);
+        } else if let Some(old) = previous {
             if let Some(index) = list
                 .iter()
                 .position(|v| v.as_str().or_else(|| v["source"].as_str()) == Some(old))
@@ -1500,6 +1539,8 @@ pub fn install(
                 } else {
                     list[index] = json!(id);
                 }
+            } else if h == "pi" {
+                bail!("Pi registration disappeared. Check again before restoring it.");
             } else if !list
                 .iter()
                 .any(|v| v.as_str().or_else(|| v["source"].as_str()) == Some(&id))
@@ -1978,7 +2019,8 @@ mod tests {
                 tmp.path(),
                 ("other", "2"),
                 Some("demo"),
-                "update"
+                "update",
+                None
             )
             .unwrap_err()
             .to_string()
@@ -2016,6 +2058,7 @@ mod tests {
             ("pi-test", "1.0.0"),
             Some(old.to_str().unwrap()),
             "update",
+            None,
         )
         .unwrap();
         let actual = read(&cfg).unwrap();
@@ -2049,7 +2092,7 @@ mod tests {
         fs::write(artifact.join("skills/verify/SKILL.md"), "ORIGINAL").unwrap();
         let target = json!({"id":"test","harness":"claude-code","root":profile,"executable":exe});
         let identity = ("mukade-native-verify", "1.0.0");
-        let id = install(&target, "demo", &artifact, identity, None, "install").unwrap();
+        let id = install(&target, "demo", &artifact, identity, None, "install", None).unwrap();
         let entries = inventory(&target, &json!({}));
         assert_eq!(entries["complete"], true, "{entries}");
         let installed = entries["plugins"]
@@ -2084,7 +2127,16 @@ mod tests {
                 .unwrap()["enabled"],
             true
         );
-        install(&target, "demo", &artifact, identity, Some(&id), "reinstall").unwrap();
+        install(
+            &target,
+            "demo",
+            &artifact,
+            identity,
+            Some(&id),
+            "reinstall",
+            None,
+        )
+        .unwrap();
         let repaired = inventory(&target, &json!({}));
         let installed = repaired["plugins"]
             .as_array()
@@ -2100,7 +2152,16 @@ mod tests {
             tree_hash(&artifact).unwrap()
         );
         fs::write(&skill, "BROKEN AGAIN").unwrap();
-        install(&target, "demo", &artifact, identity, Some(&id), "update").unwrap();
+        install(
+            &target,
+            "demo",
+            &artifact,
+            identity,
+            Some(&id),
+            "update",
+            None,
+        )
+        .unwrap();
         let updated = inventory(&target, &json!({}));
         let installed = updated["plugins"]
             .as_array()

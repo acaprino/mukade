@@ -74,6 +74,98 @@ impl List {
 }
 
 #[test]
+fn missing_pi_registrations_need_resource_review_even_for_an_old_receipt() {
+    for legacy in [false, true] {
+        let list = List::new();
+        list.pi();
+        package(&list.source, "alpha", "1");
+        list.add(json!({}), Value::Null);
+        assert_eq!(list.sync()["applied"], 1);
+        let original = list.installed();
+        let cfg = list.profile.join("settings.json");
+        let entry = json!({"source":original,"extensions":[],"prompts":["keep.md"]});
+        write(&cfg, json!({"packages":[entry],"theme":"dark"}));
+        if legacy {
+            let file = list.data.join("receipts.json");
+            let mut receipts = read(&file);
+            for record in receipts.as_object_mut().unwrap().values_mut() {
+                record.as_object_mut().unwrap().remove("pi_filters");
+            }
+            write(&file, receipts);
+        } else {
+            let checked = list.call("check", json!({}));
+            assert_eq!(checked["plan"]["operations"], json!([]));
+        }
+        let empty = json!({"packages":[],"theme":"dark"});
+        write(&cfg, empty.clone());
+        list.sync();
+        assert_eq!(read(&cfg), empty);
+        let plan = list.call("plan", json!({}));
+        let op = &plan["operations"][0];
+        let filters = json!({"extensions":[],"prompts":["keep.md"]});
+        assert_eq!(op["replaces_existing"], true);
+        assert_eq!(
+            op["pi_review"]["filters"],
+            if legacy { Value::Null } else { filters.clone() }
+        );
+        let mut approval = json!({"plan_id":plan["id"],"confirm_replacements":1});
+        assert!(request(&list.data, "apply", approval.clone()).is_err());
+        approval["pi_restores"] =
+            json!([{"target_id":"a","plugin_id":"row","filters":{"source":"elsewhere"}}]);
+        assert!(request(&list.data, "apply", approval.clone()).is_err());
+        approval["pi_restores"][0]["filters"] = filters;
+        write(&cfg, json!({"packages":[original],"theme":"light"}));
+        assert!(request(&list.data, "apply", approval.clone()).is_err());
+        assert_eq!(read(&cfg)["theme"], "light");
+        write(&cfg, empty);
+        approval["plan_id"] = list.call("plan", json!({}))["id"].clone();
+        assert_eq!(list.call("apply", approval)["applied"], 1);
+        assert_eq!(read(&cfg), json!({"packages":[entry],"theme":"dark"}));
+        package(&list.source, "alpha", "2");
+        assert_eq!(list.sync()["applied"], 1);
+        assert_eq!(read(&cfg)["packages"][0]["extensions"], json!([]));
+        write(&cfg, json!({"packages":[]}));
+        list.sync();
+        assert_eq!(read(&cfg)["packages"], json!([]));
+    }
+}
+
+#[test]
+fn pi_specifiers_never_fall_through_to_local_folders_or_github_shorthand() {
+    let list = List::new();
+    list.pi();
+    for source in [
+        "npm:alpha",
+        "npm:@qa/orari@latest",
+        "npm:../orari@1.2.3",
+        "git:github.com/org/repo@main",
+        "git:user@github.com/org/repo@1111111111111111111111111111111111111111",
+    ] {
+        let plugin = json!({"id":"row","name":"Row","policy":"stable","source":source,"targets":["a"],"distributions":[]});
+        let revision = list.call("registry", json!({}))["revision"].clone();
+        assert!(
+            request(
+                &list.data,
+                "save_plugin",
+                json!({"revision":revision,"plugin":plugin})
+            )
+            .is_err(),
+            "{source}"
+        );
+    }
+    for source in [
+        "npm:@qa/orari@1.0.0",
+        "git:github.com/qa/orari@1111111111111111111111111111111111111111",
+    ] {
+        list.add(json!({"source":source}), Value::Null);
+        assert_eq!(
+            list.call("registry", json!({}))["plugins"][0]["source"],
+            source
+        );
+    }
+}
+
+#[test]
 fn nested_listing_cannot_supply_a_variant_or_files_to_its_parent() {
     let list = List::new();
     list.pi();

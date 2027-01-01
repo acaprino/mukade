@@ -182,7 +182,9 @@ pub fn request_with_factory(
                 recovery["errors"]
             );
             sync_status::invalidate_plan(data_dir, true)?;
-            snapshot(data_dir, &registry, &receipts, true)
+            let result = snapshot(data_dir, &registry, &receipts, true)?;
+            remember_pi_filters(data_dir, &mut receipts, &result["inventory"])?;
+            Ok(result)
         }
         "custom_instructions" => {
             let key = str_field(&payload, "id")?;
@@ -575,7 +577,7 @@ pub fn request_with_factory(
         "plan" => check_plan(
             data_dir,
             &registry,
-            &receipts,
+            &mut receipts,
             (
                 only_target(&payload)?,
                 payload
@@ -585,7 +587,6 @@ pub fn request_with_factory(
                     .transpose()?,
                 payload["reinstall"].as_str(),
             ),
-            None,
             None,
         ),
         "check" | "sync_now" => {
@@ -710,10 +711,9 @@ pub fn request_with_factory(
             let plan = check_plan(
                 data_dir,
                 &registry,
-                &receipts,
+                &mut receipts,
                 (only, None, None),
                 Some((selected.as_ref(), &unanswered)),
-                None,
             )?;
             if errors.is_empty() {
                 log(
@@ -1387,6 +1387,9 @@ fn adopt_installation(
         "{native_id} changed on {name}. Check again before adding it."
     );
     let mut receipt = adopted_receipt(target_id, plugin, entry)?;
+    if let Some(filters) = entry.get("pi_filters") {
+        receipt["pi_filters"] = filters.clone();
+    }
     receipt["profile"] = json!(profile_identity(target));
     let key = receipt_key(target_id, plugin_id, None);
     let all = receipts.as_object_mut().context("receipts")?;
@@ -2123,15 +2126,40 @@ fn enabled_target<'a>(reg: &'a Value, tid: &str) -> Result<&'a Value> {
     ensure!(target["enabled"] == true, "Target is disabled");
     Ok(target)
 }
-/// Calculates a plan, stores it for `apply` and records the check. `errors` is the number of
-/// sources the `check` behind it could not resolve; a plan alone has none to report.
+// Capture edits made through Pi even when the check has no work to apply.
+// Absence is not evidence that the person removed all filters.
+fn remember_pi_filters(root: &Path, receipts: &mut Value, inventories: &Value) -> Result<()> {
+    let mut changed = false;
+    for inv in inventories
+        .as_array()
+        .context("inventories")?
+        .iter()
+        .filter(|inv| inv["complete"] == true)
+    {
+        for item in inv["plugins"].as_array().context("installed plugins")? {
+            if let (Some(key), Some(filters)) =
+                (item["receipt_id"].as_str(), item.get("pi_filters"))
+                && let Some(receipt) = receipts.get_mut(key)
+                && receipt["pi_filters"] != *filters
+            {
+                receipt["pi_filters"] = filters.clone();
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        write(&root.join("receipts.json"), receipts)?;
+    }
+    Ok(())
+}
+
+/// Calculates a plan, stores it for `apply` and records the check.
 fn check_plan(
     root: &Path,
     reg: &Value,
-    receipts: &Value,
+    receipts: &mut Value,
     (only, plugin_id, reinstall): (Option<&str>, Option<&str>, Option<&str>),
     sources: Option<(Option<&BTreeSet<String>>, &[String])>,
-    observed: Option<Value>,
 ) -> Result<Value> {
     if let Some(pid) = plugin_id {
         // A reinstall of one plugin may name no harness: it covers every harness the plugin is on.
@@ -2163,7 +2191,15 @@ fn check_plan(
     }
     // Compare all desired native identities on this harness before narrowing the saved operations.
     // Otherwise two plugins that claim the same installation could both pass the scoped check.
-    let mut plan = plan(root, reg, receipts, (only, plugin_id, reinstall), observed)?;
+    let observed = scan_inventories(root, &planned_targets(reg, only)?, receipts)?;
+    remember_pi_filters(root, receipts, &observed)?;
+    let mut plan = plan(
+        root,
+        reg,
+        receipts,
+        (only, plugin_id, reinstall),
+        Some(observed),
+    )?;
     if let Some(pid) = plugin_id {
         plan["operations"]
             .as_array_mut()
@@ -3051,6 +3087,25 @@ fn plan_scoped(
                 let owned = installed
                     .iter()
                     .find(|i| i["registry_id"] == pid && i["component"] == artifact["component"]);
+                if h == "pi"
+                    && let Some(source) = plugin["source"].as_str()
+                    && sources::pi::pin(source).is_some()
+                {
+                    // A local copy has a different native ID from Pi's own npm or Git entry.
+                    owners
+                        .entry(format!("Pi package {}", text(&artifact["name"])))
+                        .or_default()
+                        .insert(pid);
+                    for entry in installed.iter().filter(|item| item["registry_id"] != pid) {
+                        let other = str_field(entry, "id")?;
+                        if sources::pi::matches_entry(source, other)
+                            || entry["plugin_name"] == artifact["name"]
+                        {
+                            owners.entry(other.to_owned()).or_default().insert(pid);
+                            protected_installs.insert(other.to_owned());
+                        }
+                    }
+                }
                 let replacement = if h == "antigravity" && owned.is_none() {
                     antigravity_replacement(installed, native_id, &key)
                 } else {
@@ -3742,6 +3797,17 @@ fn install_operation(
         let mut op = json!({"target_id":target["id"],"plugin_id":plugin["id"],"name":name,"kind":kind,
                "from_version":previous.map(|i|i["version"].clone()).unwrap_or(json!("")),"to_version":artifact["version"],
                "reason":reason,"artifact":artifact,"previous_id":previous.map(|i|i["id"].clone())});
+        if h == "pi" {
+            op["pi_filters"] = previous.map(|p| p["pi_filters"].clone()).unwrap_or_else(||json!({}));
+            if let Some(source)=plugin["source"].as_str() && let Some(pin)=sources::pi::pin(source) {
+                op["pi_source"]=json!({"source":source,"pin":pin,"digest":artifact["digest"]});
+            }
+            if previous.is_none() && !receipt.is_null() && receipt["pi_filters"] != json!({}) {
+                op["replaces_existing"] = json!(true);
+                op["pi_review"] = json!({"filters":receipt["pi_filters"]});
+                op["reason"] = json!("Review Pi resources before restoring the missing registration");
+            }
+        }
         // agy keeps a plugin that is turned off turned off after an install (agy 1.5.19): that is the person's choice,
         // so the check after the install does not ask for it to be on.
         if matches!(h, "antigravity" | "deepseek") && previous.is_some_and(|old| old["enabled"] == false) {
@@ -3781,6 +3847,11 @@ fn installed_as_planned(observed: &Value, op: &Value) -> Result<()> {
     ensure!(
         op["kind"] == "activate" || installed_files_match(entry, &op["artifact"]),
         "Installed plugin files could not be verified against the prepared artifact"
+    );
+    ensure!(
+        op.get("pi_filters")
+            .is_none_or(|filters| *filters == entry["pi_filters"]),
+        "Pi resource filters changed during installation"
     );
     Ok(())
 }
@@ -4003,6 +4074,7 @@ fn recover_replacement(root: &Path, target: &Value, receipts: &Value) -> Result<
         identity,
         installed.map(|_| native_id),
         "reinstall",
+        None,
     )?;
     ensure!(
         changed == native_id,
@@ -4218,6 +4290,7 @@ fn execute_operation(root: &Path, target: &Value, receipts: &mut Value, op: &Val
                 (&name, str_field(artifact, "version")?),
                 op["previous_id"].as_str(),
                 kind,
+                op.get("pi_review").map(|_| &op["pi_filters"]),
             )?;
             let component = artifact["component"].as_str();
             let key = put_install_receipt(&mut next, target, op, &native_id, &name)?;
@@ -4280,6 +4353,9 @@ fn put_install_receipt(
         });
     let mut record = json!({"profile":profile_identity(target),"target_id":target_id,"plugin_id":plugin_id,"native_id":native_id,
         "name":name,"version":op["to_version"],"digest":artifact["digest"],"path":artifact["path"],"custom_instructions_digest":artifact["custom_instructions_digest"]});
+    if let Some(filters) = op.get("pi_filters") {
+        record["pi_filters"] = filters.clone();
+    }
     if artifact["source_digest"].is_string() {
         record["source_digest"] = artifact["source_digest"].clone();
     }
@@ -4371,6 +4447,60 @@ fn apply_failure_summary(in_use: &BTreeSet<String>) -> String {
     )
 }
 
+fn confirm_pi_restores(
+    ops: &mut [Value],
+    reg: &Value,
+    receipts: &Value,
+    payload: &Value,
+    skip: bool,
+) -> Result<()> {
+    for op in ops {
+        if op["previous_id"].is_string()
+            || op["kind"] != "install"
+            || (skip && op["replaces_existing"] == true)
+        {
+            continue;
+        }
+        let tid = str_field(op, "target_id")?;
+        if enabled_target(reg, tid)?["harness"] != "pi" {
+            continue;
+        }
+        let Some(receipt) = receipt_for(receipts, tid, str_field(op, "plugin_id")?, None) else {
+            ensure!(
+                op.get("pi_review").is_none(),
+                "Pi receipt changed. Check again."
+            );
+            continue;
+        };
+        if receipt["pi_filters"] == json!({}) && op.get("pi_review").is_none() {
+            continue;
+        }
+        ensure!(
+            op["pi_review"].is_object() && receipt["pi_filters"] == op["pi_review"]["filters"],
+            "Pi registration changed. Review the resource filters again."
+        );
+        let mut choices = payload["pi_restores"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|choice| {
+                choice["target_id"] == op["target_id"] && choice["plugin_id"] == op["plugin_id"]
+            });
+        let filters = &choices
+            .next()
+            .context("Review the resources to restore in Pi")?["filters"];
+        ensure!(
+            choices.next().is_none()
+                && filters.is_object()
+                && native::pi_filters(filters)? == *filters
+                && (receipt["pi_filters"].is_null() || *filters == receipt["pi_filters"]),
+            "Invalid or changed Pi resource filters. Check again."
+        );
+        op["pi_filters"] = filters.clone();
+    }
+    Ok(())
+}
+
 fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Result<Value> {
     let pid = str_field(payload, "plan_id")?;
     id(pid)?;
@@ -4417,7 +4547,15 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
         allow_blocked || left_out.is_empty(),
         "Plan has blockers; resolve them before applying"
     );
-    let ops = plan["operations"].as_array().context("operations")?;
+    let mut operations = plan["operations"].clone();
+    confirm_pi_restores(
+        operations.as_array_mut().context("operations")?,
+        reg,
+        receipts,
+        payload,
+        skip_replacements,
+    )?;
+    let ops = operations.as_array().context("operations")?;
     for op in ops {
         if op["codex_agents_cleanup"] == true
             && !plan["plugin_id"].is_string()
@@ -4465,7 +4603,7 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
         skip_replacements
             || replacements == 0
             || payload["confirm_replacements"].as_u64() == Some(replacements as u64),
-        "Review and confirm the replacement of {replacements} existing Antigravity installations"
+        "Review and confirm {replacements} installation replacements or Pi restorations"
     );
     // A plan that uninstalls runs only when the request names how many plugins it uninstalls:
     // a caller that has not read the plan, or does not know the field, removes nothing.

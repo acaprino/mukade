@@ -1,4 +1,5 @@
 use crate::{native, projects, storage::*};
+pub(crate) mod pi;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -173,6 +174,9 @@ fn expand_home(source: &str, home: Option<&Path>) -> PathBuf {
 pub(crate) fn normalized_source(input: &str) -> Result<String> {
     let source = input.trim();
     ensure!(!source.is_empty(), "Source is required");
+    if pi::specifier(source)?.is_some() {
+        return Ok(source.to_owned());
+    }
     if is_local_path(source)
         || source.starts_with("./")
         || source.starts_with(".\\")
@@ -578,6 +582,9 @@ pub(crate) fn inspect(
     writer: Option<&projects::NativeWriter<'_>>,
 ) -> Result<Value> {
     let address = normalized_source(str_field(plugin, "source")?)?;
+    if let Some(spec) = pi::specifier(&address)? {
+        return pi::inspect(checkouts, root, plugin, &address, spec, preview);
+    }
     let pinned = plugin["policy"] == "pinned";
     let lock = &plugin["pin_lock"];
     let locked = pinned
