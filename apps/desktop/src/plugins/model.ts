@@ -24,6 +24,7 @@ export type CellKind =
   | 'install'
   | 'update'
   | 'replace'
+  | 'restore'
   | 'reinstall'
   | 'activate'
   | 'remove'
@@ -53,6 +54,7 @@ export function cellState(plugin: Plugin, target: Target, snapshot: Snapshot, pl
   const operations = currentPlan(snapshot, plan)?.operations.filter(o => o.target_id === target.id && o.plugin_id === plugin.id);
   if (operations && operations.length > 1) return { kind: 'changes', count: operations.length };
   const op = operations?.[0];
+  if (op?.pi_review) return cell('restore', op.from_version, op.to_version);
   if (op?.replaces_existing) return cell('replace', op.from_version, op.to_version);
   if (op) return CHANGES.has(op.kind) ? cell(op.kind as CellKind, op.from_version, op.to_version) : cell('unknown');
   if (!wantedHere) {
@@ -147,7 +149,7 @@ export function syncSummary(snapshot: Snapshot, plan: Plan | null): SyncSummary 
     );
   const byKind: Record<string, number> = {};
   for (const o of checked?.operations ?? []) {
-    const kind = o.replaces_existing ? 'replace' : o.kind;
+    const kind = o.pi_review ? 'restore' : o.replaces_existing ? 'replace' : o.kind;
     byKind[kind] = (byKind[kind] || 0) + 1;
   }
   const failedSources = snapshot.registry.plugins.filter(

@@ -1,4 +1,4 @@
-import { message } from './format.ts';
+import { message, samePath } from './format.ts';
 import { adoptionRow, listing, unlisted } from './model.ts';
 import type { InstalledPlugin, Plan, Snapshot, Target, Transport } from './types.ts';
 
@@ -31,6 +31,23 @@ export function registryWrite(request: Transport, revision: number, action: stri
   return request<Snapshot>(action, { ...payload, revision });
 }
 
+const staleRevision = 'Registry revision changed; refresh before saving';
+
+export async function addHarness(request: Transport, shown: Snapshot, target: Target, refresh: (snapshot: Snapshot) => void): Promise<Snapshot> {
+  const save = (revision: number) => registryWrite(request, revision, 'save_target', { target });
+  try { return await save(shown.registry.revision); }
+  catch (error) {
+    if (message(error) !== staleRevision) throw error;
+    const current = await request<Snapshot>('snapshot');
+    refresh(current);
+    if (current.registry.revision <= shown.registry.revision) throw error;
+    if (current.registry.targets.some(t => t.id === target.id || samePath(t.root, target.root))) {
+      throw new Error('This profile is already in your list. Review the refreshed list.');
+    }
+    return save(current.registry.revision);
+  }
+}
+
 /** A queued addition can land just after a sync advanced the revision. Only a
  * definite revision refusal permits a new request, and only for the same
  * unowned installation on the same profile with the same proposed owner. */
@@ -41,7 +58,7 @@ export async function addInstalled(request: Transport, shown: Snapshot, plan: Pl
   try {
     return await request<Snapshot>('save_plugin', proposal);
   } catch (error) {
-    if (message(error) !== 'Registry revision changed; refresh before saving') throw error;
+    if (message(error) !== staleRevision) throw error;
     const current = await request<Snapshot>('snapshot');
     refresh(current);
     const checked = current.sync.plan ?? null;

@@ -276,6 +276,7 @@ function Cell({ state, plugin, target, checked, showReason = false }: { state: C
       : <Text variant="soft" title={`${state.to} is installed on ${target.name}; no check of your list has compared it yet`}>{state.to}</Text>;
     case 'update': action = state.reason && state.from === state.to ? `Restore ${state.to}` : `Update ${state.from} → ${state.to}`; break;
     case 'replace': action = 'Review replacement'; break;
+    case 'restore': action = 'Review Pi resources'; break;
     case 'install': action = `Install ${state.to}`; break;
     case 'reinstall': action = `Reinstall ${state.to}`; break;
     case 'activate': action = `Activate ${state.to}`; break;

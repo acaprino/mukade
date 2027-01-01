@@ -54,6 +54,8 @@ export function BuildAvailability({ harnesses }: { harnesses: readonly string[] 
   </>;
 }
 
+const piSource = (source: string): boolean => /^(npm|git):/.test(source.trim());
+
 /** The form after a change. A new plugin is named after its source until a name is typed. */
 export function nextForm(form: PluginForm, patch: Partial<PluginForm>): PluginForm {
   const next = { ...form, ...patch };
@@ -63,7 +65,7 @@ export function nextForm(form: PluginForm, patch: Partial<PluginForm>): PluginFo
     if (pin) {
       next.policy = 'pinned';
       next.pinned = pin[1];
-    } else if (/^(npm|git):/.test(form.source.trim())) {
+    } else if (piSource(form.source) || piSource(patch.source)) {
       next.policy = 'stable';
       next.pinned = '';
     }
@@ -80,6 +82,7 @@ export function problemsOf(form: PluginForm): Problems {
   const found: Problems = {};
   if (!form.source.trim()) found.source = 'Enter where the plugin comes from.';
   if (!form.name.trim()) found.name = 'Give the plugin a name.';
+  if (piSource(form.source)) return found;
   if (form.policy === 'pinned' && !form.pinned.trim()) found.pinned = 'A pinned plugin needs a version.';
   if (form.builds.some(b => !b.path.trim() || !b.version.trim())) found.builds = 'Each build needs a folder and a version.';
   else if (new Set(form.builds.map(b => b.harness)).size !== form.builds.length) found.builds = 'Only one build per harness.';
@@ -116,7 +119,7 @@ const buildsOf = (rows: readonly BuildRow[], held: readonly Distribution[]): Dis
 export function newPlugin(id: string, form: PluginForm, targets: readonly Target[]): Plugin {
   return {
     id, name: form.name.trim(), source: form.source.trim(), store_plugin: form.storePlugin.trim() || undefined, policy: form.policy, pinned_version: form.pinned.trim(),
-    targets: targetIds(form, targets), distributions: buildsOf(form.builds, []),
+    targets: targetIds(form, targets), distributions: piSource(form.source) ? [] : buildsOf(form.builds, []),
   };
 }
 
@@ -137,7 +140,7 @@ export function editedPlugin(latest: Plugin, base: PluginForm, form: PluginForm,
   if (targetsKey(form) !== targetsKey(base)) next.targets = targetIds(form, targets);
   if (form.policy !== base.policy) next.policy = form.policy;
   if (form.pinned.trim() !== base.pinned.trim()) next.pinned_version = form.pinned.trim();
-  if (!moved && buildsKey(form) !== buildsKey(base)) next.distributions = buildsOf(form.builds, latest.distributions);
+  if (!moved && !piSource(source) && buildsKey(form) !== buildsKey(base)) next.distributions = buildsOf(form.builds, latest.distributions);
   return next;
 }
 
@@ -218,7 +221,7 @@ export function PluginFields({ ids, form, onChange, problems, targets, saved, so
         <Button type="button" variant="outline" size="sm" onAction={() => chooseFile('project')}>Choose .mp file…</Button>
       </Cluster>
       {sourcePreview}
-      {saved || form.storePlugin ? <FormField id={fieldId(ids, 'store')} label="Plugin in store" help="Leave blank for a direct plugin source.">
+      {!piSource(form.source) && (saved || form.storePlugin) ? <FormField id={fieldId(ids, 'store')} label="Plugin in store" help="Leave blank for a direct plugin source.">
         <Input name="store_plugin" value={form.storePlugin} onChange={e => onChange({ storePlugin: e.currentTarget.value })} />
       </FormField> : null}
       {fileProblem ? <RefusalLine>{fileProblem}</RefusalLine> : null}
@@ -232,7 +235,7 @@ export function PluginFields({ ids, form, onChange, problems, targets, saved, so
           <Checkbox key={t.id} id={fieldId(ids, `target-${t.id}`)} label={t.name} checked={form.targets.includes(t.id)} onCheckedChange={on => toggle(t.id, on === true)} />
         )) : <Text as="p" variant="muted">No harness yet. Add one in the Library.</Text>}
       </Column>
-      <Fold label="Updates and builds" open={advanced || !!problems.pinned || !!problems.builds} onToggle={() => onAdvanced(!advanced)}>
+      {piSource(form.source) ? <Text variant="note">The Pi source sets the version or commit. Change the source to update it.</Text> : <Fold label="Updates and builds" open={advanced || !!problems.pinned || !!problems.builds} onToggle={() => onAdvanced(!advanced)}>
         <Column gap="sm">
           <Text variant="strong" id={fieldId(ids, 'policy')}>Updates</Text>
           <RadioGroup aria-labelledby={fieldId(ids, 'policy')} value={form.policy} onValueChange={value => { if (isPolicy(value)) onChange({ policy: value }); }}>
@@ -264,7 +267,7 @@ export function PluginFields({ ids, form, onChange, problems, targets, saved, so
           {problems.builds ? <RefusalLine>{problems.builds}</RefusalLine> : null}
           <Cell align="start"><Button ref={add} variant="outline" size="sm" onClick={addBuild}><Icon name="plus" />Add build</Button></Cell>
         </Column>
-      </Fold>
+      </Fold>}
     </>
   );
 }

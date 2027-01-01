@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
+import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, syncSummary, unlisted } from '../src/plugins/model.ts';
 import { agentOf } from '../src/plugins/pages/project/write/jobs.ts';
 import { plainPath, samePath } from '../src/plugins/format.ts';
-import { addInstalled, registryTransport } from '../src/plugins/registryWrite.ts';
+import { addHarness, addInstalled, registryTransport } from '../src/plugins/registryWrite.ts';
 import type { Plan, Plugin, Snapshot, Target } from '../src/plugins/types.ts';
 
 const pi: Target = { id: 'pi', name: 'Pi', root: '/pi', harness: 'pi', executable: 'pi', enabled: true };
@@ -73,10 +73,35 @@ test('Add a harness finds Pi during a pending sync, while registry writes still 
   assert.deepEqual(calls, ['sync_now', 'discover', 'save_target']);
 });
 
+test('adding a harness after sync retries only a refused revision and never adds a duplicate', async () => {
+  const target = { ...pi, id: 'pi2', root: '/pi2' };
+  for (const change of ['revision', 'duplicate', 'timeout', 'still stale']) {
+    const current = structuredClone(snapshot);
+    current.registry.revision++;
+    if (change === 'duplicate') current.registry.targets.push({ ...target, id: 'other', root: '/pi2/' });
+    const revisions: unknown[] = [];
+    const request = async <T>(action: string, payload: Record<string, unknown> = {}) => {
+      if (action === 'snapshot') return current as T;
+      assert.equal(action, 'save_target');
+      assert.deepEqual(payload.target, target);
+      revisions.push(payload.revision);
+      if (change === 'timeout') throw new Error('reply lost');
+      if (revisions.length === 1 || change === 'still stale') throw new Error('Registry revision changed; refresh before saving');
+      return current as T;
+    };
+    const result = addHarness(request, snapshot, target, next => assert.equal(next, current));
+    if (change === 'revision') assert.equal(await result, current);
+    else await assert.rejects(result, change === 'timeout' ? /reply lost/ : change === 'duplicate' ? /already/ : /revision changed/);
+    assert.deepEqual(revisions, change === 'revision' || change === 'still stale' ? [3, 4] : [3]);
+  }
+});
+
 test('Pi review keeps known filters and starts legacy receipts with all resources excluded', () => {
   const old = { ...plan.operations[0], replaces_existing: true, pi_review: { filters: null } };
   const known = { ...old, target_id: 'second', pi_review: { filters: { extensions: [], prompts: ['keep.md'] } } };
   const review = { ...plan, operations: [old, known] };
+  assert.equal(cellState(plugin, pi, snapshot, review).kind, 'restore');
+  assert.deepEqual(syncSummary(snapshot, review).byKind, { restore: 2 });
   assert.equal(mustReview(review, review), true);
   assert.equal(applyPayload(review, 'skip').pi_restores, undefined);
   assert.deepEqual(applyPayload(review, 'confirm').pi_restores, [
