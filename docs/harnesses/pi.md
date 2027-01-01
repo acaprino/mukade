@@ -16,10 +16,11 @@ mukade reads and writes its sessions: list, dump, hop in and out, resume, a summ
 | **Ask, models** | ✅ `mukade ask pi`: `pi -p --mode json`, the prompt on stdin; `--provider` (with `--model`), `--model`, `--thinking`, `--no-tools` (`--no-tools --no-mcp --no-extensions --agent-dir <the folder checked>`, so a Pi renamed by its package.json's `piConfig` reads the models.json mukade checked, Pi 1.7.0 or later; refused when models.json's `samplingParams` hold more than sampling parameters, [record](../verification/no-tools-live.md)), `--session` (an id or a file, always given to Pi as the session's absolute file: by id from another folder, Pi asks on stdin whether to fork it), `--no-session`; an ephemeral continuation forks the session's file into the run's own folder (`--fork <file> --session-dir`). `mukade models pi`: `pi --list-models` (`--offline`). Live-checked on 1.7.0 ([record](../verification/ask-and-models-live.md)) |
 | **Native compaction** | ✅ `--compaction native` appends Pi's own `compaction` entry; live Pi 1.4.0 resumed one and answered from the summary (2026-11-04) [53]. `Compaction::DestinationNative` ❌ |
 | **Subagents** | ⚠️ none of Pi's own; `hop --children` writes a source's subagents as session files of their own, unlinked: `parentSession` means fork |
+| **Plugin Sync** | [Plugins → Library](../usage/harnesses/pi.md#sync-a-pi-package) registers a local package in the selected agent directory. See [source formats, filters and recovery](#pi-packages-in-sync) for Pi 1.12.0. |
 | **Notable gaps** | ⚠️ sessions moved with `--session-dir`, `PI_CODING_AGENT_SESSION_DIR` or `sessionDir` are not found; written `usage` counters are zero; no system message is written |
 | **Not supported** | ❌ Oh My Pi (`omp`), a different project (see Install and locate) |
 | **mukade name** | `pi` (`mukade list pi`, `mukade dump pi <id>`, `mukade hop <src> <id> pi …`) [32] |
-| **Versions** | **1.7.0** (npm, `--ignore-scripts`): every other harness's fixture hopped in and read back by `pi --export`, and Pi's fixture hopped out to the other five, all passing, no model ([live runner, 2026-11-28](../verification/2026-11-28-live-runner.md)); readers and writers built against 1.2.0; mukade-written sessions also run live against 1.4.0, npm's `latest` on 2026-10-28 ([verification](../verification/pi-session-and-reasoning-verification.md)). Page updated 2026-11-11; Pi facts read 2026-10-28 and 2026-11-01 |
+| **Session versions** | **1.7.0** (npm, `--ignore-scripts`): every other harness's fixture hopped in and read back by `pi --export`, and Pi's fixture hopped out to the other five, all passing, no model ([live runner, 2026-11-28](../verification/2026-11-28-live-runner.md)). Readers and writers built against 1.2.0. Mukade-written sessions also ran live against 1.4.0, npm's `latest` on 2026-10-28 ([verification](../verification/pi-session-and-reasoning-verification.md)). Session notes updated 2026-11-11 from Pi facts read 2026-10-28 and 2026-11-01. |
 
 ## Quick start
 
@@ -270,6 +271,130 @@ Tool names, the default set and the tool flags were re-checked on 2026-11-01 aga
 | MCP servers | `<agent-dir>/mcp.json`, `.pi/mcp.json` | `pi mcp add <server> [options] -- <command> [args...]`; `pi mcp list`; off with `--no-mcp` [4][5] |
 
 - Project resources (`.pi/…`) load only after project trust; `--approve` / `--no-approve` decide it for one run [5][16]. Extensions run inside the Pi process, with its permissions [13].
+
+### Pi packages in Sync
+
+**Use a self-contained Pi package for each selected profile.** Mukade prepares the files and registers
+their absolute directory in `<agent-dir>/settings.json` under `packages`. Pi loads them on startup or
+`/reload`. **In sync** describes the registration and files. Only Pi can show whether the extension
+loaded and which commands survived filtering.
+
+This section compares Mukade on `develop` with the [Pi 1.12.0 package contract](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/packages.md)
+and [resolver](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/src/core/package-manager.ts).
+The [Windows observations](../verification/2026-12-17-vago-plugins-windows.md#final-native-observations-on-018)
+used Pi 1.10.0 and Mukade 0.1.8. A profile move left two registrations and the old skill reached
+the model. The subsequent Linux checks covered receipts and files. The [Pi acceptance cases](../../qa/auat/manuale/pi.feature)
+specify a separate check in the running client. Results for Pi 1.12.0 are pending.
+
+#### Which inputs reach Pi
+
+| Input | Current behavior |
+| --- | --- |
+| Folder or [Mukade Git source](../usage/plugins.md#install-an-existing-plugin) | [Source discovery](../../crates/plugin-registry/src/sources.rs) selects a single `.mp` in the chosen folder before looking at adjacent adapters. Multiple archives require an explicit choice. With no archive, a valid `adapters/pi/` takes precedence over a native root. For Git use `#folder` for a subdirectory and the update policy for a ref. |
+| Native package | A direct root needs a `package.json` with a `pi` key to identify a native Pi variant. Supply a string `name` and a nonempty string `version` for installation. |
+| Conventional Pi directories or a single extension | Pi can discover `extensions/`, `skills/`, `prompts/` and `themes/` without a manifest and can load a single file. Library does not infer a native Pi build from these alone. [Portable skills](../../crates/plugin-registry/src/service/native_projects.rs) can still produce a missing adapter. That projection does not establish that the original extension was included. |
+| Built `.mp` | Check for Pi under **Included** in Library. [Opening a collection](../usage/projects.md#open-a-collection) in Projects can enroll several originals and their coordinator and apply scoped changes to enabled profiles. |
+| Pi's `npm:` and `git:` specifications | [Pinned sources](#pinned-pi-sources) yield one managed Pi build. A pre-existing Pi declaration has no local folder or verified version in Mukade's inventory. Check the source to match it to a row and review adoption before replacing it. |
+
+For example, the following `package.json` declares three resource types. Paths are relative to the
+package root. The [QA fixture](../../qa/auat/README.md#pacchetto-pi-per-sync) supplies the files.
+
+```json
+{
+  "name": "orari-qa",
+  "version": "1.0.0",
+  "type": "module",
+  "pi": {
+    "extensions": ["./extensions/orari.js"],
+    "skills": ["./skills"],
+    "prompts": ["./prompts"]
+  }
+}
+```
+
+The [factory adapter](../../factory/mukade/native_policy.py) can also deliver a policy through
+`before_agent_start` and register package MCP servers through `pi.registerMcpServer` on each load.
+The [factory's own MCP server](../../crates/plugin-factory/src/mcp_server.rs) supports Claude Code and Codex only.
+Personal [Workflows](../usage/projects.md#configure-a-profile-manually) require separate delivery on Pi.
+
+#### What Check and Apply protect
+
+**Add harness** uses [Vago discovery](../../crates/plugin-core/src/management.rs) independently of
+the [registry write queue](../../apps/desktop/src/plugins/registryWrite.ts). A slow check of another
+harness can delay saving a new profile. Discovery can finish while that check is running. Library
+omits profiles already registered with the same harness and configuration folder. If a queued
+addition fails because the revision changed, Library checks for duplicates and retries once.
+It never retries a lost reply.
+
+1. **Inventory.** The desktop and `mukade plugins` share [Plugin Management](../../crates/plugin-core/src/management.rs)
+   through `mukade-plugin-cli`. The [Pi adapter](../../crates/plugin-registry/src/native.rs) reads the selected
+   profile's JSON directly. Each `packages` item can be a string or an object with a string `source`.
+   The adapter recognizes absolute paths and local file URLs and resolves `./` paths against the
+   profile. A malformed list or a repeated source string blocks the profile. Resources loaded through
+   directory discovery, top-level resource keys, one-run `-e` arguments or a project's
+   `.pi/settings.json` are outside this inventory.
+2. **Check.** The [registry](../../crates/plugin-registry/src/service.rs) compares the selected build with
+   the profile's receipts and inventory. It can stage a repair copy under `plugins/artifacts/` without
+   changing Pi settings. A receipt binds the target and the exact source string. Pi itself identifies
+   a local package by resolved path, npm by name and Git by repository independent of ref. A name match
+   alone cannot transfer ownership. Review duplicates and explicitly adopt a matching old copy.
+3. **Apply.** The registry rechecks the plan ID, registry revision, inventory and artifact. Each managed profile gets
+   its own directory under `plugins/installed/<profile>/<digest>/`. The adapter updates the matching
+   string or just the object's `source`, then [replaces the JSON file](../../crates/plugin-registry/src/storage.rs).
+   It rescans and checks the version and tree digest. An interrupted or unverified operation requires
+   [reconciliation](../adr/ADR-0014-plugin-sync-and-recovery.md). Removing a Pi registration drops the
+   matching entry from `packages`. This does not guarantee deletion of cached files.
+
+**Filters belong to the registration.** For example, `{"source":"./orari","extensions":[]}` disables
+the package's extension code while leaving its skills available. Omitting a filter and supplying
+an empty array have different effects. If the entry contains a `skills` filter, the
+[workflow catalog](../../crates/plugin-registry/src/service/orchestration.rs) skips that package's
+skills entirely because Pi interprets the filter. To isolate the profile, check from a neutral
+folder with `--no-approve`. In a trusted project, a matching declaration in `.pi/settings.json`
+normally replaces the personal one. With `autoload: false`, Pi applies the project's filters on top
+of the personal declaration instead.
+
+**Recovery.** A complete live inventory records the last observed `extensions`, `skills`, `prompts`
+and `themes` filters in the profile receipt, including during a snapshot or a rejected Apply.
+An update keeps the existing object and changes its
+`source`. A missing registration with known filters or an older receipt without filter information
+requires [review](../../apps/desktop/src/plugins/ReviewSheet.tsx). Automatic sync skips that operation.
+An observed empty filter object means all resource types were allowed. A plain path can then be
+restored when automatic restoration is on. Changes made and deleted between observations cannot be reconstructed.
+
+The `apply` request confirms reviewed operations with `confirm_replacements` and sends one
+`pi_restores` entry per Pi recovery. Each names `target_id`, `plugin_id` and `filters`. Known filters
+must match the plan exactly. With an unknown receipt the person chooses the resource types and the
+window starts with all four excluded. A changed receipt or reappearing registration requires a
+fresh review. `skip_replacements` leaves those entries untouched.
+
+The [local watcher](../../crates/plugin-registry/src/watch.rs)
+tracks Pi's `settings.json`, `skills/`, `extensions/`, `plugins/` and `AGENTS.md`. A new session
+under `sessions/` alone does not trigger a plugin check. See the [replacement test](../../crates/plugin-registry/src/native.rs)
+and [missing-registration and profile tests](../../crates/plugin-registry/tests/reconciliation.rs).
+
+#### Pinned Pi sources
+
+The [Pi resolver](../../crates/plugin-registry/src/sources/pi.rs) parses these forms before generic
+path and Git shorthand handling. The package root must include a named, versioned `package.json`
+and either a `pi` section or conventional Pi resources.
+
+1. **npm** accepts `npm:package@1.2.3` and `npm:@scope/name@1.2.3`. Both metadata and tarball come
+   from `https://registry.npmjs.org`. Mukade checks the name, version and SHA-512 integrity,
+   extracts regular files under `package/` into staging and compares the embedded manifest.
+   The download limit is 32 MiB. Extraction allows up to 10,000 entries and 128 MiB.
+2. **Git** accepts `git:host/owner/repository@commit` with a full 40-digit hexadecimal commit.
+   Mukade reuses its HTTPS mirror and verifies the checkout. Links and submodules are refused.
+3. **Both** require literal resource paths and declared runtime dependencies, including transitive
+   dependencies, to be present in the package. Glob patterns are left for Pi to resolve. Mukade never
+   runs npm lifecycle scripts or loads extensions during inspection. Review shows the source,
+   pin, SHA-256 tree digest and profile. Apply uses the staged files, registers a local directory
+   and preserves filters on an adopted declaration. A source error leaves the installed version
+   in place. Change the specifier in **Source** to move to a new pin. Reinstall uses the pin
+   recorded for the retained build. A local build entered by hand cannot supply a remote pin.
+
+See the [resolver tests](../../crates/plugin-registry/src/sources/pi/tests.rs) and
+[manual cases M-880–884](../../qa/auat/manuale/pi.feature).
 
 ### Hooks
 
