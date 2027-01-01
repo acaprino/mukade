@@ -1,5 +1,6 @@
 // What each sentence of playbook/ does in Mukade. The conversation comes from the invented profile (app.mjs, seed).
 import { SAMPLE } from './app.mjs';
+import pluginSteps from './parti/plugins.mjs';
 
 export default ({ Stop, until, windows, press, mouse }) => {
   const button = (s, name) => s.page.getByRole('button', { name, exact: true }).first();
@@ -82,7 +83,16 @@ export default ({ Stop, until, windows, press, mouse }) => {
       await visible(s, SAMPLE.otherAnswer).waitFor();
       await visible(s, SAMPLE.answer).waitFor({ state: 'hidden' });
     }],
-    ['Mukade aperto', (s) => button(s, 'Sessions').waitFor()],
+    ...pluginSteps({ Stop, until }),
+    ['Mukade aperto', async (s) => {
+      // AUAT shares a session across units. The first-use cases need their original empty registry.
+      if (s.envBeforePlugins) {
+        s.env = s.envBeforePlugins;
+        delete s.envBeforePlugins;
+        await s.restart();
+      }
+      await button(s, 'Sessions').waitFor();
+    }],
     [/^apro la sezione "(.+)"$/, (s, name) => button(s, name).click()],
     [/^vedo la pagina "(.+)"$/, (s, name) => main(s, name).waitFor()],
     [/^premo il tasto "(.+)"$/, (s, key) => s.page.keyboard.press(key)],

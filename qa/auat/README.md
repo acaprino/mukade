@@ -1,6 +1,6 @@
 # Mukade | Playbook Gherkin per UX e interfaccia
 
-Questa guida raccoglie **518 casi in italiano**. I 274 scenari e schemi sono organizzati in 30 file. Ogni riga di `Esempi` vale una prova indipendente. I nomi dei comandi e i messaggi in inglese corrispondono all'interfaccia. Il punto di riferimento per Windows è la release portatile **v0.1.24**. Per l'anteprima si usa il sorgente del checkout in prova.
+Questa guida raccoglie **522 casi in italiano**. I 278 scenari e schemi sono organizzati in 31 file. Ogni riga di `Esempi` vale una prova indipendente. I nomi dei comandi e i messaggi in inglese corrispondono all'interfaccia. Il punto di riferimento per Windows è la release portatile **v0.1.24**. Per l'anteprima si usa il sorgente del checkout in prova.
 
 ## Parti dalla finestra
 
@@ -24,23 +24,23 @@ Ogni collegamento porta al Gherkin originale con precondizioni, azioni, risultat
 | Hermes Agent di sistema, conservazione del profilo e piano superato | — | [570–573 con Vago reale](integrazione/hermes.feature) | [754–756](manuale/harness.feature) |
 | Agenti, incarichi, permessi, attesa, controllo e Replay | — | [Chat](anteprima/chat.feature) | [720–730](manuale/swarm.feature) |
 | Harnesses, Vago, copie portatili, manutenzione e rimozione | [300–302](playbook/inventario.feature) | [552–554](anteprima/ambiente.feature) | [740–756](manuale/harness.feature) |
-| Plugins, Library, sorgenti, profili, installazione e conflitti | [400–402](playbook/registro.feature) | [555](anteprima/ambiente.feature), [560](anteprima/sincronizzazione.feature) | [760–779](manuale/libreria.feature) |
+| Plugins, Library, sorgenti, profili, installazione e conflitti | [400–402](playbook/registro.feature), [405–408](playbook/plugins.feature) | [555](anteprima/ambiente.feature), [560](anteprima/sincronizzazione.feature) | [760–779](manuale/libreria.feature) |
 | Workflows, istruzioni native, regole, strumenti e MCP | [402](playbook/registro.feature) | [561](anteprima/sincronizzazione.feature) | [780–791](manuale/workflow.feature) |
 | Projects, budget, apertura, versioni, file .mp e pubblicazione simulata | [404](playbook/registro.feature), [410–412](playbook/nuovo-progetto.feature) | — | [800–815](manuale/progetti.feature) |
 | Impostazioni AI, simulazione, adattamento, armonizzazione e cronologia | [404](playbook/registro.feature) | — | [820–839](manuale/sintesi.feature) |
-| Sincronizzazione, piani superati, ripristino, area di notifica e Activity | [403](playbook/registro.feature) | [560–561](anteprima/sincronizzazione.feature) | [840–855](manuale/sincronizzazione.feature) |
+| Sincronizzazione, piani superati, ripristino, area di notifica e Activity | [403](playbook/registro.feature), [408](playbook/plugins.feature) | [560–561](anteprima/sincronizzazione.feature) | [840–855](manuale/sincronizzazione.feature) |
 
 ## Ambienti e conteggi
 
 | Percorso | Scenari e schemi | Casi | Come verificarli |
 | --- | ---: | ---: | --- |
-| [playbook](playbook/) | 43 | 63 | Passi per AUAT sulla finestra Windows. Il sottoinsieme `@comune` di 60 casi gira anche in Chromium |
+| [playbook](playbook/) | 47 | 67 | Passi per AUAT sulla finestra Windows. Il sottoinsieme `@comune` di 60 casi gira anche in Chromium |
 | [anteprima](anteprima/) | 29 | 43 | Passi per Chromium e servizi simulati del frontend |
 | [integrazione](integrazione/hermes.feature) | 4 | 4 | Finestra web con Vago reale su Linux e un programma Hermes fittizio |
 | [manuale](manuale/) | 198 | 408 | Operatore, archivi campione e osservazione diretta del laboratorio |
-| Totale | 274 | 518 | 110 casi con passi automatici e 408 procedure manuali |
+| Totale | 278 | 522 | 114 casi con passi automatici e 408 procedure manuali |
 
-Un ID come `M-112` identifica uno schema. `M-112/02` indica il secondo esempio, la scheda Raw. Registra anche il valore dell'esempio per ritrovare la prova se cambia l'ordine delle righe. Le esecuzioni Windows e Chromium dello stesso caso hanno verbali separati. **103** è la somma dei 60 casi comuni e dei 43 di sola anteprima. I tre riservati ad AUAT sono `M-003` (riavvio), `M-103` (selettore nativo) e `M-201` (mouse fisico).
+Un ID come `M-112` identifica uno schema. `M-112/02` indica il secondo esempio, la scheda Raw. Registra anche il valore dell'esempio per ritrovare la prova se cambia l'ordine delle righe. Le esecuzioni Windows e Chromium dello stesso caso hanno verbali separati. **103** è la somma dei 60 casi comuni e dei 43 di sola anteprima. I sette riservati ad AUAT sono `M-003` (riavvio), `M-103` (selettore nativo), `M-201` (mouse fisico) e `M-405–408` (registro plugin su disco).
 
 ## Da dove iniziare
 
@@ -92,6 +92,14 @@ Questi comandi elencano le unità e verificano l'associazione ai passi. Per una 
 - [passi.mjs](passi.mjs) implementa le frasi di `playbook/`. `@fresh` chiede la riapertura dopo un errore, `@apart` riserva il desktop per il mouse. Mantieni la finestra accessibile e non muovere il puntatore durante `M-201`.
 - Chiudi Mukade prima dell'esecuzione. Il motore mette temporaneamente da parte `%APPDATA%\dev.mukade.desktop` e lo ripristina. Lavora su un profilo di laboratorio privo di account, chiavi o conversazioni personali. Verifica il ripristino anche dopo un'interruzione.
 - Per una prova a mano incolla dagli appunti del laboratorio. `desktop_type` può lasciare il campo vuoto. Chiudi con il pulsante della finestra, perché una chiusura esterna può lasciare un processo vivo senza finestra.
+
+### Aggiunte alla libreria dei plugin
+
+I [casi M-405–408](playbook/plugins.feature) usano un registro nuovo per ogni tentativo, 29 plugin in lista e quattro profili. Prima di aprire la finestra, `mukade-plugin-cli scan` legge i cinque plugin installati in un profilo Codex simulato. M-405 verifica che il plugin aggiunto rimanga in lista dopo un riavvio.
+
+M-406 e M-407 ammettono **2 secondi per aggiunta** dal clic alla comparsa del plugin in lista e alla scomparsa del pulsante di aggiunta. M-407 include il tempo necessario perché il pulsante successivo sia utilizzabile. Una nuova scansione di Codex fa fallire entrambi i casi.
+
+M-408 trattiene la risposta di Codex durante la sincronizzazione automatica. Il filtro deve mostrare il risultato entro **1 secondo** e prima della risposta. Il caso sblocca poi Codex e controlla su disco l'esito della sincronizzazione. Il simulatore interrompe comunque l'attesa dopo 15 secondi. I casi a tempo hanno un solo tentativo.
 
 ## Hermes sul posto
 
