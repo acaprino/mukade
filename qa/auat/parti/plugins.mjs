@@ -26,9 +26,9 @@ export default function pluginSteps({ Stop, until }) {
     } finally { release(s); }
   }
   async function saved(s, names) {
+    for (const name of names) await listed(s, name).waitFor();
     const { plugins } = read(s, 'registry.json');
     for (const name of names) {
-      await listed(s, name).waitFor();
       const copies = plugins.filter(p => p.name === name);
       if (copies.length !== 1 || !copies[0].targets.includes('codex') || await add(s, name).count()) {
         throw new Stop('PLUGIN_NON_SALVATO_SU_CODEX');
@@ -71,6 +71,18 @@ export default function pluginSteps({ Stop, until }) {
       await s.page.getByText('Sync my list on startup and every hour while Mukade is open', { exact: true }).click();
       await checking(s).waitFor();
       await until('SINCRONIZZAZIONE_NON_AVVIATA', () => pending(s));
+    }],
+    [/^chiedo di aggiungere "(.+)" prima della risposta di Codex$/, async (s, name) => {
+      try {
+        const button = add(s, name);
+        await button.click();
+        await until('AGGIUNTA_NON_IN_CODA', async () => await button.getAttribute('aria-busy') === 'true');
+        if (!pending(s)) throw new Stop('CODEX_HA_GIA_RISPOSTO');
+      } finally { release(s); }
+    }],
+    ['non vedo errori di blocco del registro o di attesa della CLI', async s => {
+      const error = s.page.getByText(/Registry is busy|did not answer plugins|revision changed/i);
+      if (await error.first().isVisible()) throw new Stop('CONFLITTO_REGISTRO_PLUGIN');
     }],
     [/^filtro i plugin per "(.+)" mentre Codex sta ancora lavorando$/, async (s, name) => {
       if (!pending(s)) throw new Stop('CODEX_HA_GIA_RISPOSTO');

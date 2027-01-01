@@ -454,8 +454,12 @@ impl Connection {
                 if locked(&self.shared.waiting).senders.remove(&id).is_none() {
                     return receive.recv().unwrap_or_else(|_| Err(stopped()));
                 }
+                let operation = match (op, line["args"]["action"].as_str()) {
+                    ("plugins", Some(action)) => format!("plugins {action}"),
+                    _ => op.to_owned(),
+                };
                 Err(RequestError::Unknown(CmdError::failed(format!(
-                    "the command line did not answer {op} within {} s; it may still be at work \
+                    "the command line did not answer {operation} within {} s; it may still be at work \
                      on it, so try again later",
                     within.as_secs()
                 ))))
@@ -470,6 +474,7 @@ pub struct Cli {
     launcher: Box<dyn Fn() -> CmdResult<Launcher> + Send + Sync>,
     current: Mutex<Current>,
     inventory_request: Mutex<()>,
+    plugin_writer: Mutex<()>,
     /// How long a request other than a write waits for its answer ([`REPLY_WAIT`]).
     reply_wait: Duration,
 }
@@ -504,6 +509,7 @@ impl Cli {
             launcher: Box::new(launcher),
             current: Mutex::new(Current::default()),
             inventory_request: Mutex::new(()),
+            plugin_writer: Mutex::new(()),
             reply_wait: REPLY_WAIT,
         }
     }
@@ -537,14 +543,51 @@ impl Cli {
     /// Ask for `op` with `args` and wait for the answer, at most [`REPLY_WAIT`] (a scan, as long
     /// as it takes). It blocks: the commands call it off the window's thread.
     pub fn request(&self, op: &str, args: Value) -> CmdResult<Value> {
-        // Factory runs have their own deadline and cancellation. A check or a sync bounds each step
-        // it takes, not their sum: with a
-        // dozen projects the sync at start ran past five minutes, and the window said it failed
-        // while it went on holding the registry. Losing the reply of a release or a write leaves
-        // the desktop unable to tell whether it completed.
-        let unbounded = op == "plugins"
-            && matches!(
-                args["action"].as_str(),
+        // The tray and the file watcher bypass the WebView's request queue. Join
+        // registry writers here, before sending or starting the response timer.
+        // Snapshot/status, job polling and cancellation must still get through.
+        let action = if op == "plugins" {
+            args["action"].as_str()
+        } else {
+            None
+        };
+        // Plan and scan run native commands per profile, just like check and
+        // sync. Those steps have individual limits. Timing out their sum loses
+        // the reply while the service is still holding the registry.
+        let long_writer = matches!(
+            action,
+            Some(
+                "inspect_plugin_source"
+                    | "save_plugin"
+                    | "resolve"
+                    | "plan"
+                    | "scan"
+                    | "check"
+                    | "apply"
+                    | "sync_now"
+            )
+        );
+        let writer = long_writer
+            || matches!(
+                action,
+                Some(
+                    "remove_plugin"
+                        | "select_plugin_target"
+                        | "save_target"
+                        | "remove_target"
+                        | "save_orchestration"
+                        | "settings"
+                        | "set_removal_policy"
+                        | "recover_sync"
+                        | "import_registry"
+                        | "import_muro"
+                )
+            );
+        let _writer = writer.then(|| locked(&self.plugin_writer));
+        // Factory runs have their own deadline and cancellation.
+        let unbounded = long_writer
+            || matches!(
+                action,
                 Some(
                     "project_updates"
                         | "sync_project"
@@ -553,14 +596,8 @@ impl Cli {
                         | "edit_project"
                         | "extract_project"
                         | "extract_plugin"
-                        | "inspect_plugin_source"
-                        | "save_plugin"
-                        | "resolve"
                         | "simulate"
                         | "projects"
-                        | "check"
-                        | "apply"
-                        | "sync_now"
                 )
             );
         let within = (!unbounded && !WALKS.contains(&op)).then_some(self.reply_wait);
@@ -667,6 +704,9 @@ pub(crate) mod tests {
                     std::thread::sleep(Duration::from_millis(600));
                     json!({"id": id, "ok": true, "result": "scanned"})
                 }
+                "plugins" if mode == "queue" => {
+                    json!({"id": id, "ok": true, "result": request["args"]["action"]})
+                }
                 "plugins" => {
                     std::thread::sleep(Duration::from_millis(600));
                     json!({"id": id, "ok": true, "result": "synced"})
@@ -751,6 +791,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_background_writer_holds_edits_but_not_the_plugin_display() {
+        let cli = fake("queue");
+        cli.start(START_WAIT).unwrap();
+        let (send, receive) = mpsc::channel();
+        let background = locked(&cli.plugin_writer);
+        std::thread::scope(|scope| {
+            for action in ["save_plugin", "plan", "sync_now", "snapshot"] {
+                let send = send.clone();
+                let cli = &cli;
+                scope.spawn(move || {
+                    let reply = cli.request("plugins", json!({"action":action})).unwrap();
+                    send.send(reply).unwrap();
+                });
+            }
+            let first = receive.recv_timeout(START_WAIT);
+            let second = receive.recv_timeout(Duration::from_millis(100));
+            drop(background);
+            assert_eq!(first.unwrap(), "snapshot");
+            assert!(second.is_err());
+        });
+        assert_eq!(receive.try_iter().count(), 3);
+    }
+
+    #[test]
     fn a_request_never_answered_gives_up_and_leaves_the_process_running() {
         let mut cli = fake("echo");
         cli.reply_wait = Duration::from_millis(300);
@@ -782,7 +846,15 @@ pub(crate) mod tests {
             json!("scanned")
         );
         // So are a plugin check and sync: each step they take has its own bound.
-        for action in ["check", "apply", "sync_now", "open_project", "sync_project"] {
+        for action in [
+            "check",
+            "apply",
+            "sync_now",
+            "open_project",
+            "sync_project",
+            "plan",
+            "scan",
+        ] {
             assert_eq!(
                 cli.request("plugins", json!({"action": action})).unwrap(),
                 json!("synced"),
@@ -790,13 +862,13 @@ pub(crate) mod tests {
             );
         }
         // A read of the plugin list is still bounded.
-        let plan = cli
-            .request("plugins", json!({"action": "plan"}))
+        let snapshot = cli
+            .request("plugins", json!({"action": "snapshot"}))
             .unwrap_err();
         assert!(
-            plan.message.contains("did not answer plugins"),
+            snapshot.message.contains("did not answer plugins snapshot"),
             "{}",
-            plan.message
+            snapshot.message
         );
     }
 

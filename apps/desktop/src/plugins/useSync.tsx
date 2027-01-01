@@ -330,10 +330,12 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
             }
             throw e;
           }
-          // The plan is made again from what is installed now; the note says "Applying…" until it is.
+          // A single plugin has already been checked on its target. Its reply
+          // deliberately has no whole-list plan. Scanning every other profile
+          // here would keep the next addition waiting behind unrelated CLIs.
           adopt(answer, { replan: false });
           hold(null);
-          if (answer.sync.plan === null || (answer.sync.plan === undefined && !(scope?.target_id && scope.plugin_id))) await make(false);
+          if (!scope?.plugin_id && !answer.sync.plan) await make(false);
           say.current(appliedMessage(planned, answer), answer.status === 'failed' ? { kind: 'error' } : undefined);
         } finally {
           setProgress(null);
