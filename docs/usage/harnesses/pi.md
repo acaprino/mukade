@@ -13,7 +13,7 @@ mukade dump pi $session --all-branches --output .\tree.json
 
 ## Quick launch
 
-Press **Alt+4** to open `pi` in the selected folder. Choose at most one project trust option. The session and tool options are independent.
+Press **Alt+4** to open `pi` in the selected folder. Choose at most one project trust option. The session and tool options are independent. Open **CLI settings** to edit the options below. Use **Save as defaults** for all copies or **Pin setup** for a single folder and installation.
 
 | Vago option | Native arguments | Effect |
 | --- | --- | --- |

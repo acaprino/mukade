@@ -303,7 +303,7 @@ function ImportForm({ writable, document, setDocument, into, setInto, prompt, se
 export function WriteDialog({ c, kind, hop, importing }: {
   c: Controller;
   kind: 'hop' | 'import' | 'recover';
-  hop?: { key: string; id: string };
+  hop?: { key: string; id: string; destination?: string };
   importing?: { document: string | null; into: string | null };
 }) {
   const formId = 'write-form';
@@ -335,10 +335,14 @@ export function WriteDialog({ c, kind, hop, importing }: {
     let live = true;
     api.hopOptions(hop.key, hop.id).then((got) => {
       if (!live) return;
+      if (hop.destination && !got.destinations.some(d => d.key === hop.destination)) {
+        setLoadError('The selected installation is no longer available for this hop.');
+        return;
+      }
       setOptions(got);
       if (got.destinations.length) {
         setChoice({
-          source: hop.key, id: hop.id, dest: got.destinations[0]!.key, compaction: 'none', children: got.subagents.length > 0, all_branches: false,
+          source: hop.key, id: hop.id, dest: hop.destination ?? got.destinations[0]!.key, compaction: 'none', children: got.subagents.length > 0, all_branches: false,
           reasoning: 'drop_foreign', dest_shell: 'default', prompt: '', interrupted: 'keep', without_tools: false,
         });
       }

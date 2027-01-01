@@ -5,7 +5,7 @@ import { COMMANDS } from '../src/keys.ts';
 import type { InstallationRecord } from '../src/finder.ts';
 import type { Installation } from '../src/types.ts';
 import {
-  initialCopy, launches, readLaunchPreferences, recentFolders, recordLaunch, runnable, saveLaunchPreferences, selectedFlags,
+  initialCopy, launches, projectSessions, sessionTarget, readLaunchPreferences, recentFolders, recordLaunch, runnable, saveLaunchPreferences, selectedFlags,
   type LaunchPreferences,
 } from '../src/quicklaunch.ts';
 
@@ -89,4 +89,40 @@ test('preferences reload per harness, reject invalid combinations and never enab
   }
   raw = JSON.stringify({ history: [null, {}], defaults: { codex: ['yolo', 'workspace-write'] } });
   assert.deepEqual(readLaunchPreferences(), empty());
+});
+
+test('pins keep an exact installation and options independent of the current defaults', t => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis, 'localStorage', prior);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  });
+  const pin = { label: 'Review', harness: 'codex', target: '/portable', cwd: '/work', flags: ['read-only'] };
+  const raw = JSON.stringify({
+    defaults: { codex: ['yolo'] },
+    pins: { F2: pin, F3: { ...pin, flags: ['unknown'] }, F4: { ...pin, flags: ['yolo', 'read-only'] }, F5: pin },
+  });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => raw } });
+  const saved = readLaunchPreferences();
+  assert.deepEqual(saved.pins, { F2: pin });
+  assert.deepEqual(saved.defaults, { codex: ['yolo'] });
+  assert.equal(initialCopy([copy('codex')], saved, pin.harness, pin.target), undefined);
+});
+
+test('project sessions use readable timestamps and match only a known store for the chosen copy', () => {
+  const system = { ...installation('codex', '/work', 4), key: 'codex' };
+  const portable = { ...system, key: 'codex@/profile', store: '/profile', scanned: true };
+  system.recent_folders = [
+    { cwd: '/work', at: 4, session: { id: 'same-id', at: 2 } },
+    { cwd: '/work', at: 9, session: null },
+    { cwd: '/different', at: 8, session: { id: 'other', at: 8 } },
+  ];
+  portable.recent_folders = [{ cwd: '/work/', at: 3, session: { id: 'same-id', at: 3 } }];
+  const stores = [system, portable];
+  assert.deepEqual(projectSessions(stores, '/work').map(item => item.store.key), [portable.key, system.key]);
+  assert.deepEqual(projectSessions(stores, '/Work'), []);
+  assert.equal(sessionTarget(stores, copy('codex')), system);
+  assert.equal(sessionTarget(stores, copy('codex', '/portable')), portable);
+  assert.equal(sessionTarget([system], copy('codex', '/portable')), undefined);
+  assert.equal(sessionTarget([{ ...portable, store: '/profile-old' }], copy('codex', '/portable')), undefined);
 });

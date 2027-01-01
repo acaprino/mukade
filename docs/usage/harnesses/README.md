@@ -6,7 +6,7 @@ A session reader, a destination writer and a program Mukade can launch are separ
 
 ## Quick launch
 
-Press **Ctrl+Shift+N** anywhere in Mukade or choose **Harnesses → Quick launch…**. To start with a particular copy, select it and choose **Launch in…**. From Sessions, use the **+** menu for Quick launch. Press **Shift+S** or choose **More about the session → Launch in this folder…** to reuse the current project without resuming the conversation.
+Press **Ctrl+Shift+N**, use the terminal button in the title bar or choose **Harnesses → Quick launch…**. To start with a particular copy, select it and choose **Launch in…**. From Sessions, use the **+** menu for Quick launch. Press **Shift+S** or choose **More about the session → Launch in this folder…** to reuse the current project without resuming the conversation.
 
 | Shortcut | Opens the folder picker for | Base command |
 | --- | --- | --- |
@@ -18,10 +18,28 @@ Press **Ctrl+Shift+N** anywhere in Mukade or choose **Harnesses → Quick launch
 | **Alt+6** | [DeepSeek Harness](deepseek-harness.md#quick-launch) | `dsh web` |
 | **Alt+7** | [Antigravity CLI](antigravity.md#quick-launch) | `agy` |
 
-1. Check **Installation**. The general shortcut starts with the last launched harness when available. A numbered shortcut starts with that harness and its own recent folders. Select a different installation to change profiles.
-2. **All recent** combines the last 20 distinct folders across harnesses. **This harness** combines the selected harness's copies. Both include session listings and folders opened through Quick launch, newest first. Type to filter, use the arrows and press **Enter** to choose. Use **Browse…** or **Path** for another folder. If a folder moved, enter its new full path.
-3. Check the command preview. **Flag guide** opens the selected CLI's switches, effects and source. Options vary with the installed version. Check its `--help` if a flag is rejected.
-4. Choose **Launch** or press **Ctrl+Enter** from the form. A new terminal opens with that copy's profile and the chosen working folder. On macOS use **Command** for **Ctrl** and **Option** for **Alt**.
+### Focus and Matrix
+
+1. **All recent** lists the 20 most recent distinct folders from session listings and successful launches. **This harness** combines that harness's copies. Type to filter and use **↑** and **↓** to change the selection. Paste an absolute path, choose **Path** to type one or use **Browse…**. Check the full path below the command.
+2. Choose a harness with a numbered key or **Alt+1** through **Alt+7**. The numbers stay fixed when a CLI is missing. In an empty search field **←** and **→** switch harnesses. Check **Installation** to select a system or portable profile. Switching targets preserves the selected project.
+3. Choose **CLI settings** (or the current flags) to open **Launch options**. **Flag guide** shows the native arguments, effects and source for that CLI. If your version rejects an option, check its `--help`. Choose **Done** to return to the command preview.
+4. **Enter** in search starts a fresh terminal. You can also use **Launch** or **Ctrl+Enter**. Risky flags always need **Launch once**, including flags recalled from a pin or defaults. On macOS use **Command** for **Ctrl** and **Option** for **Alt**.
+
+Hold **Alt** in search for a moment to inspect **Matrix**. A time marks a recent readable session in the folder and harness. **+** starts from a blank selection and **–** marks an unavailable CLI. Use the arrows or click a cell. Releasing Alt returns to **Focus** with the selection intact. Nothing launches on release. Use **Ctrl+M** or the visible layout buttons to keep the matrix open.
+
+### Continue a conversation
+
+In Focus, select a project and inspect the latest readable session. **Sessions** lets you choose another store or an earlier conversation in the same folder. **Peek** reads a short excerpt from the last two turns on request. Only user and assistant messages are shown.
+
+- **Shift+Enter** in search resumes the selected conversation when the installation matches its store.
+- Switch to another harness with **Alt** and its number to keep the source conversation. **Shift+Enter** now opens the **Hop** plan for the selected destination. Review the plan before writing. A missing or incompatible destination cannot be substituted automatically.
+- A project can be available even when a conversation is hosted elsewhere. To start fresh use **Enter**. Launch flags apply to that new terminal only.
+
+### Quick access
+
+**F1** inside Quick launch lists its shortcuts. **Ctrl+F** returns to the folder search. **Esc** clears a search filter. **Ctrl+K** opens project actions, including a harness picker. Read the preview as you move through the commands. Tab to a secondary action to copy the path or adjust the launch options.
+
+**Pin setup** or **Ctrl+P** saves the exact folder, installation and options in **F2**, **F3** or **F4**. Name the setup, choose a slot and confirm. Inside Quick launch, press the function key or choose the pin to recall it. Check the command before pressing **Enter**. Open **Pin setup** again to replace or unpin a saved entry. A missing portable copy must be replaced explicitly.
 
 ### Save or clear defaults
 

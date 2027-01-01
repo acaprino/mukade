@@ -15,7 +15,7 @@ The reader handles version 4 compressed logs. An older-only format can appear as
 
 ## Quick launch
 
-Press **Alt+6** to start `dsh web` with the selected working directory. Vago opens the browser interface through the web profile. Both switches belong to that profile and can be combined.
+Press **Alt+6** to start `dsh web` with the selected working directory. Vago opens the browser interface through the web profile. Both switches belong to that profile and can be combined. Open **CLI settings** to edit the options below. Use **Save as defaults** for all copies or **Pin setup** for a single folder and installation.
 
 | Vago option | Native arguments | Effect |
 | --- | --- | --- |

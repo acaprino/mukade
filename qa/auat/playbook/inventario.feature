@@ -40,7 +40,12 @@ Funzionalità: Inventario degli harness e scansione
     Allora vedo il testo "No copies match"
     Quando premo il tasto "Control+Shift+n"
     Allora vedo il dialogo "Quick launch"
-    Quando attivo il pulsante "Cancel"
+    E il focus è sulla ricerca "Working folder"
+    E è selezionato il pulsante "Focus"
+    Quando premo il tasto "Control+m"
+    Allora è selezionato il pulsante "Matrix"
+    Quando attivo il pulsante "Focus"
+    E attivo il pulsante "Cancel"
     Allora il dialogo "Quick launch" è chiuso
     E vedo la pagina "Harnesses"
     E vedo il testo "No copies match"

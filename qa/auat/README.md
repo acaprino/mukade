@@ -1,6 +1,6 @@
 # Mukade | Playbook Gherkin per UX e interfaccia
 
-Questa guida raccoglie **543 casi in italiano**. I 290 scenari e schemi sono organizzati in 32 file. Ogni riga di `Esempi` vale una prova indipendente. I nomi dei comandi e i messaggi in inglese corrispondono all'interfaccia. Il punto di riferimento per Windows è la release portatile **v0.1.24**. Per l'anteprima si usa il sorgente del checkout in prova.
+Questa guida raccoglie **551 casi in italiano**. I 298 scenari e schemi sono organizzati in 32 file. Ogni riga di `Esempi` vale una prova indipendente. I nomi dei comandi e i messaggi in inglese corrispondono all'interfaccia. Il punto di riferimento per Windows è la release portatile **v0.1.24**. Per l'anteprima si usa il sorgente del checkout in prova.
 
 ## Parti dalla finestra
 
@@ -24,7 +24,7 @@ Ogni collegamento porta al Gherkin originale con precondizioni, azioni, risultat
 | Hermes Agent di sistema, conservazione del profilo e piano superato | — | [570–573 con Vago reale](integrazione/hermes.feature) | [754–756](manuale/harness.feature) |
 | Agenti, incarichi, permessi, attesa, controllo e Replay | — | [Chat](anteprima/chat.feature) | [720–730](manuale/swarm.feature) |
 | Harnesses, Vago, copie portatili, manutenzione e rimozione | [300–302](playbook/inventario.feature) | [552–554](anteprima/ambiente.feature) | [740–756](manuale/harness.feature) |
-| Avvio rapido, cartelle recenti, permessi, profilo e terminale | [303](playbook/inventario.feature) | [580–587](anteprima/avvio-rapido.feature) | [757–758](manuale/harness.feature), [860–861 e 865](manuale/comandi-ui.feature) |
+| Avvio rapido, cartelle recenti, permessi, profilo e terminale | [303](playbook/inventario.feature) | [580–594](anteprima/avvio-rapido.feature) | [757–759](manuale/harness.feature), [860–861 e 865](manuale/comandi-ui.feature) |
 | Plugins, Library, sorgenti, profili, installazione e conflitti | [400–402](playbook/registro.feature), [405–409](playbook/plugins.feature) | [555](anteprima/ambiente.feature), [560](anteprima/sincronizzazione.feature) | [760–779](manuale/libreria.feature) |
 | Workflows, istruzioni native, regole, strumenti e MCP | [402](playbook/registro.feature) | [561](anteprima/sincronizzazione.feature) | [780–791](manuale/workflow.feature) |
 | Projects, budget, apertura, versioni, file .mp e pubblicazione simulata | [404](playbook/registro.feature), [410–412](playbook/nuovo-progetto.feature) | — | [800–815](manuale/progetti.feature) |
@@ -36,12 +36,12 @@ Ogni collegamento porta al Gherkin originale con precondizioni, azioni, risultat
 | Percorso | Scenari e schemi | Casi | Come verificarli |
 | --- | ---: | ---: | --- |
 | [playbook](playbook/) | 49 | 69 | Passi per AUAT sulla finestra Windows. Il sottoinsieme `@comune` di 61 casi gira anche in Chromium |
-| [anteprima](anteprima/) | 37 | 57 | Passi per Chromium e servizi simulati del frontend |
+| [anteprima](anteprima/) | 44 | 64 | Passi per Chromium e servizi simulati del frontend |
 | [integrazione](integrazione/hermes.feature) | 4 | 4 | Finestra web con Vago reale su Linux e un programma Hermes fittizio |
-| [manuale](manuale/) | 200 | 413 | Operatore, archivi campione e osservazione diretta del laboratorio |
-| Totale | 290 | 543 | 130 casi con passi automatici e 413 procedure manuali |
+| [manuale](manuale/) | 201 | 414 | Operatore, archivi campione e osservazione diretta del laboratorio |
+| Totale | 298 | 551 | 137 casi con passi automatici e 414 procedure manuali |
 
-Un ID come `M-112` identifica uno schema. `M-112.02` indica il secondo esempio, la scheda Raw. Registra anche il valore dell'esempio per ritrovare la prova se cambia l'ordine delle righe. Le esecuzioni Windows e Chromium dello stesso caso hanno verbali separati. **118** è la somma dei 61 casi comuni e dei 57 di sola anteprima. Gli otto riservati ad AUAT sono `M-003` (riavvio), `M-103` (selettore nativo), `M-201` (mouse fisico) e `M-405–409` (registro plugin su disco).
+Un ID come `M-112` identifica uno schema. `M-112.02` indica il secondo esempio, la scheda Raw. Registra anche il valore dell'esempio per ritrovare la prova se cambia l'ordine delle righe. Le esecuzioni Windows e Chromium dello stesso caso hanno verbali separati. **125** è la somma dei 61 casi comuni e dei 64 di sola anteprima. Gli otto riservati ad AUAT sono `M-003` (riavvio), `M-103` (selettore nativo), `M-201` (mouse fisico) e `M-405–409` (registro plugin su disco).
 
 ## Da dove iniziare
 
@@ -79,15 +79,17 @@ Il runner apre Vite sul loopback e limita le richieste della pagina a quell'orig
 
 ### Avvio rapido
 
-Per le 15 prove di avvio in Chromium esegui dalla radice di Mukade
+Per le 22 prove di avvio in Chromium esegui dalla radice di Mukade
 
 ```sh
 node qa/auat/strumenti/verifica.mjs --browser M-303 avvio-rapido.feature
 ```
 
-M-303 verifica che **Ctrl+Shift+N** conservi il filtro di Harnesses. M-580 prova **Alt+1** fino ad **Alt+7**. M-581–587 verificano cartelle globali e per harness, selezione da tastiera, permessi e guida, cancellazione dei valori salvati, **Shift+S** e gestione di un rifiuto. Il terminale simulato di M-586 registra copia, percorso e flag. I casi che selezionano permessi estesi non avviano un client reale.
+M-303 verifica che **Ctrl+Shift+N** conservi il filtro di Harnesses. M-580 prova **Alt+1** fino ad **Alt+7**. M-581–587 verificano cartelle globali e per harness, selezione da tastiera, permessi e guida, cancellazione dei valori salvati, **Shift+S** e gestione di un rifiuto. Il terminale simulato di M-586 registra copia, percorso e flag.
 
-Per M-303 e M-757–758 su Windows serve una build con Quick launch. La release v0.1.24 indicata in [app.mjs](app.mjs) precede la funzione. In laboratorio usa il client fittizio per verificare il profilo e gli argomenti ricevuti dalla portatile.
+M-588–593 coprono la matrice temporanea, il richiamo di una configurazione dopo il riavvio, la conferma separata di `--yolo`, il piano verso OpenCode, la palette, le ultime battute, la ripresa di una sessione precedente e il rifiuto di una copia mancante. M-594 verifica che il bypass di F4 resti nella cartella fissata anche quando si usa la palette. I casi che selezionano permessi estesi non avviano un client reale.
+
+Per M-303 e M-757–759 su Windows serve una build di Quick launch con Focus e Matrix. La release v0.1.24 indicata in [app.mjs](app.mjs) precede la funzione. In laboratorio usa il client fittizio per verificare il profilo e gli argomenti ricevuti dalla portatile.
 
 ### AUAT sulla distribuzione Windows
 

@@ -10,7 +10,7 @@ export interface Startup { turns: number; scan: string[]; migrated_scan?: string
 export interface Installation {
   key: string; harness: string; label: string; store?: string; engine?: string;
   scanned: boolean; destination: boolean; count: number; error?: string;
-  recent_folders?: { cwd: string; at: number }[];
+  recent_folders?: { cwd: string; at: number; session?: { id: string; title?: string | null; at: number } | null }[];
 }
 
 export interface ScanNote { dir: string; added: number; stopped_early: boolean }

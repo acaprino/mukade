@@ -6,7 +6,7 @@ Mukade lists sessions directly from the SQLite database. Full transfers use Open
 
 ## Quick launch
 
-Press **Alt+3** to open the interactive `opencode` interface in the selected folder. These options can be combined.
+Press **Alt+3** to open the interactive `opencode` interface in the selected folder. These options can be combined. Open **CLI settings** to edit the options below. Use **Save as defaults** for all copies or **Pin setup** for a single folder and installation.
 
 | Vago option | Native arguments | Effect |
 | --- | --- | --- |

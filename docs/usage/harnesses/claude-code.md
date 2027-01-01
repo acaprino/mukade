@@ -6,7 +6,7 @@ Use `claude_code` for sessions saved by the Claude Code CLI. Point Mukade at the
 
 ## Quick launch
 
-Press **Alt+1** to choose a folder and a Claude Code installation. The base command is `claude`. Choose one permission mode and optionally enable verbose output.
+Press **Alt+1** to choose a folder and a Claude Code installation. The base command is `claude`. Choose one permission mode and optionally enable verbose output. Open **CLI settings** to edit the options below. Use **Save as defaults** for all copies or **Pin setup** for a single folder and installation.
 
 | Vago option | Native arguments | Effect |
 | --- | --- | --- |

@@ -43,6 +43,7 @@ const VIEWS: AppView<ViewId>[] = [
 function Tools({ c }: { c: Controller }) {
   return (
     <>
+      <ToolbarButton label="Quick launch" shortcut="Ctrl Shift N" icon={<Icon name="terminal" />} onClick={() => c.open({ kind: 'quick-launch' })} />
       <ToolbarButton label="Search everything" shortcut="Ctrl Shift F" icon={<Icon name="compass" />} onClick={() => c.open({ kind: 'search' })} />
       <ToolbarButton label="Settings" shortcut="Ctrl ," icon={<Icon name="sliders" />} onClick={() => c.open({ kind: 'settings' })} />
       <ToolbarButton label="Help" shortcut="F1" icon={<Icon name="help" />} pressed={c.state.view === 'help'} onClick={() => c.toggleHelp()} />

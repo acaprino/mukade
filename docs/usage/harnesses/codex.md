@@ -13,7 +13,7 @@ mukade overview codex $thread
 
 ## Quick launch
 
-Press **Alt+2** to start `codex` in a recent or new project folder. Choose one sandbox or bypass mode. You can combine it with inline terminal output.
+Press **Alt+2** to start `codex` in a recent or new project folder. Choose one sandbox or bypass mode. You can combine it with inline terminal output. Open **CLI settings** to edit the options below. Use **Save as defaults** for all copies or **Pin setup** for a single folder and installation.
 
 | Vago option | Native arguments | Effect |
 | --- | --- | --- |

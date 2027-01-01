@@ -145,6 +145,10 @@ function Keys({ c }: { c: Controller }) {
   const lists: [string, string][] = [
     ['↑ ↓ · J K', 'move in the list of sessions; in the conversation, scroll'], ['Home · End · Page Up · Page Down', 'first · last · by ten in the list; page in the conversation'],
     ['Enter', 'open the conversation of the selected session'], ['Space', 'fold a parent session'], ['Esc', 'close the top layer, leave a field, go back from the conversation to the overview and the list'],
+    ['Quick launch · ↑ ↓', 'choose a folder in search. Use Alt+1–7 to switch harnesses'],
+    ['Ctrl+M · hold Alt', 'switch layouts or hold Alt in launch search to inspect the matrix'],
+    ['F2–F4 · Ctrl+K', 'recall a pinned setup or open actions inside Quick launch'],
+    ['Enter · Shift+Enter', 'in launch search, open a terminal or continue the selected session'],
     ['F6 · Shift+F6', 'next · previous region'], ['Enter in the composer', 'send; Shift+Enter is a new line'],
   ];
   return (

@@ -15,7 +15,7 @@ The reader opens local conversation databases. A legacy encrypted `.pb` without 
 
 ## Quick launch
 
-Press **Alt+7** to start Google's `agy` CLI in the chosen folder. Choose one execution mode and optionally restrict the terminal.
+Press **Alt+7** to start Google's `agy` CLI in the chosen folder. Choose one execution mode and optionally restrict the terminal. Open **CLI settings** to edit the options below. Use **Save as defaults** for all copies or **Pin setup** for a single folder and installation.
 
 | Vago option | Native arguments | Effect |
 | --- | --- | --- |

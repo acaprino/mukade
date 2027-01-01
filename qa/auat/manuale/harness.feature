@@ -212,7 +212,7 @@ Funzionalità: Trovare le copie e applicare solo la manutenzione approvata
     E una cartella vuota "D:\QA\Città & prove (A)"
     Quando seleziono la portatile in Harnesses, apro i dettagli e scelgo Launch in…
     E scelgo quella cartella con Browse
-    E seleziono --sandbox read-only e --no-alt-screen
+    E in CLI settings seleziono --sandbox read-only e --no-alt-screen e scelgo Done
     Allora l'anteprima mostra "codex --sandbox read-only --no-alt-screen"
     Quando premo Ctrl+Invio
     Allora il registro della CLI contiene un solo avvio interattivo con il profilo della portatile
@@ -232,3 +232,20 @@ Funzionalità: Trovare le copie e applicare solo la manutenzione approvata
     Quando riapro Mukade e premo Ctrl+Shift+N
     Allora la cartella rinominata precede le altre in All recent
     E il percorso rifiutato non è stato aggiunto alle cartelle recenti
+
+  @simulatore
+  Scenario: M-759 Tenere Alt in Windows e ripristinare una configurazione della copia portatile
+    Dato due installazioni di prova di Codex con registri di avvio separati
+    E una cartella di progetto con spazi nel nome
+    Quando apro Quick launch dalla barra del titolo e scelgo la cartella
+    E tengo premuto Alt nella ricerca per un secondo e seleziono la cella di Codex
+    E rilascio Alt
+    Allora torno a Focus con la cartella scelta e la ricerca attiva
+    E entrambi i registri restano vuoti
+    Quando seleziono la portatile e in CLI settings scelgo --sandbox read-only e Done
+    E memorizzo la configurazione sul tasto F4 e riavvio Mukade
+    E apro Quick launch con Ctrl+Shift+N e premo F4
+    Allora vedo la cartella, la portatile e il comando "codex --sandbox read-only"
+    E entrambi i registri restano vuoti
+    Quando premo Invio dalla ricerca
+    Allora solo la portatile registra un avvio nella cartella scelta con gli argomenti "--sandbox" e "read-only"
