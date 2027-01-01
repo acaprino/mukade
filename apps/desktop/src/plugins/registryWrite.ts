@@ -2,6 +2,20 @@ import { message } from './format.ts';
 import { adoptionRow, listing, unlisted } from './model.ts';
 import type { InstalledPlugin, Plan, Snapshot, Target, Transport } from './types.ts';
 
+/** Discovery only reads Vago. A long sync must not keep Add a harness waiting for the writer. */
+export function registryTransport(send: Transport): Transport {
+  let tail = Promise.resolve();
+  return <T>(action: string, payload: Record<string, unknown> = {}) => {
+    if (action === 'discover' || (action === 'open_project' && payload.defer_native === true && payload.expected_id) ||
+        ['jobs', 'cancel_job', 'simulate', 'cancel_simulation', 'models', 'project', 'projects', 'project_updates', 'mcp_status', 'env_present'].includes(action)) {
+      return send<T>(action, payload);
+    }
+    const next = tail.then(() => send<T>(action, payload));
+    tail = next.then(() => undefined, () => undefined);
+    return next;
+  };
+}
+
 /** A refused source check may have recorded a source error and advanced the revision. */
 export async function resolvePlugin(request: Transport, id: string, onRefused: (snapshot: Snapshot) => void): Promise<Snapshot> {
   try { return await request<Snapshot>('resolve', { id }); }

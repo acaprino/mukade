@@ -2,6 +2,7 @@ import * as React from 'react';
 import { api, invoke } from '../api.ts';
 import { message } from './format.ts';
 import { syncOpenedProject } from './native-sync.ts';
+import { registryTransport } from './registryWrite.ts';
 import type { NativeEnrollment, NativeTicket, Snapshot, Transport } from './types.ts';
 
 interface RegistryApi {
@@ -21,27 +22,14 @@ export function RegistryProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = React.useState<string | null>(null);
   // A queued edit still carries the revision the person saw. The service
   // refuses a stale write, even if a different client changed the list.
-  const tail = React.useRef(Promise.resolve());
+  const [send] = React.useState(() => registryTransport(<T,>(action: string, payload = {}) =>
+    invoke<T>('plugins', { action, payload })));
   const request: Transport = React.useCallback(<T,>(action: string, payload: Record<string, unknown> = {}) => {
     if (action === 'pick_file' || action === 'pick_folder') {
       return api.pick(action === 'pick_file' ? 'project' : 'folder').then(path => ({ path }) as T);
     }
-    // A known project may already be syncing. Its deferred open reads the
-    // listed path without waiting for the profile writer.
-    if (action === 'open_project' && payload.defer_native === true && payload.expected_id) {
-      return invoke<T>('plugins', { action, payload });
-    }
-    // A long simulation must never hold up cancellation, job status or another view.
-    if (['jobs', 'cancel_job', 'simulate', 'cancel_simulation', 'models', 'project', 'projects', 'project_updates', 'mcp_status', 'env_present'].includes(action)) {
-      return invoke<T>('plugins', { action, payload });
-    }
-    const next = tail.current.then(() => invoke<T>('plugins', { action, payload }));
-    tail.current = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
-  }, []);
+    return send<T>(action, payload);
+  }, [send]);
   const adopt = React.useCallback((next: Snapshot) => {
     setSnapshot(old => (old && old.registry.revision > next.registry.revision ? old : next));
     setError(null);

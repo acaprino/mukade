@@ -1,6 +1,6 @@
 import type { ApplyProgress, Operation, Plan, Snapshot } from './types.ts';
 import { appliedNotice, applyPayload, currentPlan, syncHeadline, uninstalls } from './model.ts';
-import type { SyncHeadline } from './model.ts';
+import type { PiChoices, SyncHeadline } from './model.ts';
 import { plural } from './format.ts';
 
 /** Confirm the reviewed removals and replacements, or skip them and apply the rest. */
@@ -18,11 +18,11 @@ export interface ApplyRequest {
   progress: ApplyProgress;
 }
 /** The request for a plan, or null when it would run nothing (no operation is ready, or only removals and they are left out): such a plan is never sent. */
-export function applyRequest(plan: Plan, choice: Choice): ApplyRequest | null {
+export function applyRequest(plan: Plan, choice: Choice, choices?: PiChoices): ApplyRequest | null {
   const executed = executedOf(plan, choice);
   if (!executed.length) return null;
   return {
-    payload: applyPayload(plan, choice),
+    payload: applyPayload(plan, choice, choices),
     progress: { total: executed.length, names: [...new Set(executed.map(o => o.name))].join(', ') },
   };
 }

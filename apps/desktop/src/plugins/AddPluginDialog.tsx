@@ -270,6 +270,9 @@ export function AddPluginDialog({ open, onOpenChange, project }: AddPluginDialog
                     </Cell>
                   ))}
                   {builds?.harnesses.length ? <BuildAvailability harnesses={builds.harnesses} /> : null}
+                  {builds?.resolved && /^(npm|git):/.test(draft.source) ? (
+                    <Text variant="note" mono pre>{builds.resolved.distributions[0]?.name} · {builds.resolved.upstream_version}</Text>
+                  ) : null}
                 </Column>
               }
             />

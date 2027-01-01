@@ -58,6 +58,16 @@ export function BuildAvailability({ harnesses }: { harnesses: readonly string[] 
 export function nextForm(form: PluginForm, patch: Partial<PluginForm>): PluginForm {
   const next = { ...form, ...patch };
   if (patch.source !== undefined && patch.source !== form.source) next.storePlugin = '';
+  if (patch.source !== undefined) {
+    const pin = /^(?:npm|git):.+@([^@/]+)$/.exec(patch.source.trim());
+    if (pin) {
+      next.policy = 'pinned';
+      next.pinned = pin[1];
+    } else if (/^(npm|git):/.test(form.source.trim())) {
+      next.policy = 'stable';
+      next.pinned = '';
+    }
+  }
   if (patch.storePlugin && !form.named) next.name = patch.storePlugin;
   if (patch.name !== undefined) next.named = true;
   else if (patch.source !== undefined && !form.named) next.name = lastPart(patch.source);
@@ -198,7 +208,7 @@ export function PluginFields({ ids, form, onChange, problems, targets, saved, so
         id={fieldId(ids, 'source')}
         label="Source"
         required
-        help={saved ? 'Changing the source removes the prepared builds. Check for updates after saving.' : 'Enter owner/repository, an HTTPS Git URL, a local folder or a .mp file. Append #folder for a subdirectory. Check the source to choose a plugin from a store.'}
+        help={saved ? 'Changing the source removes the prepared builds. Check for updates after saving.' : 'Enter owner/repository, an HTTPS Git URL, a local folder or a .mp file. Append #folder for a subdirectory. For Pi use npm:name@1.2.3 or git:host/owner/repo@commit with a full commit.'}
         error={problems.source}
       >
         <Input name="source" mono autoFocus autoComplete="off" spellCheck={false} placeholder="https://github.com/owner/repository" value={form.source} onChange={e => { setFileProblem(null); onChange({ source: e.currentTarget.value }); }} />

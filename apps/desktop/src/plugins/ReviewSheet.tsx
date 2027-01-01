@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { focusContent } from '@acaprino/sigrid/shell';
-import { Badge, Button, Cluster, Column, Heading, Icon, Text } from '@acaprino/sigrid/primitives';
+import { Badge, Button, Checkbox, Cluster, Column, Heading, Icon, Text } from '@acaprino/sigrid/primitives';
 import { Dialog } from '@acaprino/sigrid/components';
-import type { Operation, Review } from './types.ts';
-import { removalLabel, removals, replacementCount } from './model.ts';
+import type { Operation, PiFilters, Review } from './types.ts';
+import { noPiResources, removalLabel, removals, replacementCount } from './model.ts';
 import { plainPath, plural } from './format.ts';
 import { useRegistry } from './registry.tsx';
 import { RefusalLine } from './errors.tsx';
@@ -11,10 +11,10 @@ import { useSync } from './useSync.tsx';
 import { reasonOf, WARNINGS_TITLE, type Choice } from './words.ts';
 
 const KINDS: Record<string, string> = { install: 'Install', update: 'Update', reinstall: 'Reinstall', activate: 'Activate', remove: 'Remove' };
-const kindOf = (o: Operation): string => o.replaces_existing ? 'Replace' : KINDS[o.kind] ?? o.kind;
+const kindOf = (o: Operation): string => o.pi_review ? 'Restore' : o.replaces_existing ? 'Replace' : KINDS[o.kind] ?? o.kind;
 /** The versions an operation moves between, whether the entry it removes has its files, and why the service planned it. */
 const detailOf = (o: Operation): string => {
-  const versions = o.kind === 'remove' ? o.from_version : (o.kind === 'update' || o.replaces_existing)
+  const versions = o.kind === 'remove' ? o.from_version : (o.kind === 'update' || (o.replaces_existing && !o.pi_review))
     ? ((o.from_version || o.to_version) ? `${o.from_version || 'Version unknown'} → ${o.to_version}` : '') : o.to_version;
   return [versions, o.present === false ? 'files missing' : '', reasonOf(o)].filter(Boolean).join(' · ');
 };
@@ -31,9 +31,17 @@ export function ReviewSheet() {
   // The last sheet shown: the dialog stays mounted, closed, after it, so focus goes back to where it was opened from.
   const last = React.useRef<Review | null>(null);
   const confirmed = React.useRef<Review | null>(null);
+  const [picked, setPicked] = React.useState<{ review: Review; choices: Map<Operation, PiFilters> } | null>(null);
   if (sync.review) last.current = sync.review;
   const review = sync.review ?? last.current;
   if (!review) return null;
+  const piChoices = picked?.review === review ? picked.choices : new Map<Operation, PiFilters>();
+  const selectResource = (op: Operation, key: keyof PiFilters, on: boolean) => {
+    const filters = { ...(piChoices.get(op) ?? noPiResources) };
+    if (on) delete filters[key];
+    else filters[key] = [];
+    setPicked({ review, choices: new Map(piChoices).set(op, filters) });
+  };
 
   const plan = review.plan, ops = plan.operations, gone = removals(plan);
   const replacements = replacementCount(plan);
@@ -55,13 +63,18 @@ export function ReviewSheet() {
 
   const apply = (choice: Choice): void => {
     confirmed.current = review;
-    void sync.apply({ choice });
+    void sync.apply({ choice, piChoices });
   };
   let confirmLabel = removalLabel(plan);
-  if (replacements) {
-    const copies = plural(replacements, 'installed copy', 'installed copies');
+  const restorations = ops.filter(o => o.pi_review).length;
+  if (replacements > restorations) {
+    const copies = plural(replacements - restorations, 'installed copy', 'installed copies');
     if (gone.total) confirmLabel = `${confirmLabel} and replace ${copies}`;
     else confirmLabel = `${replacements === ops.length ? 'Replace' : 'Apply and replace'} ${copies}`;
+  }
+  if (restorations) {
+    const count = plural(restorations, 'Pi registration');
+    confirmLabel = restorations === ops.length ? `Restore ${count}` : `${confirmLabel} and restore ${count}`;
   }
   if (plugin && ops.length === 1) confirmLabel = `${kindOf(ops[0]!)} ${plugin}`;
   const footer = (
@@ -116,6 +129,28 @@ export function ReviewSheet() {
                   <Column gap="xs">
                     <Text variant="strong" truncate>{o.name}</Text>
                     <Text variant="note" pre>{detailOf(o)}</Text>
+                    {o.pi_source ? (
+                      <Column gap="xs">
+                        <Text mono pre>{o.pi_source.source}</Text>
+                        <Text variant="note" mono pre>Pin · {o.pi_source.pin}</Text>
+                        <Text variant="note" mono pre>SHA-256 · {o.pi_source.digest}</Text>
+                      </Column>
+                    ) : null}
+                    {o.pi_review?.filters ? (
+                      <Column gap="xs">
+                        <Text>Restore the last observed Pi filters. An empty list disables that resource.</Text>
+                        <Text mono pre>{JSON.stringify(o.pi_review.filters, null, 2)}</Text>
+                      </Column>
+                    ) : o.pi_review ? (
+                      <Column gap="xs" role="group" aria-label={`Resources for ${o.name} on ${g.name}`}>
+                        <Text>Previous filters are unknown. Choose what Pi may load. Extensions run code.</Text>
+                        {(['extensions', 'skills', 'prompts', 'themes'] as const).map(key => (
+                          <Checkbox key={key} id={`${uid}-pi-${i}-${k}-${key}`} label={`Allow ${key}`}
+                            checked={(piChoices.get(o) ?? noPiResources)[key] === undefined}
+                            onCheckedChange={on => selectResource(o, key, on === true)} />
+                        ))}
+                      </Column>
+                    ) : null}
                   </Column>
                 </Cluster>
               ))}

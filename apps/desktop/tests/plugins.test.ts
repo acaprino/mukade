@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
 import { agentOf } from '../src/plugins/pages/project/write/jobs.ts';
 import { plainPath, samePath } from '../src/plugins/format.ts';
-import { addInstalled } from '../src/plugins/registryWrite.ts';
+import { addInstalled, registryTransport } from '../src/plugins/registryWrite.ts';
 import type { Plan, Plugin, Snapshot, Target } from '../src/plugins/types.ts';
 
 const pi: Target = { id: 'pi', name: 'Pi', root: '/pi', harness: 'pi', executable: 'pi', enabled: true };
@@ -52,6 +52,45 @@ const plan: Plan = {
     },
   ],
 };
+
+test('Add a harness finds Pi during a pending sync, while registry writes still wait', async () => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const request = registryTransport(async <T>(action: string) => {
+    calls.push(action);
+    if (action === 'sync_now') await held;
+    return [pi] as T;
+  });
+  const syncing = request('sync_now');
+  await Promise.resolve();
+  const saving = request('save_target');
+  const search = request('discover');
+  assert.deepEqual(calls, ['sync_now', 'discover']);
+  assert.deepEqual(await search, [pi]);
+  release();
+  await Promise.all([syncing, saving]);
+  assert.deepEqual(calls, ['sync_now', 'discover', 'save_target']);
+});
+
+test('Pi review keeps known filters and starts legacy receipts with all resources excluded', () => {
+  const old = { ...plan.operations[0], replaces_existing: true, pi_review: { filters: null } };
+  const known = { ...old, target_id: 'second', pi_review: { filters: { extensions: [], prompts: ['keep.md'] } } };
+  const review = { ...plan, operations: [old, known] };
+  assert.equal(mustReview(review, review), true);
+  assert.equal(applyPayload(review, 'skip').pi_restores, undefined);
+  assert.deepEqual(applyPayload(review, 'confirm').pi_restores, [
+    { target_id: pi.id, plugin_id: plugin.id, filters: { extensions: [], skills: [], prompts: [], themes: [] } },
+    { target_id: 'second', plugin_id: plugin.id, filters: known.pi_review.filters },
+  ]);
+  const chosen = new Map([[old, { extensions: [] }]]);
+  assert.deepEqual(applyPayload(review, 'confirm', chosen).pi_restores, [
+    { target_id: pi.id, plugin_id: plugin.id, filters: { extensions: [] } },
+    { target_id: 'second', plugin_id: plugin.id, filters: known.pi_review.filters },
+  ]);
+  const remote = { ...plan, operations: [{ ...plan.operations[0], pi_source: { source: 'npm:alpha@1.2.3', pin: '1.2.3', digest: 'first' } }] };
+  assert.equal(mustReview(remote, remote), true);
+});
 
 test('a sync overtaking an addition rechecks the proposal against the new revision once', async () => {
   const current = structuredClone(snapshot);
