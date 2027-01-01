@@ -30,11 +30,12 @@ function SessionActions({ c, row, installation, solid }: { c: Controller; row: S
         : <Button size="sm" variant={solid ? 'default' : 'outline'} disabled={unreadable} title="Copy the session into another installation (H)" onClick={() => c.startHop()}><Icon name="importExport" />Hop…</Button>}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label="More about the session" title="More about the session" disabled={unreadable}><Icon name="more" /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label="More about the session" title="More about the session" disabled={unreadable && !row.cwd}><Icon name="more" /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => void c.exportSelected(false)}><Icon name="download" />Export</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void c.exportSelected(true)}><Icon name="save" />Export as…</DropdownMenuItem>
+          {row.cwd ? <DropdownMenuItem title="Launch a harness here (Shift+S)" onSelect={() => c.open({ kind: 'quick-launch', cwd: row.cwd })}><Icon name="play" />Launch in this folder…</DropdownMenuItem> : null}
+          <DropdownMenuItem disabled={unreadable} onSelect={() => void c.exportSelected(false)}><Icon name="download" />Export</DropdownMenuItem>
+          <DropdownMenuItem disabled={unreadable} onSelect={() => void c.exportSelected(true)}><Icon name="save" />Export as…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </Cluster>

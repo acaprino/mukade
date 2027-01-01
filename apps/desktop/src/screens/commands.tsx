@@ -5,6 +5,7 @@
 import { useCommand } from '@acaprino/sigrid/assemblies';
 import type { Controller } from '../controller.ts';
 import { COMMANDS, type Place } from '../keys.ts';
+import { launches } from '../quicklaunch.ts';
 import { selectedRow, shownTab } from '../state.ts';
 
 /** Escape, when no dialog, field or list answered it: leave the field, then Raw and Ask for the conversation, then the conversation for
@@ -31,6 +32,8 @@ function runners(c: Controller): Record<string, () => void> {
     'search-everything': () => c.open({ kind: 'search' }),
     chat: () => c.chooseView(s.view === 'chat' ? 'sessions' : 'chat'),
     harnesses: () => c.chooseView(s.view === 'harnesses' ? 'sessions' : 'harnesses'),
+    'quick-launch': () => c.open({ kind: 'quick-launch' }),
+    ...Object.fromEntries(launches.map(spec => ['quick-launch-' + spec.id, () => c.open({ kind: 'quick-launch', harness: spec.id })])),
     'plugin-library': () => { c.setPluginSection('library'); c.chooseView('plugins'); },
     'plugin-workflows': () => { c.setPluginSection('workflows'); c.chooseView('plugins'); },
     'plugin-projects': () => { c.setPluginSection('projects'); c.chooseView('plugins'); },
@@ -43,6 +46,7 @@ function runners(c: Controller): Record<string, () => void> {
     export: () => { void c.exportSelected(false); },
     'export-as': () => { void c.exportSelected(true); },
     resume: () => { const row = selectedRow(s); if (row && s.installation !== null) void c.resume(s.installation, row.id); },
+    'launch-here': () => c.open({ kind: 'quick-launch', cwd: selectedRow(s)?.cwd }),
     'start-in': () => c.startIn(),
     'open-reader': () => c.openSession(),
     details: () => c.toggleOverview(),
@@ -98,6 +102,7 @@ export function useMukadeCommands(c: Controller): void {
     'export-as': !selectedRow(s)?.unreadable,
     resume: !selectedRow(s)?.unreadable,
     'open-reader': !selectedRow(s)?.unreadable,
+    'launch-here': Boolean(selectedRow(s)?.cwd),
     'start-in': Boolean(selectedRow(s) && selectedRow(s)!.unreadable && selectedRow(s)!.cwd),
     'check-updates': !c.finder.checkingUpdates,
   };
@@ -106,7 +111,7 @@ export function useMukadeCommands(c: Controller): void {
     useCommand({
       id: spec.id,
       label: spec.title,
-      group: spec.id.startsWith('plugin-') ? 'Plugins' : spec.view === 'always' ? 'Mukade' : spec.view === 'session' || spec.view === 'reader' ? 'Session' : spec.view === 'harnesses' ? 'Harnesses' : 'Chat',
+      group: spec.id.startsWith('quick-launch') ? 'Quick launch' : spec.id.startsWith('plugin-') ? 'Plugins' : spec.view === 'always' ? 'Mukade' : spec.view === 'session' || spec.view === 'reader' ? 'Session' : spec.view === 'harnesses' ? 'Harnesses' : 'Chat',
       keys: spec.keys,
       when: places[spec.view] && (extra[spec.id] ?? true) && c.dialog === null,
       run: run[spec.id] ?? (() => {}),

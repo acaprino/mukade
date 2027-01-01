@@ -1,12 +1,12 @@
 import * as React from 'react';
 import { Button, Card, Column, Grid, Icon, Section, Split, Text } from '@acaprino/sigrid/primitives';
 import type { InstalledPlugin, Snapshot, Target } from './types.ts';
-import { adoptionRow, filesMissing, listing, type unlisted } from './model.ts';
+import { adoptionRow, filesMissing, type unlisted } from './model.ts';
 import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from './registry.tsx';
 import { message } from './format.ts';
 import { RefusalLine } from './errors.tsx';
-import { registryWrite } from './registryWrite.ts';
+import { addInstalled } from './registryWrite.ts';
 import { useSync } from './useSync.tsx';
 
 export const NO_FOLDER = 'It reports no folder, so the list has nothing to point at: add it with Add plugin, giving its source.';
@@ -28,11 +28,10 @@ export function useAddToList(): { add(installed: InstalledPlugin, target: Target
     working.current = true;
     setAdding(`${target.id}:${installed.id}`);
     try {
-      const { plugin, adopt: adoption } = listing(installed, target, held.registry.revision, adoptionRow(held, target, installed, checked));
       // The response already shows the new owner. A full plan would scan
       // every harness and hold up the next addition in the registry queue.
-      const saved = await registryWrite(request, held.registry.revision, 'save_plugin', { plugin, adopt: adoption });
-      adopt(saved, { replan: false });
+      const update = (next: Snapshot) => adopt(next, { replan: false });
+      update(await addInstalled(request, held, checked, target, installed, update));
       if (!quiet) notify(added(installed));
       return { error: null };
     } catch (e) { return { error: message(e) }; }
@@ -53,6 +52,7 @@ export function Unlisted({ snapshot, items }: { snapshot: Snapshot; items: Retur
   async function addToList(installed: InstalledPlugin, target: Target): Promise<boolean> {
     // Stacked notices cover the next button. Announce success in the card
     // until the last addition removes the card itself.
+    setFeedback({});
     const result = await add(installed, target, items.length > 1);
     if (!result) return false;
     setFeedback(result.error ? { error: result.error } : { notice: added(installed) });

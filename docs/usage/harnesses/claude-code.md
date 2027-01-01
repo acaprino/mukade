@@ -4,6 +4,21 @@
 
 Use `claude_code` for sessions saved by the Claude Code CLI. Point Mukade at the configuration folder above `projects/`. A project directory name on disk may replace punctuation with dashes or include a hash. Use the listing's `cwd` to identify the actual checkout.
 
+## Quick launch
+
+Press **Alt+1** to choose a folder and a Claude Code installation. The base command is `claude`. Choose one permission mode and optionally enable verbose output. Open **CLI settings** to edit the options below. Use **Save as defaults** for all copies or **Pin setup** for a single folder and installation.
+
+| Vago option | Native arguments | Effect |
+| --- | --- | --- |
+| `plan` | `--permission-mode plan` | Explore and plan before making changes. |
+| `accept-edits` | `--permission-mode acceptEdits` | Accept file edits automatically. Commands can still require approval. |
+| `dangerously-skip-permissions` | `--dangerously-skip-permissions` | Skip permission prompts. Use only in an isolated, trusted environment. |
+| `verbose` | `--verbose` | Show detailed turn output. |
+
+See the [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference) and [permission modes](https://code.claude.com/docs/en/permission-modes) for managed restrictions.
+
+[Choose recent folders and save defaults](README.md#quick-launch) · [Use these options in Vago](../vago.md#launch-in-a-project-folder)
+
 ## Find a parent and its agents
 
 ```powershell

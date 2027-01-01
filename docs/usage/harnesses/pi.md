@@ -11,6 +11,21 @@ $session = Read-Host 'Full Pi session ID'
 mukade dump pi $session --all-branches --output .\tree.json
 ```
 
+## Quick launch
+
+Press **Alt+4** to open `pi` in the selected folder. Choose at most one project trust option. The session and tool options are independent. Open **CLI settings** to edit the options below. Use **Save as defaults** for all copies or **Pin setup** for a single folder and installation.
+
+| Vago option | Native arguments | Effect |
+| --- | --- | --- |
+| `no-approve` | `--no-approve` | Ignore project-local files that require trust. |
+| `approve` | `--approve` | Trust project-local files for this run. They may include executable extensions. This is a project trust decision, separate from tool permissions. |
+| `no-session` | `--no-session` | Keep this session in memory. It will be absent from the saved session list. |
+| `no-tools` | `--no-tools` | Start with tools disabled. |
+
+See the [Pi command-line reference](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md). Checked with `pi --help` in 1.12.0.
+
+[Choose recent folders and save defaults](README.md#quick-launch) · [Use these options in Vago](../vago.md#launch-in-a-project-folder)
+
 ## Find the right file
 
 Mukade looks in `sessions/` under the selected agent directory. Pi sessions saved elsewhere with `--session-dir`, `PI_CODING_AGENT_SESSION_DIR` or `sessionDir` can be absent. Read a known standalone log with `mukade dump pi x --from-file PATH`. Pi also supports source-model summaries from a file.

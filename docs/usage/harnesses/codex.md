@@ -11,6 +11,21 @@ $thread = Read-Host 'Full thread ID'
 mukade overview codex $thread
 ```
 
+## Quick launch
+
+Press **Alt+2** to start `codex` in a recent or new project folder. Choose one sandbox or bypass mode. You can combine it with inline terminal output. Open **CLI settings** to edit the options below. Use **Save as defaults** for all copies or **Pin setup** for a single folder and installation.
+
+| Vago option | Native arguments | Effect |
+| --- | --- | --- |
+| `read-only` | `--sandbox read-only` | Run commands in the read-only sandbox. |
+| `workspace-write` | `--sandbox workspace-write` | Allow writes within the workspace and other permitted roots. |
+| `yolo` | `--yolo` | Bypass both approval prompts and the sandbox. Only use this in an externally isolated environment. |
+| `no-alt-screen` | `--no-alt-screen` | Run inline and keep terminal scrollback. |
+
+The [Codex CLI reference](https://developers.openai.com/codex/cli/reference/) also calls `--yolo` by its full name, `--dangerously-bypass-approvals-and-sandbox`. It cannot be combined with a sandbox selection.
+
+[Choose recent folders and save defaults](README.md#quick-launch) · [Use these options in Vago](../vago.md#launch-in-a-project-folder)
+
 ## Chats hosted by ChatGPT
 
 If the row says **hosted by ChatGPT**, the local project can still be available. Run `mukade work codex $thread` and review [the handoff procedure](../work-and-handoff.md). Mukade reads local records only. A missing rollout can also leave an unreadable index row.

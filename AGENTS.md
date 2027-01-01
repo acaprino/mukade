@@ -25,6 +25,10 @@
   moves the pins to the latest release (the tarball address and its lockfile entry, the tag of `tauri-plugin-sigrid` and
   its commit), commits them to `develop` and starts the checks `.github/suite.json` names. A lockfile is never refreshed by an install on the owner's computer.
 
+## AUAT
+
+For acceptance testing, read [the project guide](docs/guides/AUAT.md) and follow [the AUAT agent](.claude/agents/auat.md) with the [AUAT](.claude/skills/auat/SKILL.md) and [Windows VM](.claude/skills/windows-vm/SKILL.md) skills. Select the relevant Gherkin cases directly, including manual procedures. Use mouse, keyboard and screenshots on the project's authorized remote desktop. Keep automated CI results separate.
+
 ## Vago, now in Mukade (the owner, 2026-12-16)
 
 Vago, the inventory of the harnesses installed on this computer, is part of Mukade: `crates/vago-core` (the library),

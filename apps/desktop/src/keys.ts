@@ -8,6 +8,8 @@
 // shell's; light, dark and the system's look (the palette's); the arrows, Home, End, Page Up, Page
 // Down, Enter and Space, which belong to the focused list, tree or reader.
 
+import { launches } from './quicklaunch.ts';
+
 /** Where a command is available: always, with a session selected, with its conversation shown, in the chat, in an open room, or on the
  *  Harnesses page. */
 export type Place = 'always' | 'session' | 'reader' | 'chat' | 'room' | 'harnesses';
@@ -19,6 +21,10 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'search-everything', title: 'Search rooms, members, messages and sessions', keys: 'Ctrl+Shift+F', view: 'always' },
   { id: 'chat', title: 'Chat, or back to the sessions', keys: 'C', view: 'always' },
   { id: 'harnesses', title: 'Harnesses, or back to the sessions', keys: 'M', view: 'always' },
+  { id: 'quick-launch', title: 'Launch a harness in a folder…', keys: 'Ctrl+Shift+N', view: 'always' },
+  ...launches.map((spec, i): CommandSpec => ({
+    id: 'quick-launch-' + spec.id, title: 'Launch ' + spec.name + ' in a folder…', keys: 'Alt+' + (i + 1), view: 'always',
+  })),
   { id: 'plugin-library', title: 'Go to plugin library', view: 'always' },
   { id: 'plugin-workflows', title: 'Go to plugin workflows', view: 'always' },
   { id: 'plugin-projects', title: 'Go to plugin projects', view: 'always' },
@@ -31,6 +37,7 @@ export const COMMANDS: CommandSpec[] = [
   { id: 'export', title: 'Export session', keys: 'E', view: 'session' },
   { id: 'export-as', title: 'Export session as…', view: 'session' },
   { id: 'resume', title: 'Resume session in a terminal', keys: 'Shift+R', view: 'session' },
+  { id: 'launch-here', title: 'Launch a harness in this session’s folder…', keys: 'Shift+S', view: 'session' },
   { id: 'start-in', title: 'Start another harness in the session’s folder', keys: 'S', view: 'session' },
   { id: 'open-reader', title: 'Open the conversation', view: 'session' },
   { id: 'details', title: 'Overview or conversation', keys: 'D', view: 'session' },
@@ -65,5 +72,5 @@ export const FOOTER: Record<FooterPlace, string[]> = {
   chat: ['new-room', 'launch'],
   plugins: [],
   help: ['help-center'],
-  harnesses: ['check-updates', 'copy-details'],
+  harnesses: ['quick-launch', 'check-updates', 'copy-details'],
 };

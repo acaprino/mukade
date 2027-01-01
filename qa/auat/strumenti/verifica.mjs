@@ -3,8 +3,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser, compile } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
-import { sampleRecords } from '../app.mjs';
-import steps from '../passi.mjs';
+import { sampleRecords } from '../setup.mjs';
+import steps from '../steps.mjs';
 import preview from './passi-anteprima.mjs';
 import { lab, vagoSteps } from './vago.mjs';
 
@@ -70,7 +70,7 @@ for (const area of ['playbook', 'anteprima', 'integrazione', 'manuale']) {
         [test.name, ...test.steps.map(s => s.text)].some(t => /<[^>]+>/.test(t))) throw Error(location + ' — caso incompleto');
       cases++;
       for (const step of test.steps) {
-        const id = step.text.match(/per il comando "([a-z-]+)"|relativa al comando "([a-z-]+)"/);
+        const id = step.text.match(/per il comando "([a-z_-]+)"|relativa al comando "([a-z_-]+)"/);
         if (id) commands.set(id[1] ?? id[2], test);
       }
       if (area === 'manuale') continue;
@@ -122,6 +122,8 @@ if (browserOnly || vago) {
     for (const job of selected) {
       const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
       page.setDefaultTimeout(7000);
+      // Vite may still be transforming modules on the first load. UI steps keep their own timeout.
+      page.setDefaultNavigationTimeout(30_000);
       const errors = [];
       page.on('pageerror', e => errors.push(e.message));
       let current = 'avvio';

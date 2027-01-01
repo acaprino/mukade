@@ -33,3 +33,19 @@ Funzionalità: Inventario degli harness e scansione
     Quando premo il tasto "Escape"
     Allora vedo il pulsante "Scan" abilitato
     E vedo il titolo "All copies"
+
+  Scenario: M-303 Aprire e chiudere l'avvio rapido conservando il filtro
+    Dato il requisito di versione per Quick launch
+    Quando cerco la frase "zzqxv9403" in "Filter the harnesses and their copies"
+    Allora vedo il testo "No copies match"
+    Quando premo il tasto "Control+Shift+n"
+    Allora vedo il dialogo "Quick launch"
+    E il focus è sulla ricerca "Working folder"
+    E è selezionato il pulsante "Focus"
+    Quando premo il tasto "Control+m"
+    Allora è selezionato il pulsante "Matrix"
+    Quando attivo il pulsante "Focus"
+    E attivo il pulsante "Cancel"
+    Allora il dialogo "Quick launch" è chiuso
+    E vedo la pagina "Harnesses"
+    E vedo il testo "No copies match"

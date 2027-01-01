@@ -18,6 +18,7 @@ import { WriteDialog } from './hop.tsx';
 import { HarnessMark } from './mark.tsx';
 import { useStore } from './hooks.ts';
 import { SearchDialog } from './search.tsx';
+import { QuickLaunch } from './quicklaunch.tsx';
 
 const CANCEL = (c: Controller) => <Button variant="outline" onClick={() => c.close()}>Cancel</Button>;
 
@@ -144,6 +145,10 @@ function Keys({ c }: { c: Controller }) {
   const lists: [string, string][] = [
     ['↑ ↓ · J K', 'move in the list of sessions; in the conversation, scroll'], ['Home · End · Page Up · Page Down', 'first · last · by ten in the list; page in the conversation'],
     ['Enter', 'open the conversation of the selected session'], ['Space', 'fold a parent session'], ['Esc', 'close the top layer, leave a field, go back from the conversation to the overview and the list'],
+    ['Quick launch · ↑ ↓', 'choose a folder in search. Use Alt+1–7 to switch harnesses'],
+    ['Ctrl+M · hold Alt', 'switch layouts or hold Alt in launch search to inspect the matrix'],
+    ['F2–F4 · Ctrl+K', 'recall a pinned setup or open actions inside Quick launch'],
+    ['Enter · Shift+Enter', 'in launch search, open a terminal or continue the selected session'],
     ['F6 · Shift+F6', 'next · previous region'], ['Enter in the composer', 'send; Shift+Enter is a new line'],
   ];
   return (
@@ -352,6 +357,7 @@ export function Dialogs({ c }: { c: Controller }) {
     case 'exported': return <Exported c={c} exported={dialog.exported} />;
     case 'resume': return <ResumeRefused c={c} result={dialog.result} />;
     case 'start-in': return <StartIn c={c} keyOf={dialog.key} row={dialog.row} />;
+    case 'quick-launch': return <QuickLaunch c={c} request={dialog} />;
     case 'keys': return <Keys c={c} />;
     case 'search': return <SearchDialog c={c} />;
     case 'settings': return <Settings c={c} />;

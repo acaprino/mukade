@@ -76,7 +76,7 @@ Use the installation keys returned by `installations`. Standard keys are [harnes
 | `harness_inventory` | No arguments. Executables, versions, stores, variables and an `ask_session` flag for compatible installations. |
 | `system_roots` | No arguments. Directories scanned for a system inventory. |
 | `scan_folder` | `dir`. Finds installations below that directory. |
-| `installations` | Optional `scan` array of folders. Refreshes installations, counts, scan results and listing errors. |
+| `installations` | Optional `scan` array of folders. Refreshes installations, counts, scan results and listing errors. Each installation can include up to 20 `recent_folders` with `cwd` and `at` (Unix milliseconds, zero when unknown). |
 | `sessions` | `installation`. Returns rows including subagents and forks. |
 | `transcript` | `installation`, `id`, `turns` and optional `fresh`. Zero turns selects all. |
 | `session_stamp` | `installation`, `id`. File size and modification time as `size:modified-ms`, or null. |

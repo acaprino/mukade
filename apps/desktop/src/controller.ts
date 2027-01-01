@@ -22,12 +22,13 @@ import { canStartIn, workCache } from './work.ts';
 
 /** What the one open dialog is. A dialog holds its own form; the controller only says which one is open and what it was opened for. */
 export type Dialog =
-  | { kind: 'hop'; key: string; id: string }
+  | { kind: 'hop'; key: string; id: string; destination?: string }
   | { kind: 'import'; document: string | null; into: string | null }
   | { kind: 'recover' }
   | { kind: 'exported'; exported: Exported }
   | { kind: 'resume'; result: Resumed }
   | { kind: 'start-in'; key: string; row: SessionRow }
+  | { kind: 'quick-launch'; harness?: string; target?: string; cwd?: string }
   | { kind: 'keys' }
   | { kind: 'search' }
   | { kind: 'settings' }
@@ -679,6 +680,10 @@ export class Controller extends Store {
   }
 
   // --- actions on the selected session ------------------------------------------------------------
+
+  reviewHop(key: string, id: string, destination: string): void {
+    this.openWrite({ kind: 'hop', key, id, destination });
+  }
 
   startHop(): void {
     const state = this.state;

@@ -83,7 +83,8 @@ export const api = {
   /** The harness finder beside the window (`vago --identity`). */
   finderOperation: (operation: Operation) => invoke<Review>('finder_operation', { operation }),
   finderHistory: () => invoke<{ entries: Entry[] }>('finder_history'),
-  finderRun: (target: string) => invoke<void>('finder_run', { target }),
+  finderRun: (target: string, launch?: { harness: string; cwd: string; flags: string[] }) =>
+    invoke<void>('finder_run', { target, launch }),
   finderStartup: () => invoke<FinderStartup>('finder_startup'),
   /** Every copy of a harness on this computer (`vago list`); `checkUpdates` reads the upstream feeds too. */
   finderList: (checkUpdates = false) => invoke<CopyList>('finder_list', { checkUpdates }),

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
 import { agentOf } from '../src/plugins/pages/project/write/jobs.ts';
 import { plainPath, samePath } from '../src/plugins/format.ts';
+import { addInstalled } from '../src/plugins/registryWrite.ts';
 import type { Plan, Plugin, Snapshot, Target } from '../src/plugins/types.ts';
 
 const pi: Target = { id: 'pi', name: 'Pi', root: '/pi', harness: 'pi', executable: 'pi', enabled: true };
@@ -51,6 +52,46 @@ const plan: Plan = {
     },
   ],
 };
+
+test('a sync overtaking an addition rechecks the proposal against the new revision once', async () => {
+  const current = structuredClone(snapshot);
+  current.registry.revision++;
+  const sent: Record<string, unknown>[] = [];
+  const refreshed: Snapshot[] = [];
+  const request = async <T>(action: string, payload = {}): Promise<T> => {
+    if (action === 'snapshot') return current as T;
+    assert.equal(action, 'save_plugin');
+    sent.push(payload);
+    if (sent.length === 1) throw { message: 'Registry revision changed; refresh before saving' };
+    return current as T;
+  };
+  await addInstalled(request, snapshot, plan, pi, snapshot.inventory[0].plugins[1], next => refreshed.push(next));
+  assert.deepEqual(refreshed, [current]);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].revision, 3);
+  assert.deepEqual(sent[1], { ...sent[0], revision: 4 });
+});
+
+test('an addition cannot follow a changed profile, copy or proposed owner, or replay a lost reply', async () => {
+  for (const change of ['profile', 'copy', 'managed', 'owner', 'timeout']) {
+    const current = structuredClone(snapshot);
+    current.registry.revision++;
+    const installed = current.inventory[0].plugins[1];
+    if (change === 'profile') current.registry.targets[0].root = '/moved';
+    if (change === 'copy') installed.version = '2';
+    if (change === 'managed') installed.managed = true;
+    if (change === 'owner') current.registry.plugins[0].distributions[0].path = installed.path;
+    const actions: string[] = [];
+    const request = async <T>(action: string): Promise<T> => {
+      actions.push(action);
+      if (action === 'snapshot') return current as T;
+      throw new Error(change === 'timeout' ? 'reply lost' : 'Registry revision changed; refresh before saving');
+    };
+    await assert.rejects(addInstalled(request, snapshot, plan, pi, snapshot.inventory[0].plugins[1], () => {}),
+      change === 'timeout' ? /reply lost/ : /changed during sync/);
+    assert.deepEqual(actions, change === 'timeout' ? ['save_plugin'] : ['save_plugin', 'snapshot']);
+  }
+});
 
 test('one multi-harness entry only requests changes on selected harnesses', () => {
   assert.equal(cellState(plugin, pi, snapshot, plan).kind, 'update');

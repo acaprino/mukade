@@ -339,6 +339,7 @@ export function HarnessesScreen() {
       actions={(
         <Cluster gap="sm">
           <OperationHistory />
+          <Button variant="outline" size="sm" title="Launch a harness in a folder (Ctrl+Shift+N)" onClick={() => c.open({ kind: 'quick-launch' })}><Icon name="play" />Quick launch…</Button>
           <Button variant="ghost" size="icon-sm" aria-label="Check again" title="Look at the harnesses and their copies again (R)" disabled={h.reading} onClick={() => { void h.refresh(); void finder.refresh(); }}><Icon name="refresh" /></Button>
           <Button
             variant="outline"

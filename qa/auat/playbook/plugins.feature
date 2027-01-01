@@ -37,3 +37,13 @@ Funzionalità: Aggiungere alla lista i plugin già installati in Codex
     E filtro i plugin per "prova-29" mentre Codex sta ancora lavorando
     Allora entro 1 secondo vedo solo "prova-29" prima che Codex risponda
     E la sincronizzazione termina quando Codex risponde
+
+  @once
+  Scenario: M-409 Aggiungere pdf mentre la sincronizzazione automatica occupa il registro
+    Dato che Codex tarda a rispondere a una nuova scansione
+    Quando attivo la sincronizzazione automatica
+    E chiedo di aggiungere "pdf" prima della risposta di Codex
+    Allora la sincronizzazione termina quando Codex risponde
+    E "pdf" compare una sola volta nella mia lista su Codex
+    E restano quattro plugin fuori lista
+    E non vedo errori di blocco del registro o di attesa della CLI

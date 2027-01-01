@@ -740,6 +740,7 @@ pub fn installations_for(state: &AppState, scan: &[String]) -> InstallationList 
             match sessions::list_info(location) {
                 Ok(listed) => {
                     view.count = listed.len();
+                    view.recent_folders = locations::recent_folders(&listed);
                     state.set_listed(&location.key(), listed);
                 }
                 Err(error) => {

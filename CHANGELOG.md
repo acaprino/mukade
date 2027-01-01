@@ -3,6 +3,16 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.26
+
+- **Quick launch** starts a harness in a project folder. Press **Ctrl+Shift+N**, or **Alt+1** to **Alt+7** to start from a specific harness. Pick one of your 20 most recent folders, type a path or browse, check the command and press **Enter**.
+- Hold **Alt** in the Quick launch search to see folders and harnesses side by side in **Matrix**. Pin a folder, installation and options to **F2**, **F3** or **F4**. Options that skip approvals ask for **Launch once** every time.
+- From Quick launch you can also peek at the last turns of a folder's latest session, resume it with **Shift+Enter** or review a hop to another harness.
+- In **Sessions**, **Shift+S** opens Quick launch in the folder of the selected session. In **Harnesses**, **Launch in…** starts the copy you selected.
+- `vago run` accepts `--cwd`, `--flag` and `--dry-run` to start a harness in a folder with chosen options, or only show the command.
+- Adding or changing plugins while a sync is running waits for it instead of failing. If the sync changed the plugin you are adding, Mukade asks you to review the refreshed list.
+- The desktop app uses Sigrid 0.0.85.
+
 ## 0.1.25
 
 - Adding several plugins in a row takes less work. Mukade confirms each addition in its card and avoids scanning every profile again between additions.

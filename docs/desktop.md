@@ -88,6 +88,8 @@ Closing a room preserves its history and allows reopening. Deleting a room remov
 
 ## Harnesses
 
+Press **Ctrl+Shift+N** for [Quick launch](usage/harnesses/README.md#quick-launch). Choose a system or portable copy, search **All recent** or **This harness**, or browse to another folder. Hold **Alt** in search to view folders and harnesses in **Matrix**. Choose **CLI settings → Flag guide** to review native arguments and their effects. Pin a working setup to **F2**, **F3** or **F4**. Choose **Save as defaults** only for options you want on every Quick launch of that harness.
+
 Use **All copies** in the sidebar to compare versions, status and the program Mukade runs. Select a column heading to sort. Narrow windows show a list. **Needs attention** and **Portable** filter the same list. **By harness** shows cards with the standard store and other installations. Select a copy in either view to see its location, profile, login information and other programs sharing that profile. **Check for updates** reads upstream feeds. A failed feed leaves the latest version unknown.
 
 - **Scan → A folder…** finds custom stores and registers portable copies. **Scan → This computer** covers a wider area and can be stopped. **Forget copy** removes a registration for a missing folder.
@@ -124,10 +126,12 @@ Review the sources, decisions and runs. **Harmonize again** asks the agent to re
 | --- | --- |
 | Window | **Ctrl+K** commands · **Ctrl+,** settings · **Ctrl+Shift+F** search everything · **Esc** back |
 | Views | **C** chat · **M** harnesses · **Ctrl+F** filter where available |
-| Sessions | **Enter** open the conversation · **O** scan folder · **R** reload · **D** overview or conversation · **H** hop · **E** export · **I** import · **Shift+R** resume · **S** start in |
+| Sessions | **Enter** open the conversation · **O** scan folder · **R** reload · **D** overview or conversation · **H** hop · **E** export · **I** import · **Shift+R** resume · **S** start in · **Shift+S** launch in the session folder |
 | Conversation | **J** / **K** scroll · **G** top · **Shift+G** bottom · **T** turn range |
 | Chat | **N** new room · **L** launch agent · **1** conversation · **2** replay · **3** swarm · **J** / **K** next or previous event |
 | Harnesses | **U** check for updates · **D** copy details |
+| Quick launch | **Ctrl+Shift+N** all harnesses · **Alt+1** Claude Code · **Alt+2** Codex · **Alt+3** OpenCode · **Alt+4** Pi · **Alt+5** Hermes · **Alt+6** DeepSeek · **Alt+7** Antigravity CLI |
+| Inside Quick launch | **F1** shortcuts · **Ctrl+F** search · **Ctrl+P** pin setup · **Ctrl+M** Focus or Matrix · **Ctrl+K** actions · **F2–F4** recall a pin · **Enter** in search or **Ctrl+Enter** launch · **Shift+Enter** in search resume or review a hop |
 
 Launch options include `--scan <directory>` (repeatable), `--turns N` (default 50, zero opens all turns) and `--background` for background startup.
 

@@ -167,7 +167,7 @@ vago install HARNESS [--method npm|native|standalone|script|winget] [--portable 
 vago update TARGET [--to-version VERSION]
 vago repair|rollback|reset|uninstall|recover TARGET
 vago clean TARGET [--deep]
-vago run TARGET
+vago run TARGET [--cwd ABSOLUTE_FOLDER] [--flag OPTION]... [--dry-run]
 vago history [--json]
 vago --identity
 vago --version

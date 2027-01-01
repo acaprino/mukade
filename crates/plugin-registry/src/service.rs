@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 use std::{fs, path::Path};
 
 /// How a request that met another writer starts its error: the text a client looks for to try
@@ -39,6 +40,16 @@ impl Drop for WriterLock {
 }
 
 fn locked_registry(data_dir: &Path) -> Result<(WriterLock, Value)> {
+    lock_registry_with_wait(data_dir, Duration::ZERO)
+}
+
+fn contended(error: &std::io::Error) -> bool {
+    error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+}
+
+// Another process (including a sync finishing after a window closed) may
+// still own the file. Only retry the lock, never an action or a stale edit.
+fn lock_registry_with_wait(data_dir: &Path, wait: Duration) -> Result<(WriterLock, Value)> {
     ensure_registry_folder(data_dir)?;
     let lock = fs::OpenOptions::new()
         .create(true)
@@ -46,8 +57,26 @@ fn locked_registry(data_dir: &Path) -> Result<(WriterLock, Value)> {
         .read(true)
         .write(true)
         .open(data_dir.join("writer.lock"))?;
-    lock.try_lock_exclusive()
-        .context(format!("{BUSY}; wait for the running operation"))?;
+    let deadline = Instant::now() + wait;
+    loop {
+        match lock.try_lock_exclusive() {
+            Ok(()) => break,
+            Err(error) if contended(&error) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    if wait.is_zero() {
+                        return Err(error)
+                            .context(format!("{BUSY}; wait for the running operation"));
+                    }
+                    bail!(
+                        "{BUSY}. Another process is still updating the plugin list. Try again when it finishes."
+                    );
+                }
+                std::thread::sleep(left.min(Duration::from_millis(100)));
+            }
+            Err(error) => return Err(error).context("Cannot lock the plugin registry"),
+        }
+    }
     Ok((WriterLock(lock), load_registry(data_dir)?))
 }
 
@@ -104,7 +133,23 @@ pub fn request_with_factory(
     if action == "snapshot" {
         return display_snapshot(data_dir);
     }
-    let (_lock, mut registry) = locked_registry(data_dir)?;
+    let (_lock, mut registry) = match action {
+        "save_plugin"
+        | "select_plugin_target"
+        | "remove_plugin"
+        | "save_target"
+        | "remove_target"
+        | "settings"
+        | "set_removal_policy"
+        | "save_orchestration"
+        | "plan"
+        | "scan"
+        | "check"
+        | "sync_now"
+        | "apply"
+        | "resolve" => lock_registry_with_wait(data_dir, Duration::from_secs(30))?,
+        _ => locked_registry(data_dir)?,
+    };
     let watching = action == "sync_now" && payload.get("local_before").is_some();
     ensure!(
         !watching || payload["automatic"] == true,
@@ -1672,9 +1717,9 @@ fn display_snapshot(root: &Path) -> Result<Value> {
             snapshot(root, &registry, &receipts, false)
         }
         Err(error)
-            if error.downcast_ref::<std::io::Error>().is_some_and(|cause| {
-                cause.raw_os_error() == fs2::lock_contended_error().raw_os_error()
-            }) =>
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(contended) =>
         {
             let location = root.canonicalize()?;
             if let Ok(cache) = read(&root.join(DISPLAY_SNAPSHOT))
@@ -4872,6 +4917,52 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edits_wait_for_the_writer_but_check_the_revision_after_it_finishes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (writer, mut registry) = locked_registry(root).unwrap();
+        let change = || request(root, "settings", json!({"revision":0, "auto_sync":true}));
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(change);
+            let display = request(root, "snapshot", json!({})).unwrap();
+            assert_eq!(display["registry"]["revision"], 0);
+            // Hold the real file lock across at least one acquisition attempt.
+            let error = lock_registry_with_wait(root, Duration::from_millis(120))
+                .err()
+                .unwrap();
+            assert!(error.to_string().starts_with(BUSY));
+            assert!(!waiting.is_finished());
+            save_registry(root, &mut registry).unwrap();
+            drop(writer);
+            let stale = waiting.join().unwrap().unwrap_err();
+            assert!(stale.to_string().contains("revision changed"));
+        });
+        assert_eq!(read_registry(root).unwrap()["settings"]["auto_sync"], false);
+    }
+
+    #[test]
+    fn a_brief_lock_does_not_drop_or_duplicate_an_addition() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (writer, _) = locked_registry(root).unwrap();
+        let source = tmp.path().join("pdf");
+        fs::create_dir(&source).unwrap();
+        let plugin = json!({"id":"pdf","name":"pdf","source":source,"policy":"head","targets":[],"distributions":[]});
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(150));
+                drop(writer);
+            });
+            let saved =
+                request(root, "save_plugin", json!({"revision":0,"plugin":plugin})).unwrap();
+            assert_eq!(saved["registry"]["revision"], 1);
+        });
+        let saved = read_registry(root).unwrap();
+        assert_eq!(saved["plugins"].as_array().unwrap().len(), 1);
+        assert_eq!(saved["plugins"][0]["id"], "pdf");
+    }
 
     #[test]
     fn writer_is_released_at_the_end_of_the_request_even_with_a_duplicate_handle() {

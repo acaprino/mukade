@@ -65,6 +65,9 @@ pub struct InstallationView {
     pub destination: bool,
     /// How many sessions its reader listed, when the list was read with the installations.
     pub count: usize,
+    /// Recent project paths from the same inventory pass, without opening any transcripts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_folders: Vec<RecentFolder>,
     /// Why its store could not be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -89,9 +92,64 @@ impl From<&Location> for InstallationView {
             scanned: location.store.is_some(),
             destination: location.is_destination(),
             count: 0,
+            recent_folders: Vec::new(),
             error: None,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecentFolder {
+    pub cwd: String,
+    pub at: i64,
+    pub session: Option<RecentSession>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecentSession {
+    pub id: String,
+    pub title: Option<String>,
+    pub at: i64,
+}
+
+/// One entry per project, newest first. A store can have thousands of sessions in one folder.
+pub fn recent_folders(listed: &[crate::reader::SessionInfo]) -> Vec<RecentFolder> {
+    let mut latest = std::collections::HashMap::new();
+    for row in listed {
+        let Some(cwd) = row.cwd.as_deref().filter(|s| Path::new(s).is_absolute()) else {
+            continue;
+        };
+        let at = row
+            .updated
+            .as_deref()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map_or(0, |time| time.timestamp_millis());
+        // An unavailable or hosted conversation can still identify a project. Keep the
+        // latest readable session separately and never read a transcript to populate the grid.
+        let (last_use, session) = latest.entry(cwd).or_insert((at, None));
+        *last_use = at.max(*last_use);
+        if row.unreadable.is_none()
+            && !row.id.is_empty()
+            && session.is_none_or(|(time, _)| at > time)
+        {
+            *session = Some((at, row));
+        }
+    }
+    let mut sorted: Vec<_> = latest.into_iter().collect();
+    sorted.sort_unstable_by_key(|&(cwd, (at, _))| (std::cmp::Reverse(at), cwd));
+    sorted
+        .into_iter()
+        .take(20)
+        .map(|(cwd, (at, session))| RecentFolder {
+            cwd: cwd.to_owned(),
+            at,
+            session: session.map(|(at, row)| RecentSession {
+                id: row.id.clone(),
+                title: row.title.clone(),
+                at,
+            }),
+        })
+        .collect()
 }
 
 /// Every harness's standard store, in the catalog's order.
@@ -209,6 +267,38 @@ pub fn destinations<'a>(locations: &'a [Location], source: &Location) -> Vec<&'a
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_history_keeps_the_latest_use_even_when_rows_are_out_of_order() {
+        let project = std::env::temp_dir();
+        let other = project.join("another");
+        let row = |cwd: &Path, time: &str| crate::reader::SessionInfo {
+            cwd: Some(cwd.to_string_lossy().into_owned()),
+            updated: Some(time.to_owned()),
+            ..Default::default()
+        };
+        let folders = recent_folders(&[
+            crate::reader::SessionInfo {
+                id: "hosted".into(),
+                unreadable: Some("hosted".into()),
+                ..row(&project, "2026-01-01T10:00:00Z")
+            },
+            row(&other, "2026-01-01T12:00:00+03:00"),
+            crate::reader::SessionInfo {
+                id: "readable".into(),
+                ..row(&project, "2026-01-01T08:00:00Z")
+            },
+            row(Path::new("relative"), "2026-01-02T10:00:00Z"),
+            Default::default(),
+        ]);
+        assert_eq!(folders.len(), 2);
+        assert_eq!(folders[0].cwd, project.to_string_lossy());
+        assert_eq!(folders[1].cwd, other.to_string_lossy());
+        let session = folders[0].session.as_ref().unwrap();
+        assert_eq!(session.id, "readable");
+        assert!(session.at < folders[0].at);
+        assert!(folders[1].session.is_none());
+    }
 
     fn standard() -> StoreRoots {
         StoreRoots {

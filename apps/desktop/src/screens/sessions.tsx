@@ -130,6 +130,7 @@ function SessionList({ field, single }: { field: Ref<HTMLInputElement>; single: 
               <Button variant="ghost" size="icon-sm" aria-label="Add sessions" title="Add sessions"><Icon name="plus" /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => c.open({ kind: 'quick-launch' })}><Icon name="play" />Quick launch…</DropdownMenuItem>
               <DropdownMenuItem title="Look for portable or custom installations in a folder" onSelect={() => void c.scanFolder()}><Icon name="folder" />Scan folder…</DropdownMenuItem>
               <DropdownMenuItem title="Write a dump document into an installation" onSelect={() => c.importDocument()}><Icon name="upload" />Import document…</DropdownMenuItem>
             </DropdownMenuContent>
