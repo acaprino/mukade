@@ -1,5 +1,5 @@
-// What each sentence of playbook/ does in Mukade. The conversation comes from the invented profile (app.mjs, seed).
-import { SAMPLE } from './app.mjs';
+// What each sentence of playbook/ does in Mukade. The conversation comes from the invented profile (setup.mjs, seed).
+import { SAMPLE } from './setup.mjs';
 import pluginSteps from './parti/plugins.mjs';
 
 export default ({ Stop, until, windows, press, mouse }) => {
@@ -84,6 +84,9 @@ export default ({ Stop, until, windows, press, mouse }) => {
       await visible(s, SAMPLE.answer).waitFor({ state: 'hidden' });
     }],
     ...pluginSteps({ Stop, until }),
+    ['il requisito di versione per Quick launch', ({ app }) => {
+      if (app?.version === 'v0.1.24') throw new Stop('BLOCKED_REQUIRES_QUICK_LAUNCH');
+    }],
     ['Mukade aperto', async (s) => {
       // AUAT shares a session across units. The first-use cases need their original empty registry.
       if (s.envBeforePlugins) {

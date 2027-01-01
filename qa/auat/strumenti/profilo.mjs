@@ -1,4 +1,4 @@
-// Served only to a @profilo page, with the two sets of records from app.mjs prepended.
+// Served only to a @profilo page, with the two sets of records from setup.mjs prepended.
 // Keep the real preview for everything outside the session reader and stopped service.
 import { answer as fallback } from '/src/mock.ts?original';
 

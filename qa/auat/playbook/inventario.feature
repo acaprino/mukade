@@ -35,6 +35,7 @@ Funzionalità: Inventario degli harness e scansione
     E vedo il titolo "All copies"
 
   Scenario: M-303 Aprire e chiudere l'avvio rapido conservando il filtro
+    Dato il requisito di versione per Quick launch
     Quando cerco la frase "zzqxv9403" in "Filter the harnesses and their copies"
     Allora vedo il testo "No copies match"
     Quando premo il tasto "Control+Shift+n"

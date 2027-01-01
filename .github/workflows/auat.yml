@@ -1,0 +1,119 @@
+name: AUAT
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'qa/auat/**'
+      - 'apps/desktop/src/keys.ts'
+      - 'apps/desktop/src/quicklaunch.ts'
+      - 'crates/vago-core/catalog/launch.json'
+      - 'auat.json'
+      - '.github/workflows/auat.yml'
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: 'Unità o ID AUAT in minuscolo, separati da spazi'
+        required: true
+        default: 'finestra'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: qa/auat/engine
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      units: ${{ steps.selection.outputs.units }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node auat.mjs inventory | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: node auat.mjs check connected
+      - run: npm ci --prefix ../strumenti --ignore-scripts --no-audit --no-fund
+      - run: node ../strumenti/verifica.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: selection
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CASES: ${{ inputs.cases }}
+        run: |
+          read -r -a selected <<< "$CASES"
+          [[ ${#selected[@]} -gt 0 ]]
+          units=$(node auat.mjs units "${selected[@]}")
+          echo "units=$units" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: run (${{ matrix.unit }})
+    needs: plan
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.plan.result == 'success' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.units) }}
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            qa/auat
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npx playwright-core install ffmpeg
+      - name: Run AUAT cases
+        env:
+          UNIT_CASES: ${{ matrix.cases }}
+        run: |
+          set -f
+          node auat.mjs run $UNIT_CASES
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: run-${{ matrix.unit }}
+          path: qa/auat/engine/runs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report:
+    needs: [plan, run]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.run.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            qa/auat
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: run-*
+          path: qa/auat/engine/runs
+      - run: |
+          mkdir -p runs
+          node auat.mjs report --out runs runs
+          cat runs/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: auat-report
+          path: qa/auat/engine/runs
+          if-no-files-found: ignore
+          retention-days: 30

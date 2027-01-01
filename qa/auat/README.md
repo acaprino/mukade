@@ -41,7 +41,7 @@ Ogni collegamento porta al Gherkin originale con precondizioni, azioni, risultat
 | [manuale](manuale/) | 200 | 413 | Operatore, archivi campione e osservazione diretta del laboratorio |
 | Totale | 290 | 543 | 130 casi con passi automatici e 413 procedure manuali |
 
-Un ID come `M-112` identifica uno schema. `M-112/02` indica il secondo esempio, la scheda Raw. Registra anche il valore dell'esempio per ritrovare la prova se cambia l'ordine delle righe. Le esecuzioni Windows e Chromium dello stesso caso hanno verbali separati. **118** è la somma dei 61 casi comuni e dei 57 di sola anteprima. Gli otto riservati ad AUAT sono `M-003` (riavvio), `M-103` (selettore nativo), `M-201` (mouse fisico) e `M-405–409` (registro plugin su disco).
+Un ID come `M-112` identifica uno schema. `M-112.02` indica il secondo esempio, la scheda Raw. Registra anche il valore dell'esempio per ritrovare la prova se cambia l'ordine delle righe. Le esecuzioni Windows e Chromium dello stesso caso hanno verbali separati. **118** è la somma dei 61 casi comuni e dei 57 di sola anteprima. Gli otto riservati ad AUAT sono `M-003` (riavvio), `M-103` (selettore nativo), `M-201` (mouse fisico) e `M-405–409` (registro plugin su disco).
 
 ## Da dove iniziare
 
@@ -91,18 +91,10 @@ Per M-303 e M-757–758 su Windows serve una build con Quick launch. La release 
 
 ### AUAT sulla distribuzione Windows
 
-Il motore AUAT risiede in un progetto separato. Dentro quel progetto imposta `AUAT_PROJECT` sul percorso assoluto del checkout Mukade. Esempio per una shell POSIX nel laboratorio con i due progetti disponibili.
-
-```sh
-export AUAT_PROJECT=/workspace/mukade
-node auat.mjs inventario mukade
-node auat.mjs verifica mukade
-```
-
-Questi comandi elencano le unità e verificano l'associazione ai passi. Per una prova reale scegli le unità indicate dall'inventario nel laboratorio Windows autorizzato. Il comando `node auat.mjs vm esegui mukade` avvia la prova su VM Google a pagamento. Controlla prima il costo e spegni la VM a fine lavoro. Raccogli il verbale con `node auat.mjs verbale mukade`. L'installazione di Chromium per l'anteprima è indipendente da AUAT.
+Apri la [guida AUAT](../../docs/guides/AUAT.md) e seleziona l’unità da eseguire in **Actions → AUAT**. Il motore è in [engine](engine/auat.mjs). L’inventario Windows copre i 69 casi di `playbook/`. Il comando `node qa/auat/strumenti/verifica.mjs` copre anche le altre tre cartelle. Il controllo automatico su `develop` non avvia il programma.
 
 - [app.mjs](app.mjs) indica repository, release, ZIP Windows x64, eseguibile, profilo, attesa di avvio e chiusura. AUAT scarica e verifica il pacchetto pubblicato. Per provare un'altra release cambia soltanto il riferimento della prova.
-- [passi.mjs](passi.mjs) implementa le frasi di `playbook/`. `@fresh` chiede la riapertura dopo un errore, `@apart` riserva il desktop per il mouse. Mantieni la finestra accessibile e non muovere il puntatore durante `M-201`.
+- [steps.mjs](steps.mjs) implementa le frasi di `playbook/`. `@fresh` chiede la riapertura dopo un errore, `@apart` riserva il desktop per il mouse. Mantieni la finestra accessibile e non muovere il puntatore durante `M-201`.
 - Chiudi Mukade prima dell'esecuzione. Il motore mette temporaneamente da parte `%APPDATA%\dev.mukade.desktop` e lo ripristina. Lavora su un profilo di laboratorio privo di account, chiavi o conversazioni personali. Verifica il ripristino anche dopo un'interruzione.
 - Per una prova a mano incolla dagli appunti del laboratorio. `desktop_type` può lasciare il campo vuoto. Chiudi con il pulsante della finestra, perché una chiusura esterna può lasciare un processo vivo senza finestra.
 

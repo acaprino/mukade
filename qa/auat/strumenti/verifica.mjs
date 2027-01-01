@@ -3,8 +3,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser, compile } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
-import { sampleRecords } from '../app.mjs';
-import steps from '../passi.mjs';
+import { sampleRecords } from '../setup.mjs';
+import steps from '../steps.mjs';
 import preview from './passi-anteprima.mjs';
 import { lab, vagoSteps } from './vago.mjs';
 
