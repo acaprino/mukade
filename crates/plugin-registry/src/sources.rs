@@ -943,14 +943,30 @@ pub(crate) fn inspect(
     if let Some(name) = selected {
         metadata["store_plugin"] = json!(name);
     }
-    // Reuse an adaptation only for the exact revision and owner instructions.
-    if !preview && let Some(previous) = plugin["distributions"].as_array() {
+    if preview {
+        let harnesses: Vec<_> = builds.iter().map(|d| &d["harness"]).collect();
+        return Ok(json!({"plugins":names,"harnesses":harnesses,"resolved":metadata}));
+    }
+    reuse_adaptations(root, plugin, &revision, &mut metadata, None)?;
+    resolved(plugin, &address, metadata)
+}
+
+// Reuse an adaptation only for the exact revision and owner instructions.
+fn reuse_adaptations(
+    root: &Path,
+    plugin: &Value,
+    revision: &str,
+    metadata: &mut Value,
+    reserved: Option<&str>,
+) -> Result<()> {
+    if let Some(previous) = plugin["distributions"].as_array() {
         let custom = crate::instructions::read(root, plugin)?;
         let current = metadata["distributions"]
             .as_array_mut()
             .context("distributions")?;
         for d in previous.iter().filter(|d| {
             is_adapted(d)
+                && reserved.is_none_or(|h| d["harness"] != h)
                 && d["source_revision"] == revision
                 && crate::instructions::distribution_matches(&custom, d)
         }) {
@@ -958,11 +974,7 @@ pub(crate) fn inspect(
             current.push(d.clone());
         }
     }
-    if preview {
-        let harnesses: Vec<_> = builds.iter().map(|d| &d["harness"]).collect();
-        return Ok(json!({"plugins":names,"harnesses":harnesses,"resolved":metadata}));
-    }
-    resolved(plugin, &address, metadata)
+    Ok(())
 }
 fn resolved(plugin: &Value, address: &str, metadata: Value) -> Result<Value> {
     let mut next = plugin.clone();

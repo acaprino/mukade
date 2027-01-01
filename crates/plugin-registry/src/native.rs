@@ -742,6 +742,7 @@ fn scan_profile(target: &Value, root: &Path) -> Result<(Vec<Value>, String, Vec<
             let value = optional(&cfg)?;
             let key = if h == "pi" { "packages" } else { "plugins" };
             let mut entries = Vec::new();
+            let mut seen = std::collections::HashSet::new();
             if let Some(packages) = value.get(key) {
                 for v in packages
                     .as_array()
@@ -760,6 +761,7 @@ fn scan_profile(target: &Value, root: &Path) -> Result<(Vec<Value>, String, Vec<
                     let mut entry = json!({"id":s,"name":s,"version":version,"path":local.map(|p|p.to_string_lossy().to_string()).unwrap_or_default(),"managed":false});
                     // Only Pi can interpret a package's skill filters. Do not expose its entire directory.
                     if h == "pi" {
+                        ensure!(seen.insert(s), "Duplicate Pi registration: {s}");
                         entry["pi_filters"] = pi_filters(v)?;
                         if v.get("skills").is_some() {
                             entry["filtered_skills"] = json!(true);

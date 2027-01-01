@@ -75,7 +75,8 @@ impl List {
 
 #[test]
 fn missing_pi_registrations_need_resource_review_even_for_an_old_receipt() {
-    for legacy in [false, true] {
+    for observation in ["legacy", "check", "snapshot"] {
+        let legacy = observation == "legacy";
         let list = List::new();
         list.pi();
         package(&list.source, "alpha", "1");
@@ -92,6 +93,8 @@ fn missing_pi_registrations_need_resource_review_even_for_an_old_receipt() {
                 record.as_object_mut().unwrap().remove("pi_filters");
             }
             write(&file, receipts);
+        } else if observation == "snapshot" {
+            list.call("snapshot", json!({}));
         } else {
             let checked = list.call("check", json!({}));
             assert_eq!(checked["plan"]["operations"], json!([]));
@@ -114,7 +117,7 @@ fn missing_pi_registrations_need_resource_review_even_for_an_old_receipt() {
             json!([{"target_id":"a","plugin_id":"row","filters":{"source":"elsewhere"}}]);
         assert!(request(&list.data, "apply", approval.clone()).is_err());
         approval["pi_restores"][0]["filters"] = filters;
-        write(&cfg, json!({"packages":[original],"theme":"light"}));
+        write(&cfg, json!({"packages":[entry],"theme":"light"}));
         assert!(request(&list.data, "apply", approval.clone()).is_err());
         assert_eq!(read(&cfg)["theme"], "light");
         write(&cfg, empty);
@@ -161,6 +164,112 @@ fn pi_specifiers_never_fall_through_to_local_folders_or_github_shorthand() {
         assert_eq!(
             list.call("registry", json!({}))["plugins"][0]["source"],
             source
+        );
+    }
+}
+
+#[test]
+fn an_unfiltered_pi_registration_follows_the_automatic_restore_setting() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "orari", "1");
+    list.add(json!({}), Value::Null);
+    list.sync();
+    let cfg = list.profile.join("settings.json");
+    let original = read(&cfg);
+    write(&cfg, json!({"packages":[]}));
+    list.edit(
+        "settings",
+        json!({"auto_sync":true,"auto_restore":false,"auto_install_update":true}),
+    );
+    list.sync();
+    assert_eq!(read(&cfg)["packages"], json!([]));
+    list.edit(
+        "settings",
+        json!({"auto_sync":true,"auto_restore":true,"auto_install_update":false}),
+    );
+    list.sync();
+    assert_eq!(read(&cfg), original);
+}
+
+#[test]
+fn a_refused_pi_plan_remembers_external_filters_and_never_chooses_between_duplicates() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "orari", "1");
+    list.add(json!({}), Value::Null);
+    list.sync();
+    let cfg = list.profile.join("settings.json");
+    let original = list.installed();
+    package(&list.source, "orari", "2");
+    let plan = list.call("check", json!({}))["plan"].clone();
+    let filtered = json!({"source":original,"extensions":[]});
+    write(&cfg, json!({"packages":[filtered]}));
+    assert!(request(&list.data, "apply", json!({"plan_id":plan["id"]})).is_err());
+    let duplicate = json!({"packages":[filtered,original]});
+    write(&cfg, duplicate.clone());
+    list.sync();
+    assert_eq!(read(&cfg), duplicate);
+    write(&cfg, json!({"packages":[]}));
+    list.sync();
+    assert_eq!(read(&cfg)["packages"], json!([]));
+    assert_eq!(
+        list.call("plan", json!({}))["operations"][0]["pi_review"]["filters"],
+        json!({"extensions":[]})
+    );
+}
+
+#[test]
+fn a_manual_build_cannot_impersonate_a_pinned_pi_source() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "unrelated", "1.0.0");
+    list.add(json!({"source":"npm:@qa/orari@1.0.0","distributions":[{"harness":"pi","path":list.source,"version":"1.0.0"}]}), Value::Null);
+    let plan = list.call("plan", json!({}));
+    assert_eq!(plan["operations"], json!([]));
+    assert!(!plan["blockers"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_pinned_pi_package_requires_adopting_an_existing_declaration_and_keeps_its_filters() {
+    for existing in ["npm:@qa/orari@latest", "./orari"] {
+        let list = List::new();
+        list.pi();
+        package(&list.source, "@qa/orari", "2.0.0");
+        package(&list.profile.join("orari"), "@qa/orari", "1.0.0");
+        let cfg = list.profile.join("settings.json");
+        write(
+            &cfg,
+            json!({"packages":[{"source":existing,"extensions":[]}]}),
+        );
+        let digest = mukade_plugin_registry::artifact_digest(&list.source).unwrap();
+        let cached = list.data.join("sources/npm").join(&digest);
+        package(&cached, "@qa/orari", "2.0.0");
+        let source = json!({"source":"npm:@qa/orari@2.0.0","policy":"pinned","pinned_version":"2.0.0",
+            "upstream_revision":digest,"upstream_version":"2.0.0","resolved_source":cached,
+            "distributions":[{"harness":"pi","origin":"native","path":cached,"name":"@qa/orari",
+                "version":"2.0.0","source_revision":digest,"source_digest":digest}]});
+        list.add(source.clone(), Value::Null);
+        let blocked = list.call("plan", json!({}));
+        assert_eq!(blocked["operations"], json!([]));
+        assert_eq!(blocked["blocked"][0]["native_id"], existing);
+        list.add(source, json!({"target_id":"a","native_id":existing}));
+        let plan = list.call("plan", json!({}));
+        assert_eq!(plan["operations"][0]["pi_source"]["pin"], "2.0.0");
+        assert_eq!(
+            list.call("apply", json!({"plan_id":plan["id"]}))["applied"],
+            1
+        );
+        let items = read(&cfg)["packages"].clone();
+        assert_eq!(items.as_array().unwrap().len(), 1);
+        assert_eq!(items[0]["extensions"], json!([]));
+        assert_ne!(items[0]["source"], existing);
+        assert_eq!(list.call("plan", json!({}))["operations"], json!([]));
+        list.add(json!({"source":"npm:@qa/orari@3.0.0"}), Value::Null);
+        let reinstall = list.call("plan", json!({"reinstall":"row","plugin_id":"row"}));
+        assert_eq!(
+            reinstall["operations"][0]["pi_source"]["source"],
+            "npm:@qa/orari@2.0.0"
         );
     }
 }

@@ -68,6 +68,105 @@ fn npm_verifies_the_pinned_release_before_publishing_any_files() {
 }
 
 #[test]
+fn a_missing_built_extension_or_transitive_dependency_blocks_publication() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path();
+    write(
+        &path.join("package.json"),
+        &json!({"name":"qa","version":"1","pi":{"extensions":["./dist/test.js"]}}),
+    )
+    .unwrap();
+    assert!(validate(path).is_err());
+    write(
+        &path.join("package.json"),
+        &json!({"name":"qa","version":"1","pi":{},"dependencies":{"a":"1"}}),
+    )
+    .unwrap();
+    write(
+        &path.join("node_modules/a/package.json"),
+        &json!({"name":"a","dependencies":{"b":"1"}}),
+    )
+    .unwrap();
+    assert!(validate(path).is_err());
+    write(
+        &path.join("node_modules/b/package.json"),
+        &json!({"name":"b","dependencies":{"a":"1"}}),
+    )
+    .unwrap();
+    assert!(validate(path).is_ok());
+}
+
+#[test]
+fn git_pins_the_checkout_retains_other_adaptations_and_rejects_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let url = "https://github.com/qa/orari";
+    let repo = root
+        .join("sources")
+        .join(hash(&json!(url)))
+        .join("repository");
+    fs::create_dir_all(&repo).unwrap();
+    let run = |args: &[&str]| git(args, Some(&repo)).unwrap();
+    run(&["init", "-q"]);
+    run(&["config", "user.name", "QA"]);
+    run(&["config", "user.email", "qa@example.invalid"]);
+    write(
+        &repo.join("package.json"),
+        &json!({"name":"qa","version":"1","pi":{}}),
+    )
+    .unwrap();
+    run(&["add", "package.json"]);
+    run(&["commit", "-qm", "package"]);
+    let commit = run(&["rev-parse", "HEAD"]);
+    let mut checkouts = Checkouts::default();
+    checkouts.fetched.insert(repo.clone(), Ok(()));
+    let mut resolve = |rev: &str| {
+        let address = format!("git:github.com/qa/orari@{rev}");
+        let plugin = json!({"id":"qa","source":address,"distributions":[
+            {"harness":"codex","origin":"mukade","source_revision":rev},
+            {"harness":"pi","origin":"mukade","source_revision":rev}]});
+        inspect(
+            &mut checkouts,
+            root,
+            &plugin,
+            &address,
+            specifier(&address)?.unwrap(),
+            false,
+        )
+    };
+    let plugin = resolve(&commit).unwrap();
+    let build = &plugin["distributions"][0];
+    assert_eq!(build["origin"], "native");
+    assert_eq!(plugin["distributions"][1]["harness"], "codex");
+    assert_eq!(
+        binding(
+            root,
+            &plugin,
+            build,
+            "qa",
+            build["source_digest"].as_str().unwrap()
+        )
+        .unwrap()
+        .unwrap()["pin"],
+        commit
+    );
+    let blob = run(&["rev-parse", "HEAD:package.json"]);
+    run(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("120000,{blob},link"),
+    ]);
+    run(&["commit", "-qm", "link"]);
+    assert!(
+        resolve(&run(&["rev-parse", "HEAD"]))
+            .unwrap_err()
+            .to_string()
+            .contains("links or submodules")
+    );
+}
+
+#[test]
 fn direct_pi_identities_ignore_versions_and_refs_but_not_owners() {
     assert!(matches_entry("npm:@qa/orari@1.2.3", "npm:@qa/orari@latest"));
     assert!(matches_entry("npm:orari@1.2.3", "npm:orari"));

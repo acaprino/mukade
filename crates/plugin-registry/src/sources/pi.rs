@@ -85,10 +85,60 @@ pub(crate) fn matches_entry(source: &str, entry: &str) -> bool {
     matches!((identity(source),identity(entry)),(Some(a),Some(b)) if a==b)
 }
 
-pub(crate) fn pin(source: &str) -> Option<&str> {
-    match specifier(source).ok()?? {
-        Spec::Npm(_, pin) | Spec::Git(_, pin) => Some(pin),
-    }
+// Only an inspected distribution in the cache can carry a remote source into review.
+pub(crate) fn binding(
+    root: &Path,
+    plugin: &Value,
+    build: &Value,
+    name: &str,
+    digest: &str,
+) -> Result<Option<Value>> {
+    let address = str_field(plugin, "source")?;
+    let Some(spec) = specifier(address)? else {
+        return Ok(None);
+    };
+    ensure!(
+        build["origin"] == "native"
+            && build["name"] == name
+            && build["source_digest"] == digest
+            && build["source_revision"] == plugin["upstream_revision"]
+            && plugin["resolved_source"] == build["path"],
+        "Check the pinned Pi source before installing it"
+    );
+    let path = Path::new(str_field(build, "path")?).canonicalize()?;
+    let cache = root.canonicalize()?.join("sources");
+    let pin = match spec {
+        Spec::Npm(package, version) => {
+            ensure!(
+                name == package
+                    && build["version"] == version
+                    && build["source_revision"] == digest
+                    && path == cache.join("npm").join(digest),
+                "The Pi build does not match the pinned npm release"
+            );
+            version
+        }
+        Spec::Git(repo, commit) => {
+            let (url, _) = super::source_url(&format!("https://{repo}"))?;
+            let parent = cache.join(hash(&json!(url.as_str())));
+            ensure!(
+                build["source_revision"] == commit
+                    && path.parent() == Some(parent.as_path())
+                    && path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .and_then(|name| name.split('-').next())
+                        .is_some_and(|id| id.eq_ignore_ascii_case(commit)),
+                "The Pi build does not match the pinned Git commit"
+            );
+            commit
+        }
+    };
+    ensure!(
+        plugin["upstream_version"] == pin,
+        "Check the new Pi pin before installing it"
+    );
+    Ok(Some(json!({"source":address,"pin":pin,"digest":digest})))
 }
 
 pub(super) fn inspect(
@@ -152,7 +202,7 @@ pub(super) fn inspect(
             "The files of a pinned Pi source changed. Review a new source."
         );
     }
-    let metadata = json!({
+    let mut metadata = json!({
         "selection":"direct","resolved_source":path,"upstream_revision":revision,"upstream_version":reference,
         "last_checked":event("resolve","complete","")["time"],
         "distributions":[{"harness":"pi","origin":"native","path":path,"name":name,"version":version,
@@ -161,6 +211,7 @@ pub(super) fn inspect(
     if preview {
         return Ok(json!({"plugins":[],"harnesses":["pi"],"resolved":metadata}));
     }
+    super::reuse_adaptations(root, plugin, revision, &mut metadata, Some("pi"))?;
     resolved(plugin, address, metadata)
 }
 
@@ -179,30 +230,46 @@ fn validate(path: &Path) -> Result<(String, String)> {
     for key in resources {
         if let Some(paths) = manifest["pi"].get(key) {
             for item in paths.as_array().context("Expected Pi resource paths")? {
-                let item = item
-                    .as_str()
-                    .context("Invalid Pi resource path")?
-                    .trim_start_matches(['!', '+', '-']);
+                let raw = item.as_str().context("Invalid Pi resource path")?;
+                let item = raw.trim_start_matches(['!', '+', '-']);
                 ensure!(
-                    !item.contains(['\\', ':'])
+                    !item.is_empty()
+                        && !item.contains(['\\', ':'])
                         && !item.starts_with('/')
                         && !item.split('/').any(|p| p == ".."),
                     "Pi resource paths must stay inside the package"
                 );
+                if !raw.starts_with(['!', '-']) && !item.contains(['*', '?', '[', '{']) {
+                    ensure!(
+                        path.join(item).try_exists()?,
+                        "Missing Pi resource {item}. Supply a built Pi package."
+                    );
+                }
             }
         }
     }
-    if let Some(deps) = manifest.get("dependencies") {
+    let mut pending = vec![(path.to_owned(), manifest)];
+    let mut visited = std::collections::HashSet::new();
+    while let Some((folder, manifest)) = pending.pop() {
+        let Some(deps) = manifest.get("dependencies") else {
+            continue;
+        };
         for dep in deps.as_object().context("Invalid Pi dependencies")?.keys() {
-            ensure!(
-                valid_name(dep)
-                    && path
-                        .join("node_modules")
-                        .join(dep)
-                        .join("package.json")
-                        .is_file(),
-                "Missing runtime dependency {dep}. Supply a self-contained Pi package."
-            );
+            ensure!(valid_name(dep), "Invalid Pi dependency {dep}");
+            // Node also looks for hoisted dependencies in parents, up to the package boundary.
+            let found = folder
+                .ancestors()
+                .take_while(|dir| dir.starts_with(path))
+                .filter(|dir| !dir.ends_with("node_modules"))
+                .map(|dir| dir.join("node_modules").join(dep))
+                .find(|dir| dir.join("package.json").is_file())
+                .with_context(|| {
+                    format!("Missing runtime dependency {dep}. Supply a self-contained Pi package.")
+                })?;
+            if visited.insert(found.clone()) {
+                let child = read(&found.join("package.json"))?;
+                pending.push((found, child));
+            }
         }
     }
     Ok((name, version))
