@@ -1,5 +1,9 @@
 # Playbook di Mukade su Windows
 
+Per partire dalla finestra apri il [playbook Gherkin per schermata](../../../../qa/auat/README.md).
+Include i passaggi in Sessions, Chat, Harnesses, Plugins e Help, le varianti da tastiera e i riscontri su file e registri.
+Per la disinstallazione di Hermes segui M-754–756 su una copia sacrificabile del laboratorio.
+
 ## Connettore, harness e modelli locali
 
 La [procedura del connettore](CONNECTOR-WINDOWS.md) copre i formati del registro, le chiamate delle CLI, le conversazioni riprese, le risposte HTTP, i profili, MCP e l’inferenza locale. Per un primo controllo su una VM già predisposta usa `test.ps1 -Lab $lab -Run conn01 -Connector`. I test dei modelli Qwen e SmolLM2, con download verificato, sono selezionabili separatamente. La procedura spiega come leggere una prova fallita e come comparare due build senza sovrascrivere i risultati.

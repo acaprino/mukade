@@ -617,15 +617,24 @@ pub fn inventory(target: &Value, receipts: &Value) -> Value {
         return json!({"target_id":tid,"complete":false,"supported":supported(h),"unscanned":true,
             "error":null,"warnings":[],"broken":[],"plugins":[],"fingerprint":""});
     }
-    let result = scan(target).map(|(mut entries, fingerprint, broken)| {
+    let result = scan_root(target).and_then(|root| {
+        // Catalog installations can be absent from [plugins]. Remember the
+        // configuration only when it was stable throughout the observation.
+        let codex_state = (h == "codex").then(|| codex_plugin_state(root)).flatten();
+        let (mut entries, fingerprint, broken) = scan_profile(target, root)?;
         let warnings: Vec<&Value> = broken.iter().map(|b| &b["message"]).collect();
         for p in &mut entries {
             let name = plugin_name(h, p);
             p["plugin_name"] = name;
         }
         let mut inventory = json!({"target_id":tid,"complete":true,"supported":supported(h),"error":null,"warnings":warnings,"broken":broken,"plugins":entries,"fingerprint":fingerprint});
+        if let Some(state) = codex_state
+            && codex_plugin_state(root).as_ref() == Some(&state)
+        {
+            inventory["codex_plugin_state"] = json!(state);
+        }
         bind_receipts(&mut inventory, tid, receipts);
-        inventory
+        Ok(inventory)
     });
     match result {
         Ok(v) => v,
@@ -640,6 +649,16 @@ pub(crate) fn bind_receipts(inventory: &mut Value, target_id: &str, receipts: &V
     let Some(plugins) = inventory["plugins"].as_array_mut() else {
         return;
     };
+    // A snapshot rebinds every cached profile. Index its receipts once,
+    // preserving the first match if an older registry has duplicate keys.
+    let mut owners = std::collections::HashMap::new();
+    for (key, receipt) in receipts.as_object().into_iter().flatten() {
+        if receipt["target_id"] == target_id
+            && let Some(id) = receipt["native_id"].as_str()
+        {
+            owners.entry(id).or_insert((key, receipt));
+        }
+    }
     for plugin in plugins {
         let Some(fields) = plugin.as_object_mut() else {
             continue;
@@ -648,12 +667,7 @@ pub(crate) fn bind_receipts(inventory: &mut Value, target_id: &str, receipts: &V
         fields.remove("receipt_id");
         fields.remove("component");
         plugin["managed"] = json!(false);
-        if let Some((key, receipt)) = receipts
-            .as_object()
-            .into_iter()
-            .flatten()
-            .find(|(_, r)| r["target_id"] == target_id && r["native_id"] == plugin["id"])
-        {
+        if let Some((key, receipt)) = plugin["id"].as_str().and_then(|id| owners.get(id)) {
             plugin["managed"] = json!(true);
             plugin["registry_id"] = receipt["plugin_id"].clone();
             plugin["receipt_id"] = json!(key);
@@ -669,6 +683,10 @@ pub(crate) fn bind_receipts(inventory: &mut Value, target_id: &str, receipts: &V
 /// plugins the harness has configured from it. The inventory carries them as `broken`, and their
 /// sentences as `warnings`.
 fn scan(target: &Value) -> Result<(Vec<Value>, String, Vec<Value>)> {
+    scan_profile(target, scan_root(target)?)
+}
+
+fn scan_root(target: &Value) -> Result<&Path> {
     target_program(target)?;
     let h = str_field(target, "harness")?;
     ensure!(
@@ -685,6 +703,11 @@ fn scan(target: &Value) -> Result<(Vec<Value>, String, Vec<Value>)> {
         !root.is_symlink(),
         "Linked configuration roots are not supported"
     );
+    Ok(root)
+}
+
+fn scan_profile(target: &Value, root: &Path) -> Result<(Vec<Value>, String, Vec<Value>)> {
+    let h = str_field(target, "harness")?;
     match h {
         "opencode" | "pi" => {
             let cfg = config(target)?;
@@ -1004,6 +1027,60 @@ fn codex_config(root: &Path) -> Result<Value> {
     let text = fs::read_to_string(&path).context("Cannot read Codex config.toml")?;
     toml::from_str(&text).context("Codex config.toml is not valid TOML")
 }
+
+fn codex_plugin_state(root: &Path) -> Option<String> {
+    let config = codex_config(root).ok()?;
+    Some(hash(&json!([config["plugins"], config["marketplaces"]])))
+}
+
+/// Recheck the selected copy on disk without starting a CLI. Only adoption
+/// uses this shortcut. Sync and review always obtain a fresh native listing.
+pub(crate) fn confirms_installation(target: &Value, inventory: &Value, entry: &Value) -> bool {
+    if target["enabled"] != true {
+        return false;
+    }
+    let (Ok(root), Some(id), Some(path), Some(version)) = (
+        scan_root(target),
+        entry["id"].as_str(),
+        entry["path"].as_str().map(Path::new),
+        entry["version"].as_str(),
+    ) else {
+        return false;
+    };
+    if !path.is_dir() || path.is_symlink() {
+        return false;
+    }
+    match target["harness"].as_str() {
+        Some("codex") => {
+            let Some((name, market)) = id.split_once('@') else {
+                return false;
+            };
+            if ![name, market, version].into_iter().all(plain_component)
+                || entry["name"] != name
+                || !inventory["codex_plugin_state"].is_string()
+                || inventory["codex_plugin_state"].as_str() != codex_plugin_state(root).as_deref()
+            {
+                return false;
+            }
+            let copies = root.join("plugins/cache").join(market).join(name);
+            path == copies.join(version) && codex_version(&copies).as_deref() == Some(version)
+        }
+        Some("claude-code") => {
+            let Ok(installed) = read(&root.join("plugins/installed_plugins.json")) else {
+                return false;
+            };
+            let mut rows = installed["plugins"][id]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|row| row["scope"] == "user");
+            rows.next()
+                .is_some_and(|row| row["installPath"] == entry["path"] && row["version"] == version)
+                && rows.next().is_none()
+        }
+        _ => false,
+    }
+}
 /// What Codex's own files say is installed, in rows with the fields of `codex plugin list --json` that
 /// `codex_entries` reads, for when the command refuses to answer. A row is a
 /// `[plugins."<name>@<marketplace>"]` table of `config.toml` whose marketplace is configured and whose
@@ -1023,17 +1100,7 @@ fn codex_rows(config: &Value, root: &Path) -> Vec<Value> {
             continue;
         }
         let copies = root.join("plugins").join("cache").join(market).join(name);
-        let versions: Vec<String> = fs::read_dir(&copies)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|folder| folder.path().is_dir() && !folder.path().is_symlink())
-            .filter_map(|folder| folder.file_name().into_string().ok())
-            .collect();
-        let Some(version) = versions
-            .iter()
-            .max_by(|a, b| version_order(a).cmp(&version_order(b)))
-        else {
+        let Some(version) = codex_version(&copies) else {
             continue;
         };
         let mut row = json!({"pluginId":id,"name":name,"marketplaceName":market,"version":version});
@@ -1044,6 +1111,15 @@ fn codex_rows(config: &Value, root: &Path) -> Vec<Value> {
     }
     rows.sort_by(|a, b| a["pluginId"].as_str().cmp(&b["pluginId"].as_str()));
     rows
+}
+
+fn codex_version(copies: &Path) -> Option<String> {
+    fs::read_dir(copies)
+        .ok()?
+        .flatten()
+        .filter(|folder| folder.path().is_dir() && !folder.path().is_symlink())
+        .filter_map(|folder| folder.file_name().into_string().ok())
+        .max_by(|a, b| version_order(a).cmp(&version_order(b)))
 }
 /// The order of the version folders of one cached plugin; Codex reports the last. Read on codex-cli
 /// 0.169.0 with several folders side by side: 1.10.0 over 1.9.0, 1.9.0 over 1.9.0-rc1 and over 1.9, a

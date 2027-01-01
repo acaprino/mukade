@@ -29,7 +29,10 @@ export function useAddToList(): { add(installed: InstalledPlugin, target: Target
     setAdding(`${target.id}:${installed.id}`);
     try {
       const { plugin, adopt: adoption } = listing(installed, target, held.registry.revision, adoptionRow(held, target, installed, checked));
-      adopt(await registryWrite(request, held.registry.revision, 'save_plugin', { plugin, adopt: adoption }));
+      // The response already shows the new owner. A full plan would scan
+      // every harness and hold up the next addition in the registry queue.
+      const saved = await registryWrite(request, held.registry.revision, 'save_plugin', { plugin, adopt: adoption });
+      adopt(saved, { replan: false });
       if (!quiet) notify(added(installed));
       return { error: null };
     } catch (e) { return { error: message(e) }; }
@@ -46,18 +49,21 @@ const lineOf = (installed: InstalledPlugin, target: Target): string => `${instal
 export function Unlisted({ snapshot, items }: { snapshot: Snapshot; items: ReturnType<typeof unlisted> }) {
   const { plan } = useSync();
   const { add, adding } = useAddToList();
-  const [failure, setFailure] = React.useState<string | null>(null);
-  async function addToList(installed: InstalledPlugin, target: Target): Promise<void> {
-    setFailure(null);
-    const result = await add(installed, target);
-    if (result?.error) setFailure(result.error);
+  const [feedback, setFeedback] = React.useState<{ error?: string; notice?: string }>({});
+  async function addToList(installed: InstalledPlugin, target: Target): Promise<boolean> {
+    // Stacked notices cover the next button. Announce success in the card
+    // until the last addition removes the card itself.
+    const result = await add(installed, target, items.length > 1);
+    if (!result) return false;
+    setFeedback(result.error ? { error: result.error } : { notice: added(installed) });
+    return !result.error;
   }
 
   return (
     <Card pad="lg" gap="md">
       <Section title="Installed, not in your list" icon={<Icon name="download" />} gap="md">
-        <Text variant="note">Only plugins you add to the list are kept in sync.</Text>
-        {failure ? <RefusalLine>{failure}</RefusalLine> : null}
+        <Text variant="note" role="status">{feedback.notice ?? 'Only plugins you add to the list are kept in sync.'}</Text>
+        {feedback.error ? <RefusalLine>{feedback.error}</RefusalLine> : null}
         <Grid as="ul" min="lg" gap="sm" aria-label="Plugins installed, not in your list">
           {items.map(({ target, plugin }) => {
             const row = adoptionRow(snapshot, target, plugin, plan);
@@ -68,7 +74,7 @@ export function Unlisted({ snapshot, items }: { snapshot: Snapshot; items: Retur
                 <Split gap="sm">
                   <Text variant="strong" truncate>{plugin.name}</Text>
                   {row || listable(plugin)
-                    ? <Button variant="outline" size="sm" aria-label={label + " · " + plugin.name} loading={adding === key} loadingText="Adding…" disabled={adding !== null && adding !== key} onClick={() => void addToList(plugin, target)}><Icon name="plus" />{label}</Button>
+                    ? <Button variant="outline" size="sm" aria-label={label + " · " + plugin.name} loading={adding === key} loadingText="Adding…" disabled={adding !== null && adding !== key} onAction={() => addToList(plugin, target)}><Icon name="plus" />{label}</Button>
                     : null}
                 </Split>
                 <Text variant="note" pre>{lineOf(plugin, target)}{row || listable(plugin) ? '' : ` ${NO_FOLDER}`}</Text>

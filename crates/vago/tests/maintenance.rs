@@ -880,3 +880,62 @@ fn old_launcher_move_keeps_repair_visible_and_retires_the_missing_location() {
     assert!(fixed.contains(b.join("home/cache").to_str().unwrap()));
     assert_eq!(h.ok(&["scan", folder])["found"][0]["moved"], false);
 }
+
+#[test]
+fn hermes_uninstall_confirms_only_the_reviewed_keep_data_plan() {
+    let h = Host::new();
+    let home = h.path("home/.hermes");
+    let launcher = h.path("home/.local/bin/hermes");
+    let calls = home.join("uninstall.calls");
+    fs::create_dir_all(home.join("hermes-agent/.git")).unwrap();
+    fs::create_dir_all(launcher.parent().unwrap()).unwrap();
+    let saved = [
+        "config.yaml",
+        ".env",
+        "state.db",
+        "sessions/qa.json",
+        "logs/qa.log",
+        "cron/jobs.json",
+        "profiles/second/state.db",
+    ];
+    for name in saved {
+        let path = home.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, name).unwrap();
+    }
+    // Like Hermes without a terminal, a cancelled prompt can exit successfully.
+    // Only the exact keep-data command is allowed to remove this fake launcher.
+    script(
+        &launcher,
+        r#"
+[ "$1" = uninstall ] || exit 91
+printf '%s\n' "$*" >> "$HERMES_HOME/uninstall.calls"
+if [ "$#" = 1 ]; then
+  echo 'Select option [1/2/3]: Cancelled.'
+  exit 0
+fi
+[ "$#" = 2 ] && [ "$2" = --yes ] || exit 92
+[ "$0" = "$HOME/.local/bin/hermes" ] && [ "$HERMES_HOME" = "$HOME/.hermes" ] || exit 93
+unlink "$0"
+"#,
+    );
+    let args = ["uninstall", "hermes"];
+    let preview = h.preview(&args);
+    assert_eq!(preview["plan"]["explicit"], true);
+    assert_eq!(preview["plan"]["method"], "script");
+    h.refused(&["uninstall", "hermes", "--yes"]);
+    h.refused(&["uninstall", "hermes", "--confirm", "obsolete"]);
+    assert!(!calls.exists() && launcher.is_file());
+    h.ok(&[
+        "uninstall",
+        "hermes",
+        "--confirm",
+        preview["id"].as_str().unwrap(),
+    ]);
+    assert_eq!(fs::read_to_string(calls).unwrap(), "uninstall --yes\n");
+    assert!(!launcher.exists());
+    assert_eq!(h.ok(&["history"])["entries"][0]["state"], "completed");
+    for name in saved {
+        assert_eq!(fs::read_to_string(home.join(name)).unwrap(), name);
+    }
+}

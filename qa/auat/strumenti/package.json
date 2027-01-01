@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node verifica.mjs",
+    "test": "node verifica.mjs --browser"
+  },
+  "devDependencies": {
+    "@cucumber/gherkin": "43.1.2",
+    "@cucumber/messages": "35.0.0",
+    "playwright": "1.66.1"
+  }
+}

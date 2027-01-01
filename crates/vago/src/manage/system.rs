@@ -360,7 +360,10 @@ pub fn plan(p: &mut Plan, req: &Request, ctx: &FinderContext) -> Result<()> {
                     vendor(p, "https://hermesagent.com/install", "bash", vec![])?
                 }
                 "repair" => direct(p.exe()?.to_owned(), vec!["pm", "repair"]),
-                "uninstall" => direct(p.exe()?.to_owned(), vec!["uninstall"]),
+                // Vago already requires confirmation of this exact plan. Without --yes
+                // Hermes prompts again on closed stdin and reports cancellation as success.
+                // The default mode keeps the profile. Never pass --full or --data here.
+                "uninstall" => direct(p.exe()?.to_owned(), vec!["uninstall", "--yes"]),
                 _ => direct(p.exe()?.to_owned(), vec!["update", "--yes"]),
             }
         }

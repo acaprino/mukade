@@ -403,7 +403,9 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
   }, [registry.reload]);
 
   const lastAutomatic = React.useRef(0);
-  const automatic = snapshot?.registry.settings.auto_sync && !!snapshot.registry.plugins.length;
+  // Keep the hourly schedule even with an empty list. Adding the first
+  // installed plugin must not start a full sync in front of the second.
+  const automatic = snapshot?.registry.settings.auto_sync;
   React.useEffect(() => {
     if (!automatic) { lastAutomatic.current = 0; return; }
     let timer: number;
@@ -414,6 +416,7 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
       }
       lastAutomatic.current = Date.now();
       if (!nativeTimer) timer = window.setTimeout(run, 60 * 60 * 1000);
+      if (!snapshotRef.current?.registry.plugins.length) return;
       void attempt(async () => {
         setChecking(true);
         try {

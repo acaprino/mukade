@@ -3,6 +3,12 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.1.25
+
+- Adding several plugins in a row takes less work. Mukade confirms each addition in its card and avoids scanning every profile again between additions.
+- Removing Hermes after reviewing the uninstall no longer asks for a second confirmation.
+- The desktop app uses Sigrid 0.0.83 for its window, icons and notifications.
+
 ## 0.1.24
 
 - Opening a project in **Plugins → Projects** shows it at once. Its plugins sync in the background, and a notice says how it went. Checking plugins is faster too: Mukade reads each repository once per check and reuses the archives it has already verified.
