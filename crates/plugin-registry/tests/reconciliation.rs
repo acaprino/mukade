@@ -398,6 +398,104 @@ fn a_tray_request_needs_both_settings_at_the_time_of_the_write() {
 }
 
 #[test]
+fn consecutive_codex_adoptions_verify_local_copies_without_restarting_the_cli() {
+    let list = List::new();
+    let home = &list.profile;
+    let mut catalog = vec![];
+    for name in ["pdf", "documents", "slides"] {
+        let folder = home.join("plugins/cache/catalog").join(name).join("1");
+        write(
+            &folder.join(".codex-plugin/plugin.json"),
+            json!({"name":name,"version":"1"}),
+        );
+        catalog.push(json!({"pluginId":format!("{name}@catalog"), "name":name,
+            "marketplaceName":"catalog", "version":"1", "enabled":true}));
+    }
+    let installed = home.join("catalog-installed.json");
+    write(&installed, json!(catalog));
+    list.edit(
+        "save_target",
+        json!({"target":{"id":"a","name":"Codex","harness":"codex",
+        "enabled":true,"root":home,"executable":env!("CARGO_BIN_EXE_fake-codex")}}),
+    );
+    let scan = list.call("scan", json!({}));
+    let add = |index: usize, id: &str| {
+        let shown = &scan["inventory"][0]["plugins"][index];
+        request(
+            &list.data,
+            "save_plugin",
+            json!({
+                "revision":list.call("registry", json!({}))["revision"],
+                "plugin":{"id":id,"name":id,"policy":"pinned","pinned_version":"1",
+                    "source":shown["path"],"targets":["a"],
+                    "distributions":[{"harness":"codex","version":"1","path":shown["path"]}]},
+                "adopt":{"target_id":"a","native_id":shown["id"],"path":shown["path"],"version":"1"}
+            }),
+        )
+    };
+
+    // A native list would now fail. The same complete inventory serves both
+    // saves, but ownership must reflect the receipts written between them.
+    let failure = home.join("fail-list");
+    fs::write(&failure, "unexpected listing").unwrap();
+    let first = add(0, "pdf").unwrap();
+    assert_eq!(first["inventory"][0]["plugins"][0]["registry_id"], "pdf");
+    assert!(
+        add(0, "other")
+            .unwrap_err()
+            .to_string()
+            .contains("already belongs")
+    );
+    let second = add(1, "documents").unwrap();
+    assert_eq!(
+        second["inventory"][0]["plugins"][1]["registry_id"],
+        "documents"
+    );
+    let receipts = read(&list.data.join("receipts.json"));
+    assert_eq!(receipts.as_object().unwrap().len(), 2);
+    let path = Path::new(
+        first["inventory"][0]["plugins"][0]["path"]
+            .as_str()
+            .unwrap(),
+    );
+    assert_eq!(
+        receipts[r#"["a","pdf"]"#]["digest"],
+        mukade_plugin_registry::artifact_digest(path).unwrap()
+    );
+
+    // An external profile change invalidates the shortcut even if all the
+    // version folders still exist. A failed scan must not confer ownership.
+    fs::write(
+        home.join("config.toml"),
+        "[plugins.\"slides@catalog\"]\nenabled = false\n",
+    )
+    .unwrap();
+    assert!(
+        add(2, "slides")
+            .unwrap_err()
+            .to_string()
+            .contains("unexpected listing")
+    );
+    fs::remove_file(failure).unwrap();
+    list.call("scan", json!({}));
+    let copies = home.join("plugins/cache/catalog/slides");
+    fs::rename(copies.join("1"), copies.join("2")).unwrap();
+    catalog[2]["version"] = json!("2");
+    write(&installed, json!(catalog));
+    assert!(
+        add(2, "slides")
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
+    assert_eq!(
+        list.call("registry", json!({}))["plugins"],
+        second["registry"]["plugins"]
+    );
+    assert_eq!(read(&list.data.join("receipts.json")), receipts);
+}
+
+#[test]
 fn a_second_adoption_preserves_the_original_profile_and_row() {
     let list = List::new();
     let b = list.profile.with_file_name("b");
@@ -686,6 +784,54 @@ fn an_update_of_one_claude_profile_never_changes_what_another_runs() {
     assert_eq!([served(&a), served(&b)], ["3", "3"]);
     assert_eq!(read(&catalog)["plugins"][0]["version"], "1");
     assert_eq!(list.sync()["sync"]["plan"]["operations"], json!([]));
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_adoption_rechecks_the_user_record_and_files_before_reusing_a_scan() {
+    let list = List::new();
+    let copy = list.profile.join("installed");
+    let record = list.profile.join("plugins/installed_plugins.json");
+    let program = claude(&list.profile);
+    let native = "alpha@mukade-row";
+    fs::create_dir(&copy).unwrap();
+    write(
+        &record,
+        json!({"plugins":{(native):[{"scope":"user","installPath":copy,"version":"1"}]}}),
+    );
+    list.edit(
+        "save_target",
+        json!({"target":{"id":"a","name":"Claude","harness":"claude-code",
+        "enabled":true,"root":list.profile,"executable":program}}),
+    );
+    list.call("scan", json!({}));
+    fs::write(
+        &program,
+        "#!/bin/sh\necho 'unexpected listing' >&2\nexit 1\n",
+    )
+    .unwrap();
+    let adopt = json!({"target_id":"a","native_id":native,"version":"1","path":copy});
+    list.add(json!({}), adopt.clone());
+    list.edit("remove_plugin", json!({"id":"row"}));
+
+    // The directory still exists, but Claude has dropped the user installation.
+    write(&record, json!({"plugins":{}}));
+    let result = request(
+        &list.data,
+        "save_plugin",
+        json!({
+            "revision":list.call("registry", json!({}))["revision"],
+            "plugin":{"id":"row","name":"Row","policy":"head","source":list.source,"targets":["a"],"distributions":[]},
+            "adopt":adopt
+        }),
+    );
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("unexpected listing")
+    );
+    assert_eq!(read(&list.data.join("receipts.json")), json!({}));
 }
 
 #[cfg(unix)]

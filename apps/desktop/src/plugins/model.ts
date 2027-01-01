@@ -363,7 +363,7 @@ export function adoptionRow(snapshot: Snapshot, target: Target, installed: Insta
 }
 export function listing(installed: InstalledPlugin, target: Target, revision: number, row?: Plugin) {
   const plugin = row ? { ...row, targets: Array.from(new Set([...row.targets, target.id])) } : listedPlugin(installed, target);
-  return { revision, plugin, adopt: { target_id: target.id, native_id: installed.id } };
+  return { revision, plugin, adopt: { target_id: target.id, native_id: installed.id, path: installed.path, version: installed.version } };
 }
 /** A matching path without a receipt still needs adoption. */
 export const inList = (_snapshot: Snapshot, _target: Target, installed: InstalledPlugin): boolean => installed.managed;

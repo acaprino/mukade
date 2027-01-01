@@ -1305,8 +1305,12 @@ fn adopt_installation(
             .contains(&json!(target_id)),
         "The plugin must list {name} to adopt an installation there"
     );
-    let scanned = scan_inventories(root, &[target], receipts)?;
-    let inventory = &scanned[0];
+    // Reuse only a complete observation of this exact profile, rebound
+    // against today's receipts. A missing or changed copy needs a live list.
+    let inventory = match confirmed_inventory(root, target, receipts, native_id) {
+        Some(inventory) => inventory,
+        None => scan_inventories(root, &[target], receipts)?[0].take(),
+    };
     ensure!(
         inventory["complete"] == true,
         "{name} could not be read: {}",
@@ -1328,6 +1332,14 @@ fn adopt_installation(
     ensure!(
         entry["present"] != false,
         "{native_id} has no files on {name}; reinstall it there or remove it"
+    );
+    // Older clients name only the native ID. The desktop also tells us
+    // which copy it showed, so a rescan cannot silently adopt a different one.
+    ensure!(
+        ["path", "version"]
+            .iter()
+            .all(|field| adopt.get(*field).is_none_or(|v| v == &entry[*field])),
+        "{native_id} changed on {name}. Check again before adding it."
     );
     let mut receipt = adopted_receipt(target_id, plugin, entry)?;
     receipt["profile"] = json!(profile_identity(target));
@@ -1593,6 +1605,39 @@ fn forget_inventories<'a>(root: &Path, ids: impl IntoIterator<Item = &'a str>) -
     Ok(())
 }
 
+fn cached_inventory(cache: &Value, target: &Value, receipts: &Value) -> Option<Value> {
+    let tid = target["id"].as_str()?;
+    let cached = cache.get(tid)?;
+    if cached["target_id"] != tid || cached["target_hash"] != hash(target) {
+        return None;
+    }
+    let mut inventory = cached.clone();
+    native::bind_receipts(&mut inventory, tid, receipts);
+    Some(inventory)
+}
+
+fn confirmed_inventory(
+    root: &Path,
+    target: &Value,
+    receipts: &Value,
+    native_id: &str,
+) -> Option<Value> {
+    if !matches!(target["harness"].as_str(), Some("codex" | "claude-code")) {
+        return None;
+    }
+    let inventory = cached_inventory(&inventory_cache(root), target, receipts)?;
+    if inventory["complete"] != true {
+        return None;
+    }
+    let mut entries = inventory["plugins"]
+        .as_array()?
+        .iter()
+        .filter(|entry| entry["id"] == native_id);
+    let entry = entries.next()?;
+    (entries.next().is_none() && native::confirms_installation(target, &inventory, entry))
+        .then_some(inventory)
+}
+
 fn inventories(root: &Path, reg: &Value, receipts: &Value, fresh: bool) -> Result<Value> {
     let targets = reg["targets"].as_array().context("targets")?;
     if fresh {
@@ -1606,12 +1651,8 @@ fn inventories(root: &Path, reg: &Value, receipts: &Value, fresh: bool) -> Resul
             target["harness"].as_str(),
             Some("claude-code" | "codex" | "hermes" | "antigravity" | "deepseek")
         ) {
-            match cache.get(tid).filter(|v| v["target_hash"] == hash(target)) {
-                Some(cached) => {
-                    let mut inventory = cached.clone();
-                    native::bind_receipts(&mut inventory, tid, receipts);
-                    inventory
-                }
+            match cached_inventory(&cache, target, receipts) {
+                Some(inventory) => inventory,
                 None => json!({"target_id":tid,"complete":false,"supported":true,"unscanned":true,
                     "error":format!("Check now to inspect plugins on {}", text(&target["name"])),
                     "plugins":[],"fingerprint":""}),

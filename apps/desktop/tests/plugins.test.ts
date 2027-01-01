@@ -103,7 +103,7 @@ test('adoption on a second profile keeps one row and its original source and pol
   const existing = adoptionRow(snapshot, codex, installed);
   const request = listing(installed, codex, 3, existing);
   assert.deepEqual(request.plugin, { ...plugin, targets: ['pi', 'codex'] });
-  assert.deepEqual(request.adopt, { target_id: 'codex', native_id: installed.id });
+  assert.deepEqual(request.adopt, { target_id: 'codex', native_id: installed.id, path: installed.path, version: installed.version });
   assert.equal(adoptionRow(snapshot, codex, { ...installed, id: 'different', name: plugin.name }), undefined);
 });
 
