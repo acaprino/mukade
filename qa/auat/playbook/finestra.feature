@@ -4,6 +4,7 @@ Funzionalità: Finestra, manuale e tema
   Contesto:
     Dato Mukade aperto
 
+  @comune
   Schema dello scenario: M-001 Aprire la sezione <sezione> dalla barra del titolo
     Quando apro la sezione "<sezione>"
     Allora vedo la pagina "<sezione>"
@@ -14,6 +15,7 @@ Funzionalità: Finestra, manuale e tema
       | Plugins   |
       | Sessions  |
 
+  @comune
   Scenario: M-002 Aprire il manuale con F1 senza rete, cercare e tornare indietro
     Quando apro la sezione "Harnesses"
     E premo il tasto "F1"

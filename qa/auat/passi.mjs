@@ -11,7 +11,77 @@ export default ({ Stop, until, windows, press, mouse }) => {
   const filter = (s) => s.page.getByRole('searchbox', { name: 'Filter sessions' });
   const control = (s, name) => s.page.locator(`[data-window-control="${name}"]`);
 
+  const exact = (s, role, name) => s.page.getByRole(role, { name, exact: true });
+  const field = (s, name) => exact(s, 'searchbox', name);
+  const visible = (s, text) => s.page.getByText(text, { exact: true }).filter({ visible: true }).first();
+  const dialog = (s, name) => exact(s, 'dialog', name);
+  const pressed = (s, name) => s.page.getByRole('button', { name, exact: true, pressed: true });
+  const status = (s, name, state) => until('STATO_PULSANTE', async () => {
+    const target = button(s, name);
+    return await target.isVisible() && (await target.isEnabled()) === (state === 'abilitato');
+  });
   return [
+    [/^attivo il pulsante "([^"]+)"$/, (s, name) => button(s, name).click()],
+    [/^vedo il pulsante "([^"]+)" (abilitato|disabilitato)$/, async (s, name, state) => { await status(s, name, state); }],
+    [/^è selezionato il pulsante "([^"]+)"$/, (s, name) => pressed(s, name).first().waitFor()],
+    [/^vedo il testo "([^"]+)"$/, (s, text) => visible(s, text).waitFor()],
+    [/^vedo il titolo "([^"]+)"$/, (s, name) => exact(s, 'heading', name).first().waitFor()],
+    [/^vedo il dialogo "([^"]+)"$/, (s, name) => dialog(s, name).waitFor()],
+    [/^il dialogo "([^"]+)" è chiuso$/, (s, name) => dialog(s, name).waitFor({ state: 'hidden' })],
+    [/^il focus è sulla ricerca "([^"]+)"$/, async (s, name) => {
+      await until('FOCUS_RICERCA', () => field(s, name).evaluate(el => el === document.activeElement));
+    }],
+    [/^cerco la frase "([^"]+)" in "([^"]+)"$/, (s, text, name) => field(s, name).fill('"' + text + '"')],
+    [/^svuoto la ricerca "([^"]+)"$/, (s, name) => field(s, name).fill('')],
+    [/^la ricerca "([^"]+)" contiene "([^"]*)"$/, async (s, name, value) => {
+      await until('VALORE_RICERCA', async () => await field(s, name).inputValue() === value);
+    }],
+    [/^scrivo "([^"]*)" nel campo "([^"]+)"$/, (s, value, name) => exact(s, 'textbox', name).fill(value)],
+    [/^il campo "([^"]+)" contiene "([^"]*)"$/, async (s, name, value) => {
+      await until('VALORE_CAMPO', async () => await exact(s, 'textbox', name).inputValue() === value);
+    }],
+    [/^scelgo il comando "([^"]+)"$/, async (s, name) => {
+      await exact(s, 'combobox', 'Type a command').fill(name);
+      await exact(s, 'option', name).click();
+      await dialog(s, 'Type a command').waitFor({ state: 'hidden' });
+    }],
+    [/^scelgo la voce "([^"]+)" del menu$/, (s, name) => exact(s, 'menuitem', name).click()],
+    [/^il menu propone "([^"]+)"$/, (s, name) => exact(s, 'menuitem', name).waitFor()],
+    [/^apro la voce "([^"]+)" nell'indice$/, (s, name) => exact(s, 'treeitem', name).click()],
+    [/^la voce "([^"]+)" è selezionata nell'indice$/, (s, name) => s.page.getByRole('treeitem', { name, exact: true, selected: true }).waitFor()],
+    ['che la sessione di prova è in Overview', async (s) => {
+      await button(s, 'Sessions').click();
+      await filter(s).fill('');
+      await sample(s).click();
+      await button(s, 'Overview').click();
+      await pressed(s, 'Overview').waitFor();
+    }],
+    ['la sessione di prova è ancora selezionata', (s) => list(s).getByRole('treeitem', { name: SAMPLE.title, selected: true }).waitFor()],
+    ['nei dettagli leggo ID e percorso del file di prova', async (s) => {
+      const area = main(s, 'Sessions');
+      await area.getByText(SAMPLE.id, { exact: true }).waitFor();
+      await area.getByText(SAMPLE.id + '.jsonl').first().waitFor();
+    }],
+    ['il record nativo contiene il messaggio iniziale di prova', async (s) => {
+      const json = s.page.getByLabel('Native records', { exact: true });
+      await until('RECORD_NATIVO', async () => (await json.innerText()).includes(SAMPLE.title));
+    }],
+    ['il filtro non lascia alcuna riga', async (s) => {
+      const query = await filter(s).inputValue();
+      await visible(s, 'No session matches “' + query + '”').waitFor();
+      await list(s).getByRole('treeitem').first().waitFor({ state: 'hidden' });
+    }],
+    ['la ricerca globale non ha risultati', (s) => dialog(s, 'Search everything').getByRole('status').filter({ hasText: /^Nothing found\./ }).waitFor()],
+    ['il risultato globale corrisponde alla sessione di prova', (s) => dialog(s, 'Search everything').getByText(SAMPLE.title, { exact: true }).first().waitFor()],
+    ['le due conversazioni di prova sono visibili', async (s) => {
+      await sample(s).waitFor();
+      await list(s).getByRole('treeitem', { name: SAMPLE.other }).waitFor();
+    }],
+    ['scelgo la seconda conversazione', (s) => list(s).getByRole('treeitem', { name: SAMPLE.other }).click()],
+    ['leggo solo la risposta della seconda conversazione', async (s) => {
+      await visible(s, SAMPLE.otherAnswer).waitFor();
+      await visible(s, SAMPLE.answer).waitFor({ state: 'hidden' });
+    }],
     ['Mukade aperto', (s) => button(s, 'Sessions').waitFor()],
     [/^apro la sezione "(.+)"$/, (s, name) => button(s, name).click()],
     [/^vedo la pagina "(.+)"$/, (s, name) => main(s, name).waitFor()],
@@ -38,12 +108,11 @@ export default ({ Stop, until, windows, press, mouse }) => {
     ['scelgo la conversazione di prova', (s) => sample(s).click()],
     [/^apro la scheda "(.+)"$/, (s, name) => button(s, name).click()],
     ['vedo la risposta della conversazione di prova', (s) => s.page.getByText(SAMPLE.answer).first().waitFor()],
-    [/^filtro l'elenco con "(.+)"$/, (s, text) => filter(s).fill(text)],
     ['resta solo la conversazione di prova', async (s) => {
-      await s.page.getByText('1 shown').first().waitFor();
-      if (await sample(s).count() !== 1) throw new Stop('CONVERSAZIONE_NASCOSTA');
+      await main(s, 'Sessions').getByText(/\b1 shown\b/).first().waitFor();
+      await until('CONVERSAZIONE_NON_UNICA', async () =>
+        await sample(s).isVisible() && (await list(s).getByRole('treeitem').count()) === 1);
     }],
-    ['non resta nessuna conversazione', (s) => until('FILTRO_NON_APPLICATO', async () => await sample(s).count() === 0).then(() => {})],
     ['scelgo "Scan folder…" dal menu per aggiungere conversazioni', async (s) => {
       s.open = await windows(s);
       await button(s, 'Add sessions').click();
