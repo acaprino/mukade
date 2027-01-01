@@ -7,6 +7,7 @@ pub mod data;
 pub mod exe;
 pub mod finder;
 pub mod home;
+pub mod launch;
 pub mod marker;
 pub mod versions;
 #[cfg(windows)]

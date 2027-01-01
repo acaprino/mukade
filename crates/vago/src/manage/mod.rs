@@ -36,6 +36,8 @@ struct Request {
 
 #[derive(Default)]
 struct Options {
+    cwd: Option<PathBuf>,
+    launch_flags: Vec<String>,
     dry: bool,
     yes: bool,
     json: bool,
@@ -61,6 +63,10 @@ fn parse(action: &str, args: &[OsString]) -> Result<(Request, Options)> {
         };
         match arg {
             "--" if flags => flags = false,
+            "--cwd" if flags && action == "run" && opt.cwd.is_none() => {
+                opt.cwd = Some(next()?.into());
+            }
+            "--flag" if flags && action == "run" => opt.launch_flags.push(next()?),
             "--deep" if flags && action == "clean" && !req.deep => req.deep = true,
             "--json" if flags => opt.json = true,
             "--dry-run" if flags => opt.dry = true,
@@ -229,7 +235,6 @@ fn make(req: &Request, ctx: &FinderContext) -> Result<Plan> {
         }
     }
     if req.action == "run" {
-        p.steps.push(format!("Run {}", p.exe()?.display()));
         return Ok(p);
     }
     if !create && req.action != "install" {
@@ -431,18 +436,35 @@ pub(crate) fn command(action: &str, args: &[OsString], mut out: impl Write) -> R
         return Ok(());
     }
     let ctx = FinderContext::from_host();
-    let plan = make(&req, &ctx)?;
-    if action == "run" && !opt.dry {
-        let status = Command::new(plan.exe()?)
-            .args(if plan.harness == "deepseek_harness" {
-                vec!["web"]
-            } else {
-                vec![]
-            })
-            .envs(home::probe_env_for_home(&plan.harness, Some(&plan.home)))
-            .status()?;
-        ensure!(status.success(), "The harness exited with {status}");
-        return Ok(());
+    let mut plan = make(&req, &ctx)?;
+    if action == "run" {
+        let args = vago_core::launch::arguments(&plan.harness, &opt.launch_flags)
+            .map_err(anyhow::Error::msg)?;
+        let mut command = Command::new(plan.exe()?);
+        if let Some(cwd) = &opt.cwd {
+            ensure!(
+                cwd.is_absolute() && cwd.is_dir(),
+                "Choose an existing folder using its full path: {}",
+                cwd.display()
+            );
+            command.current_dir(cwd);
+            plan.steps
+                .push(format!("Working folder: {}", cwd.display()));
+        }
+        if !opt.dry {
+            let status = command
+                .args(args)
+                .envs(home::probe_env_for_home(&plan.harness, Some(&plan.home)))
+                .status()?;
+            ensure!(status.success(), "The harness exited with {status}");
+            return Ok(());
+        }
+        let mut step = format!("Run {}", plan.exe()?.display());
+        for arg in args {
+            step.push(' ');
+            step.push_str(&arg);
+        }
+        plan.steps.push(step);
     }
     let id = plan.id()?;
     if !opt.json {

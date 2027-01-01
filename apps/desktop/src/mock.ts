@@ -406,7 +406,10 @@ export async function answer(command: string, args: Record<string, unknown> = {}
     case 'installations': {
       const scan = (args.scan as string[] | undefined) ?? [];
       if (scan.length && !installations.includes(JANURA)) { installations.push(JANURA); sessions[JANURA.key] = []; }
-      const list = installations.map((item) => ({ ...item, count: item.error ? 0 : (sessions[item.key] ?? []).length }));
+      const list = installations.map((item) => ({
+        ...item, count: item.error ? 0 : (sessions[item.key] ?? []).length,
+        recent_folders: (sessions[item.key] ?? []).flatMap(row => row.cwd ? [{ cwd: row.cwd, at: Date.parse(row.updated ?? '') || 0 }] : []),
+      }));
       return delay({ installations: list, scans: scan.map((dir) => ({ dir, added: 1, stopped_early: false })) }, 300);
     }
     case 'sessions': return delay(sessions[key] ?? []);

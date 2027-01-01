@@ -906,6 +906,33 @@ mod tests {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LaunchOptions {
+    harness: String,
+    cwd: String,
+    flags: Vec<String>,
+}
+
+/// Keep the folder out of the terminal's own working directory. Vago resolves the
+/// installation first, then sets the directory on the harness process alone.
+fn run_args(target: &str, launch: Option<&LaunchOptions>) -> CmdResult<Vec<OsString>> {
+    if target.trim().is_empty() {
+        return Err(CmdError::refused("Select an installation to launch."));
+    }
+    let mut args = vec![OsString::from("run")];
+    if let Some(options) = launch {
+        vago_core::launch::arguments(&options.harness, &options.flags)
+            .map_err(CmdError::refused)?;
+        args.extend(["--cwd".into(), options.cwd.clone().into()]);
+        for flag in &options.flags {
+            args.extend(["--flag".into(), flag.into()]);
+        }
+    }
+    args.extend(["--".into(), target.into()]);
+    Ok(args)
+}
+
 /// A closed set of verbs and separate argv elements. Only a plan identifier
 /// returned by Vago can turn an inspection into a write.
 #[derive(Deserialize)]
@@ -987,12 +1014,23 @@ impl Cli {
         parse_schema_json(&stdout, &launcher.program, "history", "vago.history/1")
     }
 
-    pub fn run_in_terminal(&self, target: String) -> CmdResult<()> {
-        let trimmed = target.trim();
-        if trimmed.is_empty() {
-            return Err(CmdError::failed("No target installation was selected."));
+    pub fn run_in_terminal(&self, target: String, launch: Option<LaunchOptions>) -> CmdResult<()> {
+        let args = run_args(&target, launch.as_ref())?;
+        if let Some(options) = launch {
+            // Report stale copies, invalid folders and profile refusals in the dialog,
+            // where the user can correct them before a terminal opens.
+            let mut check = vec!["run".into(), "--dry-run".into(), "--json".into()];
+            check.extend_from_slice(&args[1..]);
+            let probe = (self.launcher)(check)?;
+            let stdout = probe.run(self.read_timeout)?;
+            let answer = parse_schema_json(&stdout, &probe.program, "run", "vago.operation/1")?;
+            if answer["plan"]["harness"].as_str() != Some(options.harness.as_str()) {
+                return Err(CmdError::refused(
+                    "The installation changed. Refresh the list of harnesses.",
+                ));
+            }
         }
-        let launcher = (self.launcher)(vec!["run".into(), "--".into(), trimmed.into()])?;
+        let launcher = (self.launcher)(args)?;
         #[cfg(windows)]
         let mut command = {
             use std::os::windows::process::CommandExt;
@@ -1132,6 +1170,34 @@ fn linux_terminal_command(launcher: &Launcher) -> CmdResult<Command> {
 mod operation_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn terminal_uses_separate_arguments_and_only_known_flags() {
+        let mut options = LaunchOptions {
+            harness: "codex".into(),
+            cwd: "/tmp/one & two".into(),
+            flags: vec!["yolo".into()],
+        };
+        assert_eq!(
+            run_args("--target", Some(&options)).unwrap(),
+            [
+                "run",
+                "--cwd",
+                "/tmp/one & two",
+                "--flag",
+                "yolo",
+                "--",
+                "--target"
+            ]
+            .map(OsString::from)
+        );
+        options.flags.push("--yes".into());
+        assert!(run_args("codex", Some(&options)).is_err());
+        assert_eq!(
+            run_args("codex", None).unwrap(),
+            ["run", "--", "codex"].map(OsString::from)
+        );
+    }
 
     #[test]
     fn only_a_reviewed_identifier_can_authorize_changes() {

@@ -13,6 +13,21 @@ mukade dump antigravity $session --output .\conversation.json
 
 The reader opens local conversation databases. A legacy encrypted `.pb` without a matching database can appear in the list but cannot be copied. Inspect the reason with `overview`.
 
+## Quick launch
+
+Press **Alt+7** to start Google's `agy` CLI in the chosen folder. Choose one execution mode and optionally restrict the terminal.
+
+| Vago option | Native arguments | Effect |
+| --- | --- | --- |
+| `plan` | `--mode plan` | Start in planning mode. |
+| `accept-edits` | `--mode accept-edits` | Accept file edits automatically. |
+| `dangerously-skip-permissions` | `--dangerously-skip-permissions` | Approve all tool permission requests without prompting. Use only in an isolated, trusted environment. |
+| `sandbox` | `--sandbox` | Enable sandbox restrictions on terminal commands. |
+
+Checked with `agy --help` in 1.6.7. See Google's [CLI reference](https://antigravity.google/docs/cli/reference/) and [execution modes](https://antigravity.google/docs/cli/modes/). The [IDE](antigravity-ide.md) is a separate installation.
+
+[Choose recent folders and save defaults](README.md#quick-launch) · [Use these options in Vago](../vago.md#launch-in-a-project-folder)
+
 ## Resume in the correct store
 
 `mukade write antigravity .\session.json` creates a conversation database. Historical tool calls travel as text. From the project folder run `agy --conversation NEW_ID` interactively, or append `--output-format json -p "What remains?"` for a headless turn.

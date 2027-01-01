@@ -436,9 +436,13 @@ pub async fn finder_history(state: State<'_, AppState>) -> CmdResult<Value> {
 }
 
 #[tauri::command]
-pub async fn finder_run(state: State<'_, AppState>, target: String) -> CmdResult<()> {
+pub async fn finder_run(
+    state: State<'_, AppState>,
+    target: String,
+    launch: Option<crate::vago::LaunchOptions>,
+) -> CmdResult<()> {
     let finder = state.finder();
-    blocking(move || finder.run_in_terminal(target)).await
+    blocking(move || finder.run_in_terminal(target, launch)).await
 }
 
 #[cfg(test)]

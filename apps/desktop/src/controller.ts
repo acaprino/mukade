@@ -28,6 +28,7 @@ export type Dialog =
   | { kind: 'exported'; exported: Exported }
   | { kind: 'resume'; result: Resumed }
   | { kind: 'start-in'; key: string; row: SessionRow }
+  | { kind: 'quick-launch'; harness?: string; target?: string; cwd?: string }
   | { kind: 'keys' }
   | { kind: 'search' }
   | { kind: 'settings' }

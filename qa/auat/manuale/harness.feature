@@ -205,3 +205,30 @@ Funzionalità: Trovare le copie e applicare solo la manutenzione approvata
     Quando confermo il nuovo piano una sola volta
     Allora il contatore vale due e History conserva il primo errore seguito dal completamento
     E l'eseguibile è assente e i dati iniziali del profilo sono leggibili
+
+  @simulatore
+  Scenario: M-757 Aprire una copia portatile in una cartella scelta con Browse
+    Dato una CLI Codex di prova che registra la cartella di lavoro, il profilo e gli argomenti ed esce senza collegarsi in rete
+    E una cartella vuota "D:\QA\Città & prove (A)"
+    Quando seleziono la portatile in Harnesses, apro i dettagli e scelgo Launch in…
+    E scelgo quella cartella con Browse
+    E seleziono --sandbox read-only e --no-alt-screen
+    Allora l'anteprima mostra "codex --sandbox read-only --no-alt-screen"
+    Quando premo Ctrl+Invio
+    Allora il registro della CLI contiene un solo avvio interattivo con il profilo della portatile
+    E la cartella di lavoro è esattamente "D:\QA\Città & prove (A)"
+    E gli argomenti sono nell'ordine "--sandbox", "read-only" e "--no-alt-screen"
+    E il marcatore di B è invariato
+
+  @simulatore
+  Scenario: M-758 Rifiutare una cartella scomparsa e correggere il percorso
+    Dato una CLI di prova con registro degli avvii vuoto
+    Quando premo Ctrl+Shift+N e scelgo una cartella con Browse
+    E rinomino la cartella prima di premere Launch
+    Allora Quick launch resta aperto con il percorso e il motivo del rifiuto
+    E il registro degli avvii è vuoto
+    Quando correggo il percorso in Path e premo Launch
+    Allora la CLI registra un solo avvio nella cartella rinominata
+    Quando riapro Mukade e premo Ctrl+Shift+N
+    Allora la cartella rinominata precede le altre in All recent
+    E il percorso rifiutato non è stato aggiunto alle cartelle recenti

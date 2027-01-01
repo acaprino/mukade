@@ -23,7 +23,7 @@ Usage:
   vago install <harness> [--method npm|native|standalone|script|winget] [--portable <new-folder>]
   vago update|repair|rollback|reset|uninstall|recover <target>
   vago clean <target> [--deep]
-  vago run <target>
+  vago run <target> [--cwd <absolute-folder>] [--flag <launch-option>]...
   vago history [--json]
   Changes accept --dry-run, --json and --confirm <plan-id>. Install and update
   accept --to-version <x.y.z>. Use --yes for unattended non-destructive changes.

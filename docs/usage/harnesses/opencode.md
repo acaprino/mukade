@@ -4,6 +4,19 @@
 
 Mukade lists sessions directly from the SQLite database. Full transfers use OpenCode's standalone export and import commands, so a successful listing can be followed by an executable error.
 
+## Quick launch
+
+Press **Alt+3** to open the interactive `opencode` interface in the selected folder. These options can be combined.
+
+| Vago option | Native arguments | Effect |
+| --- | --- | --- |
+| `standalone` | `--standalone` | Use a private server for the session instead of the background service. |
+| `auto` | `--auto` | Approve permission requests automatically unless explicitly denied. Only use this in trusted projects. |
+
+Checked against the top-level `opencode --help` in [OpenCode CLI 2.7.0](https://www.npmjs.com/package/@opencode/cli/v/2.7.0). Older versions may support a flag only on a subcommand such as `run`. Check the interactive command of the copy you chose.
+
+[Choose recent folders and save defaults](README.md#quick-launch) · [Use these options in Vago](../vago.md#launch-in-a-project-folder)
+
 ## Select the database
 
 ```powershell

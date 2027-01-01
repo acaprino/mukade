@@ -1,0 +1,59 @@
+[
+  {
+    "id": "claude_code", "name": "Claude Code", "command": ["claude"],
+    "flags": [
+      { "id": "plan", "args": ["--permission-mode", "plan"], "label": "Plan before making changes", "mode": true },
+      { "id": "accept-edits", "args": ["--permission-mode", "acceptEdits"], "label": "Automatically accept file edits", "mode": true, "risk": true },
+      { "id": "dangerously-skip-permissions", "args": ["--dangerously-skip-permissions"], "label": "Skip permission prompts", "mode": true, "risk": true },
+      { "id": "verbose", "args": ["--verbose"], "label": "Show detailed output" }
+    ]
+  },
+  {
+    "id": "codex", "name": "Codex CLI", "command": ["codex"],
+    "flags": [
+      { "id": "read-only", "args": ["--sandbox", "read-only"], "label": "Use the read-only sandbox", "mode": true },
+      { "id": "workspace-write", "args": ["--sandbox", "workspace-write"], "label": "Allow writes in the workspace", "mode": true },
+      { "id": "yolo", "args": ["--yolo"], "label": "Bypass approvals and the sandbox", "mode": true, "risk": true },
+      { "id": "no-alt-screen", "args": ["--no-alt-screen"], "label": "Keep terminal scrollback" }
+    ]
+  },
+  {
+    "id": "opencode", "name": "OpenCode", "command": ["opencode"],
+    "flags": [
+      { "id": "standalone", "args": ["--standalone"], "label": "Use a private server" },
+      { "id": "auto", "args": ["--auto"], "label": "Approve permissions unless explicitly denied", "risk": true }
+    ]
+  },
+  {
+    "id": "pi", "name": "Pi", "command": ["pi"],
+    "flags": [
+      { "id": "no-approve", "args": ["--no-approve"], "label": "Ignore trust-gated project files", "mode": true },
+      { "id": "approve", "args": ["--approve"], "label": "Trust project files for this run", "mode": true, "risk": true },
+      { "id": "no-session", "args": ["--no-session"], "label": "Keep the session in memory only" },
+      { "id": "no-tools", "args": ["--no-tools"], "label": "Disable tools" }
+    ]
+  },
+  {
+    "id": "hermes", "name": "Hermes Agent", "command": ["hermes"],
+    "flags": [
+      { "id": "tui", "args": ["--tui"], "label": "Use the modern terminal interface" },
+      { "id": "yolo", "args": ["--yolo"], "label": "Skip dangerous command approvals", "risk": true }
+    ]
+  },
+  {
+    "id": "deepseek_harness", "name": "DeepSeek Harness", "command": ["dsh", "web"],
+    "flags": [
+      { "id": "no-open", "args": ["--no-open"], "label": "Start the web server without opening a browser" },
+      { "id": "free-port", "args": ["--port", "0"], "label": "Let the system choose a free port" }
+    ]
+  },
+  {
+    "id": "antigravity", "name": "Antigravity CLI", "command": ["agy"],
+    "flags": [
+      { "id": "plan", "args": ["--mode", "plan"], "label": "Start in plan mode", "mode": true },
+      { "id": "accept-edits", "args": ["--mode", "accept-edits"], "label": "Automatically accept file edits", "mode": true, "risk": true },
+      { "id": "dangerously-skip-permissions", "args": ["--dangerously-skip-permissions"], "label": "Approve all tool permissions", "mode": true, "risk": true },
+      { "id": "sandbox", "args": ["--sandbox"], "label": "Restrict terminal commands with the sandbox" }
+    ]
+  }
+]

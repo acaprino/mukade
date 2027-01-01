@@ -15,6 +15,18 @@ Copy the exact `target` from the list into the last command. Check the executabl
 
 Vago manages `claude_code`, `codex`, `opencode`, `pi`, `hermes`, `deepseek_harness` and `antigravity`. Mukade can also read Antigravity IDE and VS Code Copilot stores.
 
+## Launch in a project folder
+
+Use `vago run TARGET [--cwd ABSOLUTE_FOLDER] [--flag OPTION]...`. With no folder, the child inherits Vago's working directory. With no flags, the selected CLI starts with its normal settings. DeepSeek starts its web profile. The desktop's saved defaults apply only to Quick launch.
+
+```powershell
+vago run codex --cwd 'D:\Work\My app' --flag read-only --flag no-alt-screen --dry-run
+vago run claude_code --cwd 'D:\Work\My app' --flag plan
+vago run 'D:\Tools\My Codex' --cwd 'D:\Work\My app' --flag workspace-write
+```
+
+Choose the **Vago option** from the [selected harness's table](harnesses/README.md#quick-launch). Repeat `--flag` for independent switches. For example, `--flag read-only` expands to the two Codex arguments `--sandbox read-only`. Vago rejects missing folders, unknown or repeated options and conflicting modes. Add `--dry-run` to see the resolved command and working folder before running it.
+
 ## Discover portable copies
 
 ```powershell

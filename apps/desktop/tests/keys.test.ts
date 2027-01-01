@@ -27,7 +27,7 @@ test('each key of the design is on its command', () => {
   const keyOf = (id: string) => COMMANDS.find((command) => command.id === id)?.keys;
   const wanted: [string, string][] = [
     ['chat', 'C'], ['harnesses', 'M'], ['scan', 'O'], ['import', 'I'], ['reload', 'R'], ['hop', 'H'], ['export', 'E'], ['resume', 'Shift+R'],
-    ['start-in', 'S'], ['turns', 'T'], ['reader-top', 'G'], ['reader-bottom', 'Shift+G'], ['reader-down', 'J'], ['reader-up', 'K'], ['chat-next', 'J'], ['chat-prev', 'K'], ['details', 'D'], ['chat-feed', '1'], ['chat-graph', '2'],
+    ['start-in', 'S'], ['launch-here', 'Shift+S'], ['turns', 'T'], ['reader-top', 'G'], ['reader-bottom', 'Shift+G'], ['reader-down', 'J'], ['reader-up', 'K'], ['chat-next', 'J'], ['chat-prev', 'K'], ['details', 'D'], ['chat-feed', '1'], ['chat-graph', '2'],
     ['new-room', 'N'], ['launch', 'L'], ['keys', 'Shift+?'], ['search-everything', 'Ctrl+Shift+F'], ['back', 'Escape'],
     ['check-updates', 'U'], ['copy-details', 'D'],
   ];

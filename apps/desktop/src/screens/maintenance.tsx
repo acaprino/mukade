@@ -3,6 +3,7 @@ import { Button, Checkbox, Cluster, Column, Icon, Input, Select, Text, TextList 
 import { Dialog, DescriptionList, FormField, Note, ItemList, ItemRow, Empty } from '@acaprino/sigrid/components';
 import { api, errorText } from '../api.ts';
 import { formatSize, type InstallationRecord } from '../finder.ts';
+import { runnable } from '../quicklaunch.ts';
 import { actionsFor, installMethods, labels, requestFor, type Action, type Entry, type Operation, type Review } from '../maintenance.ts';
 import { useController } from './hooks.ts';
 import { useRegistry } from '../plugins/registry.tsx';
@@ -88,6 +89,9 @@ export function Maintenance({ item }: { item: InstallationRecord }) {
   return (
     <Column gap="sm">
       <Cluster gap="sm">
+        {runnable(item) ? (
+          <Button size="sm" variant="outline" onClick={() => c.open({ kind: 'quick-launch', target: item.target, harness: item.harness })}>Launch in…</Button>
+        ) : null}
         {item.executable && !item.interrupted_operation ? (
           <Button size="sm" variant="outline" onAction={async () => {
             try { await api.finderRun(item.target); } catch (e) { c.report(errorText(e), true); }

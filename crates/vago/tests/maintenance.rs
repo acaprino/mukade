@@ -939,3 +939,60 @@ unlink "$0"
         assert_eq!(fs::read_to_string(home.join(name)).unwrap(), name);
     }
 }
+
+#[test]
+fn launch_sets_only_the_child_folder_and_the_selected_native_arguments() {
+    let h = Host::new();
+    script(
+        &h.path("bin/codex"),
+        r#"printf '%s\n' "$PWD" "$CODEX_HOME" "$@""#,
+    );
+    let folder = h.path("project & $(echo unexpected)");
+    fs::create_dir(&folder).unwrap();
+    let cwd = folder.to_str().unwrap();
+    let args = [
+        "run",
+        "--cwd",
+        cwd,
+        "--flag",
+        "no-alt-screen",
+        "--flag",
+        "read-only",
+    ];
+    let preview = h.preview(&[args.as_slice(), &["codex"]].concat());
+    assert_eq!(
+        preview["plan"]["steps"][0],
+        format!("Working folder: {cwd}")
+    );
+    assert!(
+        preview["plan"]["steps"][1]
+            .as_str()
+            .unwrap()
+            .ends_with("codex --sandbox read-only --no-alt-screen")
+    );
+    let out = h.cmd().args(args).args(["--", "codex"]).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!(
+            "{cwd}\n{}\n--sandbox\nread-only\n--no-alt-screen\n",
+            h.path("home/.codex").display()
+        )
+    );
+    h.refused(&["run", "codex", "--cwd", "relative"]);
+    h.refused(&[
+        "run",
+        "codex",
+        "--cwd",
+        h.path("bin/codex").to_str().unwrap(),
+    ]);
+    h.refused(&["run", "codex", "--cwd", h.path("gone").to_str().unwrap()]);
+    h.refused(&["run", "codex", "--flag", "dangerously-skip-permissions"]);
+    h.refused(&["run", "codex", "--flag", "yolo", "--flag", "read-only"]);
+    h.refused(&["run", "codex", "--flag", "--yes"]);
+    h.refused(&["reset", "codex", "--flag", "yolo", "--dry-run"]);
+}

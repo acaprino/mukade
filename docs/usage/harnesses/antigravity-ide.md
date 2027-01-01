@@ -19,3 +19,7 @@ For repeated use set `MUKADE_AGY_IDE_HOME` to the directory above `conversations
 ## Limits
 
 Mukade reads the IDE as a source only. Reopen an original in the IDE itself. Choose another harness for writing, resuming, asking or joining a room. For a long history, keep the full export or use [native compaction](../what-travels.md) at a compatible destination. If a folder is known but the transcript is unavailable, inspect [local Git work](../work-and-handoff.md).
+
+## Quick launch
+
+This integration reads saved IDE conversations. Its project folders can appear under **All recent**. Use **Ctrl+Shift+N** to start an [installed CLI](README.md#quick-launch) there. The IDE has no launch shortcut or CLI flags in Mukade.

@@ -24,3 +24,7 @@ Check the workspace path before confirming a destination. An empty-window conver
 ## What to expect
 
 Mukade reconstructs chats from v3 JSONL updates and legacy JSON snapshots. It can recover recorded prompts, answers, tool history and model metadata. Check the receipt for changes in the destination format. Keep VS Code for reopening the original. This source has no Mukade writer, model runner, chat launch or portable summary.
+
+## Quick launch
+
+This integration reads saved IDE conversations. Its project folders can appear under **All recent**. Use **Ctrl+Shift+N** to start an [installed CLI](README.md#quick-launch) there. The IDE has no launch shortcut or CLI flags in Mukade.

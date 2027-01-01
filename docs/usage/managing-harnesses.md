@@ -9,6 +9,10 @@ Open **Harnesses** and choose **By harness** to see which executable Mukade woul
   <img src="../assets/screenshots/harnesses-light.png" alt="Example Harnesses inventory showing the active program, installed versions and missing programs.">
 </picture>
 
+## Launch a copy
+
+Choose **Launch in…** on the selected installation to open [Quick launch](harnesses/README.md#quick-launch) with its profile. Select a recent project, enter a full path or browse. Review any saved flags before launching. **Open terminal** still starts the copy with its normal settings.
+
 ## Install or update
 
 1. Choose **Install** on a missing harness, or select an existing copy for **Update**. **Check for updates** reads upstream feeds. If a feed fails, the latest version remains unknown.

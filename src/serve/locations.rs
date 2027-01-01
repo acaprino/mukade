@@ -65,6 +65,9 @@ pub struct InstallationView {
     pub destination: bool,
     /// How many sessions its reader listed, when the list was read with the installations.
     pub count: usize,
+    /// Recent project paths from the same inventory pass, without opening any transcripts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_folders: Vec<RecentFolder>,
     /// Why its store could not be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -89,9 +92,43 @@ impl From<&Location> for InstallationView {
             scanned: location.store.is_some(),
             destination: location.is_destination(),
             count: 0,
+            recent_folders: Vec::new(),
             error: None,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecentFolder {
+    pub cwd: String,
+    pub at: i64,
+}
+
+/// One entry per project, newest first. A store can have thousands of sessions in one folder.
+pub fn recent_folders(listed: &[crate::reader::SessionInfo]) -> Vec<RecentFolder> {
+    let mut latest = std::collections::HashMap::new();
+    for row in listed {
+        let Some(cwd) = row.cwd.as_deref().filter(|s| Path::new(s).is_absolute()) else {
+            continue;
+        };
+        let at = row
+            .updated
+            .as_deref()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map_or(0, |time| time.timestamp_millis());
+        let previous = latest.entry(cwd).or_insert(at);
+        *previous = at.max(*previous);
+    }
+    let mut sorted: Vec<_> = latest.into_iter().collect();
+    sorted.sort_unstable_by_key(|&(cwd, at)| (std::cmp::Reverse(at), cwd));
+    sorted
+        .into_iter()
+        .take(20)
+        .map(|(cwd, at)| RecentFolder {
+            cwd: cwd.to_owned(),
+            at,
+        })
+        .collect()
 }
 
 /// Every harness's standard store, in the catalog's order.
@@ -209,6 +246,27 @@ pub fn destinations<'a>(locations: &'a [Location], source: &Location) -> Vec<&'a
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_history_keeps_the_latest_use_even_when_rows_are_out_of_order() {
+        let project = std::env::temp_dir();
+        let other = project.join("another");
+        let row = |cwd: &Path, time: &str| crate::reader::SessionInfo {
+            cwd: Some(cwd.to_string_lossy().into_owned()),
+            updated: Some(time.to_owned()),
+            ..Default::default()
+        };
+        let folders = recent_folders(&[
+            row(&project, "2026-01-01T10:00:00Z"),
+            row(&other, "2026-01-01T12:00:00+03:00"),
+            row(&project, "2026-01-01T08:00:00Z"),
+            row(Path::new("relative"), "2026-01-02T10:00:00Z"),
+            Default::default(),
+        ]);
+        assert_eq!(folders.len(), 2);
+        assert_eq!(folders[0].cwd, project.to_string_lossy());
+        assert_eq!(folders[1].cwd, other.to_string_lossy());
+    }
 
     fn standard() -> StoreRoots {
         StoreRoots {
