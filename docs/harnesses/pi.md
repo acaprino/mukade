@@ -329,8 +329,8 @@ It never retries a lost reply.
 1. **Inventory.** The desktop and `mukade plugins` share [Plugin Management](../../crates/plugin-core/src/management.rs)
    through `mukade-plugin-cli`. The [Pi adapter](../../crates/plugin-registry/src/native.rs) reads the selected
    profile's JSON directly. Each `packages` item can be a string or an object with a string `source`.
-   The adapter recognizes absolute paths and local file URLs and resolves `./` paths against the
-   profile. A malformed list or a repeated source string blocks the profile. Resources loaded through
+   The adapter recognizes absolute paths and local file URLs. Both `orari` and `./orari` resolve
+   against the agent directory. A malformed list or a repeated source string blocks the profile. Resources loaded through
    directory discovery, top-level resource keys, one-run `-e` arguments or a project's
    `.pi/settings.json` are outside this inventory.
 2. **Check.** The [registry](../../crates/plugin-registry/src/service.rs) compares the selected build with
@@ -338,6 +338,10 @@ It never retries a lost reply.
    changing Pi settings. A receipt binds the target and the exact source string. Pi itself identifies
    a local package by resolved path, npm by name and Git by repository independent of ref. A name match
    alone cannot transfer ownership. Review duplicates and explicitly adopt a matching old copy.
+   For [Git identities](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/src/core/package-manager.ts#L1791-L1807),
+   an existing SSH or SCP-style Git entry can match an HTTPS pin. Downloads still use HTTPS.
+   An unreadable local package manifest holds back a pin when the other installation cannot be identified.
+   Repair the manifest and check again.
 3. **Apply.** The registry rechecks the plan ID, registry revision, inventory and artifact. Each managed profile gets
    its own directory under `plugins/installed/<profile>/<digest>/`. The adapter updates the matching
    string or just the object's `source`, then [replaces the JSON file](../../crates/plugin-registry/src/storage.rs).
@@ -347,20 +351,27 @@ It never retries a lost reply.
 
 **Filters belong to the registration.** For example, `{"source":"./orari","extensions":[]}` disables
 the package's extension code while leaving its skills available. Omitting a filter and supplying
-an empty array have different effects. If the entry contains a `skills` filter, the
+an empty array have different effects. With [`autoload: false`](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/src/core/package-manager.ts#L2287-L2303),
+Pi starts with no resources from that package and applies the explicit patterns. Mukade accepts only a
+boolean for `autoload`. If loading is disabled or the entry contains a `skills` filter, the
 [workflow catalog](../../crates/plugin-registry/src/service/orchestration.rs) skips that package's
 skills entirely because Pi interprets the filter. To isolate the profile, check from a neutral
 folder with `--no-approve`. In a trusted project, a matching declaration in `.pi/settings.json`
 normally replaces the personal one. With `autoload: false`, Pi applies the project's filters on top
 of the personal declaration instead.
 
-**Recovery.** A complete live inventory records the last observed `extensions`, `skills`, `prompts`
-and `themes` filters in the profile receipt, including during a snapshot or a rejected Apply.
+**Recovery.** A complete live inventory records the last observed `autoload`, `extensions`, `skills`,
+`prompts` and `themes` in the profile receipt, including during a snapshot or a rejected Apply.
+The receipt sets `pi_autoload_known` even if `autoload` was absent. Older receipts could lose
+`autoload: false` and appear empty. Until a live observation of the registration, those receipts
+require an explicit choice with all four resource types initially off.
 An update keeps the existing object and changes its
 `source`. A missing registration with known filters or an older receipt without filter information
 requires [review](../../apps/desktop/src/plugins/ReviewSheet.tsx). Automatic sync skips that operation.
-An observed empty filter object means all resource types were allowed. A plain path can then be
-restored when automatic restoration is on. Changes made and deleted between observations cannot be reconstructed.
+A verified, unfiltered registration can be restored automatically when restoration is on and the
+prepared digest matches its receipt. A different digest, even at the same version, or an unverified
+receipt also requires **Install and update selected plugins**. With either permission off, that change
+stays pending. Changes made and deleted between observations cannot be reconstructed.
 
 The `apply` request confirms reviewed operations with `confirm_replacements` and sends one
 `pi_restores` entry per Pi recovery. Each names `target_id`, `plugin_id` and `filters`. Known filters
@@ -386,7 +397,11 @@ and either a `pi` section or conventional Pi resources.
 2. **Git** accepts `git:host/owner/repository@commit` with a full 40-digit hexadecimal commit.
    Mukade reuses its HTTPS mirror and verifies the checkout. Links and submodules are refused.
 3. **Both** require literal resource paths and declared runtime dependencies, including transitive
-   dependencies, to be present in the package. Glob patterns are left for Pi to resolve. Mukade never
+   dependencies, to be present in the package. Each exact dependency version is checked against the
+   bundled manifest, including when multiple parents share one copy. The inspector checks literal
+   Node export paths for runtime conditions, or the declared entry and index files when there is no
+   export map. It does not evaluate arbitrary npm ranges, custom conditions or wildcard exports.
+   Glob patterns are left for Pi to resolve. Mukade never
    runs npm lifecycle scripts or loads extensions during inspection. Review shows the source,
    pin, SHA-256 tree digest and profile. Apply uses the staged files, registers a local directory
    and preserves filters on an adopted declaration. A source error leaves the installed version
@@ -394,7 +409,7 @@ and either a `pi` section or conventional Pi resources.
    recorded for the retained build. A local build entered by hand cannot supply a remote pin.
 
 See the [resolver tests](../../crates/plugin-registry/src/sources/pi/tests.rs) and
-[manual cases M-880–884](../../qa/auat/manuale/pi.feature).
+[manual cases M-880–888](../../qa/auat/manuale/pi.feature).
 
 ### Hooks
 

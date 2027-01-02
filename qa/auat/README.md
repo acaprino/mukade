@@ -1,6 +1,6 @@
 # Mukade | Playbook Gherkin per UX e interfaccia
 
-Questa guida raccoglie **573 casi in italiano**. I 313 scenari e schemi sono organizzati in 33 file. Ogni riga di `Esempi` vale una prova indipendente. I nomi dei comandi e i messaggi in inglese corrispondono all'interfaccia. Il punto di riferimento per Windows è la release portatile **v0.1.24**. Per l'anteprima si usa il sorgente del checkout in prova.
+Questa guida raccoglie **580 casi in italiano**. I 317 scenari e schemi sono organizzati in 33 file. Ogni riga di `Esempi` vale una prova indipendente. I nomi dei comandi e i messaggi in inglese corrispondono all'interfaccia. Il punto di riferimento per Windows è la release portatile **v0.1.24**. Per l'anteprima si usa il sorgente del checkout in prova.
 
 ## Parti dalla finestra
 
@@ -26,7 +26,7 @@ Ogni collegamento porta al Gherkin originale con precondizioni, azioni, risultat
 | Harnesses, Vago, copie portatili, manutenzione e rimozione | [300–302](playbook/inventario.feature) | [552–554](anteprima/ambiente.feature) | [740–756](manuale/harness.feature) |
 | Avvio rapido, cartelle recenti, permessi, profilo e terminale | [303](playbook/inventario.feature) | [580–594](anteprima/avvio-rapido.feature) | [757–759](manuale/harness.feature), [860–861 e 865](manuale/comandi-ui.feature) |
 | Plugins, Library, sorgenti, profili, installazione e conflitti | [400–402](playbook/registro.feature), [405–409](playbook/plugins.feature) | [555](anteprima/ambiente.feature), [560](anteprima/sincronizzazione.feature) | [760–779](manuale/libreria.feature) |
-| Pi, ricerca durante Sync, pacchetti, filtri, recupero e comandi nella sessione | [408–409 attesa di Codex](playbook/plugins.feature) | [560–561 simulati](anteprima/sincronizzazione.feature) | [870–884](manuale/pi.feature) · [Campione](#pacchetto-pi-per-sync) |
+| Pi, ricerca durante Sync, pacchetti, filtri, recupero e comandi nella sessione | [408–409 attesa di Codex](playbook/plugins.feature) | [560–561 simulati](anteprima/sincronizzazione.feature) | [870–888](manuale/pi.feature) · [Campione](#pacchetto-pi-per-sync) |
 | Workflows, istruzioni native, regole, strumenti e MCP | [402](playbook/registro.feature) | [561](anteprima/sincronizzazione.feature) | [780–791](manuale/workflow.feature) |
 | Projects, budget, apertura, versioni, file .mp e pubblicazione simulata | [404](playbook/registro.feature), [410–412](playbook/nuovo-progetto.feature) | — | [800–815](manuale/progetti.feature) |
 | Impostazioni AI, simulazione, adattamento, armonizzazione e cronologia | [404](playbook/registro.feature) | — | [820–839](manuale/sintesi.feature) |
@@ -39,8 +39,8 @@ Ogni collegamento porta al Gherkin originale con precondizioni, azioni, risultat
 | [playbook](playbook/) | 49 | 69 | Passi per AUAT sulla finestra Windows. Il sottoinsieme `@comune` di 61 casi gira anche in Chromium |
 | [anteprima](anteprima/) | 44 | 64 | Passi per Chromium e servizi simulati del frontend |
 | [integrazione](integrazione/hermes.feature) | 4 | 4 | Finestra web con Vago reale su Linux e un programma Hermes fittizio |
-| [manuale](manuale/) | 216 | 436 | Operatore, archivi campione e osservazione diretta del laboratorio |
-| Totale | 313 | 573 | 137 casi con passi automatici e 436 procedure manuali |
+| [manuale](manuale/) | 220 | 443 | Operatore, archivi campione e osservazione diretta del laboratorio |
+| Totale | 317 | 580 | 137 casi con passi automatici e 443 procedure manuali |
 
 Un ID come `M-112` identifica uno schema. `M-112.02` indica il secondo esempio, la scheda Raw. Registra anche il valore dell'esempio per ritrovare la prova se cambia l'ordine delle righe. Le esecuzioni Windows e Chromium dello stesso caso hanno verbali separati. **125** è la somma dei 61 casi comuni e dei 64 di sola anteprima. Gli otto riservati ad AUAT sono `M-003` (riavvio), `M-103` (selettore nativo), `M-201` (mouse fisico) e `M-405–409` (registro plugin su disco).
 
@@ -113,7 +113,7 @@ M-409 usa lo stesso blocco per aggiungere **pdf** durante la sincronizzazione. V
 
 ## Pacchetto Pi per Sync
 
-Per [M-870–884](manuale/pi.feature) prepara il [laboratorio Windows](../../docs/guides/AUAT.md) con un'installazione standard di Pi 1.12.0, senza credenziali o rete esterna. Riparti dallo snapshot per ogni esempio. Registra la versione di Mukade. I [casi M-560–561](anteprima/sincronizzazione.feature) simulano il servizio e non provano il caricamento in Pi.
+Per [M-870–888](manuale/pi.feature) prepara il [laboratorio Windows](../../docs/guides/AUAT.md) con un'installazione standard di Pi 1.12.0, senza credenziali o rete esterna. Riparti dallo snapshot per ogni esempio. Registra la versione di Mukade. I [casi M-560–561](anteprima/sincronizzazione.feature) simulano il servizio e non provano il caricamento in Pi.
 
 1. Crea due cartelle agente separate, `C:\QA\Pi A` e `C:\QA\Pi B`. Usa in ciascuna un `settings.json` con `{"theme":"dark","enableSkillCommands":true,"packages":[]}`. In una terza cartella di progetto crea `.pi/settings.json` con `{"theme":"light"}`. Evita copie degli stessi comandi nelle risorse condivise. Tieni i dati di Mukade fuori da queste cartelle.
 2. Nella sorgente separata `C:\QA\Città QA` salva il [package.json di Orari](../../docs/harnesses/pi.md#which-inputs-reach-pi) e i tre file sotto. Per M-870.02 copia l'intero pacchetto in `C:\QA\Rilascio\adapters\pi` e indica `C:\QA\Rilascio` come sorgente. Per la v2 cambia `version` in `2.0.0` e la notifica in `ORARI-2` nella sorgente, lasciando intatta la copia installata.
@@ -145,12 +145,13 @@ export default function orari(pi) {
 
 ### Ripristino, ricerca e sorgenti Pi
 
-Per **M-880–884** serve una build di `develop` con il [ripristino e le sorgenti Pi](../../docs/harnesses/pi.md#pinned-pi-sources). La v0.1.24 precede queste modifiche.
+Per **M-880–888** serve una build di `develop` con il [ripristino e le sorgenti Pi](../../docs/harnesses/pi.md#pinned-pi-sources) e il supporto di `autoload` nelle ricevute.
 
 1. **M-880** usa due snapshot. Nel primo Mukade ha già osservato `"extensions":[]` e lo ha memorizzato nella ricevuta. Nel secondo la ricevuta è precedente alla funzione e la voce va eliminata prima del primo controllo della nuova versione. In revisione verifica il filtro suggerito nel primo caso e imposta esplicitamente le estensioni escluse nel secondo.
 2. **M-881, M-882 e M-884** usano un simulatore isolato di npm e Git con log delle richieste e dei processi. Servi Orari col nome `@qa/orari` per npm. Per Git sostituisci `SHA_QA` con i 40 caratteri del commit contenente Orari nel repository di prova. Non contattare servizi pubblici. Solo nei pacchetti simulati dichiara un `postinstall` innocuo che scriverebbe un file `POSTINSTALL-RAN` nella cartella temporanea del laboratorio. Verifica che il file sia assente prima e dopo ciascun caso.
-3. **M-882** parte dalla 1.0.0 valida. Per la sola 2.0.0 altera un dato per esempio. Cambia i byte dopo aver calcolato l'integrità, inserisci un collegamento a un file QA esterno alla copia, oppure dichiara una dipendenza di esecuzione assente. Lascia validi gli altri dati.
+3. **M-882** parte dalla 1.0.0 valida. Per la sola 2.0.0 altera un dato per esempio. Per gli ultimi due casi dichiara `"dependencies":{"a":"2.0.0"}` e includi `node_modules/a/package.json` con `"main":"dist/index.js"`. Nel primo fornisci la 1.0.0 col file presente. Nel secondo fornisci la 2.0.0 senza il file. Lascia validi gli altri dati.
 4. **M-883** usa un profilo standard Pi vuoto in `%USERPROFILE%\.pi\agent` e un launcher in `%APPDATA%\npm\pi.cmd` sul PC QA. Aggiungi al registro il Codex simulato di M-408 con una sorgente già controllata. Aggiorna la versione del campione prima di attivare Sync. Trattieni la scansione, osserva **Add harness** e rilascia Codex anche se la prova si interrompe.
+5. **M-887 e M-888** usano lo stesso simulatore di M-881 con Orari 2.0.0. Per la voce locale prepara la 1.0.0 col nome `@qa/orari` in `C:\QA\Pi A\orari`. Per la voce SSH registra solo l'indirizzo e lascia Pi chiuso. Mukade deve scaricare il commit via HTTPS dal simulatore.
 
 ## Hermes sul posto
 
