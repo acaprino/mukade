@@ -8,7 +8,6 @@ use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     collections::HashMap,
-    io::Read,
     path::{Component, Path, PathBuf},
 };
 
@@ -245,17 +244,8 @@ pub(crate) fn relocate(registry: &mut Value, key: &str, path: &str, digest: &str
 /// The SHA-256 of the file as lowercase hex: the digest `mukade factory project info` reports, which names the
 /// project's identity (the same bytes, the same project).
 pub fn file_digest(path: &Path) -> Result<String> {
-    let mut file = std::fs::File::open(path)
-        .with_context(|| format!("Cannot read the project file {}", path.display()))?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0; 65536];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            return Ok(format!("{:x}", digest.finalize()));
-        }
-        digest.update(&buffer[..read]);
-    }
+    crate::storage::file_hash(path)
+        .with_context(|| format!("Cannot read the project file {}", path.display()))
 }
 
 /// Whether the builds of the plugins made from projects are still the ones the files give. A plan

@@ -150,6 +150,10 @@ pub fn request_with_factory(
         | "resolve" => lock_registry_with_wait(data_dir, Duration::from_secs(30))?,
         _ => locked_registry(data_dir)?,
     };
+    // Comparing a list with what is installed reads no file twice that did not change. An apply
+    // reads every byte of what it installs (`apply`).
+    let _seen =
+        matches!(action, "plan" | "check" | "sync_now" | "resolve").then(|| seen_hashes(data_dir));
     let watching = action == "sync_now" && payload.get("local_before").is_some();
     ensure!(
         !watching || payload["automatic"] == true,
@@ -2708,6 +2712,7 @@ fn stale_record<'a>(installed: &'a [Value], native_id: &str) -> Option<&'a Value
 // the same MCP server twice.
 #[allow(clippy::too_many_arguments)]
 fn record_duplicates(
+    reg: &Value,
     target: &Value,
     h: &str,
     selected_plugin: Option<&str>,
@@ -2752,6 +2757,25 @@ fn record_duplicates(
         }
         let owners: BTreeSet<_> = entries.iter().filter_map(|(_, owner)| *owner).collect();
         if owners.is_empty() || selected_plugin.is_some_and(|pid| !owners.contains(pid)) {
+            continue;
+        }
+        // A collection's coordinator and the source it is named after are two parts of one
+        // plugin, which Mukade installs side by side: removing either would break it.
+        let projects: BTreeSet<_> = owners
+            .iter()
+            .map(|owner| {
+                reg["plugins"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|plugin| plugin["id"] == *owner)
+                    .and_then(|plugin| plugin["native_project"].as_str())
+            })
+            .collect();
+        if entries.iter().all(|(_, owner)| owner.is_some())
+            && projects.len() == 1
+            && projects.iter().all(Option::is_some)
+        {
             continue;
         }
         let ids: Vec<_> = entries.iter().map(|(id, _)| *id).collect();
@@ -3688,6 +3712,7 @@ fn plan_scoped(
             }
         }
         record_duplicates(
+            reg,
             target,
             h,
             selected_plugin,
@@ -4555,6 +4580,7 @@ fn confirm_pi_restores(
 }
 
 fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Result<Value> {
+    let _strict = strict_hashes();
     let pid = str_field(payload, "plan_id")?;
     id(pid)?;
     // With `allow_blocked` the operations that are ready run and the blockers are reported
@@ -5111,6 +5137,38 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn duplicate_warnings(reg: &Value) -> Vec<String> {
+        let copy = |owner: &str| json!({"id": format!("builder@mukade-{owner}"), "registry_id": owner, "managed": true});
+        let (mut warnings, mut overlaps) = (Vec::new(), Vec::new());
+        record_duplicates(
+            reg,
+            &json!({"id": "claude", "name": "Claude Code"}),
+            "claude-code",
+            None,
+            &[copy("native-a"), copy("native-b")],
+            &[],
+            &BTreeSet::new(),
+            &mut warnings,
+            &mut overlaps,
+        );
+        assert_eq!(warnings.len(), overlaps.len());
+        warnings
+    }
+
+    #[test]
+    fn the_coordinator_and_a_source_of_one_collection_are_not_two_copies() {
+        let rows = |second: Value| {
+            json!({"plugins": [
+                {"id": "native-a", "native_project": "builder"},
+                {"id": "native-b", "native_project": second},
+            ]})
+        };
+        assert!(duplicate_warnings(&rows(json!("builder"))).is_empty());
+        // The same name from another collection, or from a plain row, is still a second copy.
+        assert_eq!(duplicate_warnings(&rows(json!("other"))).len(), 1);
+        assert_eq!(duplicate_warnings(&rows(Value::Null)).len(), 1);
+    }
 
     #[test]
     fn a_matching_digest_cannot_clear_a_broken_cached_pi_dependency() -> Result<()> {

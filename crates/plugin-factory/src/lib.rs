@@ -32,6 +32,7 @@ pub fn open_in_file_manager(path: &Path) -> Result<()> {
 pub fn request(data: &Path, action: &str, payload: Value) -> Result<Value> {
     if matches!(action, "check" | "sync_now") {
         projects::refresh_native(data, action, &payload)?;
+        archive_reads::warm(data, &payload);
     }
     match action {
         "projects" => projects::projects(data),

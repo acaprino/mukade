@@ -15,6 +15,7 @@ pub mod watch;
 pub use native::{HARNESSES, unwrap_npm_launcher};
 pub use service::request;
 
+pub use storage::seen_hashes;
 pub use storage::tree_hash as artifact_digest;
 
 mod fleet;
