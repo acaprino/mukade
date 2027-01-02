@@ -6,6 +6,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha512};
 use std::{
+    collections::{HashMap, hash_map::Entry},
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -64,25 +65,52 @@ pub(super) fn specifier(source: &str) -> Result<Option<Spec<'_>>> {
     Ok(None)
 }
 
-fn identity(source: &str) -> Option<(&'static str, &str)> {
-    let unpin = |s: &str| s.rfind('@').filter(|i| *i > 0).unwrap_or(s.len());
-    if let Some(s) = source.strip_prefix("npm:") {
-        return Some(("npm", &s[..unpin(s)]));
+pub(crate) fn local_path(source: &str, root: &Path) -> Option<PathBuf> {
+    let source = source.trim();
+    if source.starts_with("npm:") || source.starts_with("git:") || source.contains("://") {
+        return None;
     }
-    let repo = source
-        .strip_prefix("git:")
-        .or_else(|| source.strip_prefix("https://"))?;
-    let repo = repo.strip_prefix("https://").unwrap_or(repo);
-    Some((
-        "git",
-        repo[..unpin(repo)]
-            .trim_end_matches('/')
-            .trim_end_matches(".git"),
-    ))
+    Some(root.join(super::expand_home(source, super::home_dir().as_deref())))
+}
+
+// Pi identifies an existing Git registration by host and path across transports.
+// Only specifier() decides what Mukade may download.
+fn git_identity(source: &str) -> Option<(&str, &str)> {
+    let source = source.trim();
+    let repo = source.strip_prefix("git:").unwrap_or(source);
+    let (host, path) = if let Some(scp) = repo.strip_prefix("git@") {
+        scp.split_once(':')?
+    } else {
+        let address = match repo.split_once("://") {
+            Some(("http" | "https" | "ssh" | "git", address)) => address,
+            None if source.starts_with("git:") => repo.trim_start_matches('/'),
+            _ => return None,
+        };
+        let (authority, path) = address.split_once('/')?;
+        (authority.rsplit('@').next()?, path)
+    };
+    let path = path
+        .split(['@', '#'])
+        .next()?
+        .trim_end_matches('/')
+        .trim_end_matches(".git");
+    Some((host, path))
 }
 
 pub(crate) fn matches_entry(source: &str, entry: &str) -> bool {
-    matches!((identity(source),identity(entry)),(Some(a),Some(b)) if a==b)
+    fn npm_name(source: &str) -> Option<&str> {
+        let spec = source.strip_prefix("npm:")?.trim();
+        Some(
+            spec.rsplit_once('@')
+                .filter(|(name, _)| !name.is_empty())
+                .map_or(spec, |(name, _)| name),
+        )
+    }
+    if let Some(name) = npm_name(source) {
+        return npm_name(entry) == Some(name);
+    }
+    matches!((git_identity(source), git_identity(entry)), (Some((host, path)), Some((other, repo)))
+        if host.eq_ignore_ascii_case(other) && path == repo)
 }
 
 // Only an inspected distribution in the cache can carry a remote source into review.
@@ -248,14 +276,23 @@ fn validate(path: &Path) -> Result<(String, String)> {
             }
         }
     }
+    validate_dependencies(path, manifest)?;
+    Ok((name, version))
+}
+
+fn validate_dependencies(path: &Path, manifest: Value) -> Result<()> {
     let mut pending = vec![(path.to_owned(), manifest)];
-    let mut visited = std::collections::HashSet::new();
+    let mut versions = HashMap::new();
     while let Some((folder, manifest)) = pending.pop() {
         let Some(deps) = manifest.get("dependencies") else {
             continue;
         };
-        for dep in deps.as_object().context("Invalid Pi dependencies")?.keys() {
+        for (dep, spec) in deps.as_object().context("Invalid Pi dependencies")? {
             ensure!(valid_name(dep), "Invalid Pi dependency {dep}");
+            let spec = spec
+                .as_str()
+                .context("Expected a dependency version")?
+                .trim();
             // Node also looks for hoisted dependencies in parents, up to the package boundary.
             let found = folder
                 .ancestors()
@@ -266,13 +303,90 @@ fn validate(path: &Path) -> Result<(String, String)> {
                 .with_context(|| {
                     format!("Missing runtime dependency {dep}. Supply a self-contained Pi package.")
                 })?;
-            if visited.insert(found.clone()) {
-                let child = read(&found.join("package.json"))?;
-                pending.push((found, child));
+            let actual = match versions.entry(found.clone()) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    let package = read(&found.join("package.json"))?;
+                    let version = str_field(&package, "version")
+                        .with_context(|| format!("Missing version for Pi dependency {dep}"))?;
+                    validate_entry_points(dep, &found, &package)?;
+                    let version = entry.insert(version.to_owned());
+                    pending.push((found, package));
+                    version
+                }
+            };
+            // A hoisted dependency can satisfy one parent and violate another one's pin.
+            let pin = spec.trim_start_matches(['=', 'v']).trim();
+            if semver::Version::parse(pin).is_ok() {
+                ensure!(
+                    actual.as_str() == pin,
+                    "Pi dependency {dep} requires {pin}, found {actual}"
+                );
             }
         }
     }
-    Ok((name, version))
+    Ok(())
+}
+
+fn validate_entry_points(dep: &str, folder: &Path, package: &Value) -> Result<()> {
+    if let Some(exports) = package.get("exports").filter(|v| !v.is_null()) {
+        return validate_export(dep, folder, exports);
+    }
+    let main = match package.get("main").or_else(|| package.get("module")) {
+        Some(entry) => entry.as_str().context("Expected a dependency entry path")?,
+        None => "index",
+    };
+    let entry = dependency_path(folder, main)?;
+    ensure!(
+        entry.is_file()
+            || ["js", "json", "node"].iter().any(|ext| {
+                folder.join(format!("{main}.{ext}")).is_file()
+                    || entry.join(format!("index.{ext}")).is_file()
+            }),
+        "Missing entry {main} for Pi dependency {dep}"
+    );
+    Ok(())
+}
+
+fn dependency_path(folder: &Path, target: &str) -> Result<PathBuf> {
+    ensure!(
+        !target.is_empty()
+            && !target.contains(['\\', ':'])
+            && !target.starts_with('/')
+            && !target.split('/').any(|part| part == ".."),
+        "Dependency entry must stay inside its package: {target}"
+    );
+    Ok(folder.join(target))
+}
+
+fn validate_export(dep: &str, folder: &Path, value: &Value) -> Result<()> {
+    match value {
+        Value::String(target) => {
+            ensure!(
+                target.starts_with("./") && dependency_path(folder, target)?.is_file(),
+                "Missing export {target} for Pi dependency {dep}"
+            );
+        }
+        Value::Object(entries) => {
+            for (key, entry) in entries {
+                if matches!(
+                    key.as_str(),
+                    "." | "node" | "import" | "require" | "default" | "module-sync"
+                ) || (key.starts_with("./") && !key.contains('*'))
+                {
+                    validate_export(dep, folder, entry)?;
+                }
+            }
+        }
+        Value::Array(entries) => {
+            for entry in entries {
+                validate_export(dep, folder, entry)?;
+            }
+        }
+        Value::Null => {}
+        _ => anyhow::bail!("Invalid exports for Pi dependency {dep}"),
+    }
+    Ok(())
 }
 
 fn download(url: &str, out: &Path) -> Result<()> {

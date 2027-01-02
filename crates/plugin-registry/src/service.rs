@@ -1385,9 +1385,7 @@ fn adopt_installation(
         "{native_id} changed on {name}. Check again before adding it."
     );
     let mut receipt = adopted_receipt(target_id, plugin, entry)?;
-    if let Some(filters) = entry.get("pi_filters") {
-        receipt["pi_filters"] = filters.clone();
-    }
+    record_pi_filters(&mut receipt, entry);
     receipt["profile"] = json!(profile_identity(target));
     let key = receipt_key(target_id, plugin_id, None);
     let all = receipts.as_object_mut().context("receipts")?;
@@ -2138,6 +2136,23 @@ fn enabled_target<'a>(reg: &'a Value, tid: &str) -> Result<&'a Value> {
     ensure!(target["enabled"] == true, "Target is disabled");
     Ok(target)
 }
+// Older receipts dropped autoload even when it was false. Only a fresh observation
+// or verified installation makes an empty selection safe to restore automatically.
+fn recorded_pi_filters(receipt: &Value) -> &Value {
+    if receipt["pi_autoload_known"] == true {
+        &receipt["pi_filters"]
+    } else {
+        &Value::Null
+    }
+}
+
+fn record_pi_filters(receipt: &mut Value, entry: &Value) {
+    if let Some(filters) = entry.get("pi_filters") {
+        receipt["pi_filters"] = filters.clone();
+        receipt["pi_autoload_known"] = json!(true);
+    }
+}
+
 // Capture edits made through Pi even when the check has no work to apply.
 // Absence is not evidence that the person removed all filters.
 fn remember_pi_filters(root: &Path, receipts: &mut Value, inventories: &Value) -> Result<()> {
@@ -2152,9 +2167,9 @@ fn remember_pi_filters(root: &Path, receipts: &mut Value, inventories: &Value) -
             if let (Some(key), Some(filters)) =
                 (item["receipt_id"].as_str(), item.get("pi_filters"))
                 && let Some(receipt) = receipts.get_mut(key)
-                && receipt["pi_filters"] != *filters
+                && recorded_pi_filters(receipt) != filters
             {
-                receipt["pi_filters"] = filters.clone();
+                record_pi_filters(receipt, item);
                 changed = true;
             }
         }
@@ -3051,7 +3066,18 @@ fn plan_scoped(
                         .check(plugin, h)
                         .and_then(|_| install_artifacts(root, plugin, target, receipts, repairing))
                 };
-            let artifacts = match prepared {
+            let artifacts = match prepared.and_then(|artifacts| {
+                if h == "pi"
+                    && artifacts.iter().any(|a| a["pi_source"].is_object())
+                    && let Some(error) = installed
+                        .iter()
+                        .filter(|item| item["registry_id"] != pid)
+                        .find_map(|item| item["pi_manifest_error"].as_str())
+                {
+                    bail!("{error}. Repair the package or remove its registration before syncing.");
+                }
+                Ok(artifacts)
+            }) {
                 Ok(artifacts) => artifacts,
                 Err(e) => {
                     if selected_plugin.is_none_or(|selected| selected == pid) {
@@ -3110,8 +3136,7 @@ fn plan_scoped(
                     for entry in installed.iter().filter(|item| item["registry_id"] != pid) {
                         let other = str_field(entry, "id")?;
                         if sources::pi::matches_entry(source, other)
-                            || copy_name(h, other, &entry["path"])
-                                .is_some_and(|name| artifact["name"] == name)
+                            || entry["pi_package_name"] == artifact["name"]
                         {
                             owners.entry(other.to_owned()).or_default().insert(pid);
                             protected_installs.insert(other.to_owned());
@@ -3817,9 +3842,9 @@ fn install_operation(
                 op["pi_source"]=source.clone();
                 op["pi_source"]["digest"]=artifact["digest"].clone();
             }
-            if previous.is_none() && !receipt.is_null() && receipt["pi_filters"] != json!({}) {
+            if previous.is_none() && !receipt.is_null() && *recorded_pi_filters(receipt) != json!({}) {
                 op["replaces_existing"] = json!(true);
-                op["pi_review"] = json!({"filters":receipt["pi_filters"]});
+                op["pi_review"] = json!({"filters":recorded_pi_filters(receipt)});
                 op["reason"] = json!("Review Pi resources before restoring the missing registration");
             }
         }
@@ -4369,9 +4394,7 @@ fn put_install_receipt(
         });
     let mut record = json!({"profile":profile_identity(target),"target_id":target_id,"plugin_id":plugin_id,"native_id":native_id,
         "name":name,"version":op["to_version"],"digest":artifact["digest"],"path":artifact["path"],"custom_instructions_digest":artifact["custom_instructions_digest"]});
-    if let Some(filters) = op.get("pi_filters") {
-        record["pi_filters"] = filters.clone();
-    }
+    record_pi_filters(&mut record, op);
     if let Some(source) = op.get("pi_source") {
         record["pi_source"] = source.clone();
     }
@@ -4491,11 +4514,17 @@ fn confirm_pi_restores(
             );
             continue;
         };
-        if receipt["pi_filters"] == json!({}) && op.get("pi_review").is_none() {
+        let recorded = recorded_pi_filters(receipt);
+        if *recorded == json!({}) && op.get("pi_review").is_none() {
+            op["pi_restore_needs_update"] = json!(
+                receipt["unverified"] == true
+                    || !receipt["digest"].is_string()
+                    || receipt["digest"] != op["artifact"]["digest"]
+            );
             continue;
         }
         ensure!(
-            op["pi_review"].is_object() && receipt["pi_filters"] == op["pi_review"]["filters"],
+            op["pi_review"].is_object() && *recorded == op["pi_review"]["filters"],
             "Pi registration changed. Review the resource filters again."
         );
         let mut choices = payload["pi_restores"]
@@ -4512,7 +4541,7 @@ fn confirm_pi_restores(
             choices.next().is_none()
                 && filters.is_object()
                 && native::pi_filters(filters)? == *filters
-                && (receipt["pi_filters"].is_null() || *filters == receipt["pi_filters"]),
+                && (recorded.is_null() || filters == recorded),
             "Invalid or changed Pi resource filters. Check again."
         );
         op["pi_filters"] = filters.clone();
@@ -4642,7 +4671,9 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
         .iter()
         .filter(|o| match auto_category(o) {
             AutoCategory::InstallUpdate => !skip_install_update,
-            AutoCategory::Restore => !skip_restore,
+            AutoCategory::Restore => {
+                !skip_restore && (!skip_install_update || o["pi_restore_needs_update"] != true)
+            }
             AutoCategory::Remove => !skip_removals,
             AutoCategory::Replacement => !skip_replacements,
         })
