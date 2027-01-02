@@ -91,6 +91,9 @@ fn launch_in_terminal(
     cwd: Option<&Path>,
     env: &[(OsString, Option<OsString>)],
 ) -> Result<(), String> {
+    // Windows locks the folder a program runs in: with none of its own, a harness would hold Mukade's.
+    let home = std::env::home_dir();
+    let cwd = cwd.or(home.as_deref());
     if env.is_empty() && on_path("wt.exe") {
         let mut command = Command::new("wt");
         command.arg("new-tab");
@@ -248,7 +251,9 @@ impl ConsoleLaunch {
     }
 }
 
-/// Runs the requested harness from the fresh console created for this invocation.
+/// Starts the requested harness in the fresh console created for this invocation, and leaves the
+/// console to it. Windows locks the file of a running program: waiting for the harness would keep
+/// Mukade from being updated or removed for as long as the session is open.
 #[cfg(windows)]
 pub fn run_console_child(payload: &str) -> anyhow::Result<()> {
     use anyhow::Context;
@@ -285,14 +290,13 @@ pub fn run_console_child(payload: &str) -> anyhow::Result<()> {
     });
     with_env(&mut command, &env.collect::<Vec<_>>());
     // Rust preserves the actual console handles and handles .cmd launchers with its own quoting.
-    let mut child = command
+    command
         .spawn()
         .with_context(|| format!("{} did not start", launch.program))?;
     // SAFETY: The event handle is live and was opened with EVENT_MODIFY_STATE.
     if unsafe { SetEvent(ready.as_raw_handle()) } == 0 {
         return Err(std::io::Error::last_os_error()).context("report terminal startup");
     }
-    child.wait()?;
     Ok(())
 }
 

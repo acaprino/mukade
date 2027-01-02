@@ -3,8 +3,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export async function checkWindowsProfiles(exe) {
   const base = 'D:\\Mukade Test';
@@ -139,4 +141,85 @@ export async function checkWindowsProfiles(exe) {
   } finally {
     rmSync(home, { recursive: true, force: true, maxRetries: 3 });
   }
+}
+
+// Windows locks the file and the folder of a running program. A session opened in a terminal, resumed or new, must
+// leave Mukade's free, so that Mukade can be updated or removed meanwhile, and must keep its terminal.
+export async function checkOpenSessions(exe) {
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'mukade-open-sessions-')));
+  const folder = (...parts) => {
+    const path = join(home, ...parts);
+    mkdirSync(path, { recursive: true });
+    return path;
+  };
+  const project = folder('project');
+  const store = folder('codex');
+  const bin = folder('bin');
+  // This harness says where it runs, holds its terminal until it is told to stop, then says whether it still has one.
+  writeFileSync(join(bin, 'codex.js'), `
+    const { existsSync, renameSync, writeFileSync } = require('node:fs');
+    const { isatty } = require('node:tty');
+    const probe = process.env.SESSION_PROBE;
+    const say = name => {
+      writeFileSync(probe, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(),
+        store: process.env.CODEX_HOME, terminal: isatty(0) && isatty(1) }));
+      renameSync(probe, probe + name);
+    };
+    say('-open');
+    setInterval(() => { if (existsSync(probe + '-stop')) { say('-closed'); process.exit(); } }, 50);`);
+  writeFileSync(join(bin, 'codex.cmd'), '@node "%~dp0codex.js" %*\r\n');
+  // One session worked in the project, the other in a folder that is gone.
+  const source = 'fixtures/codex/source/rollout-2026-10-27T16-43-08-01a17e07-93f7-7a73-85c7-9f0205836600.jsonl';
+  const sample = readFileSync(source, 'utf8');
+  const { id, cwd } = JSON.parse(sample.split('\n', 1)[0]).payload;
+  const session = (own, worked) => {
+    writeFileSync(join(folder('codex', 'sessions', '2026', '10', '27'), `rollout-2026-10-27T16-43-08-${own}.jsonl`),
+      sample.replaceAll(id, own).replaceAll(JSON.stringify(cwd), JSON.stringify(worked)));
+    return own;
+  };
+  const env = {
+    ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: folder('local'), APPDATA: folder('roaming'),
+    MUKADE_DATA_DIR: folder('data'), VAGO_PORTABLES_FILE: join(home, 'portables.json'), CODEX_HOME: store,
+    PATH: bin + ';' + process.env.PATH,
+  };
+  const resume = own => (program, options) => {
+    const input = JSON.stringify({ id: 1, op: 'resume', args: { installation: 'codex', id: own } }) + '\n';
+    const [, reply] = execFileSync(join(program, 'mukade.exe'), ['serve'], { ...options, input, encoding: 'utf8' })
+      .trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(reply.result?.launched, true, JSON.stringify(reply));
+  };
+  // The window gives Vago a console of its own, as `start` does.
+  const start = args => (program, options) => execFileSync('cmd.exe',
+    ['/d', '/s', '/c', `"start "" "${join(program, 'vago.exe')}" run --no-wait ${args} -- codex"`],
+    { ...options, stdio: 'ignore', windowsVerbatimArguments: true });
+  const own = session(id, project);
+  const lost = session(id.replace(/.$/, '1'), join(home, 'gone'));
+  for (const [name, open, args, worked] of [
+    ['resumed', resume(own), ['resume', own], project],
+    ['resumed, its folder gone', resume(lost), ['resume', lost], home],
+    ['new', start(`--cwd "${project}"`), [], project],
+  ]) {
+    const program = folder('program');
+    for (const file of ['mukade', 'vago']) copyFileSync(exe(file), join(program, file + '.exe'));
+    const probe = join(home, 'probe-' + name.replaceAll(/\W+/g, '-'));
+    const said = async state => {
+      for (let tries = 0; !existsSync(probe + state); tries++) {
+        assert.ok(tries < 600, `a session ${name}: the harness never said ${state}`);
+        await sleep(100);
+      }
+      return JSON.parse(readFileSync(probe + state, 'utf8'));
+    };
+    try {
+      open(program, { cwd: program, env: { ...env, SESSION_PROBE: probe }, timeout: 60_000 });
+      const running = { args, cwd: worked, store, terminal: true };
+      assert.deepEqual(await said('-open'), running);
+      rmSync(program, { recursive: true, maxRetries: 10, retryDelay: 100 });
+      writeFileSync(probe + '-stop', '');
+      assert.deepEqual(await said('-closed'), running);
+      console.log(`ok  a session ${name} leaves Mukade's programs and folder free, and keeps its terminal`);
+    } finally {
+      writeFileSync(probe + '-stop', '');
+    }
+  }
+  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

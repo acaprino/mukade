@@ -11,7 +11,7 @@ Open **Harnesses** and choose **By harness** to see which executable Mukade woul
 
 ## Launch a copy
 
-Choose **Launch in…** on the selected installation to open [Quick launch](harnesses/README.md#quick-launch) with its profile. Select a recent project, enter a full path or browse. Review any saved flags before launching. **Open terminal** still starts the copy with its normal settings.
+Choose **Launch in…** on the selected installation to open [Quick launch](harnesses/README.md#quick-launch) with its profile. Select a recent project, enter a full path or browse. Review any saved flags before launching. **Open terminal** still starts the copy with its normal settings. On Windows it starts in your home folder.
 
 ## Install or update
 

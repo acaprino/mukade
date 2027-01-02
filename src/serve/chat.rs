@@ -353,8 +353,9 @@ pub fn launch_command(
     ])
 }
 
-/// The folder a launch runs in: none given (or an empty one), the terminal's own; one given that
-/// is not a folder is refused, so a mistyped one never starts the agent somewhere else.
+/// The folder a launch runs in: none given (or an empty one), the terminal's own, on Windows the home
+/// folder; one given that is not a folder is refused, so a mistyped one never starts the agent
+/// somewhere else.
 fn launch_folder(cwd: Option<&str>) -> CmdResult<Option<&Path>> {
     match cwd.filter(|cwd| !cwd.is_empty()).map(Path::new) {
         Some(cwd) if !cwd.is_dir() => Err(CmdError::refused(format!(

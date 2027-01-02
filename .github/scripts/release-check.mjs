@@ -93,8 +93,9 @@ try {
   const list = JSON.parse(run('vago', ['list', '--json']));
   expect(list.schema === 'vago.installations/1' && Array.isArray(list.installations), 'vago list --json', list.schema);
   if (windows && process.env.GITHUB_ACTIONS) {
-    const { checkWindowsProfiles } = await import('./release-windows-profiles.mjs');
+    const { checkOpenSessions, checkWindowsProfiles } = await import('./release-windows-profiles.mjs');
     await checkWindowsProfiles(exe);
+    await checkOpenSessions(exe);
     if (process.env.RUNNER_ENVIRONMENT === 'github-hosted') checkInstaller();
   }
 } finally {
