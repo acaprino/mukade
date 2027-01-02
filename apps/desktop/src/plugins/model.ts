@@ -231,14 +231,26 @@ export function removals(plan: Plan): { total: number; uninstall: number; missin
   const uninstall = gone.length - missing;
   return { total: gone.length, uninstall, missing };
 }
-export function removalLabel(plan: Plan): string {
+export function confirmationLabel(plan: Plan): string {
   const { total, uninstall, missing } = removals(plan);
-  if (!total) return `Apply ${plural(plan.operations.length, 'change')}`;
-  return uninstall && missing
-    ? `Apply, uninstall ${uninstall} and clear ${missing} without files`
-    : missing
-      ? `Apply and clear ${plural(missing, 'record')} without files`
-      : `Apply and uninstall ${plural(uninstall, 'plugin')}`;
+  const restores = plan.operations.filter(o => o.pi_review).length;
+  const copies = replacementCount(plan) - restores;
+  const changes = plan.operations.length - restores;
+  const registrations = plural(restores, 'Pi registration');
+  if (restores && !changes) return `Restore ${registrations}`;
+  let label = `Apply ${plural(changes, 'change')}`;
+  if (total) {
+    label = uninstall && missing
+      ? `Apply, uninstall ${uninstall} and clear ${missing} without files`
+      : missing
+        ? `Apply and clear ${plural(missing, 'record')} without files`
+        : `Apply and uninstall ${plural(uninstall, 'plugin')}`;
+  }
+  if (copies > 0) {
+    const verb = total ? `${label} and replace` : copies === changes ? 'Replace' : 'Apply and replace';
+    label = `${verb} ${plural(copies, 'installed copy', 'installed copies')}`;
+  }
+  return restores ? `${label} and restore ${registrations}` : label;
 }
 export const noPiResources: PiFilters = { extensions: [], skills: [], prompts: [], themes: [] };
 export type PiChoices = ReadonlyMap<Operation, PiFilters>;
