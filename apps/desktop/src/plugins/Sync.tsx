@@ -317,7 +317,7 @@ function SyncActions() {
   if (!snapshot) return null;
   const note = noteOf(snapshot, sync.plan, { checking: sync.checking, progress: sync.progress });
   const headline = syncHeadline(snapshot, sync.plan);
-  const hasReplacements = Boolean(headline.byKind.replace);
+  const hasReplacements = Boolean(headline.byKind.replace || headline.byKind.restore);
   if (note.kind === 'changes') {
     allLabel.current = `${hasReplacements ? 'Review' : 'Apply all'} ${plural(headline.operations, 'change')}`;
   }

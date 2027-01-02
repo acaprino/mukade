@@ -134,6 +134,7 @@ export interface Discovered {
 }
 /** `present` is on a removal, and only when the entry it removes has no files (false); a removal without it uninstalls a real copy. */
 /** `native_id` is on a removal: the harness's own id of what it uninstalls. */
+export type PiFilters = Partial<Record<'extensions' | 'skills' | 'prompts' | 'themes', string[]>>;
 export interface Operation {
   target_id: string;
   plugin_id: string;
@@ -146,6 +147,8 @@ export interface Operation {
   native_id?: string;
   previous_id?: string | null;
   replaces_existing?: boolean;
+  pi_review?: { filters: PiFilters | null };
+  pi_source?: { source: string; pin: string; digest: string };
   artifact?: { digest: string; native_id?: string };
 }
 /** `native_id` is the installed copy that holds the plugin back: the one a person can adopt. */

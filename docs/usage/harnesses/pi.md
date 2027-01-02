@@ -26,6 +26,22 @@ See the [Pi command-line reference](https://github.com/earendil-works/pi/blob/ma
 
 [Choose recent folders and save defaults](README.md#quick-launch) · [Use these options in Vago](../vago.md#launch-in-a-project-folder)
 
+## Sync a Pi package
+
+1. In **Plugins → Library → Add harness**, choose **Pi**. Set **Configuration folder** to the full path of an existing agent directory (usually `.pi/agent` under your home folder). Use separate folders that do not overlap. A portable launcher must match its own profile.
+2. In **Add plugin**, choose a trusted, self-contained [Pi package](../../harnesses/pi.md#which-inputs-reach-pi) from a folder, a supported Git repository or a built `.mp`. For [pinned sources](../../harnesses/pi.md#pinned-pi-sources), enter `npm:@scope/name@1.2.3` or `git:host/owner/repo@commit` with the full commit. Use **Check source** and look for **Pi** under **Included**. Select only the intended profile under **Install on** and save.
+3. Choose **Check now → Review**. Verify the profile path and version before applying. Check again for **In sync**. Leave [automatic cleanup](../plugins.md#explicit-cleanup-policy) off while inspecting existing installations.
+4. From a neutral folder, run `pi --agent-dir "C:\QA\Pi A" list` with your actual agent directory. Repeat the command without `list` to open Pi on the same profile, or use `/reload` there. Check the expected command in completion. A listed package can still have disabled resources or a missing dependency.
+
+**Pi missing from Add harness?** Check the existing columns first. Mukade hides profiles already listed.
+For a standard Windows npm installation, choose **Another harness, by hand → Pi** and use the full
+paths to `.pi\agent` in your home folder and `npm\pi.cmd` under your roaming AppData folder.
+Searching works during a sync. Saving can wait for that sync to finish.
+
+**Already installed through Pi?** Look under **Installed, not in your list**. Use **Add to my list** for a local folder. For a matching npm or Git declaration, check the pinned source first. Choose **Adopt as** to let Mukade replace the declaration with a managed local copy.
+
+Use [Pi's filters](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/packages.md#select-package-resources) to disable selected resources. Leave the entry in place and use **Check now** to record the change. If the entry disappears, [review the filters](../../harnesses/pi.md#what-check-and-apply-protect) before restoring. With an older receipt all four resource types start off. Enable only the ones you want. Extensions run code with Pi's permissions.
+
 ## Find the right file
 
 Mukade looks in `sessions/` under the selected agent directory. Pi sessions saved elsewhere with `--session-dir`, `PI_CODING_AGENT_SESSION_DIR` or `sessionDir` can be absent. Read a known standalone log with `mukade dump pi x --from-file PATH`. Pi also supports source-model summaries from a file.

@@ -1,4 +1,4 @@
-import type { Plugin, Snapshot, Target, Plan, Operation, InstalledPlugin } from './types.ts';
+import type { Plugin, Snapshot, Target, Plan, Operation, InstalledPlugin, PiFilters } from './types.ts';
 import { plural } from './format.ts';
 /** What the snapshot holds about one plugin on one target; the cell reads it this way. */
 const readable = (t: Target, s: Snapshot) => s.inventory.some(i => i.target_id === t.id && i.complete && i.supported);
@@ -24,6 +24,7 @@ export type CellKind =
   | 'install'
   | 'update'
   | 'replace'
+  | 'restore'
   | 'reinstall'
   | 'activate'
   | 'remove'
@@ -53,6 +54,7 @@ export function cellState(plugin: Plugin, target: Target, snapshot: Snapshot, pl
   const operations = currentPlan(snapshot, plan)?.operations.filter(o => o.target_id === target.id && o.plugin_id === plugin.id);
   if (operations && operations.length > 1) return { kind: 'changes', count: operations.length };
   const op = operations?.[0];
+  if (op?.pi_review) return cell('restore', op.from_version, op.to_version);
   if (op?.replaces_existing) return cell('replace', op.from_version, op.to_version);
   if (op) return CHANGES.has(op.kind) ? cell(op.kind as CellKind, op.from_version, op.to_version) : cell('unknown');
   if (!wantedHere) {
@@ -152,7 +154,7 @@ export function syncSummary(snapshot: Snapshot, plan: Plan | null): SyncSummary 
     );
   const byKind: Record<string, number> = {};
   for (const o of checked?.operations ?? []) {
-    const kind = o.replaces_existing ? 'replace' : o.kind;
+    const kind = o.pi_review ? 'restore' : o.replaces_existing ? 'replace' : o.kind;
     byKind[kind] = (byKind[kind] || 0) + 1;
   }
   const failedSources = snapshot.registry.plugins.filter(
@@ -219,6 +221,8 @@ export function sameOperations(a: Plan | null, b: Plan | null): boolean {
         o.artifact?.native_id,
         o.previous_id,
         o.replaces_existing === true,
+        o.pi_review,
+        o.pi_source,
       ]),
     left = a.operations.map(key).sort(),
     right = b.operations.map(key).sort();
@@ -241,12 +245,20 @@ export function removalLabel(plan: Plan): string {
       ? `Apply and clear ${plural(missing, 'record')} without files`
       : `Apply and uninstall ${plural(uninstall, 'plugin')}`;
 }
+export const noPiResources: PiFilters = { extensions: [], skills: [], prompts: [], themes: [] };
+export type PiChoices = ReadonlyMap<Operation, PiFilters>;
+
 /** The reviewed plan carries the exact counts of operations the person confirmed or chose to skip. */
-export function applyPayload(plan: Plan, choice: 'confirm' | 'skip'): Record<string, unknown> {
+export function applyPayload(plan: Plan, choice: 'confirm' | 'skip', choices?: PiChoices): Record<string, unknown> {
   const { total } = removals(plan);
   const replacements = replacementCount(plan);
+  const restores = choice === 'skip' ? [] : plan.operations.flatMap(op => op.pi_review ? [{
+    target_id: op.target_id, plugin_id: op.plugin_id,
+    filters: op.pi_review.filters ?? choices?.get(op) ?? noPiResources,
+  }] : []);
   return {
     plan_id: plan.id,
+    ...(restores.length ? { pi_restores: restores } : {}),
     ...(plan.blockers.length ? { allow_blocked: true } : {}),
     ...(total ? (choice === 'skip' ? { skip_removals: true } : { confirm_removals: total }) : {}),
     ...(replacements ? (choice === 'skip' ? { skip_replacements: true } : { confirm_replacements: replacements }) : {}),
@@ -262,7 +274,7 @@ export function mustReview(shown: Plan | null, fresh: Plan, cell?: CellStatus): 
     const after = fresh.profiles?.[target_id];
     if (before?.root !== after?.root || before?.harness !== after?.harness || before?.name !== after?.name) return true;
   }
-  if (fresh.blockers.length || !fresh.operations.length || fresh.operations.some(o => o.kind === 'remove' || o.replaces_existing))
+  if (fresh.blockers.length || !fresh.operations.length || fresh.operations.some(o => o.kind === 'remove' || o.replaces_existing || o.pi_source))
     return true;
   const newDuplicate = fresh.overlaps?.some(
     copy =>

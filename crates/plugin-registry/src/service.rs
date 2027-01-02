@@ -186,7 +186,7 @@ pub fn request_with_factory(
                 recovery["errors"]
             );
             sync_status::invalidate_plan(data_dir, true)?;
-            snapshot(data_dir, &registry, &receipts, true)
+            snapshot(data_dir, &registry, &mut receipts, true)
         }
         "custom_instructions" => {
             let key = str_field(&payload, "id")?;
@@ -360,7 +360,7 @@ pub fn request_with_factory(
                         .iter()
                         .any(|id| id == tid)
                     {
-                        return snapshot(data_dir, &registry, &receipts, false);
+                        return snapshot(data_dir, &registry, &mut receipts, false);
                     }
                     ensure!(
                         plugin["distributions"]
@@ -574,12 +574,12 @@ pub fn request_with_factory(
                 sync_status::carry_revision(data_dir, from, to)?;
             }
             log(data_dir, action, "complete", "The change is saved.")?;
-            snapshot(data_dir, &registry, &receipts, false)
+            snapshot(data_dir, &registry, &mut receipts, false)
         }
         "plan" => check_plan(
             data_dir,
             &registry,
-            &receipts,
+            &mut receipts,
             (
                 only_target(&payload)?,
                 payload
@@ -590,7 +590,6 @@ pub fn request_with_factory(
                 payload["reinstall"].as_str(),
             ),
             None,
-            None,
         ),
         "check" | "sync_now" => {
             let sync = action == "sync_now";
@@ -599,7 +598,7 @@ pub fn request_with_factory(
                     || (payload["automatic"] == true
                         && registry["plugins"].as_array().is_none_or(Vec::is_empty))
                 {
-                    return snapshot(data_dir, &registry, &receipts, false);
+                    return snapshot(data_dir, &registry, &mut receipts, false);
                 }
                 ensure!(
                     payload["plugin_ids"].is_null() && payload["target_id"].is_null(),
@@ -714,10 +713,9 @@ pub fn request_with_factory(
             let plan = check_plan(
                 data_dir,
                 &registry,
-                &receipts,
+                &mut receipts,
                 (only, None, None),
                 Some((selected.as_ref(), &unanswered)),
-                None,
             )?;
             if errors.is_empty() {
                 log(
@@ -788,7 +786,7 @@ pub fn request_with_factory(
                         }),
                     )?
                 } else {
-                    snapshot(data_dir, &registry, &receipts, false)?
+                    snapshot(data_dir, &registry, &mut receipts, false)?
                 };
                 if let Some((previous, mut observed)) = observations {
                     // Ignore our own writes, but notice edits to a project made during this run.
@@ -800,7 +798,7 @@ pub fn request_with_factory(
                 return Ok(result);
             }
             Ok(
-                json!({"snapshot":snapshot(data_dir, &registry, &receipts, false)?,"plan":plan,"errors":errors}),
+                json!({"snapshot":snapshot(data_dir, &registry, &mut receipts, false)?,"plan":plan,"errors":errors}),
             )
         }
         "apply" => apply(data_dir, &registry, &mut receipts, &payload),
@@ -844,7 +842,7 @@ pub fn request_with_factory(
                 "complete",
                 "The source answered and Mukade checked its available versions.",
             )?;
-            snapshot(data_dir, &registry, &receipts, false)
+            snapshot(data_dir, &registry, &mut receipts, false)
         }
         // The result of an AI adaptation is merged into the plugin as it is now, so a registry
         // that changed while the job ran (a setting, a rename) does not discard the run. The
@@ -911,7 +909,7 @@ pub fn request_with_factory(
                 "complete",
                 "The adapted build is saved with the plugin.",
             )?;
-            snapshot(data_dir, &registry, &receipts, false)
+            snapshot(data_dir, &registry, &mut receipts, false)
         }
         _ => bail!("Unknown registry action: {action}"),
     }
@@ -1391,6 +1389,9 @@ fn adopt_installation(
         "{native_id} changed on {name}. Check again before adding it."
     );
     let mut receipt = adopted_receipt(target_id, plugin, entry)?;
+    if let Some(filters) = entry.get("pi_filters") {
+        receipt["pi_filters"] = filters.clone();
+    }
     receipt["profile"] = json!(profile_identity(target));
     let key = receipt_key(target_id, plugin_id, None);
     let all = receipts.as_object_mut().context("receipts")?;
@@ -1717,8 +1718,8 @@ fn inventories(root: &Path, reg: &Value, receipts: &Value, fresh: bool) -> Resul
 fn display_snapshot(root: &Path) -> Result<Value> {
     match locked_registry(root) {
         Ok((_lock, registry)) => {
-            let receipts = load_receipts(root, &registry)?;
-            snapshot(root, &registry, &receipts, false)
+            let mut receipts = load_receipts(root, &registry)?;
+            snapshot(root, &registry, &mut receipts, false)
         }
         Err(error)
             if error
@@ -1744,7 +1745,7 @@ fn display_snapshot(root: &Path) -> Result<Value> {
 }
 
 /// Assemble and publish the display state while the registry writer lock is held.
-fn snapshot(root: &Path, reg: &Value, receipts: &Value, fresh: bool) -> Result<Value> {
+fn snapshot(root: &Path, reg: &Value, receipts: &mut Value, fresh: bool) -> Result<Value> {
     let path = root.join("activity.json");
     let activity = if path.exists() {
         read(&path)?
@@ -1752,6 +1753,7 @@ fn snapshot(root: &Path, reg: &Value, receipts: &Value, fresh: bool) -> Result<V
         json!([])
     };
     let inventory = inventories(root, reg, receipts, fresh)?;
+    remember_pi_filters(root, receipts, &inventory)?;
     let mut sync = sync_status::load(root)?;
     let mut plan = sync_status::current_plan(root, &sync, &reg["revision"]).unwrap_or(Value::Null);
     if !plan.is_null()
@@ -1906,13 +1908,20 @@ fn prepare(root: &Path, plugin: &Value, h: &str, tid: &str) -> Result<Value> {
             "The resolved build changed. Check its source again."
         );
     }
+    let pi_source = if h == "pi" {
+        sources::pi::binding(root, plugin, d, &name, &digest)?
+    } else {
+        None
+    };
     let artifact = verified_slot(&root.join("artifacts").join(&digest), &digest)?;
     publish_copy(source, &artifact, &digest, &excluded)?;
     let native_id = native::native_id(h, str_field(plugin, "id")?, &name, &artifact)?;
-    Ok(
-        json!({"source":source,"path":artifact,"digest":digest,"name":name,
-        "version":version,"native_id":native_id,"excluded":excluded,"custom_instructions_digest":custom}),
-    )
+    let mut prepared = json!({"source":source,"path":artifact,"digest":digest,"name":name,
+        "version":version,"native_id":native_id,"excluded":excluded,"custom_instructions_digest":custom});
+    if let Some(binding) = pi_source {
+        prepared["pi_source"] = binding;
+    }
+    Ok(prepared)
 }
 
 /// Never patch a live directory during planning. A damaged copy stays in
@@ -2092,11 +2101,17 @@ fn retained_artifact(root: &Path, receipt: &Value, harness: &str) -> Result<Valu
             );
             (sp, sd)
         };
-    Ok(
-        json!({"source":source_path,"source_path":source_path,"source_digest":source_digest,"path":path,"digest":digest,"name":name,"version":version,
+    let mut saved = json!({"source":source_path,"source_path":source_path,"source_digest":source_digest,"path":path,"digest":digest,"name":name,"version":version,
          "native_id":str_field(receipt,"native_id")?,"retained":true,
-         "component":receipt["component"],"custom_instructions_digest":receipt["custom_instructions_digest"]}),
-    )
+         "component":receipt["component"],"custom_instructions_digest":receipt["custom_instructions_digest"]});
+    if let Some(source) = receipt.get("pi_source") {
+        ensure!(
+            source["digest"] == digest,
+            "Recorded Pi source does not match the retained build"
+        );
+        saved["pi_source"] = source.clone();
+    }
+    Ok(saved)
 }
 /// The optional `target_id` of a `plan` or `check` payload.
 fn only_target(payload: &Value) -> Result<Option<&str>> {
@@ -2127,15 +2142,40 @@ fn enabled_target<'a>(reg: &'a Value, tid: &str) -> Result<&'a Value> {
     ensure!(target["enabled"] == true, "Target is disabled");
     Ok(target)
 }
-/// Calculates a plan, stores it for `apply` and records the check. `errors` is the number of
-/// sources the `check` behind it could not resolve; a plan alone has none to report.
+// Capture edits made through Pi even when the check has no work to apply.
+// Absence is not evidence that the person removed all filters.
+fn remember_pi_filters(root: &Path, receipts: &mut Value, inventories: &Value) -> Result<()> {
+    let mut changed = false;
+    for inv in inventories
+        .as_array()
+        .context("inventories")?
+        .iter()
+        .filter(|inv| inv["complete"] == true)
+    {
+        for item in inv["plugins"].as_array().context("installed plugins")? {
+            if let (Some(key), Some(filters)) =
+                (item["receipt_id"].as_str(), item.get("pi_filters"))
+                && let Some(receipt) = receipts.get_mut(key)
+                && receipt["pi_filters"] != *filters
+            {
+                receipt["pi_filters"] = filters.clone();
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        write(&root.join("receipts.json"), receipts)?;
+    }
+    Ok(())
+}
+
+/// Calculates a plan, stores it for `apply` and records the check.
 fn check_plan(
     root: &Path,
     reg: &Value,
-    receipts: &Value,
+    receipts: &mut Value,
     (only, plugin_id, reinstall): (Option<&str>, Option<&str>, Option<&str>),
     sources: Option<(Option<&BTreeSet<String>>, &[String])>,
-    observed: Option<Value>,
 ) -> Result<Value> {
     if let Some(pid) = plugin_id {
         // A reinstall of one plugin may name no harness: it covers every harness the plugin is on.
@@ -2167,7 +2207,15 @@ fn check_plan(
     }
     // Compare all desired native identities on this harness before narrowing the saved operations.
     // Otherwise two plugins that claim the same installation could both pass the scoped check.
-    let mut plan = plan(root, reg, receipts, (only, plugin_id, reinstall), observed)?;
+    let observed = scan_inventories(root, &planned_targets(reg, only)?, receipts)?;
+    remember_pi_filters(root, receipts, &observed)?;
+    let mut plan = plan(
+        root,
+        reg,
+        receipts,
+        (only, plugin_id, reinstall),
+        Some(observed),
+    )?;
     if let Some(pid) = plugin_id {
         plan["operations"]
             .as_array_mut()
@@ -3075,6 +3123,25 @@ fn plan_scoped(
                 let owned = installed
                     .iter()
                     .find(|i| i["registry_id"] == pid && i["component"] == artifact["component"]);
+                if h == "pi"
+                    && let Some(source) = artifact["pi_source"]["source"].as_str()
+                {
+                    // A local copy has a different native ID from Pi's own npm or Git entry.
+                    owners
+                        .entry(format!("Pi package {}", text(&artifact["name"])))
+                        .or_default()
+                        .insert(pid);
+                    for entry in installed.iter().filter(|item| item["registry_id"] != pid) {
+                        let other = str_field(entry, "id")?;
+                        if sources::pi::matches_entry(source, other)
+                            || copy_name(h, other, &entry["path"])
+                                .is_some_and(|name| artifact["name"] == name)
+                        {
+                            owners.entry(other.to_owned()).or_default().insert(pid);
+                            protected_installs.insert(other.to_owned());
+                        }
+                    }
+                }
                 let replacement = if h == "antigravity" && owned.is_none() {
                     antigravity_replacement(installed, native_id, &key)
                 } else {
@@ -3710,7 +3777,9 @@ fn install_operation(
             .map(|(_, market)| market);
         market.is_some_and(|market| broken_markets(inv).any(|b| b["name"] == market))
     });
-    let mut reason = if previous.is_none() {
+    let mut reason = if h == "pi" && previous.is_none() && !receipt.is_null() {
+        "Restore missing Pi registration"
+    } else if previous.is_none() {
         "Missing desired distribution"
     } else {
         "Reconcile desired artifact"
@@ -3767,6 +3836,18 @@ fn install_operation(
         let mut op = json!({"target_id":target["id"],"plugin_id":plugin["id"],"name":name,"kind":kind,
                "from_version":previous.map(|i|i["version"].clone()).unwrap_or(json!("")),"to_version":artifact["version"],
                "reason":reason,"artifact":artifact,"previous_id":previous.map(|i|i["id"].clone())});
+        if h == "pi" {
+            op["pi_filters"] = previous.map(|p| p["pi_filters"].clone()).unwrap_or_else(||json!({}));
+            if let Some(source)=artifact.get("pi_source") {
+                op["pi_source"]=source.clone();
+                op["pi_source"]["digest"]=artifact["digest"].clone();
+            }
+            if previous.is_none() && !receipt.is_null() && receipt["pi_filters"] != json!({}) {
+                op["replaces_existing"] = json!(true);
+                op["pi_review"] = json!({"filters":receipt["pi_filters"]});
+                op["reason"] = json!("Review Pi resources before restoring the missing registration");
+            }
+        }
         // agy keeps a plugin that is turned off turned off after an install (agy 1.5.19): that is the person's choice,
         // so the check after the install does not ask for it to be on.
         if matches!(h, "antigravity" | "deepseek") && previous.is_some_and(|old| old["enabled"] == false) {
@@ -3807,13 +3888,18 @@ fn installed_as_planned(observed: &Value, op: &Value) -> Result<()> {
         op["kind"] == "activate" || installed_files_match(entry, &op["artifact"]),
         "Installed plugin files could not be verified against the prepared artifact"
     );
+    ensure!(
+        op.get("pi_filters")
+            .is_none_or(|filters| *filters == entry["pi_filters"]),
+        "Pi resource filters changed during installation"
+    );
     Ok(())
 }
 /// What `apply` answers: the snapshot, the verified count, and any changes left out.
 fn applied_snapshot(
     root: &Path,
     reg: &Value,
-    receipts: &Value,
+    receipts: &mut Value,
     left_out: Option<&[Value]>,
     skipped_removals: usize,
     skipped_replacements: usize,
@@ -3848,6 +3934,7 @@ pub fn auto_category(op: &Value) -> AutoCategory {
     } else if uninstalls(op) {
         AutoCategory::Remove
     } else if op["kind"] == "activate"
+        || (op["kind"] == "install" && op["reason"] == "Restore missing Pi registration")
         || (op["kind"] == "update"
             && matches!(
                 op["reason"].as_str(),
@@ -4028,6 +4115,7 @@ fn recover_replacement(root: &Path, target: &Value, receipts: &Value) -> Result<
         identity,
         installed.map(|_| native_id),
         "reinstall",
+        None,
     )?;
     ensure!(
         changed == native_id,
@@ -4243,6 +4331,7 @@ fn execute_operation(root: &Path, target: &Value, receipts: &mut Value, op: &Val
                 (&name, str_field(artifact, "version")?),
                 op["previous_id"].as_str(),
                 kind,
+                op.get("pi_review").map(|_| &op["pi_filters"]),
             )?;
             let component = artifact["component"].as_str();
             let key = put_install_receipt(&mut next, target, op, &native_id, &name)?;
@@ -4305,6 +4394,12 @@ fn put_install_receipt(
         });
     let mut record = json!({"profile":profile_identity(target),"target_id":target_id,"plugin_id":plugin_id,"native_id":native_id,
         "name":name,"version":op["to_version"],"digest":artifact["digest"],"path":artifact["path"],"custom_instructions_digest":artifact["custom_instructions_digest"]});
+    if let Some(filters) = op.get("pi_filters") {
+        record["pi_filters"] = filters.clone();
+    }
+    if let Some(source) = op.get("pi_source") {
+        record["pi_source"] = source.clone();
+    }
     if artifact["source_digest"].is_string() {
         record["source_digest"] = artifact["source_digest"].clone();
     }
@@ -4396,6 +4491,60 @@ fn apply_failure_summary(in_use: &BTreeSet<String>) -> String {
     )
 }
 
+fn confirm_pi_restores(
+    ops: &mut [Value],
+    reg: &Value,
+    receipts: &Value,
+    payload: &Value,
+    skip: bool,
+) -> Result<()> {
+    for op in ops {
+        if op["previous_id"].is_string()
+            || op["kind"] != "install"
+            || (skip && op["replaces_existing"] == true)
+        {
+            continue;
+        }
+        let tid = str_field(op, "target_id")?;
+        if enabled_target(reg, tid)?["harness"] != "pi" {
+            continue;
+        }
+        let Some(receipt) = receipt_for(receipts, tid, str_field(op, "plugin_id")?, None) else {
+            ensure!(
+                op.get("pi_review").is_none(),
+                "Pi receipt changed. Check again."
+            );
+            continue;
+        };
+        if receipt["pi_filters"] == json!({}) && op.get("pi_review").is_none() {
+            continue;
+        }
+        ensure!(
+            op["pi_review"].is_object() && receipt["pi_filters"] == op["pi_review"]["filters"],
+            "Pi registration changed. Review the resource filters again."
+        );
+        let mut choices = payload["pi_restores"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|choice| {
+                choice["target_id"] == op["target_id"] && choice["plugin_id"] == op["plugin_id"]
+            });
+        let filters = &choices
+            .next()
+            .context("Review the resources to restore in Pi")?["filters"];
+        ensure!(
+            choices.next().is_none()
+                && filters.is_object()
+                && native::pi_filters(filters)? == *filters
+                && (receipt["pi_filters"].is_null() || *filters == receipt["pi_filters"]),
+            "Invalid or changed Pi resource filters. Check again."
+        );
+        op["pi_filters"] = filters.clone();
+    }
+    Ok(())
+}
+
 fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Result<Value> {
     let _strict = strict_hashes();
     let pid = str_field(payload, "plan_id")?;
@@ -4443,7 +4592,15 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
         allow_blocked || left_out.is_empty(),
         "Plan has blockers; resolve them before applying"
     );
-    let ops = plan["operations"].as_array().context("operations")?;
+    let mut operations = plan["operations"].clone();
+    confirm_pi_restores(
+        operations.as_array_mut().context("operations")?,
+        reg,
+        receipts,
+        payload,
+        skip_replacements,
+    )?;
+    let ops = operations.as_array().context("operations")?;
     for op in ops {
         if op["codex_agents_cleanup"] == true
             && !plan["plugin_id"].is_string()
@@ -4491,7 +4648,7 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
         skip_replacements
             || replacements == 0
             || payload["confirm_replacements"].as_u64() == Some(replacements as u64),
-        "Review and confirm the replacement of {replacements} existing Antigravity installations"
+        "Review and confirm {replacements} installation replacements or Pi restorations"
     );
     // A plan that uninstalls runs only when the request names how many plugins it uninstalls:
     // a caller that has not read the plan, or does not know the field, removes nothing.
@@ -4564,6 +4721,7 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
     } else {
         inventories(root, reg, receipts, true)?
     };
+    remember_pi_filters(root, receipts, &invs)?;
     let has_per_target_hashes = plan["inventory_hashes"].is_object();
     if !has_per_target_hashes {
         for target in &changed {

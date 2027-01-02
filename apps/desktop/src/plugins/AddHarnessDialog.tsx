@@ -8,7 +8,7 @@ import { message, samePath } from './format.ts';
 import { NotSaved, RefusalLine } from './errors.tsx';
 import { HarnessFields, focusFirst, harnessProblems, useFieldRefs } from './HarnessInspector.tsx';
 import type { HarnessValues } from './HarnessInspector.tsx';
-import { registryWrite } from './registryWrite.ts';
+import { addHarness } from './registryWrite.ts';
 import { useSync } from './useSync.tsx';
 
 export interface AddHarnessDialogProps {
@@ -100,7 +100,7 @@ export function AddHarnessDialog({ open, onOpenChange }: AddHarnessDialogProps) 
     try {
       const { name, harness, root, executable } = session.values;
       const target: Target = { id: crypto.randomUUID(), harness, name: name.trim(), root: root.trim(), executable: executable.trim(), enabled: true };
-      adopt(await registryWrite(request, registry.registry.revision, 'save_target', { target }));
+      adopt(await addHarness(request, registry, target, current => adopt(current, { replan: false })));
       notify(`${target.name} saved.`);
       onOpenChange(false);
     } catch (e) { patch({ error: message(e) }); }

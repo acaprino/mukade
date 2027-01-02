@@ -1042,6 +1042,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2473,14 +2483,18 @@ name = "mukade-plugin-registry"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
+ "flate2",
  "fs2",
  "libc",
  "percent-encoding",
  "process-wrap",
+ "semver",
  "serde",
  "serde_json",
  "serde_yaml",
  "sha2",
+ "tar",
  "tempfile",
  "toml 1.1.8+spec-1.1.0",
  "url",
@@ -4267,6 +4281,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tar"
+version = "0.4.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
+dependencies = [
+ "filetime",
+ "libc",
+]
+
+[[package]]
 name = "target-lexicon"
 version = "0.12.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4447,8 +4471,8 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-sigrid"
-version = "0.0.85"
-source = "git+https://github.com/acaprino/sigrid?tag=v0.0.85#a9b38c691dc2faa3c77e229f0f95076d0ed78279"
+version = "0.0.86"
+source = "git+https://github.com/acaprino/sigrid?tag=v0.0.86#28abe35f86b4eb1c213703f2adb06f37ad9e4827"
 dependencies = [
  "raw-window-handle",
  "serde",

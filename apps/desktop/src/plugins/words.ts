@@ -1,6 +1,6 @@
 import type { ApplyProgress, Operation, Plan, Snapshot } from './types.ts';
 import { appliedNotice, applyPayload, currentPlan, syncHeadline, uninstalls } from './model.ts';
-import type { SyncHeadline } from './model.ts';
+import type { PiChoices, SyncHeadline } from './model.ts';
 import { plural } from './format.ts';
 
 /** Confirm the reviewed removals and replacements, or skip them and apply the rest. */
@@ -18,11 +18,11 @@ export interface ApplyRequest {
   progress: ApplyProgress;
 }
 /** The request for a plan, or null when it would run nothing (no operation is ready, or only removals and they are left out): such a plan is never sent. */
-export function applyRequest(plan: Plan, choice: Choice): ApplyRequest | null {
+export function applyRequest(plan: Plan, choice: Choice, choices?: PiChoices): ApplyRequest | null {
   const executed = executedOf(plan, choice);
   if (!executed.length) return null;
   return {
-    payload: applyPayload(plan, choice),
+    payload: applyPayload(plan, choice, choices),
     progress: { total: executed.length, names: [...new Set(executed.map(o => o.name))].join(', ') },
   };
 }
@@ -38,7 +38,7 @@ export function appliedMessage(
   const applied = answer.applied ?? plan.operations.length - skipped - replacements;
   return [
     appliedNotice(applied, skipped),
-    replacements ? `${plural(replacements, 'replacement')} left for review.` : '',
+    replacements ? `${plural(replacements, plan.operations.some(o => o.pi_review) ? 'change' : 'replacement')} left for review.` : '',
     left ? `${left} left out.` : '',
     answer.failure_summary ?? (answer.failures?.length ? answer.failures.join(' ') : ''),
   ]
@@ -70,6 +70,7 @@ const CHANGE_WORDS: [string, string][] = [
   ['install', 'install'],
   ['update', 'update'],
   ['replace', 'replacement'],
+  ['restore', 'restoration'],
   ['reinstall', 'reinstall'],
   ['activate', 'activation'],
   ['remove', 'removal'],
@@ -136,11 +137,14 @@ export function noteOf(snapshot: Snapshot, plan: Plan | null, doing: { checking:
         unreadable,
         h.errors ? `${plural(h.errors, 'source')} could not be checked` : '',
       ].filter(Boolean);
-      const title =
-        h.byKind.replace === h.operations
+      const title = h.byKind.restore === h.operations
+        ? `${plural(h.operations, 'restoration')} to review`
+        : h.byKind.replace === h.operations
           ? `${plural(h.operations, 'replacement')} to review`
           : `${plural(h.operations, 'change')} ready to apply`;
-      const action = h.byKind.replace
+      const action = h.byKind.restore
+        ? 'Review Pi resource filters before restoring missing registrations.'
+        : h.byKind.replace
         ? 'Review the installed and proposed versions before replacing a copy.'
         : snapshot.registry.settings.auto_sync
           ? 'Automatic sync is on.'

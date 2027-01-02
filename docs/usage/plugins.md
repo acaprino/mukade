@@ -23,6 +23,7 @@ The grid in **Plugins → Library** answers two questions. Each row says **which
 | Local plugin or archive | Full path, `./my-plugin` or `C:\Plugins\review-kit.mp` |
 | GitHub | `owner/repository` expands to HTTPS. Add `#path/to/plugin` to select a folder. |
 | HTTPS Git | `https://example.org/team/plugins.git#review`. Source builds require Git and curl. |
+| [Pi package](harnesses/pi.md#sync-a-pi-package) | `npm:@scope/name@1.2.3` or `git:host/owner/repo@commit` with the full commit. Supply a self-contained package. |
 | Repository with projects | Use a project at the root or select `#review-kit.mp` when several exist. |
 | Store | Local Claude Code and Codex catalog entries, shared variant folders and GitHub repository entries are supported. For other external entries, use the direct source. |
 
@@ -36,6 +37,8 @@ A pin fixes the resolved commit of the repository and any external plugins it us
 - After [moving a portable installation](managing-harnesses.md#move-a-portable-copy), launch it, scan the new folder, follow any **Repair** advice and refresh the plugin inventory. Keep the existing profile row. Vago's receipt helps identify older 0.1.8 installations. Back up before upgrading and keep data folders separate when comparing releases.
 
 Pi and OpenCode keep a copy per profile. A modified installation can be restored from a verified build. If the repair copy is damaged, the source must still supply identical files. Claude Code loads a per-profile folder in Mukade's data directory by full path. Missing paths after a move can require reinstallation.
+
+For [Pi packages](harnesses/pi.md#sync-a-pi-package), an update preserves filters on an existing entry. If a filtered registration disappears, review the last observed filters. For a receipt with unknown filters, choose what Pi may load before restoring.
 
 ## Choose when to sync
 

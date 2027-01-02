@@ -10,10 +10,12 @@ import { useNotify } from '@acaprino/sigrid/shell';
 import { useRegistry } from './registry.tsx';
 import { registryWrite, resolvePlugin } from './registryWrite.ts';
 import { applyRequest, appliedMessage, type Choice } from './words.ts';
+import type { PiChoices } from './model.ts';
 
 export interface ApplyOptions {
   /** `confirm` (the default) runs the removals of the plan, `skip` leaves them out and runs the rest. Only a plan with removals has a difference. */
   choice?: Choice;
+  piChoices?: PiChoices;
 }
 export interface ReviewOptions {
   /** Plan for this harness alone: the sheet shows only its changes, and the plan is not the one the note and the table read. */
@@ -310,8 +312,8 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
   );
 
   const applyPlan = React.useCallback(
-    async (planned: Plan, choice: Choice, scope?: ApplyScope): Promise<void> => {
-      const sent = applyRequest(planned, choice);
+    async (planned: Plan, choice: Choice, scope?: ApplyScope, piChoices?: PiChoices): Promise<void> => {
+      const sent = applyRequest(planned, choice, piChoices);
       if (!sent) return;
       await attempt(async () => {
         await reserve(true);
@@ -350,7 +352,7 @@ export function SyncProvider({ children }: { children?: React.ReactNode }) {
     async (options: ApplyOptions = {}): Promise<void> => {
       const open = reviewRef.current;
       if (!open) return;
-      await applyPlan(open.plan, options.choice ?? 'confirm', open);
+      await applyPlan(open.plan, options.choice ?? 'confirm', open, options.piChoices);
     },
     [applyPlan],
   );
