@@ -38,6 +38,7 @@ struct Request {
 struct Options {
     cwd: Option<PathBuf>,
     launch_flags: Vec<String>,
+    no_wait: bool,
     dry: bool,
     yes: bool,
     json: bool,
@@ -67,6 +68,8 @@ fn parse(action: &str, args: &[OsString]) -> Result<(Request, Options)> {
                 opt.cwd = Some(next()?.into());
             }
             "--flag" if flags && action == "run" => opt.launch_flags.push(next()?),
+            // For a caller that gave Vago a console of its own, which the harness then keeps.
+            "--no-wait" if flags && action == "run" => opt.no_wait = true,
             "--deep" if flags && action == "clean" && !req.deep => req.deep = true,
             "--json" if flags => opt.json = true,
             "--dry-run" if flags => opt.dry = true,
@@ -452,10 +455,14 @@ pub(crate) fn command(action: &str, args: &[OsString], mut out: impl Write) -> R
                 .push(format!("Working folder: {}", cwd.display()));
         }
         if !opt.dry {
-            let status = command
+            command
                 .args(args)
-                .envs(home::probe_env_for_home(&plan.harness, Some(&plan.home)))
-                .status()?;
+                .envs(home::probe_env_for_home(&plan.harness, Some(&plan.home)));
+            if opt.no_wait {
+                command.spawn()?;
+                return Ok(());
+            }
+            let status = command.status()?;
             ensure!(status.success(), "The harness exited with {status}");
             return Ok(());
         }

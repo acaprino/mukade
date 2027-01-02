@@ -1015,7 +1015,7 @@ impl Cli {
     }
 
     pub fn run_in_terminal(&self, target: String, launch: Option<LaunchOptions>) -> CmdResult<()> {
-        let args = run_args(&target, launch.as_ref())?;
+        let mut args = run_args(&target, launch.as_ref())?;
         if let Some(options) = launch {
             // Report stale copies, invalid folders and profile refusals in the dialog,
             // where the user can correct them before a terminal opens.
@@ -1030,6 +1030,11 @@ impl Cli {
                 ));
             }
         }
+        // Windows locks the file of a running program and the folder it runs in. While the session is open
+        // neither may be Mukade's, or Mukade could not be updated or removed.
+        if cfg!(windows) {
+            args.insert(1, "--no-wait".into());
+        }
         let launcher = (self.launcher)(args)?;
         #[cfg(windows)]
         let mut command = {
@@ -1038,6 +1043,9 @@ impl Cli {
             cmd.args(&launcher.args)
                 .envs(launcher.env.iter().map(|(k, v)| (k, v)))
                 .creation_flags(0x10);
+            if let Some(home) = std::env::home_dir() {
+                cmd.current_dir(home);
+            }
             cmd
         };
         #[cfg(target_os = "macos")]

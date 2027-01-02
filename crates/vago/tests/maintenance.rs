@@ -996,3 +996,25 @@ fn launch_sets_only_the_child_folder_and_the_selected_native_arguments() {
     h.refused(&["run", "codex", "--flag", "--yes"]);
     h.refused(&["reset", "codex", "--flag", "yolo", "--dry-run"]);
 }
+
+#[test]
+fn a_launch_that_does_not_wait_leaves_the_harness_running() {
+    let h = Host::new();
+    let ended = h.path("ended");
+    script(
+        &h.path("bin/codex"),
+        r#"for _ in $(seq 200); do [ -e "$PREFIX/go" ] && break; sleep 0.05; done; touch "$PREFIX/ended""#,
+    );
+    let status = h
+        .cmd()
+        .args(["run", "--no-wait", "codex"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(!ended.exists(), "vago waited for the harness");
+    fs::write(h.path("go"), "").unwrap();
+    assert!((0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        ended.exists()
+    }));
+}
