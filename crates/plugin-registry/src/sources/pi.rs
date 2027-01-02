@@ -243,7 +243,7 @@ pub(super) fn inspect(
     resolved(plugin, address, metadata)
 }
 
-fn validate(path: &Path) -> Result<(String, String)> {
+pub(crate) fn validate(path: &Path) -> Result<(String, String)> {
     let (name, version) = native::identity("pi", path)?;
     ensure!(
         valid_name(&name) && !version.is_empty(),

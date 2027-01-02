@@ -4270,14 +4270,19 @@ fn verify_operation_inputs(op: &Value) -> Result<()> {
         return Ok(());
     }
     let a = &op["artifact"];
+    let path = Path::new(str_field(a, "path")?);
     let base_digest = a["source_digest"]
         .as_str()
         .unwrap_or(str_field(a, "digest")?);
     ensure!(
         tree_hash_except(Path::new(str_field(a, "source")?), &excluded_paths(a)?)? == base_digest
-            && tree_hash(Path::new(str_field(a, "path")?))? == a["digest"],
+            && tree_hash(path)? == a["digest"],
         "Artifact changed since plan; prepare again"
     );
+    // A retained pin may have been cached before dependency checks were introduced.
+    if a["pi_source"].is_object() {
+        sources::pi::validate(path)?;
+    }
     Ok(())
 }
 
@@ -5106,6 +5111,29 @@ fn apply(root: &Path, reg: &Value, receipts: &mut Value, payload: &Value) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_matching_digest_cannot_clear_a_broken_cached_pi_dependency() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let package = tmp.path();
+        write(
+            &package.join("package.json"),
+            &json!({"name":"qa","version":"1.0.0","pi":{},"dependencies":{"a":"2.0.0"}}),
+        )?;
+        write(
+            &package.join("node_modules/a/package.json"),
+            &json!({"name":"a","version":"2.0.0","main":"dist/index.js"}),
+        )?;
+        let op = json!({"kind":"reinstall","artifact":{"path":package,"source":package,
+            "digest":tree_hash(package)?,"pi_source":{"source":"npm:qa@1.0.0"}}});
+        assert!(
+            verify_operation_inputs(&op)
+                .unwrap_err()
+                .to_string()
+                .contains("dist/index.js")
+        );
+        Ok(())
+    }
 
     #[test]
     fn edits_wait_for_the_writer_but_check_the_revision_after_it_finishes() {

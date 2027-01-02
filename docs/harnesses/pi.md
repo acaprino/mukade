@@ -403,7 +403,8 @@ and either a `pi` section or conventional Pi resources.
    export map. It does not evaluate arbitrary npm ranges, custom conditions or wildcard exports.
    Glob patterns are left for Pi to resolve. Mukade never
    runs npm lifecycle scripts or loads extensions during inspection. Review shows the source,
-   pin, SHA-256 tree digest and profile. Apply uses the staged files, registers a local directory
+   pin, SHA-256 tree digest and profile. Apply checks the pinned package again before writing to
+   the profile, including when reinstalling a previously cached build. It registers a local directory
    and preserves filters on an adopted declaration. A source error leaves the installed version
    in place. Change the specifier in **Source** to move to a new pin. Reinstall uses the pin
    recorded for the retained build. A local build entered by hand cannot supply a remote pin.
