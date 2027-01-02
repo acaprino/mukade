@@ -84,16 +84,77 @@ fn a_missing_built_extension_or_transitive_dependency_blocks_publication() {
     .unwrap();
     write(
         &path.join("node_modules/a/package.json"),
-        &json!({"name":"a","dependencies":{"b":"1"}}),
+        &json!({"name":"a","version":"1.0.0","dependencies":{"b":"1"}}),
     )
     .unwrap();
-    assert!(validate(path).is_err());
+    fs::write(path.join("node_modules/a/index.js"), "").unwrap();
+    assert!(
+        validate(path)
+            .unwrap_err()
+            .to_string()
+            .contains("dependency b")
+    );
     write(
         &path.join("node_modules/b/package.json"),
-        &json!({"name":"b","dependencies":{"a":"1"}}),
+        &json!({"name":"b","version":"1.0.0","dependencies":{"a":"1"}}),
     )
     .unwrap();
+    fs::write(path.join("node_modules/b/index.js"), "").unwrap();
     assert!(validate(path).is_ok());
+    write(
+        &path.join("node_modules/b/package.json"),
+        &json!({"name":"b","version":"1.0.0","dependencies":{"a":"2.0.0"}}),
+    )
+    .unwrap();
+    assert!(validate(path).unwrap_err().to_string().contains("2.0.0"));
+}
+
+#[test]
+fn runtime_dependencies_need_the_requested_version_and_a_real_entry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write(
+        &root.join("package.json"),
+        &json!({"name":"qa","version":"1","pi":{},"dependencies":{"a":"2.0.0"}}),
+    )
+    .unwrap();
+    let dep = root.join("node_modules/a");
+    let manifest = dep.join("package.json");
+    write(
+        &manifest,
+        &json!({"name":"a","version":"1.0.0","main":"index.js"}),
+    )
+    .unwrap();
+    fs::write(dep.join("index.js"), "").unwrap();
+    assert!(validate(root).unwrap_err().to_string().contains("2.0.0"));
+    write(
+        &manifest,
+        &json!({"name":"a","version":"2.0.0","main":"dist/index.js"}),
+    )
+    .unwrap();
+    assert!(
+        validate(root)
+            .unwrap_err()
+            .to_string()
+            .contains("dist/index.js")
+    );
+    fs::create_dir(dep.join("dist")).unwrap();
+    fs::write(dep.join("dist/index.js"), "").unwrap();
+    assert!(validate(root).is_ok());
+    for exports in [
+        json!("./missing.js"),
+        json!({".":{"import":"./missing.js","require":"./dist/index.js"}}),
+        json!("./../outside.js"),
+    ] {
+        write(
+            &manifest,
+            &json!({"name":"a","version":"2.0.0","exports":exports}),
+        )
+        .unwrap();
+        assert!(validate(root).is_err());
+    }
+    write(&manifest, &json!({"name":"a","version":"2.0.0","exports":{".":{"import":"./dist/index.js","types":"./index.d.ts"}}})).unwrap();
+    assert!(validate(root).is_ok());
 }
 
 #[test]
@@ -171,8 +232,16 @@ fn direct_pi_identities_ignore_versions_and_refs_but_not_owners() {
     assert!(matches_entry("npm:@qa/orari@1.2.3", "npm:@qa/orari@latest"));
     assert!(matches_entry("npm:orari@1.2.3", "npm:orari"));
     assert!(!matches_entry("npm:@qa/orari@1.2.3", "npm:@other/orari"));
-    assert!(matches_entry(
-        "git:github.com/qa/orari@1111111111111111111111111111111111111111",
-        "git:github.com/qa/orari.git@main"
-    ));
+    let pin = "git:github.com/qa/orari@1111111111111111111111111111111111111111";
+    for entry in [
+        "git:github.com/qa/orari.git@main",
+        "ssh://git@github.com/qa/orari.git",
+        "git:git@github.com:qa/orari.git@main",
+        "git:ssh://git@github.com/qa/orari@release/one",
+        "https://github.com/qa/orari.git",
+    ] {
+        assert!(matches_entry(pin, entry), "{entry}");
+    }
+    assert!(!matches_entry(pin, "ssh://git@github.com/other/orari.git"));
+    assert!(!matches_entry(pin, "git:git@elsewhere.com:qa/orari.git"));
 }

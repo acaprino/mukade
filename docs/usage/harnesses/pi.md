@@ -40,7 +40,9 @@ Searching works during a sync. Saving can wait for that sync to finish.
 
 **Already installed through Pi?** Look under **Installed, not in your list**. Use **Add to my list** for a local folder. For a matching npm or Git declaration, check the pinned source first. Choose **Adopt as** to let Mukade replace the declaration with a managed local copy.
 
-Use [Pi's filters](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/packages.md#select-package-resources) to disable selected resources. Leave the entry in place and use **Check now** to record the change. If the entry disappears, [review the filters](../../harnesses/pi.md#what-check-and-apply-protect) before restoring. With an older receipt all four resource types start off. Enable only the ones you want. Extensions run code with Pi's permissions.
+Use [Pi's filters](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/packages.md#select-package-resources) to disable selected resources. Set `"autoload": false` on a package to load only what you explicitly enable. Leave the entry in place and use **Check now** to record the change. If the entry disappears, [review the filters](../../harnesses/pi.md#what-check-and-apply-protect) before restoring. With an older receipt all four resource types start off. Enable only the ones you want. Extensions run code with Pi's permissions.
+
+**Restore missing or disabled managed copies** can restore an unchanged, unfiltered Pi package. If the files have changed, automatic recovery also needs **Install and update selected plugins**. Leave updates off to review the new build first.
 
 ## Find the right file
 

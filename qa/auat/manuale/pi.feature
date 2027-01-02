@@ -244,6 +244,8 @@ Funzionalità: Sincronizzare pacchetti Pi e verificare le risorse caricate dal p
       | un archivio npm con impronta diversa da quella dichiarata |
       | un collegamento verso un file esterno al pacchetto       |
       | una dipendenza di esecuzione assente dalla copia locale   |
+      | la dipendenza a presente alla 1.0.0 ma richiesta alla 2.0.0 |
+      | la dipendenza a con main dist/index.js assente             |
 
   @lunga
   Scenario: M-883 Trovare Pi mentre una sincronizzazione attende un altro client
@@ -278,3 +280,61 @@ Funzionalità: Sincronizzare pacchetti Pi e verificare le risorse caricate dal p
     Allora packages di A contiene un solo oggetto con percorso locale ed extensions vuoto
     Quando apro una nuova sessione Pi su A
     Allora il completamento offre /skill:turni-qa ma non /qa-orari
+
+  Scenario: M-885 Mantenere autoload disattivato e contare una sola volta il ripristino
+    Dato Orari 1.0.0 installato solo su A
+    E ho sostituito il percorso in packages con un oggetto con lo stesso source e autoload a false
+    E ho eseguito Check now con la voce ancora presente
+    Quando attivo il ripristino automatico con osservazione locale
+    E tolgo la voce da packages di A
+    E attendo il controllo locale
+    Allora packages di A è ancora vuoto
+    Quando disattivo Automatic sync
+    E aggiungo B in Install on di Orari lasciando selezionato A
+    E salvo e scelgo Check now
+    E apro Review per tutta la lista
+    Allora vedo Restore per A con autoload a false e Install per B
+    E il pulsante dice "Apply 1 change and restore 1 Pi registration"
+    Quando confermo le due operazioni
+    Allora in A trovo un solo oggetto con autoload a false e in B un solo percorso
+    Quando apro una nuova sessione Pi su ciascun profilo
+    Allora solo su B trovo /qa-orari e /skill:turni-qa
+
+  Scenario: M-886 Lasciare in sospeso un aggiornamento quando è autorizzato solo il ripristino
+    Dato Orari 1.0.0 installato su A senza filtri
+    E ho attivato Automatic sync con Restore missing or disabled managed copies
+    E ho disattivato Install and update selected plugins
+    E ho chiuso Mukade con Quit Mukade
+    Quando preparo Orari 2.0.0 nella sorgente locale e tolgo la voce da packages di A
+    E riapro Mukade e attendo il controllo automatico di avvio
+    Allora packages di A è ancora vuoto
+    Quando apro Review per A
+    Allora vedo la 2.0.0 in attesa di conferma
+    Quando confermo l'installazione
+    Allora in A trovo una sola copia di Orari 2.0.0 e B è invariato
+
+  @simulatore
+  Schema dello scenario: M-887 Riconoscere <origine> prima di aggiungere una seconda copia
+    Dato Orari 1.0.0 registrato su A con source "<origine>" e autoload a false
+    E Pi rimane chiuso durante la preparazione
+    Quando aggiungo in Library la sorgente <pin> per il solo A
+    E scelgo Check now
+    Allora la voce esistente offre Adopt as Orari e non è prevista una seconda installazione
+    Quando scelgo Adopt as Orari
+    E dopo Check now approvo l'aggiornamento in Review
+    Allora packages contiene un solo oggetto con il percorso locale aggiornato e autoload a false
+
+    Esempi:
+      | origine                            | pin                              |
+      | ssh://git@github.com/qa/orari.git  | git:github.com/qa/orari@SHA_QA   |
+      | orari                              | npm:@qa/orari@2.0.0              |
+
+  @simulatore
+  Scenario: M-888 Correggere il manifesto illeggibile prima di risolvere una copia locale
+    Dato Orari 1.0.0 nella cartella orari del profilo A con source "orari"
+    E il file orari/package.json contiene JSON incompleto
+    Quando aggiungo in Library la sorgente npm:@qa/orari@2.0.0 per A
+    E scelgo Check now
+    Allora il blocco indica package.json e la registrazione di A rimane invariata
+    Quando ripristino il manifesto originale e ripeto Check now
+    Allora la voce esistente offre Adopt as Orari e nessuna seconda copia viene installata

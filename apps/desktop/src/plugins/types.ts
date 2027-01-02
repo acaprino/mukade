@@ -132,9 +132,10 @@ export interface Discovered {
   version: string | null;
   config_root: string | null;
 }
+export type PiResource = 'extensions' | 'skills' | 'prompts' | 'themes';
+export type PiFilters = Partial<Record<PiResource, string[]>> & { autoload?: boolean };
 /** `present` is on a removal, and only when the entry it removes has no files (false); a removal without it uninstalls a real copy. */
 /** `native_id` is on a removal: the harness's own id of what it uninstalls. */
-export type PiFilters = Partial<Record<'extensions' | 'skills' | 'prompts' | 'themes', string[]>>;
 export interface Operation {
   target_id: string;
   plugin_id: string;

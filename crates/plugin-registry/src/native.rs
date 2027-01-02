@@ -710,6 +710,13 @@ const PI_RESOURCES: [&str; 4] = ["extensions", "skills", "prompts", "themes"];
 
 pub(crate) fn pi_filters(entry: &Value) -> Result<Value> {
     let mut filters = json!({});
+    if let Some(autoload) = entry.get("autoload") {
+        ensure!(
+            autoload.is_boolean(),
+            "Invalid Pi autoload. Expected a boolean"
+        );
+        filters["autoload"] = autoload.clone();
+    }
     for key in PI_RESOURCES {
         if let Some(value) = entry.get(key) {
             ensure!(
@@ -752,18 +759,22 @@ fn scan_profile(target: &Value, root: &Path) -> Result<(Vec<Value>, String, Vec<
                         .as_str()
                         .or_else(|| v["source"].as_str())
                         .context("Plugin entry must be a string or an object with source")?;
-                    let local = local_path(s, root);
-                    let version = local
-                        .as_deref()
-                        .and_then(|p| optional(&p.join("package.json")).ok())
-                        .and_then(|v| v["version"].as_str().map(String::from))
-                        .unwrap_or_default();
-                    let mut entry = json!({"id":s,"name":s,"version":version,"path":local.map(|p|p.to_string_lossy().to_string()).unwrap_or_default(),"managed":false});
+                    let local = local_path(h, s, root);
+                    let mut entry = json!({"id":s,"name":s,"version":"","path":local.as_deref().map(Path::to_string_lossy).unwrap_or_default(),"managed":false});
+                    if let Some(path) = local
+                        && let Err(error) = read_package_identity(h, &path, &mut entry)
+                        && h == "pi"
+                    {
+                        entry["pi_manifest_error"] = json!(format!(
+                            "Cannot identify Pi package at {}: {error:#}",
+                            path.join("package.json").display()
+                        ));
+                    }
                     // Only Pi can interpret a package's skill filters. Do not expose its entire directory.
                     if h == "pi" {
                         ensure!(seen.insert(s), "Duplicate Pi registration: {s}");
                         entry["pi_filters"] = pi_filters(v)?;
-                        if v.get("skills").is_some() {
+                        if v.get("skills").is_some() || v["autoload"] == false {
                             entry["filtered_skills"] = json!(true);
                         }
                     }
@@ -1233,9 +1244,27 @@ fn plugin_name(h: &str, entry: &Value) -> Value {
         _ => Value::Null,
     }
 }
-fn local_path(s: &str, root: &Path) -> Option<PathBuf> {
+fn read_package_identity(h: &str, path: &Path, entry: &mut Value) -> Result<()> {
+    let manifest = path.join("package.json");
+    // Pi also accepts loose extensions and resource folders with no manifest.
+    if path.is_file() || !manifest.try_exists()? {
+        return Ok(());
+    }
+    let package = read(&manifest)?;
+    entry["version"] = json!(package["version"].as_str().unwrap_or_default());
+    if h == "pi" {
+        let name = str_field(&package, "name")?;
+        ensure!(!name.is_empty(), "Empty package name");
+        entry["pi_package_name"] = json!(name);
+    }
+    Ok(())
+}
+
+fn local_path(h: &str, s: &str, root: &Path) -> Option<PathBuf> {
     if s.starts_with("file:") {
         url::Url::parse(s).ok()?.to_file_path().ok()
+    } else if h == "pi" {
+        crate::sources::pi::local_path(s, root)
     } else {
         let p = Path::new(s);
         if p.is_absolute() {
@@ -2034,6 +2063,18 @@ mod tests {
         )
         .unwrap();
         assert!(scan(&target).is_err());
+    }
+
+    #[test]
+    fn pi_autoload_is_an_optional_boolean() {
+        assert_eq!(pi_filters(&json!("folder")).unwrap(), json!({}));
+        for value in [true, false] {
+            let entry = json!({"source":"folder","autoload":value});
+            assert_eq!(pi_filters(&entry).unwrap(), json!({"autoload":value}));
+        }
+        for value in [json!("false"), json!(0), Value::Null] {
+            assert!(pi_filters(&json!({"autoload":value})).is_err());
+        }
     }
 
     #[test]

@@ -2,8 +2,8 @@ import * as React from 'react';
 import { focusContent } from '@acaprino/sigrid/shell';
 import { Badge, Button, Checkbox, Cluster, Column, Heading, Icon, Text } from '@acaprino/sigrid/primitives';
 import { Dialog } from '@acaprino/sigrid/components';
-import type { Operation, PiFilters, Review } from './types.ts';
-import { noPiResources, removalLabel, removals, replacementCount } from './model.ts';
+import type { Operation, PiFilters, PiResource, Review } from './types.ts';
+import { confirmationLabel, noPiResources, removals, replacementCount } from './model.ts';
 import { plainPath, plural } from './format.ts';
 import { useRegistry } from './registry.tsx';
 import { RefusalLine } from './errors.tsx';
@@ -36,7 +36,7 @@ export function ReviewSheet() {
   const review = sync.review ?? last.current;
   if (!review) return null;
   const piChoices = picked?.review === review ? picked.choices : new Map<Operation, PiFilters>();
-  const selectResource = (op: Operation, key: keyof PiFilters, on: boolean) => {
+  const selectResource = (op: Operation, key: PiResource, on: boolean) => {
     const filters = { ...(piChoices.get(op) ?? noPiResources) };
     if (on) delete filters[key];
     else filters[key] = [];
@@ -65,18 +65,7 @@ export function ReviewSheet() {
     confirmed.current = review;
     void sync.apply({ choice, piChoices });
   };
-  let confirmLabel = removalLabel(plan);
-  const restorations = ops.filter(o => o.pi_review).length;
-  if (replacements > restorations) {
-    const copies = plural(replacements - restorations, 'installed copy', 'installed copies');
-    if (gone.total) confirmLabel = `${confirmLabel} and replace ${copies}`;
-    else confirmLabel = `${replacements === ops.length ? 'Replace' : 'Apply and replace'} ${copies}`;
-  }
-  if (restorations) {
-    const count = plural(restorations, 'Pi registration');
-    confirmLabel = restorations === ops.length ? `Restore ${count}` : `${confirmLabel} and restore ${count}`;
-  }
-  if (plugin && ops.length === 1) confirmLabel = `${kindOf(ops[0]!)} ${plugin}`;
+  const confirmLabel = plugin && ops.length === 1 ? `${kindOf(ops[0]!)} ${plugin}` : confirmationLabel(plan);
   const footer = (
     // Three buttons whose words count what they do: they wrap where the panel has no room for them on one line.
     <Cluster justify="end">
@@ -138,7 +127,9 @@ export function ReviewSheet() {
                     ) : null}
                     {o.pi_review?.filters ? (
                       <Column gap="xs">
-                        <Text>Restore the last observed Pi filters. An empty list disables that resource.</Text>
+                        <Text>{o.pi_review.filters.autoload === false
+                          ? 'Keep automatic loading off. Pi loads only resources explicitly enabled by these filters.'
+                          : 'Restore the last observed Pi filters. An empty list disables that resource.'}</Text>
                         <Text mono pre>{JSON.stringify(o.pi_review.filters, null, 2)}</Text>
                       </Column>
                     ) : o.pi_review ? (

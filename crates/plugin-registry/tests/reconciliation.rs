@@ -75,8 +75,8 @@ impl List {
 
 #[test]
 fn missing_pi_registrations_need_resource_review_even_for_an_old_receipt() {
-    for observation in ["legacy", "check", "snapshot"] {
-        let legacy = observation == "legacy";
+    for observation in ["legacy", "legacy-empty", "check", "snapshot"] {
+        let legacy = observation.starts_with("legacy");
         let list = List::new();
         list.pi();
         package(&list.source, "alpha", "1");
@@ -90,7 +90,11 @@ fn missing_pi_registrations_need_resource_review_even_for_an_old_receipt() {
             let file = list.data.join("receipts.json");
             let mut receipts = read(&file);
             for record in receipts.as_object_mut().unwrap().values_mut() {
-                record.as_object_mut().unwrap().remove("pi_filters");
+                if observation == "legacy-empty" {
+                    record.as_object_mut().unwrap().remove("pi_autoload_known");
+                } else {
+                    record.as_object_mut().unwrap().remove("pi_filters");
+                }
             }
             write(&file, receipts);
         } else if observation == "snapshot" {
@@ -130,6 +134,43 @@ fn missing_pi_registrations_need_resource_review_even_for_an_old_receipt() {
         write(&cfg, json!({"packages":[]}));
         list.sync();
         assert_eq!(read(&cfg)["packages"], json!([]));
+    }
+}
+
+#[test]
+fn disabled_pi_autoload_survives_observation_review_and_update() {
+    for filters in [
+        json!({"autoload":false}),
+        json!({"autoload":false,"skills":["+turni"]}),
+    ] {
+        let list = List::new();
+        list.pi();
+        package(&list.source, "alpha", "1");
+        list.add(json!({}), Value::Null);
+        list.sync();
+        let cfg = list.profile.join("settings.json");
+        let mut entry = filters.clone();
+        entry["source"] = json!(list.installed());
+        write(&cfg, json!({"packages":[entry]}));
+        let observed = list.call("check", json!({}));
+        assert_eq!(
+            observed["snapshot"]["inventory"][0]["plugins"][0]["filtered_skills"],
+            true
+        );
+        write(&cfg, json!({"packages":[]}));
+        assert_eq!(list.sync()["applied"], 0);
+        let plan = list.call("plan", json!({}));
+        assert_eq!(plan["operations"][0]["pi_review"]["filters"], filters);
+        let mut approval = json!({"plan_id":plan["id"],"confirm_replacements":1,
+            "pi_restores":[{"target_id":"a","plugin_id":"row","filters":{"autoload":true}}]});
+        assert!(request(&list.data, "apply", approval.clone()).is_err());
+        assert_eq!(read(&cfg)["packages"], json!([]));
+        approval["pi_restores"][0]["filters"] = filters;
+        assert_eq!(list.call("apply", approval)["applied"], 1);
+        assert_eq!(read(&cfg)["packages"], json!([entry]));
+        package(&list.source, "alpha", "2");
+        assert_eq!(list.sync()["applied"], 1);
+        assert_eq!(read(&cfg)["packages"][0]["autoload"], false);
     }
 }
 
@@ -193,6 +234,34 @@ fn an_unfiltered_pi_registration_follows_the_automatic_restore_setting() {
 }
 
 #[test]
+fn restoring_a_different_pi_build_requires_both_automatic_permissions() {
+    let list = List::new();
+    list.pi();
+    package(&list.source, "orari", "1");
+    list.add(json!({}), Value::Null);
+    list.sync();
+    let cfg = list.profile.join("settings.json");
+    write(&cfg, json!({"packages":[]}));
+    // Even a repack under the same version changes the code Pi would run.
+    fs::write(list.source.join("new.js"), "export default 2").unwrap();
+    for (version, restore, update) in [("1", true, false), ("2", true, false), ("2", false, true)] {
+        package(&list.source, "orari", version);
+        list.edit(
+            "settings",
+            json!({"auto_sync":true,"auto_restore":restore,"auto_install_update":update}),
+        );
+        assert_eq!(list.sync()["applied"], 0);
+        assert_eq!(read(&cfg)["packages"], json!([]));
+    }
+    list.edit(
+        "settings",
+        json!({"auto_sync":true,"auto_restore":true,"auto_install_update":true}),
+    );
+    assert_eq!(list.sync()["applied"], 1);
+    assert_eq!(read(&list.installed().join("package.json"))["version"], "2");
+}
+
+#[test]
 fn a_refused_pi_plan_remembers_external_filters_and_never_chooses_between_duplicates() {
     let list = List::new();
     list.pi();
@@ -232,7 +301,7 @@ fn a_manual_build_cannot_impersonate_a_pinned_pi_source() {
 
 #[test]
 fn a_pinned_pi_package_requires_adopting_an_existing_declaration_and_keeps_its_filters() {
-    for existing in ["npm:@qa/orari@latest", "./orari"] {
+    for existing in ["npm:@qa/orari@latest", "./orari", "orari"] {
         let list = List::new();
         list.pi();
         package(&list.source, "@qa/orari", "2.0.0");
@@ -240,7 +309,7 @@ fn a_pinned_pi_package_requires_adopting_an_existing_declaration_and_keeps_its_f
         let cfg = list.profile.join("settings.json");
         write(
             &cfg,
-            json!({"packages":[{"source":existing,"extensions":[]}]}),
+            json!({"packages":[{"source":existing,"extensions":[],"autoload":false}]}),
         );
         let digest = mukade_plugin_registry::artifact_digest(&list.source).unwrap();
         let cached = list.data.join("sources/npm").join(&digest);
@@ -250,6 +319,14 @@ fn a_pinned_pi_package_requires_adopting_an_existing_declaration_and_keeps_its_f
             "distributions":[{"harness":"pi","origin":"native","path":cached,"name":"@qa/orari",
                 "version":"2.0.0","source_revision":digest,"source_digest":digest}]});
         list.add(source.clone(), Value::Null);
+        if existing == "orari" {
+            let manifest = list.profile.join("orari/package.json");
+            fs::write(&manifest, "{").unwrap();
+            let invalid = list.call("plan", json!({}));
+            assert_eq!(invalid["operations"], json!([]));
+            assert!(invalid["blockers"].to_string().contains("package.json"));
+            package(&list.profile.join("orari"), "@qa/orari", "1.0.0");
+        }
         let blocked = list.call("plan", json!({}));
         assert_eq!(blocked["operations"], json!([]));
         assert_eq!(blocked["blocked"][0]["native_id"], existing);
@@ -263,6 +340,7 @@ fn a_pinned_pi_package_requires_adopting_an_existing_declaration_and_keeps_its_f
         let items = read(&cfg)["packages"].clone();
         assert_eq!(items.as_array().unwrap().len(), 1);
         assert_eq!(items[0]["extensions"], json!([]));
+        assert_eq!(items[0]["autoload"], false);
         assert_ne!(items[0]["source"], existing);
         assert_eq!(list.call("plan", json!({}))["operations"], json!([]));
         list.add(json!({"source":"npm:@qa/orari@3.0.0"}), Value::Null);

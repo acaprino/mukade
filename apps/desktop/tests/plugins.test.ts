@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, syncSummary, unlisted, updateLabel } from '../src/plugins/model.ts';
+import { adoptionRow, listing, applyPayload, cellState, confirmationLabel, displayedPlan, filterPlugins, mustReview, syncSummary, unlisted } from '../src/plugins/model.ts';
 import { agentOf } from '../src/plugins/pages/project/write/jobs.ts';
 import { plainPath, samePath } from '../src/plugins/format.ts';
 import { addHarness, addInstalled, registryTransport } from '../src/plugins/registryWrite.ts';
@@ -98,7 +98,7 @@ test('adding a harness after sync retries only a refused revision and never adds
 
 test('Pi review keeps known filters and starts legacy receipts with all resources excluded', () => {
   const old = { ...plan.operations[0], replaces_existing: true, pi_review: { filters: null } };
-  const known = { ...old, target_id: 'second', pi_review: { filters: { extensions: [], prompts: ['keep.md'] } } };
+  const known = { ...old, target_id: 'second', pi_review: { filters: { autoload: false, extensions: [], prompts: ['keep.md'] } } };
   const review = { ...plan, operations: [old, known] };
   assert.equal(cellState(plugin, pi, snapshot, review).kind, 'restore');
   assert.deepEqual(syncSummary(snapshot, review).byKind, { restore: 2 });
@@ -115,6 +115,18 @@ test('Pi review keeps known filters and starts legacy receipts with all resource
   ]);
   const remote = { ...plan, operations: [{ ...plan.operations[0], pi_source: { source: 'npm:alpha@1.2.3', pin: '1.2.3', digest: 'first' } }] };
   assert.equal(mustReview(remote, remote), true);
+});
+
+test('Review counts a Pi restoration once alongside other operations', () => {
+  const update = plan.operations[0];
+  const restore = { ...update, kind: 'install', replaces_existing: true, pi_review: { filters: { autoload: false } } };
+  const replace = { ...update, replaces_existing: true };
+  const remove = { ...update, kind: 'remove' };
+  assert.equal(confirmationLabel(plan), 'Apply 1 change');
+  assert.equal(confirmationLabel({ ...plan, operations: [restore] }), 'Restore 1 Pi registration');
+  assert.equal(confirmationLabel({ ...plan, operations: [update, restore] }), 'Apply 1 change and restore 1 Pi registration');
+  assert.equal(confirmationLabel({ ...plan, operations: [replace, restore] }), 'Replace 1 installed copy and restore 1 Pi registration');
+  assert.equal(confirmationLabel({ ...plan, operations: [remove, restore] }), 'Apply and uninstall 1 plugin and restore 1 Pi registration');
 });
 
 test('a sync overtaking an addition rechecks the proposal against the new revision once', async () => {
@@ -236,6 +248,9 @@ test('a saved Windows profile is the one found again, and is shown without its p
   assert.ok(samePath(saved, 'd:/profiles/box (1)/home/'));
   assert.ok(!samePath(saved, 'D:\\Profiles\\Box (1)\\home-2'));
 });
+
+// On a line of its own: the shared import above changes with every other branch.
+import { updateLabel } from '../src/plugins/model.ts';
 
 test('an update that keeps the version never reads as a change of version', () => {
   assert.equal(updateLabel({ kind: 'update', from: '0.0.4', to: '0.0.5' }), 'Update 0.0.4 → 0.0.5');
