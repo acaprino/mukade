@@ -116,3 +116,67 @@ pub fn build(factory: &Factory, file: &Path, cache: &Path) -> Result<VerifiedBui
     }
     Ok(build)
 }
+
+/// Verify the archives of a full check side by side before the registry asks for them one by one:
+/// each is a Python process that reads the whole file. Only a head start: a file that fails here
+/// fails again, and is reported, where the check reads it.
+pub fn warm(data: &Path, payload: &Value) {
+    // A local poll resolves only the files that changed.
+    if payload.get("local_before").is_some() {
+        return;
+    }
+    let Ok(registry) = mukade_plugin_registry::service::read_registry(data) else {
+        return;
+    };
+    let Ok(factory) = Factory::from_settings(&registry["settings"]) else {
+        return;
+    };
+    let wanted = |plugin: &Value| {
+        payload["plugin_ids"]
+            .as_array()
+            .is_none_or(|ids| ids.contains(&plugin["id"]))
+            && payload["target_id"].as_str().is_none_or(|target| {
+                plugin["targets"]
+                    .as_array()
+                    .is_some_and(|all| all.iter().any(|id| id == target))
+            })
+    };
+    let files: std::collections::BTreeSet<PathBuf> = registry["plugins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|plugin| plugin["native_project"].is_null() && wanted(plugin))
+        .filter_map(|plugin| {
+            let path = match plugin["project"].as_str() {
+                Some(id) => mukade_plugin_registry::projects::listed_path(&registry, id)?,
+                None => plugin["source"].as_str()?,
+            };
+            let path = Path::new(path);
+            (path.is_absolute()
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("mp"))
+                && path.is_file())
+            .then(|| path.to_owned())
+        })
+        .collect();
+    let files: Vec<_> = files.into_iter().collect();
+    let cache = crate::projects::cache_dir(data);
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    if files.len() < 2 || workers < 2 {
+        return;
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                let _seen = mukade_plugin_registry::seen_hashes(data);
+                while let Some(file) =
+                    files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    let _ = build(&factory, file, &cache);
+                }
+            });
+        }
+    });
+}

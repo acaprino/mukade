@@ -4,7 +4,7 @@ import * as React from 'react';
 import { NARROW, useMedia } from '@acaprino/sigrid';
 import { Badge, Button, Cluster, Column, Grid, Icon, Split, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text } from '@acaprino/sigrid/primitives';
 import type { Plan, Plugin, Snapshot, Target } from './types.ts';
-import { cellState, harnessState, versionOf, type CellStatus } from './model.ts';
+import { cellState, harnessState, updateLabel, versionOf, type CellStatus } from './model.ts';
 import { plainPath, plural } from './format.ts';
 import { useSync } from './useSync.tsx';
 
@@ -274,7 +274,7 @@ function Cell({ state, plugin, target, checked, showReason = false }: { state: C
     case 'ok': return checked
       ? <Cluster gap="xs" wrap={false}><Text tone="success"><Icon name="check" /></Text><Text variant="strong">{state.to}</Text></Cluster>
       : <Text variant="soft" title={`${state.to} is installed on ${target.name}; no check of your list has compared it yet`}>{state.to}</Text>;
-    case 'update': action = state.reason && state.from === state.to ? `Restore ${state.to}` : `Update ${state.from} → ${state.to}`; break;
+    case 'update': action = updateLabel(state); break;
     case 'replace': action = 'Review replacement'; break;
     case 'install': action = `Install ${state.to}`; break;
     case 'reinstall': action = `Reinstall ${state.to}`; break;

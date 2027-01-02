@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted } from '../src/plugins/model.ts';
+import { adoptionRow, listing, applyPayload, cellState, displayedPlan, filterPlugins, mustReview, unlisted, updateLabel } from '../src/plugins/model.ts';
 import { agentOf } from '../src/plugins/pages/project/write/jobs.ts';
 import { plainPath, samePath } from '../src/plugins/format.ts';
 import { addInstalled } from '../src/plugins/registryWrite.ts';
@@ -171,4 +171,10 @@ test('a saved Windows profile is the one found again, and is shown without its p
   assert.equal(plainPath('/home/me/.pi'), '/home/me/.pi');
   assert.ok(samePath(saved, 'd:/profiles/box (1)/home/'));
   assert.ok(!samePath(saved, 'D:\\Profiles\\Box (1)\\home-2'));
+});
+
+test('an update that keeps the version never reads as a change of version', () => {
+  assert.equal(updateLabel({ kind: 'update', from: '0.0.4', to: '0.0.5' }), 'Update 0.0.4 → 0.0.5');
+  assert.equal(updateLabel({ kind: 'update', from: '0.0.5', to: '0.0.5' }), 'Reinstall 0.0.5');
+  assert.equal(updateLabel({ kind: 'update', from: '0.0.5', to: '0.0.5', reason: 'Files missing' }), 'Restore 0.0.5');
 });

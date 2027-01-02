@@ -75,6 +75,11 @@ export function cellState(plugin: Plugin, target: Target, snapshot: Snapshot, pl
   if (installed.enabled === false && (operations || installed.version === wanted.version)) return cell('disabled', installed.version, wanted.version);
   return cell(installed.version === wanted.version ? 'ok' : 'update', installed.version, wanted.version);
 }
+/** What an update does, in words: the same version is put back or built again, never "0.0.5 → 0.0.5". */
+export function updateLabel(state: CellStatus): string {
+  if (state.from !== state.to) return `Update ${state.from} → ${state.to}`;
+  return `${state.reason ? 'Restore' : 'Reinstall'} ${state.to}`;
+}
 export interface HarnessStatus {
   kind:
     | 'paused'
